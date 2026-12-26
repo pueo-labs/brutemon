@@ -8,8 +8,9 @@
 //! shared frame budget (`HORIZON_FRAMES`), writes a validated table JSON to a
 //! temp directory, and asserts deterministic repeated scoring.
 //!
-//! Note: this pilot runs a small sample (3 runs x 12 waits) rather than the
-//! full 300-decision / 100-playout target in #168.
+//! Note: this pilot runs a small sample (2 decision points x 3 starters x 8
+//! fixed waits = 6 decisions, 288 playouts) rather than the full 300-decision /
+//! 100-playout target in #168.
 
 use pokebrute::{
     client::Client,
@@ -403,7 +404,7 @@ fn pilot_decision_table_scores_deterministically() {
     let table = DecisionTable {
         schema_version: DECISION_TABLE_SCHEMA,
         game_id: Game::Crystal.id().into(),
-        description: "Pilot Crystal 1.1 common-horizon (hive_badge) decision table (3 starters x 12 fixed waits)"
+        description: "Pilot Crystal 1.1 common-horizon (hive_badge) decision table (2 points x 3 starters x 8 fixed waits)"
             .into(),
         fixed_waits: PILOT_WAITS.to_vec(),
         decisions,

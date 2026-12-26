@@ -1056,8 +1056,7 @@ fn choose_heal_item(
     }
     let missing = max_hp - hp;
     struct Pick {
-        tier: u8,
-        nominal: u32,
+        rank: (u8, bool, bool, u32),
         item: u8,
         name: &'static str,
         count: u8,
@@ -1074,7 +1073,10 @@ fn choose_heal_item(
         if count == 0 {
             continue;
         }
-        let nominal = entry.amount.map_or(max_hp, u32::from);
+        // Treat full-heal items (`amount: None`) as larger than Hyper Potion
+        // so Max Potions and Full Restores stay conserved on Pokemon with
+        // `max_hp < 200`.
+        let nominal = entry.amount.map_or_else(|| max_hp.max(500), u32::from);
         let healed_hp = match entry.amount {
             Some(amount) => (hp + u32::from(amount)).min(max_hp),
             None => max_hp,
@@ -1101,15 +1103,13 @@ fn choose_heal_item(
         } else {
             3
         };
-        // Prefer the best HP fit with low waste, breaking ties by smallest
+        // Prefer the best HP fit with low waste, then fixed-amount heals before
+        // full-heal items, non-status cures before Full Restore, and smallest
         // nominal heal so Hyper/Max Potions and Full Restores stay conserved.
-        if best
-            .as_ref()
-            .is_none_or(|prev| (tier, nominal) < (prev.tier, prev.nominal))
-        {
+        let rank = (tier, entry.amount.is_none(), entry.cures_status, nominal);
+        if best.as_ref().is_none_or(|prev| rank < prev.rank) {
             best = Some(Pick {
-                tier,
-                nominal,
+                rank,
                 item: entry.item,
                 name: entry.name,
                 count,
@@ -2546,6 +2546,71 @@ mod tests {
             Some(BattleAction::UseItem {
                 item: ITEM_POTION,
                 name: "POTION",
+            })
+        );
+        // On a Pokemon with max_hp < 200, Hyper Potion is chosen over Max Potion
+        // and Full Restore, and Max Potion is chosen over Full Restore.
+        let low_max_full_bag = Some(vec![
+            ItemCount {
+                item: crate::game::crystal_care::ITEM_FULL_RESTORE,
+                count: 1,
+            },
+            ItemCount {
+                item: crate::game::crystal_care::ITEM_MAX_POTION,
+                count: 1,
+            },
+            ItemCount {
+                item: crate::game::crystal_care::ITEM_HYPER_POTION,
+                count: 1,
+            },
+        ]);
+        let conserve_full_mon = crystal_mon(
+            156,
+            24,
+            10,
+            68,
+            0,
+            [EMBER, 0, 0, 0],
+            [25, 0, 0, 0],
+            Stats {
+                speed: 65,
+                ..base_stats
+            },
+        );
+        let conserve_full_obs = make_battle(
+            BattleKind::Trainer,
+            conserve_full_mon.clone(),
+            fast_foe.clone(),
+            low_max_full_bag,
+        );
+        assert_eq!(
+            choose_battle_action(&conserve_full_obs, &BattlePlan::WITH_HEALS, &hit_state),
+            Some(BattleAction::UseItem {
+                item: crate::game::crystal_care::ITEM_HYPER_POTION,
+                name: "HYPER POTION",
+            })
+        );
+        let no_hyper_bag = Some(vec![
+            ItemCount {
+                item: crate::game::crystal_care::ITEM_FULL_RESTORE,
+                count: 1,
+            },
+            ItemCount {
+                item: crate::game::crystal_care::ITEM_MAX_POTION,
+                count: 1,
+            },
+        ]);
+        let no_hyper_obs = make_battle(
+            BattleKind::Trainer,
+            conserve_full_mon,
+            fast_foe.clone(),
+            no_hyper_bag,
+        );
+        assert_eq!(
+            choose_battle_action(&no_hyper_obs, &BattlePlan::WITH_HEALS, &hit_state),
+            Some(BattleAction::UseItem {
+                item: crate::game::crystal_care::ITEM_MAX_POTION,
+                name: "MAX POTION",
             })
         );
         // Item failure blacklist prevents looping on the same item.
