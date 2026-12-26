@@ -1054,6 +1054,15 @@ fn choose_heal_item(
     if faster && has_guaranteed_ko(game, &battle.player, &battle.opponent) {
         return None;
     }
+    let missing = max_hp - hp;
+    struct Pick {
+        tier: u8,
+        nominal: u32,
+        item: u8,
+        name: &'static str,
+        count: u8,
+    }
+    let mut best: Option<Pick> = None;
     for entry in crate::game::crystal_care::CRYSTAL_HEAL_ITEMS {
         if state.failed_items.contains(&entry.item) {
             continue;
@@ -1065,6 +1074,7 @@ fn choose_heal_item(
         if count == 0 {
             continue;
         }
+        let nominal = entry.amount.map_or(max_hp, u32::from);
         let healed_hp = match entry.amount {
             Some(amount) => (hp + u32::from(amount)).min(max_hp),
             None => max_hp,
@@ -1074,11 +1084,39 @@ fn choose_heal_item(
         } else {
             healed_hp > threat.saturating_mul(2)
         };
-        if buys_net_turn {
-            return Some((entry.item, entry.name, count));
+        if !buys_net_turn {
+            continue;
+        }
+        let gain = healed_hp - hp;
+        let waste = nominal.saturating_sub(gain);
+        let tier = if gain.saturating_mul(4) >= missing.saturating_mul(3)
+            && healed_hp > threat.saturating_mul(2)
+            && waste.saturating_mul(2) <= nominal
+        {
+            0
+        } else if gain.saturating_mul(2) >= missing && healed_hp > threat.saturating_mul(2) {
+            1
+        } else if gain.saturating_mul(2) >= missing {
+            2
+        } else {
+            3
+        };
+        // Prefer the best HP fit with low waste, breaking ties by smallest
+        // nominal heal so Hyper/Max Potions and Full Restores stay conserved.
+        if best
+            .as_ref()
+            .is_none_or(|prev| (tier, nominal) < (prev.tier, prev.nominal))
+        {
+            best = Some(Pick {
+                tier,
+                nominal,
+                item: entry.item,
+                name: entry.name,
+                count,
+            });
         }
     }
-    None
+    best.map(|pick| (pick.item, pick.name, pick.count))
 }
 
 fn choose_switch_slot(
@@ -2452,9 +2490,59 @@ mod tests {
                 ..base_stats
             },
         );
-        let fast_obs = make_battle(BattleKind::Trainer, faster_hurt, fast_foe.clone(), potions);
+        // When missing 50 HP against a 22-dmg threat, prefer Super Potion (+50,
+        // zero waste) over burning a tiny Potion (+20) or wasting a Hyper Potion (+200).
+        let rich_potions = Some(vec![
+            ItemCount {
+                item: ITEM_POTION,
+                count: 2,
+            },
+            ItemCount {
+                item: ITEM_SUPER_POTION,
+                count: 2,
+            },
+            ItemCount {
+                item: crate::game::crystal_care::ITEM_HYPER_POTION,
+                count: 1,
+            },
+        ]);
+        let fast_obs = make_battle(
+            BattleKind::Trainer,
+            faster_hurt,
+            fast_foe.clone(),
+            rich_potions,
+        );
         assert_eq!(
             choose_battle_action(&fast_obs, &BattlePlan::WITH_HEALS, &hit_state),
+            Some(BattleAction::UseItem {
+                item: ITEM_SUPER_POTION,
+                name: "SUPER POTION",
+            })
+        );
+        // Small missing HP still chooses Potion to conserve Super Potion.
+        let small_gap = crystal_mon(
+            156,
+            18,
+            15,
+            30,
+            0,
+            [EMBER, 0, 0, 0],
+            [25, 0, 0, 0],
+            Stats {
+                speed: 65,
+                ..base_stats
+            },
+        );
+        let small_obs = make_battle(BattleKind::Trainer, small_gap, fast_foe.clone(), potions);
+        assert_eq!(
+            choose_battle_action(
+                &small_obs,
+                &BattlePlan::WITH_HEALS,
+                &BattleState {
+                    max_observed_hit_on_us: 15,
+                    ..BattleState::default()
+                }
+            ),
             Some(BattleAction::UseItem {
                 item: ITEM_POTION,
                 name: "POTION",
