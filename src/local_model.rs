@@ -17,7 +17,8 @@
 use crate::{
     Result,
     eval::{
-        ChoiceReply, DecisionRecord, FallbackReason, MAX_REPLY_LATENCY_MS, ResolvedChoice,
+        ChoiceReply, ComparisonReport, DecisionRecord, DecisionTable, FallbackReason,
+        MAX_REPLY_LATENCY_MS, PromotionVerdict, ResolvedChoice, Split, compare_on_sealed,
         resolve_reply,
     },
     game::{read_json, write_no_follow},
@@ -1195,6 +1196,174 @@ pub fn evaluate_model_budget(
     })
 }
 
+/// Aggregate latency, fallback, and validator-veto counters for a loopback
+/// `DecisionTable` evaluation (#171).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LocalModelEvalStats {
+    pub decisions_queried: usize,
+    pub accepted_replies: usize,
+    pub illegal_outputs: usize,
+    pub late_or_timeout_outputs: usize,
+    pub transport_failures: usize,
+    pub p50_latency_ms: u64,
+    pub p95_latency_ms: u64,
+    pub max_latency_ms: u64,
+    pub within_latency_pct: f64,
+    pub total_wall_ms: u64,
+}
+
+/// Complete report from evaluating a loopback-only local model against the
+/// scripted and random baselines strictly on `Split::Sealed` (#171).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LocalModelEvalReport {
+    pub chooser: String,
+    pub backend: LocalBackend,
+    pub endpoint: String,
+    pub model: String,
+    pub comparison: ComparisonReport,
+    pub stats: LocalModelEvalStats,
+    /// Final verdict after enforcing both `eval::compare_on_sealed` and the
+    /// runner's illegal-output veto and latency compliance floor.
+    pub verdict: PromotionVerdict,
+}
+
+/// Evaluate a user-approved loopback local model on `table`'s `Split::Sealed`
+/// decisions, comparing against the scripted and deterministic random baselines
+/// via `eval::compare_on_sealed`.
+///
+/// Any malformed, stale, empty-rationale, or out-of-range model payload is
+/// counted in `stats.illegal_outputs` and vetoes promotion even though live
+/// play falls back safely to the scripted option.
+#[allow(clippy::too_many_arguments)]
+pub fn evaluate_decision_table_loopback(
+    permission: ModelPermission,
+    config: &LocalModelConfig,
+    table: &DecisionTable,
+    chooser_name: &str,
+    random_seed: u64,
+    margin_points: f64,
+    max_latency_ms: u64,
+) -> Result<LocalModelEvalReport> {
+    if permission != ModelPermission::Choose {
+        return Err(format!("Model permission {permission:?} does not permit live choice").into());
+    }
+    if chooser_name.trim().is_empty() {
+        return Err("Chooser label must not be empty".into());
+    }
+    if !margin_points.is_finite() || margin_points < 0.0 {
+        return Err("margin_points must be finite and non-negative".into());
+    }
+    config.validate()?;
+    table.validate()?;
+
+    let sealed = table.split_records(Split::Sealed);
+    let started = Instant::now();
+    let mut replies = Vec::with_capacity(sealed.len());
+    let mut latencies = Vec::with_capacity(sealed.len());
+    let mut accepted_replies = 0usize;
+    let mut illegal_outputs = 0usize;
+    let mut late_or_timeout_outputs = 0usize;
+    let mut transport_failures = 0usize;
+    let mut timely_valid = 0usize;
+
+    for record in &sealed {
+        let outcome = choose_skill_or_script(permission, config, record, None);
+        latencies.push(outcome.latency_ms);
+        let timed_ok = outcome.latency_ms <= max_latency_ms;
+        match outcome.reply {
+            Some(reply) => {
+                if !outcome.resolved.used_fallback && timed_ok {
+                    accepted_replies += 1;
+                    timely_valid += 1;
+                } else if !outcome.resolved.used_fallback {
+                    late_or_timeout_outputs += 1;
+                } else {
+                    match outcome.resolved.fallback_reason {
+                        Some(FallbackReason::LateReply) => late_or_timeout_outputs += 1,
+                        Some(
+                            FallbackReason::IllegalChoice
+                            | FallbackReason::StaleDecision
+                            | FallbackReason::EmptyRationale,
+                        ) => illegal_outputs += 1,
+                        Some(FallbackReason::MissingReply) => transport_failures += 1,
+                        None => {}
+                    }
+                }
+                replies.push(reply);
+            }
+            None => match outcome.resolved.fallback_reason {
+                Some(FallbackReason::LateReply) => late_or_timeout_outputs += 1,
+                Some(
+                    FallbackReason::IllegalChoice
+                    | FallbackReason::StaleDecision
+                    | FallbackReason::EmptyRationale,
+                ) => illegal_outputs += 1,
+                Some(FallbackReason::MissingReply) | None => transport_failures += 1,
+            },
+        }
+    }
+
+    let total_wall_ms = started.elapsed().as_millis() as u64;
+    let comparison = compare_on_sealed(
+        table,
+        chooser_name,
+        &replies,
+        random_seed,
+        margin_points,
+        max_latency_ms,
+    )?;
+
+    let (p50_latency_ms, p95_latency_ms, max_latency_ms_seen) = if latencies.is_empty() {
+        (0, 0, 0)
+    } else {
+        latencies.sort_unstable();
+        (
+            percentile_nearest_rank(&latencies, 50),
+            percentile_nearest_rank(&latencies, 95),
+            *latencies.last().unwrap_or(&0),
+        )
+    };
+    let within_latency_pct = if sealed.is_empty() {
+        0.0
+    } else {
+        timely_valid as f64 * 100.0 / sealed.len() as f64
+    };
+    let verdict = if illegal_outputs > 0 {
+        PromotionVerdict::Rejected {
+            reason: format!(
+                "Local model emitted {illegal_outputs} illegal or malformed outputs vetoed by validator"
+            ),
+        }
+    } else if matches!(comparison.verdict, PromotionVerdict::Promoted)
+        && within_latency_pct < MIN_WITHIN_LATENCY_PCT
+    {
+        PromotionVerdict::ShowOnly
+    } else {
+        comparison.verdict.clone()
+    };
+
+    Ok(LocalModelEvalReport {
+        chooser: chooser_name.to_owned(),
+        backend: config.backend,
+        endpoint: config.endpoint.as_str().to_owned(),
+        model: config.model.clone(),
+        comparison,
+        stats: LocalModelEvalStats {
+            decisions_queried: sealed.len(),
+            accepted_replies,
+            illegal_outputs,
+            late_or_timeout_outputs,
+            transport_failures,
+            p50_latency_ms,
+            p95_latency_ms,
+            max_latency_ms: max_latency_ms_seen,
+            within_latency_pct,
+            total_wall_ms,
+        },
+        verdict,
+    })
+}
+
 fn percentile_nearest_rank(sorted: &[u64], pct: usize) -> u64 {
     let rank = (sorted.len() * pct).div_ceil(100);
     sorted[rank.saturating_sub(1).min(sorted.len() - 1)]
@@ -1596,6 +1765,300 @@ mod tests {
             outcome.resolved.used_fallback,
             outcome.latency_ms,
             outcome.error
+        );
+    }
+
+    fn spawn_mock_http_queue(responses: Vec<Vec<u8>>) -> (LocalEndpoint, thread::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let endpoint =
+            LocalEndpoint::parse(&format!("http://127.0.0.1:{}/api/generate", addr.port()))
+                .unwrap();
+        let handle = thread::spawn(move || {
+            for response_bytes in responses {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    break;
+                };
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                let mut req = Vec::new();
+                let mut chunk = [0u8; 2048];
+                let header_end = loop {
+                    if let Some(pos) = find_header_end(&req) {
+                        break Some(pos);
+                    }
+                    match stream.read(&mut chunk) {
+                        Ok(0) | Err(_) => break None,
+                        Ok(n) => {
+                            req.extend_from_slice(&chunk[..n]);
+                            if req.len() >= MAX_HEADER_BYTES {
+                                break None;
+                            }
+                        }
+                    }
+                };
+                if let Some(pos) = header_end {
+                    let expected = std::str::from_utf8(&req[..pos])
+                        .ok()
+                        .and_then(|head| {
+                            head.split("\r\n").find_map(|line| {
+                                let (k, v) = line.split_once(':')?;
+                                k.trim()
+                                    .eq_ignore_ascii_case("content-length")
+                                    .then(|| v.trim().parse::<usize>().ok())
+                                    .flatten()
+                            })
+                        })
+                        .unwrap_or(0);
+                    let target = pos + 4 + expected.min(MAX_HEADER_BYTES);
+                    while req.len() < target {
+                        match stream.read(&mut chunk) {
+                            Ok(0) | Err(_) => break,
+                            Ok(n) => req.extend_from_slice(&chunk[..n]),
+                        }
+                    }
+                }
+                let _ = stream.write_all(&response_bytes);
+                let _ = stream.flush();
+                let _ = stream.shutdown(std::net::Shutdown::Write);
+                let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
+                while matches!(stream.read(&mut chunk), Ok(n) if n > 0) {}
+            }
+        });
+        (endpoint, handle)
+    }
+
+    fn ollama_http_ok(inner_json: &str) -> Vec<u8> {
+        let envelope = serde_json::json!({ "response": inner_json }).to_string();
+        format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{envelope}",
+            envelope.len()
+        )
+        .into_bytes()
+    }
+
+    fn eval_table(sealed_count: usize) -> DecisionTable {
+        use crate::eval::{DECISION_TABLE_SCHEMA, DecisionRecord, OptionOutcome};
+        let mut decisions = Vec::with_capacity(sealed_count + 1);
+        decisions.push(DecisionRecord {
+            id: "open-0".into(),
+            run_id: "open-run".into(),
+            starter: "cyndaquil".into(),
+            frame: 5_000,
+            state_summary: "Open split decision".into(),
+            split: Split::Open,
+            script_option: 0,
+            options: vec![
+                OptionOutcome::from_clean_win_rate(0, Skill::Heal, 10, 5, 5, 900).unwrap(),
+                OptionOutcome::from_clean_win_rate(1, Skill::Save, 10, 9, 1, 700).unwrap(),
+            ],
+        });
+        for i in 0..sealed_count {
+            decisions.push(DecisionRecord {
+                id: format!("sealed-{i}"),
+                run_id: format!("run-{i}"),
+                starter: ["chikorita", "cyndaquil", "totodile"][i % 3].into(),
+                frame: 40_000 + i as u64,
+                state_summary: "Azalea Town before rival".into(),
+                split: Split::Sealed,
+                script_option: 0,
+                options: vec![
+                    OptionOutcome::from_clean_win_rate(0, Skill::Heal, 10, 6, 4, 1_000).unwrap(),
+                    OptionOutcome::from_clean_win_rate(1, Skill::Save, 10, 1, 9, 800).unwrap(),
+                    OptionOutcome::from_clean_win_rate(
+                        2,
+                        Skill::Train { target_level: 20 },
+                        10,
+                        9,
+                        1,
+                        1_200,
+                    )
+                    .unwrap(),
+                ],
+            });
+        }
+        DecisionTable {
+            schema_version: DECISION_TABLE_SCHEMA,
+            game_id: "crystal-en-1.1".into(),
+            description: "Loopback model evaluation test table".into(),
+            fixed_waits: vec![0, 17, 34],
+            decisions,
+        }
+    }
+
+    #[test]
+    fn loopback_decision_table_eval_promotes_vetoes_illegal_and_gates_show_only() {
+        use crate::eval::PROMOTION_MARGIN_POINTS;
+
+        let table = eval_table(6);
+
+        // 1. Model beats script by +30 pts and random with zero illegal outputs -> Promoted.
+        let good_resps: Vec<Vec<u8>> = (0..6)
+            .map(|i| {
+                ollama_http_ok(&format!(
+                    r#"{{"decision_id":"sealed-{i}","option_index":2,"rationale":"train before gym"}}"#
+                ))
+            })
+            .collect();
+        let (endpoint, handle) = spawn_mock_http_queue(good_resps);
+        let cfg = LocalModelConfig::for_live_choice(
+            endpoint,
+            LocalBackend::OllamaGenerate,
+            "mock".into(),
+        );
+        let promoted = evaluate_decision_table_loopback(
+            ModelPermission::Choose,
+            &cfg,
+            &table,
+            "mock-good",
+            7,
+            PROMOTION_MARGIN_POINTS,
+            MAX_REPLY_LATENCY_MS,
+        )
+        .unwrap();
+        handle.join().unwrap();
+        assert_eq!(promoted.verdict, PromotionVerdict::Promoted);
+        assert_eq!(promoted.stats.decisions_queried, 6);
+        assert_eq!(promoted.stats.accepted_replies, 6);
+        assert_eq!(promoted.stats.illegal_outputs, 0);
+        assert_eq!(promoted.stats.within_latency_pct, 100.0);
+        assert!(promoted.comparison.regret_gain_vs_script_points >= PROMOTION_MARGIN_POINTS);
+
+        // 2. Model picks best on 5 decisions but emits 1 out-of-range JSON -> vetoed (Rejected).
+        let veto_resps: Vec<Vec<u8>> = (0..6)
+            .map(|i| {
+                let idx = if i == 2 { 9 } else { 2 };
+                ollama_http_ok(&format!(
+                    r#"{{"decision_id":"sealed-{i}","option_index":{idx},"rationale":"pick option"}}"#
+                ))
+            })
+            .collect();
+        let (endpoint, handle) = spawn_mock_http_queue(veto_resps);
+        let cfg = LocalModelConfig::for_live_choice(
+            endpoint,
+            LocalBackend::OllamaGenerate,
+            "mock".into(),
+        );
+        let rejected = evaluate_decision_table_loopback(
+            ModelPermission::Choose,
+            &cfg,
+            &table,
+            "mock-illegal",
+            7,
+            PROMOTION_MARGIN_POINTS,
+            MAX_REPLY_LATENCY_MS,
+        )
+        .unwrap();
+        handle.join().unwrap();
+        assert_eq!(rejected.stats.illegal_outputs, 1);
+        assert_eq!(rejected.stats.accepted_replies, 5);
+        assert!(matches!(
+            rejected.verdict,
+            PromotionVerdict::Rejected { .. }
+        ));
+
+        // 3. Model ties the script on all 6 decisions -> ShowOnly.
+        let tie_resps: Vec<Vec<u8>> = (0..6)
+            .map(|i| {
+                ollama_http_ok(&format!(
+                    r#"{{"decision_id":"sealed-{i}","option_index":0,"rationale":"match script"}}"#
+                ))
+            })
+            .collect();
+        let (endpoint, handle) = spawn_mock_http_queue(tie_resps);
+        let cfg = LocalModelConfig::for_live_choice(
+            endpoint,
+            LocalBackend::OllamaGenerate,
+            "mock".into(),
+        );
+        let tied = evaluate_decision_table_loopback(
+            ModelPermission::Choose,
+            &cfg,
+            &table,
+            "mock-tie",
+            7,
+            PROMOTION_MARGIN_POINTS,
+            MAX_REPLY_LATENCY_MS,
+        )
+        .unwrap();
+        handle.join().unwrap();
+        assert_eq!(tied.verdict, PromotionVerdict::ShowOnly);
+        assert_eq!(tied.stats.illegal_outputs, 0);
+
+        // 4. Non-Choose permission and unapproved config fail closed before opening any socket.
+        let bad_ep = LocalEndpoint::parse("http://127.0.0.1:9/api/generate").unwrap();
+        let mut unapproved =
+            LocalModelConfig::for_live_choice(bad_ep, LocalBackend::OllamaGenerate, "mock".into());
+        assert!(
+            evaluate_decision_table_loopback(
+                ModelPermission::Say,
+                &unapproved,
+                &table,
+                "say-only",
+                7,
+                PROMOTION_MARGIN_POINTS,
+                MAX_REPLY_LATENCY_MS,
+            )
+            .is_err()
+        );
+        unapproved.user_approved_local_server = false;
+        assert!(
+            evaluate_decision_table_loopback(
+                ModelPermission::Choose,
+                &unapproved,
+                &table,
+                "unapproved",
+                7,
+                PROMOTION_MARGIN_POINTS,
+                MAX_REPLY_LATENCY_MS,
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn loopback_decision_table_eval_reports_throughput_overhead() {
+        use crate::eval::{PROMOTION_MARGIN_POINTS, evaluate_random, evaluate_scripted};
+
+        let table = eval_table(20);
+        let base_start = Instant::now();
+        let _script = evaluate_scripted(&table, Split::Sealed).unwrap();
+        let _random = evaluate_random(&table, Split::Sealed, 7).unwrap();
+        let baseline_us = base_start.elapsed().as_micros();
+
+        let resps: Vec<Vec<u8>> = (0..20)
+            .map(|i| {
+                ollama_http_ok(&format!(
+                    r#"{{"decision_id":"sealed-{i}","option_index":2,"rationale":"train"}}"#
+                ))
+            })
+            .collect();
+        let (endpoint, handle) = spawn_mock_http_queue(resps);
+        let cfg = LocalModelConfig::for_live_choice(
+            endpoint,
+            LocalBackend::OllamaGenerate,
+            "mock-fast".into(),
+        );
+        let report = evaluate_decision_table_loopback(
+            ModelPermission::Choose,
+            &cfg,
+            &table,
+            "mock-fast",
+            7,
+            PROMOTION_MARGIN_POINTS,
+            MAX_REPLY_LATENCY_MS,
+        )
+        .unwrap();
+        handle.join().unwrap();
+        assert_eq!(report.verdict, PromotionVerdict::Promoted);
+        assert_eq!(report.stats.decisions_queried, 20);
+        assert_eq!(report.stats.accepted_replies, 20);
+        assert_eq!(report.stats.within_latency_pct, 100.0);
+        println!(
+            "loopback_eval_overhead sealed=20 baseline_us={baseline_us} total_wall_ms={} p50_ms={} p95_ms={} max_ms={}",
+            report.stats.total_wall_ms,
+            report.stats.p50_latency_ms,
+            report.stats.p95_latency_ms,
+            report.stats.max_latency_ms
         );
     }
 }
