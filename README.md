@@ -6,7 +6,7 @@
 
 *The desktop window's side panel during a starter search, and the result it offers. The game view is left out of these images. They are drawn by the app's own rendering test from sample data.*
 
-> **Status: version 0.5.0 is a source-only development preview.** <!-- current:version --> There are no binary packages yet; build it from the [development guide](docs/development.md). Windows and Linux have gameplay evidence; macOS is built and tested in CI only. See [what works today](#what-works-today) and the [roadmap](ROADMAP.md).
+> **Status: version 0.6.0 is a source-only development preview.** <!-- current:version --> There are no binary packages yet; build it from the [development guide](docs/development.md). Windows and Linux have gameplay evidence; macOS is built and tested in CI only. See [what works today](#what-works-today) and the [roadmap](ROADMAP.md).
 
 > **Notice:** PokéBrute is an unofficial, non-commercial, open-source passion project (no monetization) and is not affiliated with, endorsed by, or sponsored by Nintendo, The Pokémon Company, Game Freak, or Creatures.
 > It ships no ROMs, BIOSes, keys, sprites, audio, or copyrighted game assets, includes no DRM circumvention or links to ROM sites, and requires your own lawfully obtained files.
@@ -91,14 +91,27 @@ pokebrute export --session sessions/<session>
 
 With a GB Operator, `pokebrute cart-dump` reads your cartridge and `cart-write` puts the result back. Run `pokebrute --help` for every command, and see the [cartridge reader guide](docs/development.md#gb-operator-cartridge-reader).
 
-## Where it is going
+## 0.6.0 source-only development preview
 
-- An autopilot that plays and beats games well, which you can also point at a goal such as levelling up: like passing the controller to a friend.
-- An agent interface (skill, plugin, and MCP) that lets any AI play well, with the same play-only rule.
-- More hunts (gifts, breeding, roaming Pokémon), more games, and wild hunts and co-play for LeafGreen and Emerald, each through its own tested adapter.
-- Fan games and ROM hacks are research candidates, not supported games. See [compatibility](docs/compatibility.md).
+PokéBrute `0.6.0` builds from source only and ships no binaries, ROMs, or saves. Highlights since `0.5.0` (verified on Linux `--release` with user-supplied ROMs unless noted as synthetic or CI-only):
 
-The [roadmap](ROADMAP.md) has the order and the completion criteria.
+- **Public repo, pure Rust, and GBA shoulder buttons:** public GitHub-hosted CI (`ubuntu-latest`, `windows-2025`, `macos-latest`) with CYA docs; legacy Python scripts removed; native bridge ABI `7` and worker protocol `8` carrying 10-bit GBA `L`/`R` button masks (verified live on LeafGreen 1.0 and Emerald 1.0).
+- **Desktop show, proof badge, and Library history:** starter-hunt show with dot map, screen wall (`src/wall.rs`), replay window (`src/replay.rs`), live desktop Episode 1 watch with sibling takeover-branch isolation, Library published save history, read-only `run-proof.json` v3 summary badge polled outside the UI mutex, Episode 1-4 (`C1`-`C12`) 2x4 timeline markers, keyboard-only walkthrough tests, and a synthetic 36,000-frame flash stress test (not live OBS capture).
+- **Live Crystal 1.1 campaign through Episode 5 (`C1..C15`, 7 badges):** blank-cartridge runs through `HM02`/`HM03`/`HM04`/`HM06`, Krabby catch, Cianwood boulders, Red Gyarados, Team Rocket Base, and the Mahogany Gym ice puzzle (`1,093,062` frames, Glacier Badge, `lead_level=44`); multi-starter Episode 2 (`Cyndaquil`, `Totodile`, `Chikorita`); live 12-copy fan-out with crash resume (`12/12` passed, `kept=7`); and live Odd Egg shiny hunt.
+- **Verification CLI, local model benchmark, and battle arenas:** `pokebrute episode`, schema-3 `pokebrute verify` (tamper-tested), loopback-only `pokebrute model-eval` plus real local Ollama `qwen3.6:27b`/`35b` benchmarking (`think: false`, `BetweenBatchesOnly` / `ShowOnly`, illegal-output veto); Morty 200-copy arena at Lv `32` (`166/200 -> 200/200`, `+17.0 pp`, `BattlePlan::DEFAULT` unchanged pending Lv `28` check); all-starter Ilex `90/90` clean; and Falkner `96/96` divergence.
+- **Gen 3 live loops:** LeafGreen 1.0 and Emerald 1.0 safe-Rust overworld plus 5-battle consecutive wild loops (low-HP and 0-PP flee paths unit-tested) and 16-wait RNG divergence checks (LeafGreen `16/16` PIDs; Emerald `14/16` PIDs with boot seed `0` confirmed identical).
+
+## What's next and why
+
+1. **2-3 ply Expectiminimax battle solver:** replace 1-turn heuristics so arbitrary bosses, stat ramps, sleep, and setup moves play adaptively without boss-specific rules.
+2. **ROM-derived Mart, encounter, and HM preparation planner:** let any starter locate medicine, balls, and HM catches directly from the ROM instead of hardcoded shopping lists.
+3. **Unified game-neutral `CampaignRunner` in Desktop Watch:** wire continuous, adaptive full-game progression from any save to credits into the live window.
+4. **Crystal Episodes 6-8, Hall of Fame, Red, and Gen 3 campaigns:** push from 7 badges through Indigo Plateau and Kanto, and extend LeafGreen and Emerald beyond wild-battle loops.
+5. **Automatic failure-to-checkpoint post-mortems:** capture stalls and wipes as replayable checkpoints that turn directly into fast regression tests.
+
+Separate gated or manual tracks remain: owner-gated Gen1Recomp (`#187`-`#192`, GPLv3 + Section 7), optional Link-Cable trading, manual windowed/OBS/200% DPI/physical-gamepad QA, and the `BattlePlan::DEFAULT` promotion bar (Lv `28` Morty `200`-copy check plus multi-boss regressions). Fan games and ROM hacks remain research candidates; see [compatibility](docs/compatibility.md).
+
+The [roadmap](ROADMAP.md) has the order, evidence, and completion criteria.
 
 ## Documentation
 
