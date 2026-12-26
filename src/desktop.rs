@@ -436,6 +436,7 @@ impl State {
                 facts,
             )
         });
+        let proof_badge = self.story_snapshot.proof_badge.take();
         self.story_snapshot = self.story_presenter.update_from_observation(
             observation,
             goal,
@@ -446,6 +447,7 @@ impl State {
             1,
             0,
         );
+        self.story_snapshot.proof_badge = proof_badge;
         self.story_dirty = true;
     }
 
@@ -3153,9 +3155,26 @@ mod tests {
             pockets: None,
             bag: None,
         };
+        state.story_snapshot.proof_badge = Some(story_view::RunProofBadge {
+            milestone_count: 2,
+            frames: 12_345,
+            from_power_on: true,
+            copies_played: 4,
+            restores: 1,
+            layers: 1,
+            wall_ms: 900,
+        });
         state.note(&obs_one);
         assert!(!state.story_snapshot.is_demo);
         assert_eq!(state.story_snapshot.title, "Crystal Story View (LIVE)");
+        assert_eq!(
+            state
+                .story_snapshot
+                .proof_badge
+                .as_ref()
+                .map(|b| b.milestone_count),
+            Some(2)
+        );
 
         // Second observation gains a badge, a party member, and a level up.
         let mut obs_two = obs_one.clone();
