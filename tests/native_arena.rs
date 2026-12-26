@@ -8,11 +8,15 @@
 //! or `build/native`).
 
 use pokebrute::{
-    care::shop_at_mart,
+    care::{ItemOrder, PocketKind, ShoppingTarget, shop_at_mart},
     client::Client,
+    egg,
     game::{
         Game,
-        crystal_care::{ITEM_POTION, bugsy_shopping_target},
+        crystal_care::{
+            CRYSTAL_CURE_ITEMS, ITEM_POTION, ITEM_SUPER_POTION, PRICE_POTION, PRICE_SUPER_POTION,
+            bugsy_shopping_target,
+        },
     },
     observation::{Observation, Scene},
     protocol::Segment,
@@ -21,7 +25,7 @@ use pokebrute::{
         A, B, BattleOutcome, BattlePlan, DOWN, Driver, LEFT, RIGHT, Returns, UP, WorkerDriver,
         fight_with_plan,
     },
-    search::CrystalStarter,
+    search::{CrystalStarter, SearchDriver},
     session, tree,
     walk::{self, Goal},
     world::{Capabilities, MapKey, WorldGraph},
@@ -150,10 +154,16 @@ struct MoveCounter<'a, D: Driver> {
     by_move_id: BTreeMap<u8, u32>,
     croconaw_smokescreen: u32,
     scyther_smokescreen: u32,
+    miltank_smokescreen: u32,
     prev_potions: Option<u8>,
     potions_used: u32,
+    prev_super_potions: Option<u8>,
+    super_potions_used: u32,
+    prev_cures: Option<BTreeMap<u8, u8>>,
+    cures_used: u32,
     saw_croconaw: Option<String>,
     saw_scyther: Option<String>,
+    saw_miltank: Option<String>,
     saw_lead: Option<String>,
 }
 
@@ -169,10 +179,16 @@ impl<'a, D: Driver> MoveCounter<'a, D> {
             by_move_id: BTreeMap::new(),
             croconaw_smokescreen: 0,
             scyther_smokescreen: 0,
+            miltank_smokescreen: 0,
             prev_potions: None,
             potions_used: 0,
+            prev_super_potions: None,
+            super_potions_used: 0,
+            prev_cures: None,
+            cures_used: 0,
             saw_croconaw: None,
             saw_scyther: None,
+            saw_miltank: None,
             saw_lead: None,
         }
     }
@@ -188,6 +204,39 @@ impl<D: Driver> Driver for MoveCounter<'_, D> {
                 self.potions_used += u32::from(prev - count);
             }
             self.prev_potions = Some(count);
+        }
+        if let Some(count) = obs
+            .pockets
+            .as_ref()
+            .and_then(|p| p.item_count(ITEM_SUPER_POTION))
+        {
+            if let Some(prev) = self.prev_super_potions
+                && count < prev
+            {
+                self.super_potions_used += u32::from(prev - count);
+            }
+            self.prev_super_potions = Some(count);
+        }
+        if let Some(pockets) = obs.pockets.as_ref()
+            && pockets.items.is_some()
+        {
+            let mut cur_cures = BTreeMap::new();
+            for entry in CRYSTAL_CURE_ITEMS {
+                if let Some(cnt) = pockets.item_count(entry.item)
+                    && cnt > 0
+                {
+                    cur_cures.insert(entry.item, cnt);
+                }
+            }
+            if let Some(prev) = &self.prev_cures {
+                for (&item, &prev_cnt) in prev {
+                    let now_cnt = cur_cures.get(&item).copied().unwrap_or(0);
+                    if now_cnt < prev_cnt {
+                        self.cures_used += u32::from(prev_cnt - now_cnt);
+                    }
+                }
+            }
+            self.prev_cures = Some(cur_cures);
         }
         if let Some(battle) = &obs.battle {
             if self.saw_lead.is_none() {
@@ -232,6 +281,19 @@ impl<D: Driver> Driver for MoveCounter<'_, D> {
                     battle.opponent.stats.special_defense
                 ));
             }
+            if battle.opponent.species_index == 241 && self.saw_miltank.is_none() {
+                self.saw_miltank = Some(format!(
+                    "Miltank Lv{} HP {}/{} Atk {} Def {} Spd {} SpA {} SpD {:?}",
+                    battle.opponent.level,
+                    battle.opponent.hp,
+                    battle.opponent.max_hp,
+                    battle.opponent.stats.attack,
+                    battle.opponent.stats.defense,
+                    battle.opponent.stats.speed,
+                    battle.opponent.stats.special,
+                    battle.opponent.stats.special_defense
+                ));
+            }
             let cur = (
                 battle.player.species_index,
                 battle.player.moves.ids,
@@ -255,6 +317,9 @@ impl<D: Driver> Driver for MoveCounter<'_, D> {
                                 }
                                 if battle.opponent.species_index == 123 {
                                     self.scyther_smokescreen += used;
+                                }
+                                if battle.opponent.species_index == 241 {
+                                    self.miltank_smokescreen += used;
                                 }
                             }
                             _ => self.other_moves += used,
@@ -858,6 +923,34 @@ fn azalea_bugsy_totodile_paired_arena() {
     run_bugsy_arena("totodile", CrystalStarter::Totodile);
 }
 
+fn heal_at_center(driver: &mut impl Driver, center: (Option<u8>, u8)) -> Observation {
+    let _ = walk::walk(driver, center, Goal::Tile(3, 3), &[], WALK_BUDGET)
+        .expect("walk to Pokemon Center counter");
+    let _ = walk::tap(driver, UP).unwrap();
+    let mut obs = driver.run(&press(A, 4, 20)).unwrap();
+    let deadline = driver.frames() + 12_000;
+    while obs.scene != Scene::Overworld {
+        assert!(
+            driver.frames() < deadline,
+            "nurse heal did not finish (scene {:?}, text {:?})",
+            obs.scene,
+            obs.screen_text
+        );
+        let key = if obs
+            .menu
+            .as_ref()
+            .is_some_and(|m| m.cursor_line.contains("YES"))
+        {
+            A
+        } else {
+            B
+        };
+        obs = driver.run(&press(key, 4, 14)).unwrap();
+    }
+    assert!(!lead_hurt(&obs), "nurse did not heal lead: {:?}", obs.party);
+    obs
+}
+
 fn capture_before_bugsy_with_potions(root: &Path, starter: CrystalStarter) -> (PathBuf, Kept, u8) {
     let blank = blank_cartridge(root);
     let start = fs::read(blank.join("working.sav")).unwrap();
@@ -1073,17 +1166,69 @@ fn capture_before_bugsy_with_potions(root: &Path, starter: CrystalStarter) -> (P
         }
     }
     assert!(stood, "could not stand beside Bugsy after shopping");
-    let ready_obs = run.run(&[Segment { keys: 0, frames: 2 }]).unwrap();
+    let mut ready_obs = run.run(&[Segment { keys: 0, frames: 2 }]).unwrap();
+    if lead_hurt(&ready_obs) {
+        // Exit gym, heal at Azalea Pokecenter, and walk back beside Bugsy
+        // (all intercepting trainers are already defeated) for a full-HP start.
+        let mut exited = false;
+        for goal in [Goal::Tile(4, 15), Goal::Tile(5, 15), Goal::Edge(DOWN)] {
+            if let Ok(after) = walk::walk(&mut run, gym, goal, &[], WALK_BUDGET)
+                && map_is(&after, "AZALEA_GYM")
+            {
+                let _ = run.run(&press(DOWN, 12, 20));
+                let out = clear_to_overworld(&mut run, 8_000);
+                if !map_is(&out, "AZALEA_GYM") {
+                    exited = true;
+                    break;
+                }
+            }
+        }
+        if exited {
+            let azalea_center = MapKey {
+                group: 8,
+                map_id: 1,
+            };
+            let _ = graph
+                .follow_route(&mut run, azalea_center, &Capabilities::none(), &[], 8)
+                .expect("WorldGraph route to AZALEA_POKECENTER_1F");
+            let _ = heal_at_center(&mut run, azalea_center.to_walk_key());
+            let azalea_gym = MapKey {
+                group: 8,
+                map_id: 5,
+            };
+            let _ = graph
+                .follow_route(&mut run, azalea_gym, &Capabilities::none(), &[], 8)
+                .expect("WorldGraph route back to AZALEA_GYM");
+            let mut re_stood = false;
+            for &((tx, ty), facing) in &targets {
+                if let Ok(after) = walk::walk(&mut run, gym, Goal::Tile(tx, ty), &[], WALK_BUDGET)
+                    && after.scene == Scene::Overworld
+                    && map_is(&after, "AZALEA_GYM")
+                {
+                    chosen_facing = facing;
+                    re_stood = true;
+                    break;
+                }
+            }
+            assert!(re_stood, "could not walk back beside Bugsy after healing");
+            ready_obs = run.run(&[Segment { keys: 0, frames: 2 }]).unwrap();
+        }
+    }
     if let Some(lead) = ready_obs
         .party
         .as_ref()
         .and_then(|p| p.iter().find(|m| !m.egg))
     {
         println!(
-            "before_bugsy_potions_lead: Lv{} HP {}/{} potions={potions_after}",
-            lead.level, lead.hp, lead.max_hp
+            "before_bugsy_potions_lead: Lv{} HP {}/{} potions={potions_after} loc={:?}",
+            lead.level, lead.hp, lead.max_hp, ready_obs.location
         );
     }
+    assert!(
+        !lead_hurt(&ready_obs),
+        "expected full-HP lead before Bugsy after Azalea Pokecenter heal, got {:?}",
+        ready_obs.party
+    );
     let _ = run.run(&press(chosen_facing, 2, 6)).unwrap();
     let kept = run
         .keep("before-bugsy-potions", &start, settings, &memory)
@@ -1238,4 +1383,441 @@ fn azalea_bugsy_chikorita_potions_paired_arena() {
     print_pair(results[0].0, &results[0].1, results[1].0, &results[1].1);
     print_pair(results[0].0, &results[0].1, results[2].0, &results[2].1);
     print_pair(results[1].0, &results[1].1, results[2].0, &results[2].1);
+}
+
+#[test]
+#[ignore = "Requires the private Crystal ROM and built native bridge"]
+fn worn_chikorita_ilex_30_waits() {
+    let mut waits = Vec::with_capacity(30);
+    waits.push(211u64);
+    for i in 0..29u64 {
+        waits.push(i * 19);
+    }
+    let scratch = Scratch::new("worn-chikorita-30");
+    let next = AtomicUsize::new(0);
+    let outcomes: Vec<(u64, ResultKind, u64, u32)> = thread::scope(|scope| {
+        let handles: Vec<_> = (0..4)
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut mine = Vec::new();
+                    loop {
+                        let idx = next.fetch_add(1, Ordering::Relaxed);
+                        if idx >= waits.len() {
+                            return mine;
+                        }
+                        let wait = waits[idx];
+                        let work = scratch.0.join(format!("run-{idx}-{wait}"));
+                        fs::create_dir(&work).unwrap();
+                        let session_dir = blank_cartridge(&work);
+                        let mut client = worker(&session_dir);
+                        let mut driver = WorkerDriver::start(&mut client).unwrap();
+                        let mut run = Run::new(&mut driver);
+                        run.idle(wait).unwrap();
+                        let mut trip = Trip::default();
+                        let went = tree::reach_ilex_forest_with_headbutt_with(
+                            &mut run,
+                            CrystalStarter::Chikorita,
+                            &mut trip,
+                        );
+                        let frames = run.frames();
+                        let blackouts = run.losses().map_or(0, |l| l.blackouts);
+                        let kind = match went {
+                            Ok(Went::Arrived(obs))
+                                if tree::knows(&obs, tree::HEADBUTT) == Some(true) =>
+                            {
+                                ResultKind::Arrived
+                            }
+                            Ok(other) => ResultKind::Other(format!("{other:?}")),
+                            Err(err) if err.to_string().to_ascii_lowercase().contains("shiny") => {
+                                ResultKind::ShinyStop
+                            }
+                            Err(err) => ResultKind::Err(err.to_string()),
+                        };
+                        mine.push((wait, kind, frames, blackouts));
+                        let _ = fs::remove_dir_all(&work);
+                    }
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().unwrap())
+            .collect()
+    });
+    let mut arrived = 0usize;
+    let mut shiny_stops = 0usize;
+    let mut errors = Vec::new();
+    let mut frames_ok = Vec::new();
+    let mut blackouts_ok = Vec::new();
+    for (wait, kind, frames, blackouts) in outcomes {
+        match kind {
+            ResultKind::Arrived => {
+                arrived += 1;
+                frames_ok.push(frames);
+                blackouts_ok.push(blackouts);
+            }
+            ResultKind::ShinyStop => shiny_stops += 1,
+            ResultKind::Other(msg) | ResultKind::Err(msg) => {
+                errors.push(format!(
+                    "wait={wait} frames={frames} blackouts={blackouts}: {msg}"
+                ));
+            }
+        }
+    }
+    frames_ok.sort_unstable();
+    blackouts_ok.sort_unstable();
+    let f_summary = if frames_ok.is_empty() {
+        "none".to_owned()
+    } else {
+        format!(
+            "{}/{}/{}",
+            frames_ok[0],
+            frames_ok[frames_ok.len() / 2],
+            frames_ok[frames_ok.len() - 1]
+        )
+    };
+    let b_summary = if blackouts_ok.is_empty() {
+        "none".to_owned()
+    } else {
+        format!(
+            "{}/{}/{}",
+            blackouts_ok[0],
+            blackouts_ok[blackouts_ok.len() / 2],
+            blackouts_ok[blackouts_ok.len() - 1]
+        )
+    };
+    println!(
+        "=== Worn Chikorita Ilex 30 waits (#183) === arrived={arrived} shiny_stops={shiny_stops} errors={} frames_min_med_max={f_summary} blackouts_min_med_max={b_summary}",
+        errors.len()
+    );
+    assert!(errors.is_empty(), "stuck or errored runs: {errors:#?}");
+    assert_eq!(arrived + shiny_stops, 30);
+}
+
+enum ResultKind {
+    Arrived,
+    ShinyStop,
+    Other(String),
+    Err(String),
+}
+
+fn capture_before_whitney(root: &Path, starter: CrystalStarter) -> (PathBuf, Kept, u8, u8) {
+    let blank = blank_cartridge(root);
+    let start = fs::read(blank.join("working.sav")).unwrap();
+    let rom = fs::read(crystal_rom()).unwrap();
+    let graph = WorldGraph::from_crystal_rom(&rom).expect("parse Crystal 1.1 WorldGraph");
+    let center = MapKey {
+        group: 11,
+        map_id: 20,
+    };
+    let dept_2f = MapKey {
+        group: 11,
+        map_id: 12,
+    };
+    let gym = MapKey {
+        group: 11,
+        map_id: 3,
+    };
+    let mut client = worker(&blank);
+    let mut driver = WorkerDriver::start(&mut client).unwrap();
+    assert_eq!(driver.game, Game::Crystal);
+    let mut run = Run::new(&mut driver);
+    let mut trip = Trip::new(Settings::default());
+    let went = egg::reach_day_care_with(&mut run, starter, &mut trip).unwrap();
+    assert!(
+        matches!(went, Went::Arrived(_)),
+        "did not reach DAY_CARE for {starter:?}: {went:?}"
+    );
+    let (settings, memory) = (trip.settings, trip.memory.clone());
+    drop(trip);
+
+    // Heal at Goldenrod Pokecenter and buy Super Potions + Potions at Dept. Store 2F.
+    let _ = graph
+        .follow_route(&mut run, center, &Capabilities::none(), &[], 16)
+        .expect("route to GOLDENROD_POKECENTER_1F");
+    let _ = heal_at_center(&mut run, center.to_walk_key());
+
+    let _ = graph
+        .follow_route(&mut run, dept_2f, &Capabilities::none(), &[], 16)
+        .expect("route to GOLDENROD_DEPT_STORE_2F");
+    let _ = walk::walk(
+        &mut run,
+        dept_2f.to_walk_key(),
+        Goal::Tile(11, 5),
+        &[],
+        WALK_BUDGET,
+    )
+    .expect("walk to Dept. Store 2F clerk");
+    let _ = walk::tap(&mut run, RIGHT).unwrap();
+    let mut clerk = run.run(&press(A, 4, 24)).unwrap();
+    for _ in 0..20 {
+        if clerk.menu.is_some() {
+            break;
+        }
+        clerk = run.run(&press(A, 4, 20)).unwrap();
+    }
+    assert!(
+        clerk.menu.is_some(),
+        "Dept. Store 2F clerk menu did not open"
+    );
+    let target = ShoppingTarget {
+        money_floor: 0,
+        orders: vec![
+            ItemOrder {
+                item: ITEM_SUPER_POTION,
+                name: "SUPER POTION",
+                target_count: 5,
+                unit_price: PRICE_SUPER_POTION,
+                pocket: PocketKind::Items,
+            },
+            ItemOrder {
+                item: ITEM_POTION,
+                name: "POTION",
+                target_count: 2,
+                unit_price: PRICE_POTION,
+                pocket: PocketKind::Items,
+            },
+        ],
+    };
+    let (after_shop, plan) =
+        shop_at_mart(&mut run, &clerk, &target, 120_000).expect("buy Super Potions at Dept 2F");
+    let supers = after_shop
+        .pockets
+        .as_ref()
+        .and_then(|p| p.item_count(ITEM_SUPER_POTION))
+        .unwrap_or(0);
+    let potions = after_shop
+        .pockets
+        .as_ref()
+        .and_then(|p| p.item_count(ITEM_POTION))
+        .unwrap_or(0);
+    println!(
+        "goldenrod_shop: spent={} supers={supers} potions={potions} money_after={}",
+        plan.spent,
+        after_shop.player.as_ref().map_or(0, |p| p.money)
+    );
+
+    // Clear intercepting Goldenrod Gym trainers, heal to full HP, and stand at (8, 4) facing UP.
+    let mut stood = false;
+    for _ in 0..8 {
+        let obs = clear_to_overworld(&mut run, 8_000);
+        if lead_hurt(&obs) {
+            let _ = graph
+                .follow_route(&mut run, center, &Capabilities::none(), &[], 16)
+                .expect("route to center to heal");
+            let _ = heal_at_center(&mut run, center.to_walk_key());
+        }
+        let _ = graph
+            .follow_route(&mut run, gym, &Capabilities::none(), &[], 16)
+            .expect("route to GOLDENROD_GYM");
+        match walk::walk(
+            &mut run,
+            gym.to_walk_key(),
+            Goal::Tile(8, 4),
+            &[],
+            WALK_BUDGET,
+        ) {
+            Ok(after) if after.scene == Scene::Overworld && map_is(&after, "GOLDENROD_GYM") => {
+                if !lead_hurt(&after) {
+                    stood = true;
+                    break;
+                }
+            }
+            Ok(after) if after.scene == Scene::Battle => {
+                let _ =
+                    fight_with_plan(&mut run, BATTLE_BUDGET, Returns::NEVER, BattlePlan::DEFAULT)
+                        .unwrap();
+                let _ = clear_to_overworld(&mut run, 8_000);
+            }
+            Ok(_) | Err(_) => {
+                let _ = clear_to_overworld(&mut run, 8_000);
+            }
+        }
+    }
+    assert!(stood, "could not reach Whitney (8, 4) at full HP");
+    let _ = run.run(&press(UP, 2, 6)).unwrap();
+    let kept = run
+        .keep("before-whitney", &start, settings, &memory)
+        .unwrap();
+    (blank, kept, supers, potions)
+}
+
+#[derive(Debug, Clone)]
+struct WhitneyTrial {
+    wait: u64,
+    won: bool,
+    hp_left: u16,
+    frames: u64,
+    potions_used: u32,
+    super_potions_used: u32,
+    cures_used: u32,
+    miltank_smokescreen: u32,
+    by_move_id: BTreeMap<u8, u32>,
+    lead_note: Option<String>,
+    foe_note: Option<String>,
+}
+
+#[test]
+#[ignore = "Requires the private Crystal ROM and built native bridge"]
+fn goldenrod_whitney_paired_arena() {
+    let scratch = Scratch::new("whitney");
+    let (session_dir, kept, supers, potions) =
+        capture_before_whitney(&scratch.0, CrystalStarter::Cyndaquil);
+    let waits = fixed_waits();
+    let policies = [
+        ("smokescreen_default", BattlePlan::DEFAULT),
+        ("with_cures", BattlePlan::WITH_CURES),
+        ("with_heals", BattlePlan::WITH_HEALS),
+        ("tactical", BattlePlan::TACTICAL),
+    ];
+    println!(
+        "=== Arena: Goldenrod Whitney (Cyndaquil, supers={supers}, potions={potions}, frame {}) ({COPIES} fixed waits per policy, stride {WAIT_STRIDE}) ===",
+        kept.notes.frames
+    );
+    let mut results: Vec<(&str, Vec<WhitneyTrial>)> = Vec::new();
+    for (name, plan) in policies {
+        let next = AtomicUsize::new(0);
+        let mut trials: Vec<WhitneyTrial> = thread::scope(|scope| {
+            let handles: Vec<_> = (0..4)
+                .map(|_| {
+                    scope.spawn(|| {
+                        let mut mine = Vec::new();
+                        loop {
+                            let idx = next.fetch_add(1, Ordering::Relaxed);
+                            if idx >= COPIES {
+                                return mine;
+                            }
+                            let wait = waits[idx];
+                            let work = scratch.0.join(format!("{name}-{idx}"));
+                            fs::create_dir(&work).unwrap();
+                            let (branch, copy) =
+                                session::branch(&session_dir, &kept.notes.checkpoint, &work)
+                                    .unwrap();
+                            let mut client = worker(&branch);
+                            let mut driver = WorkerDriver::start(&mut client).unwrap();
+                            driver.restore(&copy).unwrap();
+                            if wait > 0 {
+                                driver.idle(wait).unwrap();
+                            }
+                            let _ = driver.run(&press(UP, 2, 6)).unwrap();
+                            let mut obs = driver.run(&press(A, 4, 12)).unwrap();
+                            let deadline = driver.frames() + 8_000;
+                            while obs.scene != Scene::Battle {
+                                assert!(
+                                    driver.frames() < deadline,
+                                    "Whitney battle did not start (scene {:?}, loc {:?})",
+                                    obs.scene,
+                                    obs.location
+                                );
+                                obs = driver.run(&press(A, 4, 12)).unwrap();
+                            }
+                            let start_frames = driver.frames();
+                            let mut counter = MoveCounter::new(&mut driver);
+                            let (_, outcome) =
+                                fight_with_plan(&mut counter, BATTLE_BUDGET, Returns::NEVER, plan)
+                                    .unwrap();
+                            let frames = counter.frames() - start_frames;
+                            let hp_left = counter
+                                .run(&[Segment { keys: 0, frames: 1 }])
+                                .ok()
+                                .and_then(|o| o.party)
+                                .and_then(|p| p.iter().find(|m| !m.egg).map(|m| m.hp))
+                                .unwrap_or(0);
+                            mine.push(WhitneyTrial {
+                                wait,
+                                won: outcome == BattleOutcome::Won,
+                                hp_left,
+                                frames,
+                                potions_used: counter.potions_used,
+                                super_potions_used: counter.super_potions_used,
+                                cures_used: counter.cures_used,
+                                miltank_smokescreen: counter.miltank_smokescreen,
+                                by_move_id: counter.by_move_id,
+                                lead_note: counter.saw_lead,
+                                foe_note: counter.saw_miltank,
+                            });
+                            let _ = fs::remove_dir_all(&work);
+                        }
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .flat_map(|h| h.join().unwrap())
+                .collect()
+        });
+        trials.sort_by_key(|t| t.wait);
+        let wins = trials.iter().filter(|t| t.won).count();
+        let total_frames: u64 = trials.iter().map(|t| t.frames).sum();
+        let potions_used: u32 = trials.iter().map(|t| t.potions_used).sum();
+        let supers_used: u32 = trials.iter().map(|t| t.super_potions_used).sum();
+        let cures_used: u32 = trials.iter().map(|t| t.cures_used).sum();
+        let max_miltank_smoke = trials
+            .iter()
+            .map(|t| t.miltank_smokescreen)
+            .max()
+            .unwrap_or(0);
+        let mut winning_hp: Vec<u16> = trials.iter().filter(|t| t.won).map(|t| t.hp_left).collect();
+        winning_hp.sort_unstable();
+        let hp_summary = if winning_hp.is_empty() {
+            "none".to_owned()
+        } else {
+            format!(
+                "{}/{}/{}",
+                winning_hp[0],
+                winning_hp[winning_hp.len() / 2],
+                winning_hp[winning_hp.len() - 1]
+            )
+        };
+        let mut total_moves: BTreeMap<u8, u32> = BTreeMap::new();
+        for t in &trials {
+            for (&id, &cnt) in &t.by_move_id {
+                *total_moves.entry(id).or_default() += cnt;
+            }
+        }
+        let lead = trials
+            .iter()
+            .find_map(|t| t.lead_note.as_deref())
+            .unwrap_or("none");
+        let foe = trials
+            .iter()
+            .find_map(|t| t.foe_note.as_deref())
+            .unwrap_or("none");
+        println!(
+            "policy={name} wins={wins}/{COPIES} ({:.1}%) hp_min_med_max={hp_summary} avg_frames={} supers_used={supers_used} potions_used={potions_used} cures_used={cures_used} max_miltank_smoke={max_miltank_smoke} moves={total_moves:?}",
+            wins as f64 * 100.0 / COPIES as f64,
+            total_frames / COPIES as u64,
+        );
+        println!("  sample lead: {lead}");
+        println!("  sample foe:  {foe}");
+        assert_eq!(trials.len(), COPIES);
+        assert!(
+            trials.iter().any(|t| t.foe_note.is_some()),
+            "policy {name} never observed Miltank"
+        );
+        assert!(
+            max_miltank_smoke <= 2,
+            "policy {name} exceeded max 2 Smokescreens on Miltank: {max_miltank_smoke}"
+        );
+        results.push((name, trials));
+    }
+    for i in 1..results.len() {
+        let mut both_win = 0usize;
+        let mut both_lose = 0usize;
+        let mut base_only = 0usize;
+        let mut other_only = 0usize;
+        for (a, b) in results[0].1.iter().zip(results[i].1.iter()) {
+            assert_eq!(a.wait, b.wait);
+            match (a.won, b.won) {
+                (true, true) => both_win += 1,
+                (false, false) => both_lose += 1,
+                (true, false) => base_only += 1,
+                (false, true) => other_only += 1,
+            }
+        }
+        println!(
+            "  paired {} vs {}: both_win={both_win} other_only={other_only} base_only={base_only} both_lose={both_lose}",
+            results[i].0, results[0].0
+        );
+    }
 }

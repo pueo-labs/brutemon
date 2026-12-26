@@ -155,3 +155,62 @@ Notes:
 - Common-horizon scoring eliminated section 5's `travel` distortion (`totodile beat_gym` `11/12`, `8,270 bps` vs `travel` `2/12..5/12`, `1,546..3,856 bps`; `sealed script_regret` dropped from `29.16` to `0.19` while `random_regret` stayed `30.20`).
 - Failing `chikorita` / `totodile` continuations checked `elapsed >= 60,000` at hop boundaries, so mean frames on failing options reflect overshoot up to `87,903` frames; `reached_milestone_clean` strictly required `elapsed <= 60,000` and `0` blackouts.
 - Sample size remains `3` decisions x `12` waits (`252` playouts), far below #168's `300`-decision / `30`-run / `100`-playout target (`200` sealed).
+
+## 7. Worn Chikorita Ilex Forest 30-wait sweep (#183)
+
+Ran `tests/native_arena.rs::worn_chikorita_ilex_30_waits` (`4` workers, ABI 7) from blank Crystal 1.1 cartridges with `Chikorita` across `30` distinct pre-run waits (`211` plus `0, 19, 38, ..., 532`).
+
+Command: `cargo test --release --locked --no-default-features --test native_arena worn_chikorita_ilex_30_waits -- --ignored --nocapture`
+
+Result (`1,691.71 s` wall time):
+- `arrived=30`, `shiny_stops=0`, `errors=0` (zero stuck loops across all 30 waits)
+- Frames (min / median / max): `460,716 / 643,005 / 978,870`
+- Blackouts (min / median / max): `2 / 4 / 6`
+
+## 8. Full-HP Chikorita + Azalea Mart Potions Bugsy arena (#163)
+
+Updated `azalea_bugsy_chikorita_potions_paired_arena` to exit `AZALEA_GYM` after defeating any intercepting trainer, heal at `AZALEA_POKECENTER_1F`, and walk back beside Bugsy at full HP (`66/66`) with `5` Potions (`4` bought live at `AZALEA_MART` for `1,200` yen, `money_after=3,913`, zero shortfall), resolving section 4's `21/66` starting HP caveat.
+
+Result (`frame 385,937`, `151.26 s` wall time, ABI 7; Lv 22 Bayleef HP `66/66` Atk `38` Def `48` Spd `38` SpA `39` SpD `46` vs Scyther Lv 16 HP `50/50`):
+
+| Policy | Wins | HP left (min / med / max) | Avg frames | Potions used | Moves (PP drops) |
+| --- | ---: | --- | ---: | ---: | --- |
+| `legacy_type_only` | `0/36 (0.0%)` | `none` | `7,565` | `0` | Tackle (`33`): `233`, Razor Leaf (`75`): `65` |
+| `expected_damage_smokescreen_2` | `2/36 (5.6%)` | `8 / 21 / 21` | `7,800` | `0` | Tackle (`33`): `189`, Razor Leaf (`75`): `106` |
+| `with_heals` | `2/36 (5.6%)` | `8 / 21 / 21` | `7,850` | `3` | Tackle (`33`): `189`, Razor Leaf (`75`): `106` |
+
+Paired comparison: `expected_damage_smokescreen_2` vs `legacy_type_only`: `both_win=0, other_only=2, base_only=0, both_lose=34`; `with_heals` vs `expected_damage_smokescreen_2`: `both_win=2, both_lose=34`. Because Bayleef (`Spd 38`) is slower than Scyther (`Spd 41`), `choose_heal_item` requires `healed_hp > threat * 2`, so `+20` HP Potions rarely qualify once Fury Cutter ramps to `>= 20` damage (explaining `potions_used=3` at full HP vs `56` when starting at `21/66`).
+
+## 9. Goldenrod Whitney paired arena and tiered `choose_heal_item` fix (#163)
+
+Added `goldenrod_whitney_paired_arena` to `tests/native_arena.rs`, running from a blank Crystal 1.1 cartridge via `egg::reach_day_care_with`, healing at `GOLDENROD_POKECENTER_1F`, buying `5` Super Potions + `2` Potions live at `GOLDENROD_DEPT_STORE_2F` (`spent=3,800`, `money_after=7,062`), clearing intercepting gym trainers, healing to full HP, and fighting Whitney from `(8, 4)` facing `UP` (`frame 402,071`; Lv 24 Quilava HP `68/68` Atk `41` Def `43` Spd `52` SpA `49` SpD `42`, moves `[33, 15, 29, 52]`; foe Miltank Lv 20 HP `68/68` Atk `40` Def `50` Spd `48` SpA `24` SpD `36`).
+
+Initial run (`221.19 s`, first-match `choose_heal_item`) revealed that `with_heals` and `tactical` picked tiny `POTION (+20)` (`15` uses) before `SUPER POTION (+50)` (`6` uses) even when missing `50+` HP against Miltank. Updated `choose_heal_item` in `src/routine.rs` to rank qualifying heals by HP-fit tier with low waste (breaking ties by smallest nominal heal so Hyper/Max Potions and Full Restores stay conserved), and re-ran (`262.13 s`):
+
+| Run / Policy | Wins | HP left (min / med / max) | Avg frames | Supers used | Potions used | Cures used | Moves (PP drops) |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | --- |
+| `smokescreen_default` | `13/36 (36.1%)` | `6 / 24 / 51` | `5,503` | `0` | `0` | `0` | Headbutt (`29`): `69`, Ember (`52`): `117` |
+| `with_cures` | `13/36 (36.1%)` | `6 / 24 / 51` | `5,503` | `0` | `0` | `0` | Headbutt (`29`): `69`, Ember (`52`): `117` |
+| Before: `with_heals` / `tactical` | `11/36 (30.6%)` | `7 / 26 / 51` | `5,587` | `6` | `15` | `0` | Headbutt (`29`): `69`, Ember (`52`): `103` |
+| After: `with_heals` / `tactical` | `12/36 (33.3%)` | `11 / 35 / 58` | `5,854` | `26` | `0` | `0` | Headbutt (`29`): `69`, Ember (`52`): `107` |
+
+Paired comparisons (after fix): `with_cures` vs `smokescreen_default`: `both_win=13, both_lose=23`; `with_heals` and `tactical` vs `smokescreen_default`: `both_win=10, other_only=2, base_only=3, both_lose=21`. Tiered selection eliminated wasted Potions (`15 -> 0`), raised winning HP left (`7/26/51 -> 11/35/58`), and recovered `+1` win (`11/36 -> 12/36`). No status-cure items were stocked (`cures_used=0`), and `with_heals` still trails `DEFAULT` by `1` win at `n=36`, so `BattlePlan::DEFAULT` remains `BattlePlan::SMOKESCREEN`.
+
+## 10. Two-point common-horizon Crystal 1.1 decision-table pilot (#168)
+
+Expanded `tests/native_decision_table.rs` to capture two distinct real Episode 1 decision points per starter (`azalea-post-well` in `AZALEA_TOWN` with `7` options, and `azalea-gym-door` in `AZALEA_GYM` with `5` options; `6` decisions total: `2` Open [`chikorita`], `4` Sealed [`cyndaquil`, `totodile`]), scoring every option across `8` fixed waits (`0, 17, 34, ..., 119`; `288` total playouts) on shared downstream milestone `hive_badge` (`HORIZON_FRAMES = 60,000`).
+
+Result (`1,728.66 s` wall time, ABI 7, `require_common_horizon` verified, JSON round-trip verified, repeated scoring deterministic):
+- `open=2`: `open_script_regret=5.75`, `open_random_regret=0.00` (seed `1` picked `travel opt=2` on `azalea-post-well`, the only Chikorita option with `1/8` clean)
+- `sealed=4`: **`script_regret=0.37`**, **`random_regret=22.59`** (`22.22`-point separation), `inert=0`
+
+| Decision (split) | `opt=0` `story_to` | `opt=1` `beat_gym` (script) | `travel` options | `save` | `hand_back` |
+| --- | --- | --- | --- | --- | --- |
+| `azalea-post-well-chikorita` (Open) | `0/8`, `76,126f`, `0` | `0/8`, `77,373f`, `0` | `1/8` (`1,151`), `0/8` (`0`), `0/8` (`0`) | `0/8`, `76,905f`, `0` | `0/8`, `78,219f`, `0` |
+| `azalea-post-well-cyndaquil` (Sealed) | `8/8`, `17,870f`, `9,404` | `8/8`, `20,548f`, `9,315` | `8/8` (`9,250`, `9,321`, `9,276`) | `8/8`, `20,766f`, `9,307` | `8/8`, `20,838f`, `9,305` |
+| `azalea-post-well-totodile` (Sealed) | `2/8`, `64,954f`, `2,305` | `7/8`, `28,767f`, `7,890` | `2/8` (`2,319`), `2/8` (`2,309`), `3/8` (`3,479`) | `4/8`, `58,645f`, `4,618` | `2/8`, `60,536f`, `2,297` |
+| `azalea-gym-door-chikorita` (Open) | `0/8`, `80,186f`, `0` | `0/8`, `78,723f`, `0` | `0/8` (`0`) | `0/8`, `76,713f`, `0` | `0/8`, `72,831f`, `0` |
+| `azalea-gym-door-cyndaquil` (Sealed) | `8/8`, `17,649f`, `9,411` | `8/8`, `19,470f`, `9,351` | `8/8` (`9,350`) | `8/8`, `20,924f`, `9,302` | `8/8`, `19,395f`, `9,353` |
+| `azalea-gym-door-totodile` (Sealed) | `4/8`, `58,112f`, `4,629` | `7/8`, `36,837f`, `7,926` | `3/8` (`3,434`) | `3/8`, `51,675f`, `3,469` | `2/8`, `63,562f`, `2,269` |
+
+Honest caveat: sample size is `6` decisions (`2` distinct points x `3` starters) x `8` waits (`288` playouts), still far below #168's `300`-decision / `30`-run / `100`-playout target (`200` sealed).
