@@ -448,6 +448,7 @@ fn azalea_rival_paired_arena() {
         ("legacy_type_only", BattlePlan::LEGACY),
         ("expected_damage", BattlePlan::DAMAGE_ONLY),
         ("expected_damage_smokescreen_2", BattlePlan::SMOKESCREEN),
+        ("search", BattlePlan::SEARCH),
     ];
     println!(
         "=== Arena: Azalea Rival (Cyndaquil) ({COPIES} fixed waits per policy, stride {WAIT_STRIDE}) ==="
@@ -577,6 +578,7 @@ fn azalea_rival_paired_arena() {
     print_pair(results[0].0, &results[0].1, results[1].0, &results[1].1);
     print_pair(results[0].0, &results[0].1, results[2].0, &results[2].1);
     print_pair(results[1].0, &results[1].1, results[2].0, &results[2].1);
+    print_pair(results[2].0, &results[2].1, results[3].0, &results[3].1);
 }
 
 fn clear_to_overworld(driver: &mut impl Driver, limit_frames: u64) -> Observation {
@@ -781,6 +783,7 @@ fn run_bugsy_arena(label: &str, starter: CrystalStarter) {
         ("legacy_type_only", BattlePlan::LEGACY),
         ("expected_damage", BattlePlan::DAMAGE_ONLY),
         ("expected_damage_smokescreen_2", BattlePlan::SMOKESCREEN),
+        ("search", BattlePlan::SEARCH),
     ];
     println!(
         "=== Arena: Azalea Bugsy ({starter:?}, frame {}) ({COPIES} fixed waits per policy, stride {WAIT_STRIDE}) ===",
@@ -925,6 +928,7 @@ fn run_bugsy_arena(label: &str, starter: CrystalStarter) {
     print_pair(results[0].0, &results[0].1, results[1].0, &results[1].1);
     print_pair(results[0].0, &results[0].1, results[2].0, &results[2].1);
     print_pair(results[1].0, &results[1].1, results[2].0, &results[2].1);
+    print_pair(results[2].0, &results[2].1, results[3].0, &results[3].1);
 }
 
 #[test]
@@ -1537,54 +1541,23 @@ enum ResultKind {
     Err(String),
 }
 
-fn capture_before_whitney(root: &Path, starter: CrystalStarter) -> (PathBuf, Kept, u8, u8) {
-    let blank = blank_cartridge(root);
-    let start = fs::read(blank.join("working.sav")).unwrap();
-    let rom = fs::read(crystal_rom()).unwrap();
-    let graph = WorldGraph::from_crystal_rom(&rom).expect("parse Crystal 1.1 WorldGraph");
-    let center = MapKey {
-        group: 11,
-        map_id: 20,
-    };
+fn stock_goldenrod(run: &mut impl Driver, graph: &WorldGraph) -> (u8, u8) {
     let dept_2f = MapKey {
         group: 11,
         map_id: 12,
     };
-    let gym = MapKey {
-        group: 11,
-        map_id: 3,
-    };
-    let mut client = worker(&blank);
-    let mut driver = WorkerDriver::start(&mut client).unwrap();
-    assert_eq!(driver.game, Game::Crystal);
-    let mut run = Run::new(&mut driver);
-    let mut trip = Trip::new(Settings::default());
-    let went = egg::reach_day_care_with(&mut run, starter, &mut trip).unwrap();
-    assert!(
-        matches!(went, Went::Arrived(_)),
-        "did not reach DAY_CARE for {starter:?}: {went:?}"
-    );
-    let (settings, memory) = (trip.settings, trip.memory.clone());
-    drop(trip);
-
-    // Heal at Goldenrod Pokecenter and buy Super Potions + Potions at Dept. Store 2F.
     let _ = graph
-        .follow_route(&mut run, center, &Capabilities::none(), &[], 16)
-        .expect("route to GOLDENROD_POKECENTER_1F");
-    let _ = heal_at_center(&mut run, center.to_walk_key());
-
-    let _ = graph
-        .follow_route(&mut run, dept_2f, &Capabilities::none(), &[], 16)
+        .follow_route(run, dept_2f, &Capabilities::none(), &[], 16)
         .expect("route to GOLDENROD_DEPT_STORE_2F");
     let _ = walk::walk(
-        &mut run,
+        run,
         dept_2f.to_walk_key(),
         Goal::Tile(11, 5),
         &[],
         WALK_BUDGET,
     )
     .expect("walk to Dept. Store 2F clerk");
-    let _ = walk::tap(&mut run, RIGHT).unwrap();
+    let _ = walk::tap(run, RIGHT).unwrap();
     let mut clerk = run.run(&press(A, 4, 24)).unwrap();
     for _ in 0..20 {
         if clerk.menu.is_some() {
@@ -1616,7 +1589,7 @@ fn capture_before_whitney(root: &Path, starter: CrystalStarter) -> (PathBuf, Kep
         ],
     };
     let (after_shop, plan) =
-        shop_at_mart(&mut run, &clerk, &target, 120_000).expect("buy Super Potions at Dept 2F");
+        shop_at_mart(run, &clerk, &target, 120_000).expect("buy Super Potions at Dept 2F");
     let supers = after_shop
         .pockets
         .as_ref()
@@ -1632,6 +1605,43 @@ fn capture_before_whitney(root: &Path, starter: CrystalStarter) -> (PathBuf, Kep
         plan.spent,
         after_shop.player.as_ref().map_or(0, |p| p.money)
     );
+
+    (supers, potions)
+}
+
+fn capture_before_whitney(root: &Path, starter: CrystalStarter) -> (PathBuf, Kept, u8, u8) {
+    let blank = blank_cartridge(root);
+    let start = fs::read(blank.join("working.sav")).unwrap();
+    let rom = fs::read(crystal_rom()).unwrap();
+    let graph = WorldGraph::from_crystal_rom(&rom).expect("parse Crystal 1.1 WorldGraph");
+    let center = MapKey {
+        group: 11,
+        map_id: 20,
+    };
+    let gym = MapKey {
+        group: 11,
+        map_id: 3,
+    };
+    let mut client = worker(&blank);
+    let mut driver = WorkerDriver::start(&mut client).unwrap();
+    assert_eq!(driver.game, Game::Crystal);
+    let mut run = Run::new(&mut driver);
+    let mut trip = Trip::new(Settings::default());
+    let went = egg::reach_day_care_with(&mut run, starter, &mut trip).unwrap();
+    assert!(
+        matches!(went, Went::Arrived(_)),
+        "did not reach DAY_CARE for {starter:?}: {went:?}"
+    );
+    let (settings, memory) = (trip.settings, trip.memory.clone());
+    drop(trip);
+
+    // Heal at Goldenrod Pokecenter and buy Super Potions + Potions at Dept. Store 2F.
+    let _ = graph
+        .follow_route(&mut run, center, &Capabilities::none(), &[], 16)
+        .expect("route to GOLDENROD_POKECENTER_1F");
+    let _ = heal_at_center(&mut run, center.to_walk_key());
+
+    let (supers, potions) = stock_goldenrod(&mut run, &graph);
 
     // Clear intercepting Goldenrod Gym trainers, heal to full HP, and stand at (8, 4) facing UP.
     let mut stood = false;
@@ -1705,6 +1715,7 @@ fn goldenrod_whitney_paired_arena() {
         ("with_cures", BattlePlan::WITH_CURES),
         ("with_heals", BattlePlan::WITH_HEALS),
         ("tactical", BattlePlan::TACTICAL),
+        ("search", BattlePlan::SEARCH),
     ];
     println!(
         "=== Arena: Goldenrod Whitney (Cyndaquil, supers={supers}, potions={potions}, frame {}) ({COPIES} fixed waits per policy, stride {WAIT_STRIDE}) ===",
@@ -1858,7 +1869,181 @@ fn goldenrod_whitney_paired_arena() {
     }
 }
 
-fn capture_before_morty(root: &Path, starter: CrystalStarter) -> (PathBuf, String, u8, u8, u8) {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MortyRoute {
+    EpisodeThree,
+    Level28,
+}
+
+// Take the shorter walk around two optional trainers and heal before
+// challenging Whitney. This fixture setup is independent of the policy under
+// test. Both policies start much later from the same Morty-door checkpoint.
+fn early_plain_badge(driver: &mut WorkerDriver<'_>, graph: &WorldGraph, plan: BattlePlan) {
+    let center = graph.map_by_name("GOLDENROD_POKECENTER_1F").unwrap().key;
+    let gym = graph.map_by_name("GOLDENROD_GYM").unwrap().key;
+    let route = graph.map_by_name("ROUTE_34").unwrap().key;
+    let avoid: Vec<_> = (8..=12).map(|x| (route, (x, 7))).collect();
+    graph
+        .follow_route(driver, center, &Capabilities::none(), &avoid, 16)
+        .unwrap();
+    heal_at_center(driver, center.to_walk_key());
+    stock_goldenrod(driver, graph);
+
+    let clear = |driver: &mut WorkerDriver<'_>| {
+        pokebrute::goldenrod::clear_with_prompts(driver, "C1", plan, 80_000)
+            .unwrap()
+            .0
+    };
+    for pass in 0..2 {
+        graph
+            .follow_route(driver, gym, &Capabilities::none(), &[], 16)
+            .unwrap();
+        let mut ready = false;
+        for _ in 0..8 {
+            let obs = walk::walk(
+                driver,
+                gym.to_walk_key(),
+                Goal::Tile(8, 4),
+                &[(8, 6)],
+                WALK_BUDGET,
+            )
+            .unwrap();
+            if obs.scene == Scene::Overworld && map_is(&obs, "GOLDENROD_GYM") {
+                ready = obs.location.is_some_and(|l| (l.x, l.y) == (8, 4));
+                break;
+            }
+            clear(driver);
+        }
+        assert!(ready, "could not reach Whitney on the short route");
+        if pass == 0 {
+            graph
+                .follow_route(driver, center, &Capabilities::none(), &[(gym, (8, 6))], 16)
+                .unwrap();
+            heal_at_center(driver, center.to_walk_key());
+        }
+    }
+    // Fixed preparation delays precede every scored trial.
+    driver.idle(19).unwrap();
+    // Win, trigger the post-battle scene, then talk again for the badge.
+    for talk in 0..2 {
+        if talk == 1 {
+            walk::walk(
+                driver,
+                gym.to_walk_key(),
+                Goal::Tile(8, 5),
+                &[],
+                WALK_BUDGET,
+            )
+            .unwrap();
+            clear(driver);
+            walk::walk(
+                driver,
+                gym.to_walk_key(),
+                Goal::Tile(8, 4),
+                &[],
+                WALK_BUDGET,
+            )
+            .unwrap();
+        }
+        walk::tap(driver, UP).unwrap();
+        driver.run(&press(A, 4, 24)).unwrap();
+        assert!(map_is(&clear(driver), "GOLDENROD_GYM"));
+    }
+    let obs = driver.run(&[Segment { keys: 0, frames: 2 }]).unwrap();
+    assert!(obs.player.is_some_and(|p| p.badges & 4 != 0));
+}
+
+// Finish C4 without grinding or retrying a lost fight for extra experience.
+// Use the existing tactical policy to spend the medicine bought in Goldenrod.
+fn early_burned_tower(driver: &mut WorkerDriver<'_>, graph: &WorldGraph) {
+    driver.idle(76).unwrap();
+    let tower = graph.map_by_name("BURNED_TOWER_1F").unwrap();
+    let center = graph.map_by_name("ECRUTEAK_POKECENTER_1F").unwrap().key;
+    graph
+        .follow_route(driver, center, &Capabilities::none(), &[], 24)
+        .unwrap();
+    heal_at_center(driver, center.to_walk_key());
+    graph
+        .follow_route(driver, tower.key, &Capabilities::none(), &[], 24)
+        .unwrap();
+    let avoid: Vec<_> = tower
+        .warps
+        .iter()
+        .map(|w| (w.x, w.y))
+        .filter(|t| *t != (10, 9))
+        .collect();
+    let clear = |driver: &mut WorkerDriver<'_>| {
+        pokebrute::goldenrod::clear_with_prompts(driver, "C4", BattlePlan::TACTICAL, 80_000)
+            .unwrap()
+            .0
+    };
+    for _ in 0..12 {
+        let obs = walk::walk(
+            driver,
+            tower.key.to_walk_key(),
+            Goal::Tile(11, 9),
+            &avoid,
+            WALK_BUDGET,
+        )
+        .unwrap();
+        if !map_is(&obs, "BURNED_TOWER_1F")
+            || obs.scene == Scene::Overworld
+            || !map_is(&clear(driver), "BURNED_TOWER_1F")
+        {
+            break;
+        }
+    }
+
+    // The drop into B1F is one way. Trigger the cutscene and speak to
+    // Eusine so the return path to the stairs is open.
+    let basement = graph.map_by_name("BURNED_TOWER_B1F").unwrap();
+    let mut caps = Capabilities::none();
+    for warp in &basement.warps {
+        if warp.warp_id != 6 {
+            caps.blocked_warps.insert((basement.key, (warp.x, warp.y)));
+        }
+    }
+    for y in [6, 11] {
+        for _ in 0..8 {
+            let obs = walk::walk(
+                driver,
+                basement.key.to_walk_key(),
+                Goal::Tile(10, y),
+                &[(7, 15), (17, 7)],
+                WALK_BUDGET,
+            )
+            .unwrap();
+            assert!(map_is(&obs, "BURNED_TOWER_B1F"));
+            if obs.scene == Scene::Overworld {
+                break;
+            }
+            clear(driver);
+        }
+        if y == 6 {
+            let released = driver
+                .run(&[Segment {
+                    keys: 0,
+                    frames: 16,
+                }])
+                .unwrap();
+            assert_eq!(ecruteak::has_released_beasts(&released), Some(true));
+        }
+    }
+    walk::tap(driver, DOWN).unwrap();
+    driver.run(&press(A, 4, 24)).unwrap();
+    clear(driver);
+    graph
+        .follow_route(
+            driver,
+            graph.map_by_name("ECRUTEAK_CITY").unwrap().key,
+            &caps,
+            &[],
+            24,
+        )
+        .unwrap();
+}
+
+fn capture_before_morty(root: &Path, route: MortyRoute) -> (PathBuf, String, u8, u8, u8) {
     let blank = blank_cartridge(root);
     let rom = fs::read(crystal_rom()).unwrap();
     let graph = WorldGraph::from_crystal_rom(&rom).expect("parse Crystal 1.1 WorldGraph");
@@ -1870,17 +2055,27 @@ fn capture_before_morty(root: &Path, starter: CrystalStarter) -> (PathBuf, Strin
     let mut driver = WorkerDriver::start(&mut client).unwrap();
     assert_eq!(driver.game, Game::Crystal);
 
-    // Reach Episode 3 C5 (HM03 Surf) via Episodes 1 and 2 from a blank cartridge.
-    egg::reach_day_care(&mut driver, starter).expect("reach Day Care");
-    let ep2 = GoldenrodSettings::default();
+    egg::reach_day_care(&mut driver, CrystalStarter::Cyndaquil).expect("reach Day Care");
+    let mut ep2 = GoldenrodSettings::default();
+    let mut ep3 = EcruteakSettings::default();
+    if route == MortyRoute::Level28 {
+        ep2.target_level = 21;
+        ep3.target_level = 25;
+        early_plain_badge(&mut driver, &graph, ep2.battle_plan);
+    }
     let (_, c1_report) =
         reach_plain_badge(&mut driver, &graph, &ep2).expect("win Plain Badge (C1)");
-    let _ =
-        fetch_squirtbottle(&mut driver, &graph, &ep2, c1_report).expect("get Squirtbottle (C2)");
-    let ep3 = EcruteakSettings::default();
-    let _ = ecruteak::clear_sudowoodo(&mut driver, &graph, &ep3).expect("clear Sudowoodo (C3)");
-    let _ = ecruteak::release_beasts(&mut driver, &graph, &ep3).expect("release beasts (C4)");
-    let _ = ecruteak::fetch_hm03_surf(&mut driver, &graph, &ep3).expect("get HM03 Surf (C5)");
+    if route == MortyRoute::Level28 {
+        driver.idle(76).unwrap();
+    }
+    fetch_squirtbottle(&mut driver, &graph, &ep2, c1_report).expect("get Squirtbottle (C2)");
+    ecruteak::clear_sudowoodo(&mut driver, &graph, &ep3).expect("clear Sudowoodo (C3)");
+    if route == MortyRoute::Level28 {
+        early_burned_tower(&mut driver, &graph);
+    } else {
+        ecruteak::release_beasts(&mut driver, &graph, &ep3).expect("release beasts (C4)");
+        ecruteak::fetch_hm03_surf(&mut driver, &graph, &ep3).expect("get HM03 Surf (C5)");
+    }
 
     // Stock Super Potions, Awakenings (for Hypnosis), and Potions at ECRUTEAK_MART.
     let _ = graph
@@ -1955,8 +2150,27 @@ fn capture_before_morty(root: &Path, starter: CrystalStarter) -> (PathBuf, Strin
         after_shop.player.as_ref().map_or(0, |p| p.money)
     );
 
-    let (ready, cp, pit_count) =
+    let mut checkpoint =
         ecruteak::reach_morty_checkpoint(&mut driver, &graph, &ep3).expect("reach Morty");
+    if route == MortyRoute::Level28 {
+        // Walk back over the safe floor for a full heal after the gym trainers.
+        let gym = graph.map_by_name("ECRUTEAK_GYM").unwrap().key;
+        let pits = ecruteak::ecruteak_gym_pit_tiles(&graph).unwrap();
+        walk::walk(
+            &mut driver,
+            gym.to_walk_key(),
+            Goal::Tile(5, 15),
+            &pits,
+            WALK_BUDGET,
+        )
+        .unwrap();
+        checkpoint = ecruteak::reach_morty_checkpoint(&mut driver, &graph, &ep3).unwrap();
+        let lead = &checkpoint.0.party.as_ref().unwrap()[0];
+        assert_eq!(lead.level, 28);
+        assert_eq!(lead.hp, lead.max_hp);
+        assert!(awakenings > 0 && supers > 0);
+    }
+    let (ready, cp, pit_count) = checkpoint;
     println!(
         "morty_checkpoint: frame={} pit_tiles_avoided={pit_count} loc={:?}",
         ready.frame, ready.location
@@ -1981,10 +2195,15 @@ struct MortyTrial {
     gengar_note: Option<String>,
 }
 
-fn run_morty_paired_arena(scratch_name: &str, copies: usize, policies: &[(&str, BattlePlan)]) {
+fn run_morty_paired_arena(
+    scratch_name: &str,
+    route: MortyRoute,
+    copies: usize,
+    policies: &[(&str, BattlePlan)],
+) {
     let scratch = Scratch::new(scratch_name);
-    let (session_dir, cp, supers, awakenings, potions) =
-        capture_before_morty(&scratch.0, CrystalStarter::Cyndaquil);
+    let (session_dir, cp, supers, awakenings, potions) = capture_before_morty(&scratch.0, route);
+    let workers = if route == MortyRoute::Level28 { 8 } else { 4 };
     let waits: Vec<u64> = (0..copies as u64).map(|i| i * WAIT_STRIDE).collect();
     println!(
         "=== Arena: Ecruteak Morty (Cyndaquil, supers={supers}, awakenings={awakenings}, potions={potions}) ({copies} fixed waits per policy, stride {WAIT_STRIDE}) ==="
@@ -1993,7 +2212,7 @@ fn run_morty_paired_arena(scratch_name: &str, copies: usize, policies: &[(&str, 
     for &(name, plan) in policies {
         let next = AtomicUsize::new(0);
         let mut trials: Vec<MortyTrial> = thread::scope(|scope| {
-            let handles: Vec<_> = (0..4)
+            let handles: Vec<_> = (0..workers)
                 .map(|_| {
                     scope.spawn(|| {
                         let mut mine = Vec::new();
@@ -2036,7 +2255,10 @@ fn run_morty_paired_arena(scratch_name: &str, copies: usize, policies: &[(&str, 
                                 Returns::NEVER,
                                 plan,
                             ) {
-                                Ok((_, outcome)) => (outcome == BattleOutcome::Won, false),
+                                Ok((_, outcome)) => (
+                                    outcome == BattleOutcome::Won,
+                                    !matches!(outcome, BattleOutcome::Won | BattleOutcome::Lost),
+                                ),
                                 Err(err) => {
                                     println!(
                                         "  morty err policy={name} wait={wait} frames={}: {err}",
@@ -2124,6 +2346,10 @@ fn run_morty_paired_arena(scratch_name: &str, copies: usize, policies: &[(&str, 
         println!("  sample lead:   {lead}");
         println!("  sample gengar: {gengar}");
         assert_eq!(trials.len(), copies);
+        if route == MortyRoute::Level28 {
+            assert!(trials.iter().all(|t| t.lead_level == Some(28)));
+            assert_eq!(errors, 0, "incomplete Morty fights for {name}");
+        }
         assert!(
             max_gengar_smoke <= 2,
             "policy {name} exceeded max 2 Smokescreens on Gengar: {max_gengar_smoke}"
@@ -2161,7 +2387,7 @@ fn ecruteak_morty_paired_arena() {
         ("with_heals", BattlePlan::WITH_HEALS),
         ("tactical", BattlePlan::TACTICAL),
     ];
-    run_morty_paired_arena("morty", COPIES, &policies);
+    run_morty_paired_arena("morty", MortyRoute::EpisodeThree, COPIES, &policies);
 }
 
 #[test]
@@ -2172,5 +2398,15 @@ fn ecruteak_morty_200_paired_arena() {
         ("with_cures", BattlePlan::WITH_CURES),
         ("tactical", BattlePlan::TACTICAL),
     ];
-    run_morty_paired_arena("morty200", 200, &policies);
+    run_morty_paired_arena("morty200", MortyRoute::EpisodeThree, 200, &policies);
+}
+
+#[test]
+#[ignore = "Requires the private Crystal 1.1 ROM and built ABI-7 native bridge"]
+fn ecruteak_morty_level28_paired_arena() {
+    let policies = [
+        ("smokescreen_default", BattlePlan::DEFAULT),
+        ("search", BattlePlan::SEARCH),
+    ];
+    run_morty_paired_arena("morty28", MortyRoute::Level28, 200, &policies);
 }

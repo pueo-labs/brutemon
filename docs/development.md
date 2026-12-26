@@ -1088,3 +1088,28 @@ Run the synthetic timing sample separately from the private arenas.
 ```sh
 cargo test --locked --release --lib search_latency -- --ignored --nocapture
 ```
+
+The Linux release timing sample on a shared machine used 1,000 calls per
+synthetic position. The three medians were 184, 192 and 373 microseconds.
+The corresponding 95th percentiles were 612, 289 and 636 microseconds.
+These numbers exclude worker communication and menu execution. They do
+not establish a worst-case time bound.
+
+With the private Crystal 1.1 fixture and native bridge available, run the
+following release tests. Each matchup uses one checkpoint for all policies
+and a fixed sequence of waits spaced 19 frames apart.
+
+```sh
+cargo test --locked --release --no-default-features --test native_arena -- \
+  azalea_rival_paired_arena azalea_bugsy_paired_arena \
+  azalea_bugsy_chikorita_paired_arena azalea_bugsy_totodile_paired_arena \
+  goldenrod_whitney_paired_arena --ignored --nocapture --test-threads=1
+cargo test --locked --release --no-default-features --test native_arena -- \
+  ecruteak_morty_level28_paired_arena --ignored --nocapture
+```
+
+The level-28 fixture starts from a blank cartridge. Preparation avoids two
+optional trainers, buys medicine, postpones the Surf battles and returns to
+the Center after the Ecruteak Gym trainers. The level and full HP are
+checked before branching. All 200 waits per policy must report level 28 and
+a completed outcome. This is separate from the older level-32 arena.
