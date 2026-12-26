@@ -217,7 +217,7 @@ pub struct ReplayedRun {
 }
 
 /// Details of one milestone mismatch reported by `verify_run`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct MilestoneMismatch {
     pub index: usize,
     pub name: String,
@@ -228,7 +228,7 @@ pub struct MilestoneMismatch {
 }
 
 /// Result of verifying a `RunProof` against a replayed run.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RunVerification {
     pub ok: bool,
     pub checks: Vec<Check>,
