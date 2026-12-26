@@ -2,15 +2,35 @@
 //! hold and how to take a save to a cartridge. It offers nothing that
 //! changes a save.
 
-use pokebrute::session::library::{Dex, Library, SessionView, age};
+use pokebrute::session::library::{Dex, Library, RevisionView, SessionView, age};
 use std::{path::Path, time::SystemTime};
 
+/// One row of a session's published save revision history (read only).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HistoryRow {
+    pub sequence: u64,
+    pub label: String,
+    pub detail: String,
+    pub status: String,
+    pub ok: bool,
+    pub accessible_label: String,
+}
+
+/// One session shown on the Library screen, with its full published revision
+/// history newest first.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionEntry {
+    pub title: String,
+    pub detail: String,
+    pub history: Vec<HistoryRow>,
+}
+
 /// What the Library screen shows: lines about this game, then one titled
-/// row for every session in the folder.
+/// entry with full revision history for every session in the folder.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Shown {
     pub dex: Vec<String>,
-    pub saves: Vec<(String, String)>,
+    pub saves: Vec<SessionEntry>,
 }
 
 /// How a save gets to a cartridge. The application takes no part in the
@@ -139,12 +159,100 @@ fn dex_lines(game: &str, dex: &Dex, written: Option<u64>, now: SystemTime) -> Ve
     lines
 }
 
+fn format_party(revision: &RevisionView) -> String {
+    let mut team: Vec<String> = revision
+        .party
+        .iter()
+        .map(|member| {
+            format!(
+                "{}{} Lv {}",
+                if member.shiny == Some(true) {
+                    "Shiny "
+                } else {
+                    ""
+                },
+                member.species,
+                member.level
+            )
+        })
+        .collect();
+    if let Some(party) = revision
+        .gen3_party
+        .as_ref()
+        .filter(|party| !party.is_empty())
+    {
+        team.push(gen3_line(party));
+    }
+    if team.is_empty() {
+        "No Pokémon in the party".to_owned()
+    } else {
+        team.join(", ")
+    }
+}
+
+fn short_sha(sha: Option<&str>) -> Option<&str> {
+    sha.and_then(|value| value.get(..12.min(value.len())))
+        .filter(|prefix| !prefix.is_empty())
+}
+
+fn history_row(
+    revision: &RevisionView,
+    now: SystemTime,
+    place: fn(&str) -> String,
+    export_note: &str,
+    imported: bool,
+) -> HistoryRow {
+    let mut header = vec![if imported {
+        "Imported save (rev 0)".to_owned()
+    } else {
+        format!("Revision {}", revision.sequence)
+    }];
+    header.push(age(revision.written_unix, now));
+    header.extend(revision.player.clone());
+    header.extend(revision.location.as_deref().map(place));
+    let label = header.join("  \u{b7}  ");
+
+    let (status, ok, detail) = if let Some(problem) = &revision.problem {
+        (
+            "UNREADABLE".to_owned(),
+            false,
+            format!("Could not read: {problem}. Cannot be exported."),
+        )
+    } else {
+        let mut parts = vec![format_party(revision)];
+        if let Some(prefix) = short_sha(revision.save_sha256.as_deref()) {
+            parts.push(format!("SHA {prefix}"));
+        }
+        if revision.damaged_slot {
+            parts.push(DAMAGED_SLOT.to_owned());
+        }
+        parts.push(export_note.to_owned());
+        let (status, ok) = if revision.damaged_slot {
+            ("DAMAGED SLOT".to_owned(), false)
+        } else if imported {
+            ("IMPORTED".to_owned(), true)
+        } else {
+            ("OK".to_owned(), true)
+        };
+        (status, ok, parts.join(". "))
+    };
+    let accessible_label = format!("{label}. Status: {status}. {detail}");
+    HistoryRow {
+        sequence: revision.sequence,
+        label,
+        detail,
+        status,
+        ok,
+        accessible_label,
+    }
+}
+
 fn row(
     session: &SessionView,
     mine: bool,
     now: SystemTime,
     place: fn(&str) -> String,
-) -> (String, String) {
+) -> SessionEntry {
     let folder = Path::new(&session.directory)
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
@@ -170,29 +278,6 @@ fn row(
         }
         (None, None) => "No saved revision could be read, so nothing is counted.".into(),
         (None, Some(revision)) => {
-            let mut team: Vec<String> = revision
-                .party
-                .iter()
-                .map(|member| {
-                    format!(
-                        "{}{} Lv {}",
-                        if member.shiny == Some(true) {
-                            "Shiny "
-                        } else {
-                            ""
-                        },
-                        member.species,
-                        member.level
-                    )
-                })
-                .collect();
-            if let Some(party) = revision
-                .gen3_party
-                .as_ref()
-                .filter(|party| !party.is_empty())
-            {
-                team.push(gen3_line(party));
-            }
             let unread = |newer: bool| {
                 session
                     .revisions
@@ -209,11 +294,7 @@ fn row(
             };
             format!(
                 "{}. Saved revision {}, {}.{}{}{}",
-                if team.is_empty() {
-                    "No Pokémon in the party".to_owned()
-                } else {
-                    team.join(", ")
-                },
+                format_party(revision),
                 revision.sequence,
                 age(revision.written_unix, now),
                 note(unread(true), "newer"),
@@ -226,7 +307,43 @@ fn row(
             )
         }
     };
-    (title, detail)
+    let mut history: Vec<HistoryRow> = if session.problem.is_some() {
+        Vec::new()
+    } else {
+        session
+            .revisions
+            .iter()
+            .rev()
+            .map(|revision| {
+                let is_newest_readable =
+                    newest.is_some_and(|top| top.sequence == revision.sequence);
+                let export_note = if mine && is_newest_readable {
+                    "Export with Export saved progress (never a checkpoint)"
+                } else if revision.problem.is_none() {
+                    "Read-only history; older or other-session export uses CLI"
+                } else {
+                    "Cannot be exported"
+                };
+                history_row(revision, now, place, export_note, false)
+            })
+            .collect()
+    };
+    if session.problem.is_none()
+        && let Some(imported) = &session.imported
+    {
+        history.push(history_row(
+            imported,
+            now,
+            place,
+            "Source backup kept intact; imported clock data stays on the backup",
+            true,
+        ));
+    }
+    SessionEntry {
+        title,
+        detail,
+        history,
+    }
 }
 
 /// Said wherever a Gen 3 save with a damaged slot is shown.
@@ -412,19 +529,27 @@ mod tests {
         );
         // This game is listed first.
         assert_eq!(
-            shown.saves[0],
-            (
-                "Crystal  \u{b7}  GOLD  \u{b7}  ROUTE 29  (this game)".into(),
-                "Shiny Cyndaquil Lv 8, Sentret Lv 8. Saved revision 2, 2 hours ago.".into()
-            )
+            shown.saves[0].title,
+            "Crystal  \u{b7}  GOLD  \u{b7}  ROUTE 29  (this game)"
         );
         assert_eq!(
-            shown.saves[1],
-            (
-                "Yellow".into(),
-                "No saved revision yet. Save inside the game and it is listed here.".into()
-            )
+            shown.saves[0].detail,
+            "Shiny Cyndaquil Lv 8, Sentret Lv 8. Saved revision 2, 2 hours ago."
         );
+        assert_eq!(shown.saves[0].history.len(), 1);
+        assert_eq!(shown.saves[0].history[0].status, "OK");
+        assert!(shown.saves[0].history[0].ok);
+        assert!(
+            shown.saves[0].history[0]
+                .detail
+                .contains("Export with Export saved progress")
+        );
+        assert_eq!(shown.saves[1].title, "Yellow");
+        assert_eq!(
+            shown.saves[1].detail,
+            "No saved revision yet. Save inside the game and it is listed here."
+        );
+        assert!(shown.saves[1].history.is_empty());
     }
 
     #[test]
@@ -468,11 +593,11 @@ mod tests {
             ]
         );
         assert_eq!(
-            shown.saves[1].1,
+            shown.saves[1].detail,
             "Not counted: Session ROM differs from its manifest"
         );
         assert_eq!(
-            shown.saves[2].1,
+            shown.saves[2].detail,
             "No saved revision could be read, so nothing is counted."
         );
         // A window whose session is not in the folder says so.
@@ -534,9 +659,74 @@ mod tests {
             ]
         );
         assert_eq!(
-            shown.saves[0].1,
+            shown.saves[0].detail,
             "Cyndaquil Lv 8. Saved revision 2, 2 hours ago. 1 newer revision could not be read. 1 older revision could not be read."
         );
+        assert_eq!(shown.saves[0].history.len(), 3);
+        assert_eq!(shown.saves[0].history[0].sequence, 3);
+        assert_eq!(shown.saves[0].history[0].status, "UNREADABLE");
+        assert!(!shown.saves[0].history[0].ok);
+        assert_eq!(shown.saves[0].history[1].sequence, 2);
+        assert_eq!(shown.saves[0].history[1].status, "OK");
+        assert!(shown.saves[0].history[1].ok);
+        assert_eq!(shown.saves[0].history[2].sequence, 1);
+        assert_eq!(shown.saves[0].history[2].status, "UNREADABLE");
+        assert!(!shown.saves[0].history[2].ok);
+    }
+
+    #[test]
+    fn full_history_shows_newest_first_sha_damaged_slot_and_imported_source() {
+        let mut crystal = session("s/crystal", "Crystal");
+        crystal.imported = Some(RevisionView {
+            save_sha256: Some("abcdef0123456789".into()),
+            ..revision(0, vec![held(155, "Cyndaquil", Some(false))])
+        });
+        crystal.revisions = vec![
+            RevisionView {
+                save_sha256: Some("1111222233334444".into()),
+                written_unix: Some(1_000_000 - 14_400),
+                ..revision(1, vec![held(155, "Cyndaquil", Some(false))])
+            },
+            RevisionView {
+                save_sha256: Some("5555666677778888".into()),
+                damaged_slot: true,
+                ..revision(2, vec![held(155, "Cyndaquil", Some(true))])
+            },
+        ];
+        let library = Library {
+            schema_version: SCHEMA_VERSION,
+            root: "s".into(),
+            sessions: vec![crystal],
+        };
+        let shown = shown(&library, Path::new("s/crystal"), UNIX_EPOCH + NOW, upper);
+        let history = &shown.saves[0].history;
+        assert_eq!(history.len(), 3);
+        assert_eq!(history[0].sequence, 2);
+        assert_eq!(history[0].status, "DAMAGED SLOT");
+        assert!(!history[0].ok);
+        assert!(history[0].detail.contains("SHA 555566667777"));
+        assert!(
+            history[0]
+                .detail
+                .contains("Export with Export saved progress")
+        );
+        assert!(history[0].accessible_label.contains("DAMAGED SLOT"));
+
+        assert_eq!(history[1].sequence, 1);
+        assert_eq!(history[1].status, "OK");
+        assert!(history[1].detail.contains("SHA 111122223333"));
+        assert!(
+            history[1]
+                .detail
+                .contains("older or other-session export uses CLI")
+        );
+
+        assert_eq!(history[2].sequence, 0);
+        assert_eq!(history[2].status, "IMPORTED");
+        assert!(history[2].ok);
+        assert!(history[2].label.contains("Imported save (rev 0)"));
+        assert!(history[2].detail.contains("SHA abcdef012345"));
+        assert!(history[2].detail.contains("clock data stays on the backup"));
     }
 
     #[test]
