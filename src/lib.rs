@@ -26,6 +26,7 @@ pub mod journey;
 pub mod ledger;
 pub mod local_model;
 pub mod observation;
+pub mod olivine;
 pub mod printable;
 pub mod probe;
 pub mod prompt;
