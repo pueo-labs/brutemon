@@ -36,7 +36,7 @@ use std::{
     time::{Duration, Instant},
 };
 use theme::ThemeKind;
-use view::{App, SaveRow, StatBar, TaskOption, TeamMember};
+use view::{App, HistoryRow, SaveRow, StatBar, TaskOption, TeamMember};
 
 /// Goal selected on the Let's Play start card (#158).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1605,9 +1605,22 @@ fn render(app: &App, state: &mut State, game: Game, shown: &mut Shown) {
             shown
                 .saves
                 .into_iter()
-                .map(|(title, detail)| SaveRow {
-                    title: title.into(),
-                    detail: detail.into(),
+                .map(|entry| SaveRow {
+                    title: entry.title.into(),
+                    detail: entry.detail.into(),
+                    history: ModelRc::new(VecModel::from(
+                        entry
+                            .history
+                            .into_iter()
+                            .map(|row| HistoryRow {
+                                label: row.label.into(),
+                                detail: row.detail.into(),
+                                status: row.status.into(),
+                                ok: row.ok,
+                                accessible_label: row.accessible_label.into(),
+                            })
+                            .collect::<Vec<_>>(),
+                    )),
                 })
                 .collect::<Vec<_>>(),
         )));
@@ -2515,18 +2528,45 @@ mod tests {
                             "Counted from saved revision 2, 2 hours ago.".into(),
                         ],
                         saves: vec![
-                            (
-                                "Crystal  \u{b7}  GOLD  \u{b7}  Route 29  (this game)".into(),
-                                "Shiny Cyndaquil Lv 8, Sentret Lv 3. Saved revision 2, 2 hours ago.".into(),
-                            ),
-                            (
-                                "Yellow  \u{b7}  ASH  \u{b7}  Viridian City".into(),
-                                "Pikachu Lv 7. Saved revision 4, 3 days ago.".into(),
-                            ),
-                            (
-                                "Crystal".into(),
-                                "Not counted: Session ROM differs from its manifest".into(),
-                            ),
+                            library::SessionEntry {
+                                title: "Crystal  \u{b7}  GOLD  \u{b7}  Route 29  (this game)".into(),
+                                detail: "Shiny Cyndaquil Lv 8, Sentret Lv 3. Saved revision 2, 2 hours ago.".into(),
+                                history: vec![
+                                    library::HistoryRow {
+                                        sequence: 2,
+                                        label: "Revision 2  \u{b7}  2 hours ago  \u{b7}  GOLD  \u{b7}  Route 29".into(),
+                                        detail: "Shiny Cyndaquil Lv 8, Sentret Lv 3. SHA 555566667777. Export with Export saved progress (never a checkpoint)".into(),
+                                        status: "OK".into(),
+                                        ok: true,
+                                        accessible_label: "Revision 2, OK, Shiny Cyndaquil Lv 8".into(),
+                                    },
+                                    library::HistoryRow {
+                                        sequence: 1,
+                                        label: "Revision 1  \u{b7}  4 hours ago  \u{b7}  GOLD  \u{b7}  New Bark Town".into(),
+                                        detail: "Cyndaquil Lv 5. SHA 111122223333. Read-only history; older or other-session export uses CLI".into(),
+                                        status: "OK".into(),
+                                        ok: true,
+                                        accessible_label: "Revision 1, OK, Cyndaquil Lv 5".into(),
+                                    },
+                                ],
+                            },
+                            library::SessionEntry {
+                                title: "Yellow  \u{b7}  ASH  \u{b7}  Viridian City".into(),
+                                detail: "Pikachu Lv 7. Saved revision 4, 3 days ago.".into(),
+                                history: vec![library::HistoryRow {
+                                    sequence: 4,
+                                    label: "Revision 4  \u{b7}  3 days ago  \u{b7}  ASH  \u{b7}  Viridian City".into(),
+                                    detail: "Pikachu Lv 7. SHA 9999aaaabbbb. Read-only history; older or other-session export uses CLI".into(),
+                                    status: "OK".into(),
+                                    ok: true,
+                                    accessible_label: "Revision 4, OK, Pikachu Lv 7".into(),
+                                }],
+                            },
+                            library::SessionEntry {
+                                title: "Crystal".into(),
+                                detail: "Not counted: Session ROM differs from its manifest".into(),
+                                history: Vec::new(),
+                            },
                         ],
                     });
                 }),
@@ -3224,6 +3264,136 @@ mod tests {
         let mut ppm = format!("P6\n{width} {height}\n255\n").into_bytes();
         ppm.extend(buffer.iter().flat_map(|p| [p.red, p.green, p.blue]));
         std::fs::write(out.join("clean-capture-1080p.ppm"), ppm).unwrap();
+    }
+
+    #[test]
+    fn library_and_overlay_accessible_labels_are_present() {
+        let view_src = include_str!("desktop/view.rs");
+        for required in [
+            "accessible-label: \"Library. Read only.\"",
+            "accessible-label: \"Export saved progress: writes a cartridge save.sav with receipt, leaving imported clock data on the backup\"",
+            "accessible-label: \"Close the library\"",
+            "accessible-role: list-item;",
+            "accessible-label: rev.accessible-label;",
+            "accessible-label: \"Crystal story view showing goal, team, legal options, chooser, pacing, and timeline markers.\"",
+            "accessible-label: \"Fan-out race and family tree view with 1.4-second delayed recorded effects.\"",
+        ] {
+            assert!(
+                view_src.contains(required),
+                "missing accessibility contract in desktop/view.rs: {required}"
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "Writes a synthetic Library history preview PPM to POKEBRUTE_LIBRARY_PREVIEW"]
+    fn render_library_history_offscreen() {
+        use slint::platform::{
+            Platform, WindowAdapter,
+            software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType},
+        };
+        use std::rc::Rc;
+        struct Offscreen(Rc<MinimalSoftwareWindow>);
+        impl Platform for Offscreen {
+            fn create_window_adapter(
+                &self,
+            ) -> std::result::Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+                Ok(self.0.clone())
+            }
+        }
+
+        let out = std::env::var("POKEBRUTE_LIBRARY_PREVIEW")
+            .unwrap_or_else(|_| "wave7-library-history.ppm".into());
+        let width = 1280u32;
+        let height = 720u32;
+        let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        slint::platform::set_platform(Box::new(Offscreen(window.clone()))).unwrap();
+        let app = App::new().unwrap();
+        window
+            .window()
+            .set_size(slint::PhysicalSize::new(width, height));
+        app.show().unwrap();
+        let mut state = State::new();
+        state.theme = ThemeKind::Night;
+        state.pixels = Some(vec![0u8; 160 * 144 * 4]);
+        state.player = Some("GOLD".into());
+        state.location = Some("Route 29".into());
+        state.panel = Some("play");
+        state.library = Some(library::Shown {
+            dex: vec![
+                "Held now: 4 of 251 species.".into(),
+                "Shiny species held: 1.".into(),
+                "The game's own Pokédex marks 4 owned.".into(),
+                "Counted from saved revision 3, 1 hour ago.".into(),
+                "This build supports play, co-play (command line only), starter search, shiny hunt, export.".into(),
+            ],
+            saves: vec![
+                library::SessionEntry {
+                    title: "Crystal  \u{b7}  GOLD  \u{b7}  Azalea Town  (this game)".into(),
+                    detail: "Shiny Cyndaquil Lv 18, Geodude Lv 10. Saved revision 2, 2 hours ago. 1 newer revision could not be read.".into(),
+                    history: vec![
+                        library::HistoryRow {
+                            sequence: 3,
+                            label: "Revision 3  \u{b7}  20 minutes ago  \u{b7}  GOLD  \u{b7}  Azalea Town".into(),
+                            detail: "Could not read: Revision fingerprint does not match its receipt. Cannot be exported.".into(),
+                            status: "UNREADABLE".into(),
+                            ok: false,
+                            accessible_label: "Revision 3 unreadable".into(),
+                        },
+                        library::HistoryRow {
+                            sequence: 2,
+                            label: "Revision 2  \u{b7}  2 hours ago  \u{b7}  GOLD  \u{b7}  Azalea Town".into(),
+                            detail: "Shiny Cyndaquil Lv 18, Geodude Lv 10. SHA 555566667777. Export with Export saved progress (never a checkpoint)".into(),
+                            status: "OK".into(),
+                            ok: true,
+                            accessible_label: "Revision 2 OK".into(),
+                        },
+                        library::HistoryRow {
+                            sequence: 1,
+                            label: "Revision 1  \u{b7}  5 hours ago  \u{b7}  GOLD  \u{b7}  Violet City".into(),
+                            detail: "Shiny Cyndaquil Lv 11. SHA 111122223333. Read-only history; older or other-session export uses CLI".into(),
+                            status: "OK".into(),
+                            ok: true,
+                            accessible_label: "Revision 1 OK".into(),
+                        },
+                        library::HistoryRow {
+                            sequence: 0,
+                            label: "Imported save (rev 0)  \u{b7}  1 day ago  \u{b7}  GOLD  \u{b7}  New Bark Town".into(),
+                            detail: "Cyndaquil Lv 5. SHA abcdef012345. Source backup kept intact; imported clock data stays on the backup".into(),
+                            status: "IMPORTED".into(),
+                            ok: true,
+                            accessible_label: "Imported save rev 0".into(),
+                        },
+                    ],
+                },
+            ],
+        });
+        theme::apply(&app, ThemeKind::Night);
+        app.set_shiny_supported(true);
+        app.set_choose_starter(true);
+        render(&app, &mut state, Game::Crystal, &mut Shown::default());
+        app.set_library_open(true);
+        app.set_library_cartridge(ModelRc::new(VecModel::from(
+            library::CARTRIDGE
+                .iter()
+                .map(|line| SharedString::from(*line))
+                .collect::<Vec<_>>(),
+        )));
+        slint::platform::update_timers_and_animations();
+        std::thread::sleep(Duration::from_millis(400));
+        slint::platform::update_timers_and_animations();
+        window.request_redraw();
+        let mut buffer = vec![PremultipliedRgbaColor::default(); (width * height) as usize];
+        window.draw_if_needed(|renderer| {
+            renderer.render(&mut buffer, width as usize);
+        });
+        let mut ppm = format!("P6\n{width} {height}\n255\n").into_bytes();
+        ppm.extend(
+            buffer
+                .iter()
+                .flat_map(|pixel| [pixel.red, pixel.green, pixel.blue]),
+        );
+        std::fs::write(out, ppm).unwrap();
     }
 
     #[test]
