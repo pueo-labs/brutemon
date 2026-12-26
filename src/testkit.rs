@@ -104,6 +104,7 @@ pub(crate) fn battle(base: &Observation, wild: Pokemon, rows: &[&str]) -> Observ
         .unwrap_or_else(|| mon(25, [0x11, 0x11], 20));
     observation.scene = Scene::Battle;
     observation.battle = Some(Battle {
+        modifiers: None,
         kind: BattleKind::Wild,
         player: lead,
         opponent: wild,

@@ -426,6 +426,7 @@ impl EmeraldSnapshot {
                     battle_mon_to_pokemon(&b.opponent),
                 ) {
                     (Some(player), Some(opponent)) => Some(Battle {
+                        modifiers: None,
                         kind: if b.battle_type_flags & BATTLE_TYPE_TRAINER != 0 {
                             BattleKind::Trainer
                         } else {

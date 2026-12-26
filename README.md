@@ -103,7 +103,7 @@ PokéBrute `0.6.0` builds from source only and ships no binaries, ROMs, or saves
 
 ## What's next and why
 
-1. **2-3 ply Expectiminimax battle solver:** replace 1-turn heuristics so arbitrary bosses, stat ramps, sleep, and setup moves play adaptively without boss-specific rules.
+1. **Evaluate two-turn battle search.** The opt-in `BattlePlan::SEARCH` weighs attacks, setup, sleep and permitted item or switch choices in trainer battles. Check its results against the current default across bosses and extend the [battle model](docs/development.md#two-turn-battle-search) where it misses important effects.
 2. **ROM-derived Mart, encounter, and HM preparation planner:** let any starter locate medicine, balls, and HM catches directly from the ROM instead of hardcoded shopping lists.
 3. **Unified game-neutral `CampaignRunner` in Desktop Watch:** wire continuous, adaptive full-game progression from any save to credits into the live window.
 4. **Crystal Episodes 6-8, Hall of Fame, Red, and Gen 3 campaigns:** push from 7 badges through Indigo Plateau and Kanto, and extend LeafGreen and Emerald beyond wild-battle loops.

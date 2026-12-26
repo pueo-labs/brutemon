@@ -1052,3 +1052,39 @@ All five PRs below are merged on `main` (`f259456`, after the Wave 7 docs sync i
 The current IPC implements session ownership through a dedicated process and its writer lock. Checkpoints and observations are implemented as described above; checkpoint lineage, discovery guards, and objective history remain separate work.
 
 Keep `.local/`, `target/`, and `build/` out of Git. Preserve the [third-party notices](../THIRD_PARTY_NOTICES.md) and complete the dependency license/package audit before distribution. No upstream engine source is copied into the tracked application tree.
+
+## Two-turn battle search
+
+`BattlePlan::SEARCH` is an opt-in experiment for trainer battles. The default
+remains `SMOKESCREEN`. Call `choose_battle_action` with the candidate plan to
+compare moves with a cure, heal or switch allowed by the existing tactical
+rules. At the move menu only moves are considered. The menu driver retains
+the per-opponent limits and checks the outcome of each action.
+
+For Gen 1 and Crystal the optional schema 4 field `battle.modifiers` holds
+the two active combatants' types and stages. Crystal also reads Curse,
+Defense Curl, Rollout and Fury Cutter. Two memory samples must agree.
+Older observations and torn fields still support the existing policy.
+For LeafGreen and Emerald, `battle_search::gen3_move_slot` evaluates the
+typed single-battle move menu using the core move table. Live Gen 3
+controls are unchanged.
+
+Each turn maximizes the player's worst expected result against the modeled
+replies. The opponent commits before the random outcomes. The second turn
+can use what happened on the first. The search accounts for speed ties,
+priority, PP, accuracy, integer damage rolls, sleep, paralysis, residual
+damage, selected setup moves and consecutive hits. Equal damage outcomes
+share a branch. A forecast that runs out of its 32,768 outcome budget is
+discarded in full. The search runs locally without advancing the emulator.
+
+This model scores the active pair. It treats ordinary hits as noncritical,
+omits unsupported effects and does not predict held items, screens,
+weather, abilities, secondary effects, trainer AI or the next combatant.
+Only the first turn can use a bag item or switch. The candidate falls back
+to the existing policy when it cannot evaluate a position.
+
+Run the synthetic timing sample separately from the private arenas.
+
+```sh
+cargo test --locked --release --lib search_latency -- --ignored --nocapture
+```
