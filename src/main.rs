@@ -58,8 +58,8 @@ fn main() {
     match command.as_str() {
         "inspect" | "prepare" | "worker" | "smoke" | "starter-search" | "episode" | "grind"
         | "hunt" | "reach" | "travel" | "doctor" | "library" | "export" | "recover" | "verify"
-        | "mcp" | "hunt-stats" | "hunt-charts" | "cart-info" | "cart-dump" | "cart-verify"
-        | "cart-write" => {}
+        | "model-eval" | "mcp" | "hunt-stats" | "hunt-charts" | "cart-info" | "cart-dump"
+        | "cart-verify" | "cart-write" => {}
         #[cfg(feature = "desktop")]
         "play" | "replay" => {}
         #[cfg(not(feature = "desktop"))]
@@ -176,7 +176,7 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
         "hunt-stats" => hunt_stats(Path::new(option("--report")?))?,
         "hunt-charts" => hunt_charts(option("--reports")?, Path::new(option("--out")?))?,
         "verify" => {
-            let code = find::verify(
+            let code = verify_command(
                 Path::new(option("--proof")?),
                 Path::new(option("--rom")?),
                 &backend(&options)?,
@@ -185,6 +185,7 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
                 std::process::exit(code);
             }
         }
+        "model-eval" => model_eval(&options)?,
         #[cfg(feature = "desktop")]
         "replay" => desktop::replay(
             Path::new(option("--proof")?),
@@ -334,7 +335,8 @@ Search:
   hunt            Walk Crystal grass on one map and print the trial log
   reach           Walk Crystal to Route 29 grass and save there
   episode         Play Crystal Episode 1 and write a RunProof v3 artifact
-  verify          Play a find's proof again from power-on and check it
+  verify          Play a find or run proof again from power-on and check it
+  model-eval      Score a loopback local model on a DecisionTable sealed split
 
 Co-play:
   grind           Local scripted co-player raising the party lead on Route 1
@@ -406,16 +408,16 @@ The window always shows REPLAY mode and never forwards game keys.",
     },
     CommandSpec {
         name: "verify",
-        usage: "Usage: pokebrute verify PROOF_DIR --rom FILE [--backend LIBRARY]
-Play a proof again from power-on and compare it with what it says: the ROM and
-starting save, memory where the Pokemon was read, its species and DVs, and the
-final save when there is one. PROOF_DIR holds proof.json and start.sav; a hunt
-prints its path. --proof PROOF_DIR is accepted too. Nothing is written.
-
-A verified proof shows that these inputs, on this ROM and engine and from this
-save, give this Pokemon. It does not show where the save came from, that a
-person or a real console played it, how many attempts were made, or that the
-Pokemon is legitimate.
+        usage: "Usage: pokebrute verify PROOF_PATH --rom FILE [--backend LIBRARY]
+Play a proof again from power-on and compare it with what it says. Detects
+schema_version automatically:
+  v1/v2 (proof::Proof): directory holding proof.json and start.sav (or path
+    to proof.json inside that directory).
+  v3 (run_proof::RunProof): run-proof.json path or directory holding it,
+    using sibling start.sav (or blank save when start_sha256 matches blank).
+Prints verified milestones, the first failing milestone on tampered input,
+and keeps unverified_stats separate from replay facts. --proof PROOF_PATH is
+accepted too. Nothing is written.
 
 Exit codes: 0 verified, 1 failed or could not be read, 3 cannot be checked with
 this engine, which says nothing about the proof.",
@@ -423,6 +425,34 @@ this engine, which says nothing about the proof.",
             value("--proof"),
             value("--rom"),
             value("--backend"),
+            flag("--help"),
+            flag("-h"),
+        ],
+    },
+    CommandSpec {
+        name: "model-eval",
+        usage: "Usage: pokebrute model-eval --table FILE --url URL --model NAME [options]
+  --table FILE  DecisionTable JSON file to evaluate on its sealed split.
+  --url URL  Loopback-only http:// URL (127.0.0.1, [::1], or localhost).
+  --model NAME  Model name sent to the local server.
+  --backend NAME  ollama or llama-cpp. Default: ollama.
+  --chooser NAME  Label for the candidate chooser. Default: local-model.
+  --seed N  Seed for the deterministic random baseline. Default: 7.
+  --margin POINTS  Regret gain vs script to promote. Default: 3.0.
+  --timeout-ms MS  Per-decision reply limit in ms. Default: 2000.
+  --allow-local-server  Explicit opt-in required before opening any socket.
+Evaluates script, random, and a local loopback model strictly on Split::Sealed
+via eval::compare_on_sealed with validator veto on illegal outputs.",
+        options: &[
+            value("--table"),
+            value("--url"),
+            value("--model"),
+            value("--backend"),
+            value("--chooser"),
+            value("--seed"),
+            value("--margin"),
+            value("--timeout-ms"),
+            flag("--allow-local-server"),
             flag("--help"),
             flag("-h"),
         ],
@@ -2045,25 +2075,10 @@ fn episode(options: &BTreeMap<String, String>) -> Result<()> {
     )?;
 
     let proof_path = directory.join("run-proof.json");
-    if let Ok(meta) = std::fs::symlink_metadata(&proof_path)
-        && (meta.file_type().is_symlink() || !meta.file_type().is_file())
-    {
-        return Err(format!(
-            "Refusing non-file or symlink proof path: {}",
-            proof_path.display()
-        )
-        .into());
-    }
     let proof_bytes = serde_json::to_vec_pretty(&proof)?;
-    let pending = directory.join(format!(
-        ".pending-run-proof-{}-{}.tmp",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)?
-            .as_nanos()
-    ));
-    durable::write_new(&pending, &proof_bytes)?;
-    durable::rename(&pending, &proof_path)?;
+    write_atomic_regular_file(&proof_path, &proof_bytes, "proof")?;
+    let start_path = directory.join("start.sav");
+    write_atomic_regular_file(&start_path, &start_save, "starting save")?;
 
     let final_name = plan_steps.last().map_or("headbutt", |(n, _, _)| *n);
     let badge_fact = match until {
@@ -2319,10 +2334,330 @@ fn episode(options: &BTreeMap<String, String>) -> Result<()> {
             "blackouts": total_blackouts,
         },
         "proof_path": proof_path.display().to_string(),
+        "start_save_path": start_path.display().to_string(),
         "fanout_plan_path": fanout_plan_path.display().to_string(),
         "fanout": fanout_summary,
     });
     out(format_args!("{}", serde_json::to_string_pretty(&summary)?));
+    Ok(())
+}
+
+fn write_atomic_regular_file(path: &Path, bytes: &[u8], role: &str) -> Result<()> {
+    if let Ok(meta) = std::fs::symlink_metadata(path)
+        && (meta.file_type().is_symlink() || !meta.file_type().is_file())
+    {
+        return Err(format!(
+            "Refusing non-file or symlink {role} path: {}",
+            path.display()
+        )
+        .into());
+    }
+    let parent = path.parent().unwrap_or(Path::new("."));
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+    let pending = parent.join(format!(
+        ".pending-{name}-{}-{}.tmp",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos()
+    ));
+    pokebrute::session::durable::write_new(&pending, bytes)?;
+    pokebrute::session::durable::rename(&pending, path)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ProofKind {
+    Find,
+    Run,
+}
+
+fn detect_proof_kind(bytes: &[u8]) -> Result<ProofKind> {
+    let value: serde_json::Value = serde_json::from_slice(bytes)
+        .map_err(|error| format!("Proof JSON could not be parsed: {error}"))?;
+    let object = value
+        .as_object()
+        .ok_or("Proof JSON must be an object with schema_version")?;
+    let version = object
+        .get("schema_version")
+        .and_then(serde_json::Value::as_u64)
+        .ok_or("Proof JSON is missing an integer schema_version field")?;
+    match version {
+        v if v == u64::from(pokebrute::proof::SCHEMA_VERSION)
+            || v == u64::from(pokebrute::proof::GEN3_SCHEMA_VERSION) =>
+        {
+            Ok(ProofKind::Find)
+        }
+        v if v == u64::from(pokebrute::run_proof::RUN_SCHEMA_VERSION) => Ok(ProofKind::Run),
+        other => {
+            Err(format!("Unsupported proof schema_version {other} (expected 1, 2, or 3)").into())
+        }
+    }
+}
+
+fn resolve_proof_path(target: &Path) -> Result<(PathBuf, PathBuf)> {
+    let meta = std::fs::symlink_metadata(target)
+        .map_err(|error| format!("Cannot inspect proof path {}: {error}", target.display()))?;
+    if meta.file_type().is_symlink() {
+        return Err(format!("Refusing symlink proof path: {}", target.display()).into());
+    }
+    if meta.is_dir() {
+        let find_path = target.join("proof.json");
+        if find_path.exists() {
+            return Ok((find_path, target.to_path_buf()));
+        }
+        let run_path = target.join("run-proof.json");
+        if run_path.exists() {
+            return Ok((run_path, target.to_path_buf()));
+        }
+        return Err(format!(
+            "No proof.json or run-proof.json found in {}",
+            target.display()
+        )
+        .into());
+    }
+    if !meta.is_file() {
+        return Err(format!("Proof path is not a regular file: {}", target.display()).into());
+    }
+    let dir = target
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
+        .to_path_buf();
+    Ok((target.to_path_buf(), dir))
+}
+
+fn verify_command(target: &Path, rom_path: &Path, backend_path: &Path) -> Result<i32> {
+    let (json_path, dir) = resolve_proof_path(target)?;
+    let bytes = game::read_bounded(&json_path, pokebrute::proof::MAX_BYTES, "proof")?;
+    match detect_proof_kind(&bytes)? {
+        ProofKind::Find => {
+            if json_path.file_name().and_then(|n| n.to_str()) != Some("proof.json") {
+                return Err(
+                    "Schema 1/2 proofs must be passed as proof.json inside their directory holding start.sav"
+                        .into(),
+                );
+            }
+            find::verify(&dir, rom_path, backend_path)
+        }
+        ProofKind::Run => verify_run_proof(&dir, &bytes, rom_path, backend_path),
+    }
+}
+
+fn read_run_proof_start_save(
+    dir: &Path,
+    game: game::Game,
+    expected_sha256: &str,
+) -> Result<Vec<u8>> {
+    let start_path = dir.join("start.sav");
+    match std::fs::symlink_metadata(&start_path) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                return Err(format!(
+                    "Refusing non-file or symlink starting save path: {}",
+                    start_path.display()
+                )
+                .into());
+            }
+            let start = game::read_bounded(&start_path, game::MAX_SAVE_SIZE, "starting save")?;
+            if start.len() != game.save_bytes() {
+                return Err("The proof's start.sav has the wrong size".into());
+            }
+            Ok(start)
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            let blank = game.blank_save();
+            if game::sha256(&blank) == expected_sha256 {
+                Ok(blank)
+            } else {
+                Err(format!(
+                    "Missing starting save {} (required for non-blank run proof)",
+                    start_path.display()
+                )
+                .into())
+            }
+        }
+        Err(error) => Err(format!(
+            "Cannot inspect starting save {}: {error}",
+            start_path.display()
+        )
+        .into()),
+    }
+}
+
+fn verify_run_proof(dir: &Path, bytes: &[u8], rom_path: &Path, backend_path: &Path) -> Result<i32> {
+    use pokebrute::{
+        proof::{self, Check},
+        run_proof::{self, RunProof},
+    };
+    let proof = RunProof::read(bytes)?;
+    let rom = game::read_bounded(rom_path, game::MAX_ROM_SIZE, "ROM")?;
+    let mut checks = vec![Check::new("ROM", &proof.rom_sha256, game::sha256(&rom))];
+    let print_run = |result: &str,
+                     checks: &[Check],
+                     verified_milestones: serde_json::Value,
+                     first_failed: Option<&run_proof::MilestoneMismatch>,
+                     failed_milestones: &[run_proof::MilestoneMismatch],
+                     note: Option<&str>|
+     -> Result<i32> {
+        let mut output = serde_json::json!({
+            "schema_version": proof.schema_version,
+            "result": result,
+            "game": proof.game_id,
+            "frames": proof.frames,
+            "saved": proof.saved.is_some(),
+            "verified_milestones": verified_milestones,
+            "first_failed_milestone": first_failed,
+            "failed_milestones": failed_milestones,
+            "checks": checks,
+            "unverified_stats": proof.unverified_stats,
+            "does_not_show": proof.does_not_show,
+        });
+        if result == "verified" {
+            output["shows"] = serde_json::json!(proof.shows);
+        }
+        if let Some(note) = note {
+            output["note"] = serde_json::json!(note);
+        }
+        println!("{}", serde_json::to_string_pretty(&output)?);
+        Ok(match result {
+            "verified" => 0,
+            "failed" => 1,
+            _ => 3,
+        })
+    };
+    if checks.iter().any(|check| !check.ok) {
+        return print_run("failed", &checks, serde_json::json!([]), None, &[], None);
+    }
+    let game = game::Game::identify(&rom)?;
+    checks.push(Check::new("game", &proof.game_id, game.id()));
+    let start = read_run_proof_start_save(dir, game, &proof.start_sha256)?;
+    checks.push(Check::new(
+        "starting save",
+        &proof.start_sha256,
+        game::sha256(&start),
+    ));
+    if checks.iter().any(|check| !check.ok) {
+        return print_run("failed", &checks, serde_json::json!([]), None, &[], None);
+    }
+    let inputs = proof.schedule()?;
+    let bridge = find::Bridge::read(backend_path)?;
+    let same = [
+        Check::new("engine", &proof.engine, &bridge.engine),
+        Check::new("bridge ABI", proof.bridge_abi, bridge.abi),
+        Check::new("clock", proof.clock_epoch_ms, proof::CLOCK_EPOCH_MS),
+    ];
+    if same.iter().any(|check| !check.ok) {
+        return print_run(
+            "cannot be checked with this engine",
+            &same,
+            serde_json::json!([]),
+            None,
+            &[],
+            None,
+        );
+    }
+    let note = (proof.bridge_sha256 != bridge.sha256).then_some(
+        "The bridge file is another build of the same engine version, so a failure may be the build's and not the proof's.",
+    );
+    eprintln!(
+        "Playing {} frames across {} milestones from power-on.",
+        proof.frames,
+        proof.milestones.len()
+    );
+    let mut machine = runtime::Runtime::open(backend_path, game.platform(), &rom, &start, true)?;
+    let replayed = run_proof::replay_run(&mut machine, &inputs, &proof.milestones, &proof.finds)?;
+    let verified = run_proof::verify_run(&proof, game, &start, &replayed);
+    checks.extend(verified.checks);
+    let milestone_rows: Vec<serde_json::Value> = proof
+        .milestones
+        .iter()
+        .enumerate()
+        .map(|(index, m)| {
+            let failed = verified.failed_milestones.iter().any(|f| f.index == index);
+            serde_json::json!({
+                "index": index,
+                "name": m.name,
+                "frame": m.frame,
+                "ok": !failed,
+                "badge_side_save": m.badge_side_save,
+            })
+        })
+        .collect();
+    let result = if verified.ok && checks.iter().all(|c| c.ok) {
+        "verified"
+    } else {
+        "failed"
+    };
+    print_run(
+        result,
+        &checks,
+        serde_json::Value::Array(milestone_rows),
+        verified.first_failed_milestone.as_ref(),
+        &verified.failed_milestones,
+        note,
+    )
+}
+
+fn parse_model_eval_config(
+    options: &BTreeMap<String, String>,
+) -> Result<(
+    pokebrute::local_model::LocalModelConfig,
+    String,
+    u64,
+    f64,
+    u64,
+)> {
+    use pokebrute::{
+        eval::{MAX_REPLY_LATENCY_MS, PROMOTION_MARGIN_POINTS},
+        local_model::{DEFAULT_MAX_RESPONSE_BYTES, LocalBackend, LocalEndpoint, LocalModelConfig},
+    };
+    let get = |key: &str| options.get(key).map(String::as_str);
+    let url = get("--url").ok_or("Missing --url")?;
+    let endpoint = LocalEndpoint::parse(url)?;
+    let model = get("--model").ok_or("Missing --model")?.to_owned();
+    let backend = match get("--backend").unwrap_or("ollama") {
+        "ollama" => LocalBackend::OllamaGenerate,
+        "llama-cpp" => LocalBackend::LlamaCppCompletion,
+        other => {
+            return Err(
+                format!("Unknown --backend '{other}' (expected ollama or llama-cpp)").into(),
+            );
+        }
+    };
+    let chooser = get("--chooser").unwrap_or("local-model").to_owned();
+    let seed = get("--seed").map_or(Ok(7), str::parse::<u64>)?;
+    let margin = get("--margin").map_or(Ok(PROMOTION_MARGIN_POINTS), str::parse::<f64>)?;
+    let timeout_ms = get("--timeout-ms").map_or(Ok(MAX_REPLY_LATENCY_MS), str::parse::<u64>)?;
+    let config = LocalModelConfig {
+        endpoint,
+        backend,
+        model,
+        timeout_ms,
+        max_response_bytes: DEFAULT_MAX_RESPONSE_BYTES,
+        user_approved_local_server: options.contains_key("--allow-local-server"),
+    };
+    config.validate()?;
+    Ok((config, chooser, seed, margin, timeout_ms))
+}
+
+fn model_eval(options: &BTreeMap<String, String>) -> Result<()> {
+    use pokebrute::{
+        eval::read_table,
+        local_model::{ModelPermission, evaluate_decision_table_loopback},
+    };
+    let table_path = options.get("--table").ok_or("Missing --table")?;
+    let (config, chooser, seed, margin, timeout_ms) = parse_model_eval_config(options)?;
+    let table = read_table(Path::new(table_path))?;
+    let report = evaluate_decision_table_loopback(
+        ModelPermission::Choose,
+        &config,
+        &table,
+        &chooser,
+        seed,
+        margin,
+        timeout_ms,
+    )?;
+    out(format_args!("{}", serde_json::to_string_pretty(&report)?));
     Ok(())
 }
 
@@ -5089,5 +5424,127 @@ done | '{program}' "$@"
         assert!(here.contains("prepare a new session") && here.contains("--from-delay 122"));
         let kept = found_before(121, false);
         assert!(kept.contains("--another") && !kept.contains("--from-delay"));
+    }
+
+    #[test]
+    fn verify_detects_schema_and_rejects_bad_or_unsupported_proofs() {
+        assert_eq!(
+            detect_proof_kind(br#"{"schema_version":1}"#).unwrap(),
+            ProofKind::Find
+        );
+        assert_eq!(
+            detect_proof_kind(br#"{"schema_version":2}"#).unwrap(),
+            ProofKind::Find
+        );
+        assert_eq!(
+            detect_proof_kind(br#"{"schema_version":3}"#).unwrap(),
+            ProofKind::Run
+        );
+        for bad in [
+            br#"not json"#.as_slice(),
+            br#"[]"#.as_slice(),
+            br#"{}"#.as_slice(),
+            br#"{"schema_version":"3"}"#.as_slice(),
+            br#"{"schema_version":0}"#.as_slice(),
+            br#"{"schema_version":4}"#.as_slice(),
+            br#"{"schema_version":99}"#.as_slice(),
+        ] {
+            assert!(detect_proof_kind(bad).is_err(), "{bad:?}");
+        }
+
+        let dir =
+            std::env::temp_dir().join(format!("pokebrute-verify-path-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(resolve_proof_path(&dir).is_err());
+
+        let run_path = dir.join("run-proof.json");
+        std::fs::write(&run_path, r#"{"schema_version":3}"#).unwrap();
+        assert_eq!(
+            resolve_proof_path(&dir).unwrap(),
+            (run_path.clone(), dir.clone())
+        );
+        assert_eq!(
+            resolve_proof_path(&run_path).unwrap(),
+            (run_path, dir.clone())
+        );
+
+        let find_path = dir.join("proof.json");
+        std::fs::write(&find_path, r#"{"schema_version":1}"#).unwrap();
+        assert_eq!(resolve_proof_path(&dir).unwrap(), (find_path, dir.clone()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn model_eval_options_validate_loopback_and_opt_in() {
+        let parse = |args: &[&str]| {
+            let options =
+                parse_options("model-eval", args.iter().map(|s| (*s).to_owned())).unwrap();
+            parse_model_eval_config(&options)
+        };
+        assert!(
+            parse(&[
+                "--table",
+                "t.json",
+                "--url",
+                "http://127.0.0.1:11434/api/generate",
+                "--model",
+                "local",
+            ])
+            .is_err(),
+            "must require --allow-local-server"
+        );
+        assert!(
+            parse(&[
+                "--table",
+                "t.json",
+                "--url",
+                "https://example.com/api/generate",
+                "--model",
+                "local",
+                "--allow-local-server",
+            ])
+            .is_err(),
+            "must refuse non-loopback URL"
+        );
+        assert!(
+            parse(&[
+                "--table",
+                "t.json",
+                "--url",
+                "http://127.0.0.1:8080/completion",
+                "--model",
+                "local",
+                "--backend",
+                "bogus",
+                "--allow-local-server",
+            ])
+            .is_err()
+        );
+        let (cfg, chooser, seed, margin, timeout) = parse(&[
+            "--table",
+            "t.json",
+            "--url",
+            "http://[::1]:8080/completion",
+            "--model",
+            "local-gguf",
+            "--backend",
+            "llama-cpp",
+            "--chooser",
+            "gguf",
+            "--seed",
+            "11",
+            "--margin",
+            "4.5",
+            "--timeout-ms",
+            "1500",
+            "--allow-local-server",
+        ])
+        .unwrap();
+        assert_eq!(chooser, "gguf");
+        assert_eq!(seed, 11);
+        assert_eq!(margin, 4.5);
+        assert_eq!(timeout, 1500);
+        assert!(cfg.user_approved_local_server);
     }
 }

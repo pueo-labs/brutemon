@@ -84,14 +84,15 @@ pub const CRYSTAL_PROMPTS: &[PromptRule] = &[
         forbids_flags: &["got_secretpotion"],
         answer: PromptAnswer::ContinueTalk,
     },
-    // C12: Hand SecretPotion to Jasmine in Lighthouse 6F.
+    // C12: Hand SecretPotion to Jasmine in Lighthouse 6F (asks "Will that
+    // medicine cure AMPHY?" alongside YES/NO before taking the SecretPotion).
     PromptRule {
         id: "c12_jasmine_secretpotion",
         milestone: "C12",
         map: "OLIVINE_LIGHTHOUSE_6F",
         step: None,
         kind: PromptKind::YesNo,
-        match_token: "SECRETPOTION",
+        match_token: "AMPHY",
         requires_flags: &["got_secretpotion"],
         forbids_flags: &["gave_secretpotion_to_jasmine"],
         answer: PromptAnswer::Yes,

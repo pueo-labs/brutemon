@@ -9,6 +9,7 @@ pub mod crystal_prompts;
 pub mod crystal_puzzles;
 pub mod emerald_campaign;
 pub mod emerald_live;
+pub mod emerald_play;
 pub mod gen3;
 pub mod gen3_battle;
 pub mod leafgreen;
