@@ -7,7 +7,7 @@ use pokebrute::{
         leafgreen_live::{decode_leafgreen_snapshot, read_leafgreen_live},
         leafgreen_play::{
             VirtualMap, active_npc_tiles, boot_to_overworld, map_connections,
-            play_overworld_and_one_wild_battle,
+            play_overworld_and_one_wild_battle, play_overworld_and_wild_battles,
         },
     },
     routine::WorkerDriver,
@@ -198,4 +198,39 @@ fn leafgreen_walks_grass_and_completes_one_wild_battle_live() {
         report.grass_steps >= 1,
         "expected at least one step inside tall grass"
     );
+}
+
+#[test]
+#[ignore = "Requires the private LeafGreen 1.0 ROM/save fixtures and built ABI-7 native bridge"]
+fn leafgreen_completes_five_consecutive_wild_battles_live() {
+    let rom_bytes = fs::read(rom_path()).unwrap();
+    assert_eq!(Game::identify(&rom_bytes).unwrap(), Game::LeafGreen);
+
+    let scratch = Scratch::new();
+    let sess = session::prepare(&rom_path(), Some(&save_path()), &scratch.0).unwrap();
+    let program = env!("CARGO_BIN_EXE_pokebrute");
+    let mut client = Client::spawn_headless(Path::new(program), &sess, &backend_path()).unwrap();
+    let mut driver = WorkerDriver::start(&mut client).unwrap();
+
+    boot_to_overworld(&mut driver, 80).unwrap();
+    let report =
+        play_overworld_and_wild_battles(&mut driver, &rom_bytes, 5, 25, 200, 45_000).unwrap();
+    println!("lg_5_battles={report:?}");
+    let end_prev = driver.memory().to_vec();
+    let end_snap = decode_leafgreen_snapshot(&end_prev).unwrap();
+    assert!(end_snap.battle.is_none());
+    assert!(end_snap.in_overworld && end_snap.control);
+
+    drop(driver);
+    client.stop().unwrap();
+
+    assert_eq!(report.battles_completed, 5);
+    assert!(report.returned_to_overworld);
+    assert!(report.frames_run >= 10_000);
+    assert!(report.unique_sb1_ptrs >= 3);
+    assert!(report.unique_sb2_ptrs >= 3);
+    assert!(report.unique_keys >= 3);
+    assert!(report.stale_flags_seen_outside_battle);
+    assert!(!report.pp_zero_rejected);
+    assert!(report.battles.iter().all(|b| b.is_wild));
 }

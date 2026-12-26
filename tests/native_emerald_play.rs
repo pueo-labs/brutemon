@@ -10,6 +10,7 @@ use pokebrute::{
             EmeraldVirtualMap, active_npc_tiles, boot_to_overworld as emerald_boot,
             map_connections as emerald_connections, map_warps as emerald_warps,
             play_overworld_and_one_wild_battle as emerald_play,
+            play_overworld_and_wild_battles as emerald_play_multi,
         },
         leafgreen_live::decode_leafgreen_snapshot,
         leafgreen_play::{
@@ -650,4 +651,38 @@ fn gen3_16_wait_divergence_leafgreen_and_emerald() {
     assert!(lg_battles > 0);
     assert!(em_grass_place.is_some());
     assert!(em_battles > 0);
+}
+
+#[test]
+#[ignore = "Requires the private Emerald 1.0 ROM/save fixtures and built ABI-7 native bridge"]
+fn emerald_completes_five_consecutive_wild_battles_live() {
+    let rom_bytes = fs::read(em_rom()).unwrap();
+    assert_eq!(Game::identify(&rom_bytes).unwrap(), Game::Emerald);
+
+    let scratch = Scratch::new("emerald-5");
+    let sess = session::prepare(&em_rom(), Some(&em_save()), &scratch.0).unwrap();
+    let program = env!("CARGO_BIN_EXE_pokebrute");
+    let mut client = Client::spawn_headless(Path::new(program), &sess, &backend_path()).unwrap();
+    let mut driver = WorkerDriver::start(&mut client).unwrap();
+
+    emerald_boot(&mut driver, 80).unwrap();
+    let report = emerald_play_multi(&mut driver, &rom_bytes, 5, 25, 200, 40_000).unwrap();
+    println!("em_5_battles={report:?}");
+    let end_prev = driver.memory().to_vec();
+    let end_snap = decode_emerald_snapshot(&end_prev).unwrap();
+    assert!(end_snap.battle.is_none());
+    assert!(end_snap.in_overworld && end_snap.control);
+
+    drop(driver);
+    client.stop().unwrap();
+
+    assert_eq!(report.battles_completed, 5);
+    assert!(report.returned_to_overworld);
+    assert!(report.unique_sb1_ptrs >= 4);
+    assert!(report.unique_sb2_ptrs >= 4);
+    assert!(report.unique_keys >= 4);
+    assert!(report.stale_flags_seen_outside_battle);
+    assert!(!report.pp_zero_rejected);
+    assert_eq!(report.battle_callbacks_seen, vec![0x0803_8421]);
+    assert!(report.battles.iter().all(|b| b.is_wild));
 }
