@@ -547,6 +547,7 @@ struct OllamaRequest<'a> {
     prompt: &'a str,
     format: &'static str,
     stream: bool,
+    think: bool,
 }
 
 #[derive(Deserialize)]
@@ -567,8 +568,28 @@ struct LlamaCppResponse {
     content: String,
 }
 
+/// Strip complete `<think>...</think>` blocks emitted by reasoning models
+/// before JSON parsing. An unclosed `<think>` tag is left untouched so
+/// downstream JSON validation fails closed.
+pub fn strip_think_blocks(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(start) = rest.find("<think>") {
+        let after_open = &rest[start + "<think>".len()..];
+        let Some(end_rel) = after_open.find("</think>") else {
+            out.push_str(rest);
+            return out.trim().to_owned();
+        };
+        out.push_str(&rest[..start]);
+        rest = &after_open[end_rel + "</think>".len()..];
+    }
+    out.push_str(rest);
+    out.trim().to_owned()
+}
+
 /// Send one bounded JSON prompt to the configured local backend and return its
-/// raw text payload (`response` for Ollama, `content` for llama.cpp).
+/// raw text payload (`response` for Ollama, `content` for llama.cpp), stripping
+/// any complete `<think>...</think>` blocks.
 pub fn query_local_text(config: &LocalModelConfig, prompt: &str) -> Result<String> {
     let request_bytes = match config.backend {
         LocalBackend::OllamaGenerate => serde_json::to_vec(&OllamaRequest {
@@ -576,6 +597,7 @@ pub fn query_local_text(config: &LocalModelConfig, prompt: &str) -> Result<Strin
             prompt,
             format: "json",
             stream: false,
+            think: false,
         })?,
         LocalBackend::LlamaCppCompletion => serde_json::to_vec(&LlamaCppRequest {
             prompt,
@@ -588,11 +610,11 @@ pub fn query_local_text(config: &LocalModelConfig, prompt: &str) -> Result<Strin
     match config.backend {
         LocalBackend::OllamaGenerate => {
             let parsed: OllamaResponse = serde_json::from_slice(&response_bytes)?;
-            Ok(parsed.response)
+            Ok(strip_think_blocks(&parsed.response))
         }
         LocalBackend::LlamaCppCompletion => {
             let parsed: LlamaCppResponse = serde_json::from_slice(&response_bytes)?;
-            Ok(parsed.content)
+            Ok(strip_think_blocks(&parsed.content))
         }
     }
 }
@@ -664,7 +686,7 @@ pub fn parse_choice_proposal(
 /// Format a player-facing `Choose` prompt listing only legal offered skills.
 pub fn build_choice_prompt(record: &DecisionRecord, menu: Option<&SkillMenu>) -> String {
     let mut prompt = format!(
-        "Decision id: {}\nState: {}\nChoose exactly one legal option index and reply as JSON {{\"decision_id\":\"{}\",\"option_index\":N,\"rationale\":\"short reason\"}}.\nOptions:\n",
+        "Decision id: {}\nState: {}\nChoose exactly one legal option index and reply as JSON {{\"decision_id\":\"{}\",\"option_index\":N,\"rationale\":\"short reason under {MAX_RATIONALE_CHARS} chars\"}}.\nOptions:\n",
         record.id, record.state_summary, record.id
     );
     for option in &record.options {
@@ -2060,5 +2082,47 @@ mod tests {
             report.stats.p95_latency_ms,
             report.stats.max_latency_ms
         );
+    }
+
+    #[test]
+    fn ollama_request_disables_thinking_and_strips_complete_think_blocks() {
+        let req = serde_json::to_value(OllamaRequest {
+            model: "qwen3.6:35b",
+            prompt: "hi",
+            format: "json",
+            stream: false,
+            think: false,
+        })
+        .unwrap();
+        assert_eq!(req["think"], false);
+        assert_eq!(req["stream"], false);
+        assert_eq!(req["format"], "json");
+
+        assert_eq!(
+            strip_think_blocks("<think>step 1\nstep 2</think>\n{\"option_index\":1}"),
+            "{\"option_index\":1}"
+        );
+        assert_eq!(
+            strip_think_blocks("<think>a</think>{\"x\":1}<think>b</think>"),
+            "{\"x\":1}"
+        );
+        // Unclosed <think> must stay malformed so JSON validation fails closed.
+        let truncated = "<think>still thinking without end {\"option_index\":0}";
+        assert_eq!(strip_think_blocks(truncated), truncated);
+        let decision = sample_decision();
+        assert!(parse_choice_proposal(&strip_think_blocks(truncated), &decision, 10).is_err());
+
+        // End-to-end loopback test with a <think>-wrapped Ollama response.
+        let wrapped = r#"<think>comparing heal vs save</think>{"decision_id":"azalea-0","option_index":1,"rationale":"save before risk"}"#;
+        let (endpoint, handle) = spawn_mock_http_queue(vec![ollama_http_ok(wrapped)]);
+        let cfg = LocalModelConfig::for_live_choice(
+            endpoint,
+            LocalBackend::OllamaGenerate,
+            "qwen3.6:35b".into(),
+        );
+        let outcome = choose_skill_or_script(ModelPermission::Choose, &cfg, &decision, None);
+        handle.join().unwrap();
+        assert!(!outcome.resolved.used_fallback);
+        assert_eq!(outcome.resolved.chosen_option, 1);
     }
 }

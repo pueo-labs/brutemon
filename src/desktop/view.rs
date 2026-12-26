@@ -125,6 +125,8 @@ slint::slint! {
         in property <[string]> events;
         in-out property <bool> library-open: false;
         in property <[string]> library-dex: ["Reading the saved revisions."];
+        in property <string> library-proof-badge;
+        in property <string> library-proof-note;
         in property <[SaveRow]> library-saves;
         in property <[string]> library-cartridge;
 
@@ -548,6 +550,19 @@ slint::slint! {
                                         width: parent.width; spacing: 8px; alignment: start;
                                         Caption { text: "THIS GAME"; }
                                         for line in root.library-dex: Body { text: line; }
+                                        if root.library-proof-badge != "": Rectangle {
+                                            background: Theme.surface;
+                                            border-radius: 6px;
+                                            border-width: 1px;
+                                            border-color: Theme.accent;
+                                            accessible-role: text;
+                                            accessible-label: root.library-proof-badge + ". " + root.library-proof-note;
+                                            VerticalLayout {
+                                                padding: 8px; spacing: 2px;
+                                                Text { text: root.library-proof-badge; color: Theme.accent-bright; font-size: 12px; font-weight: 600; wrap: word-wrap; }
+                                                Body { text: root.library-proof-note; font-size: 11px; }
+                                            }
+                                        }
                                         Rectangle { height: 6px; }
                                         Caption { text: "SAVED GAMES & HISTORY"; }
                                         for save in root.library-saves: VerticalLayout {
