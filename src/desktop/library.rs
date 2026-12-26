@@ -25,11 +25,14 @@ pub struct SessionEntry {
     pub history: Vec<HistoryRow>,
 }
 
-/// What the Library screen shows: lines about this game, then one titled
-/// entry with full revision history for every session in the folder.
+/// What the Library screen shows: lines about this game, an optional read-only
+/// `run-proof.json` v3 badge, then one titled entry with full revision history
+/// for every session in the folder.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Shown {
     pub dex: Vec<String>,
+    pub proof_badge: Option<String>,
+    pub proof_note: Option<String>,
     pub saves: Vec<SessionEntry>,
 }
 
@@ -415,8 +418,16 @@ pub fn shown(
     let mut sessions: Vec<&SessionView> = library.sessions.iter().collect();
     // This game first, then the rest in folder order.
     sessions.sort_by_key(|session| !is_mine(session));
+    // Read-only run-proof.json v3 summary badge (never claims replay verification).
+    let (proof_badge, proof_note) =
+        match super::story_view::load_run_proof_badge(&current.join("run-proof.json")) {
+            Ok(badge) => (Some(badge.headline()), Some(badge.unverified_stats_line())),
+            Err(_) => (None, None),
+        };
     Shown {
         dex,
+        proof_badge,
+        proof_note,
         saves: sessions
             .into_iter()
             .map(|session| row(session, is_mine(session), now, place))

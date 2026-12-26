@@ -436,6 +436,7 @@ impl State {
                 facts,
             )
         });
+        let proof_badge = self.story_snapshot.proof_badge.take();
         self.story_snapshot = self.story_presenter.update_from_observation(
             observation,
             goal,
@@ -446,6 +447,7 @@ impl State {
             1,
             0,
         );
+        self.story_snapshot.proof_badge = proof_badge;
         self.story_dirty = true;
     }
 
@@ -777,6 +779,8 @@ fn read_library(state: &Arc<Mutex<State>>, session: &Path) -> Option<thread::Joi
         state.library_loading = true;
         state.library = Some(library::Shown {
             dex: vec!["Reading the saved revisions.".into()],
+            proof_badge: None,
+            proof_note: None,
             saves: Vec::new(),
         });
     }
@@ -790,6 +794,8 @@ fn read_library(state: &Arc<Mutex<State>>, session: &Path) -> Option<thread::Joi
             Ok(listed) => library::shown(&listed, &session, std::time::SystemTime::now(), place),
             Err(error) => library::Shown {
                 dex: vec![format!("The saved games could not be listed: {error}")],
+                proof_badge: None,
+                proof_note: None,
                 saves: Vec::new(),
             },
         };
@@ -1601,6 +1607,8 @@ fn render(app: &App, state: &mut State, game: Game, shown: &mut Shown) {
                 .map(SharedString::from)
                 .collect::<Vec<_>>(),
         )));
+        app.set_library_proof_badge(shown.proof_badge.unwrap_or_default().into());
+        app.set_library_proof_note(shown.proof_note.unwrap_or_default().into());
         app.set_library_saves(ModelRc::new(VecModel::from(
             shown
                 .saves
@@ -1867,6 +1875,28 @@ fn poll_fanout_plan(
     }
 }
 
+fn poll_run_proof_badge(
+    proof_path: &Path,
+    last_sig: &mut Option<(u64, Option<std::time::SystemTime>)>,
+    state: &Arc<Mutex<State>>,
+) {
+    // Poll file metadata and parse run-proof.json strictly outside the UI mutex.
+    let Ok(meta) = std::fs::metadata(proof_path) else {
+        return;
+    };
+    let sig = (meta.len(), meta.modified().ok());
+    if *last_sig == Some(sig) {
+        return;
+    }
+    let Ok(badge) = story_view::load_run_proof_badge(proof_path) else {
+        return;
+    };
+    let mut s = state.lock().unwrap();
+    s.story_snapshot.proof_badge = Some(badge);
+    s.story_dirty = true;
+    *last_sig = Some(sig);
+}
+
 fn supervise(
     state: &Arc<Mutex<State>>,
     session: &Path,
@@ -1942,10 +1972,13 @@ fn supervise(
         .unwrap_or_else(Instant::now);
     let mut last_fanout_sig: Option<(u64, Option<std::time::SystemTime>)> = None;
     let fanout_path = session.join("fanout-plan.json");
+    let mut last_proof_sig: Option<(u64, Option<std::time::SystemTime>)> = None;
+    let proof_path = session.join("run-proof.json");
     loop {
         if last_fanout_poll.elapsed() >= Duration::from_secs(1) {
             last_fanout_poll = Instant::now();
             poll_fanout_plan(&fanout_path, &mut last_fanout_sig, state);
+            poll_run_proof_badge(&proof_path, &mut last_proof_sig, state);
         }
         let started = Instant::now();
         let (pad_keys, connected) = pads.poll();
@@ -2527,6 +2560,8 @@ mod tests {
                             "Box 3 and box 9 could not be read. A species missing here may still be held.".into(),
                             "Counted from saved revision 2, 2 hours ago.".into(),
                         ],
+                        proof_badge: None,
+                        proof_note: None,
                         saves: vec![
                             library::SessionEntry {
                                 title: "Crystal  \u{b7}  GOLD  \u{b7}  Route 29  (this game)".into(),
@@ -3120,9 +3155,26 @@ mod tests {
             pockets: None,
             bag: None,
         };
+        state.story_snapshot.proof_badge = Some(story_view::RunProofBadge {
+            milestone_count: 2,
+            frames: 12_345,
+            from_power_on: true,
+            copies_played: 4,
+            restores: 1,
+            layers: 1,
+            wall_ms: 900,
+        });
         state.note(&obs_one);
         assert!(!state.story_snapshot.is_demo);
         assert_eq!(state.story_snapshot.title, "Crystal Story View (LIVE)");
+        assert_eq!(
+            state
+                .story_snapshot
+                .proof_badge
+                .as_ref()
+                .map(|b| b.milestone_count),
+            Some(2)
+        );
 
         // Second observation gains a badge, a party member, and a level up.
         let mut obs_two = obs_one.clone();
@@ -3267,6 +3319,102 @@ mod tests {
     }
 
     #[test]
+    fn keyboard_only_walkthrough_start_tools_library_replay_and_hand_back() {
+        // 1. Verify keyboard controls and accessible labels exist across
+        // StartWindow, Tools (Escape to close), Library + Export, Story, Fanout.
+        let view_src = include_str!("desktop/view.rs");
+        for required in [
+            "if event.text == Key.Escape && root.tools-open",
+            "accessible-label: \"Tools menu. Keyboard reachable with Tab and Enter.\"",
+            "accessible-label: \"Library. Read only.\"",
+            "accessible-label: root.library-proof-badge + \". \" + root.library-proof-note;",
+            "accessible-label: \"Export saved progress: writes a cartridge save.sav with receipt, leaving imported clock data on the backup\"",
+            "if event.text == \"t\" || event.text == \"T\" { root.takeover-key(); return accept; }",
+        ] {
+            assert!(
+                view_src.contains(required),
+                "missing keyboard/a11y wiring in view.rs: {required}"
+            );
+        }
+
+        // 2. Verify Start -> Tools -> Library -> Export request -> Close state flow
+        // without holding any UI mutex across poll_run_proof_badge / disk I/O.
+        let state = Arc::new(Mutex::new(State::new()));
+        let scratch = std::env::temp_dir().join(format!(
+            "pokebrute-kb-walkthrough-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&scratch).unwrap();
+        let proof_path = scratch.join("run-proof.json");
+        std::fs::write(&proof_path, "{bad-json").unwrap();
+        let mut proof_sig = None;
+        poll_run_proof_badge(&proof_path, &mut proof_sig, &state);
+        assert!(proof_sig.is_none());
+        assert!(state.try_lock().is_ok());
+        assert!(state.lock().unwrap().story_snapshot.proof_badge.is_none());
+
+        let blank_sha = pokebrute::game::sha256(&pokebrute::game::blank_save());
+        let proof = pokebrute::run_proof::RunProof {
+            schema_version: pokebrute::run_proof::RUN_SCHEMA_VERSION,
+            game_id: "crystal-en-1.1".into(),
+            rom_sha256: "00".into(),
+            engine: "mgba-test".into(),
+            bridge_abi: 7,
+            bridge_sha256: "11".into(),
+            model: 0x80,
+            clock_epoch_ms: pokebrute::proof::CLOCK_EPOCH_MS,
+            start_sha256: blank_sha,
+            inputs: "0:10".into(),
+            frames: 172_975,
+            milestones: vec![pokebrute::run_proof::RunMilestone {
+                name: "zephyr_badge".into(),
+                frame: 172_975,
+                memory_sha256: "aa".into(),
+                sram_sha256: None,
+                badge_side_save: None,
+            }],
+            finds: Vec::new(),
+            saved: None,
+            unverified_stats: pokebrute::run_proof::RunStats::default(),
+            shows: "shows".into(),
+            does_not_show: "does not show".into(),
+        };
+        std::fs::write(&proof_path, serde_json::to_vec(&proof).unwrap()).unwrap();
+        poll_run_proof_badge(&proof_path, &mut proof_sig, &state);
+        let _ = std::fs::remove_dir_all(&scratch);
+        assert!(proof_sig.is_some());
+        assert!(state.try_lock().is_ok());
+        assert_eq!(
+            state
+                .lock()
+                .unwrap()
+                .story_snapshot
+                .proof_badge
+                .as_ref()
+                .map(|b| b.milestone_count),
+            Some(1)
+        );
+
+        // 3. Export trigger and T takeover -> manual hand-back on active session.
+        {
+            let mut s = state.lock().unwrap();
+            s.owner = Owner::Agent;
+            s.episode_running = true;
+            s.export = true;
+            handle_key_input(&mut s, 1, true);
+            assert_eq!(s.owner, Owner::Agent);
+            assert_eq!(s.keys, 0);
+            handle_takeover_key(&mut s);
+            assert_eq!(s.owner, Owner::Manual);
+            assert!(s.export);
+        }
+    }
+
+    #[test]
     fn library_and_overlay_accessible_labels_are_present() {
         let view_src = include_str!("desktop/view.rs");
         for required in [
@@ -3327,6 +3475,14 @@ mod tests {
                 "Counted from saved revision 3, 1 hour ago.".into(),
                 "This build supports play, co-play (command line only), starter search, shiny hunt, export.".into(),
             ],
+            proof_badge: Some(
+                "Run proof v3: 8 milestones, from power-on (812345 frames; run pokebrute verify)"
+                    .into(),
+            ),
+            proof_note: Some(
+                "Unverified stats (not replay-checked): 12 copies, 3 restores, 2 layers, 45000 ms"
+                    .into(),
+            ),
             saves: vec![
                 library::SessionEntry {
                     title: "Crystal  \u{b7}  GOLD  \u{b7}  Azalea Town  (this game)".into(),
