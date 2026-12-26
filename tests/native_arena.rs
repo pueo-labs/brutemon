@@ -1968,6 +1968,7 @@ fn capture_before_morty(root: &Path, starter: CrystalStarter) -> (PathBuf, Strin
 struct MortyTrial {
     wait: u64,
     won: bool,
+    errored: bool,
     hp_left: u16,
     frames: u64,
     potions_used: u32,
@@ -1975,28 +1976,21 @@ struct MortyTrial {
     cures_used: u32,
     gengar_smokescreen: u32,
     by_move_id: BTreeMap<u8, u32>,
+    lead_level: Option<u8>,
     lead_note: Option<String>,
     gengar_note: Option<String>,
 }
 
-#[test]
-#[ignore = "Requires the private Crystal 1.1 ROM and built ABI-7 native bridge"]
-fn ecruteak_morty_paired_arena() {
-    let scratch = Scratch::new("morty");
+fn run_morty_paired_arena(scratch_name: &str, copies: usize, policies: &[(&str, BattlePlan)]) {
+    let scratch = Scratch::new(scratch_name);
     let (session_dir, cp, supers, awakenings, potions) =
         capture_before_morty(&scratch.0, CrystalStarter::Cyndaquil);
-    let waits = fixed_waits();
-    let policies = [
-        ("smokescreen_default", BattlePlan::DEFAULT),
-        ("with_cures", BattlePlan::WITH_CURES),
-        ("with_heals", BattlePlan::WITH_HEALS),
-        ("tactical", BattlePlan::TACTICAL),
-    ];
+    let waits: Vec<u64> = (0..copies as u64).map(|i| i * WAIT_STRIDE).collect();
     println!(
-        "=== Arena: Ecruteak Morty (Cyndaquil, supers={supers}, awakenings={awakenings}, potions={potions}) ({COPIES} fixed waits per policy, stride {WAIT_STRIDE}) ==="
+        "=== Arena: Ecruteak Morty (Cyndaquil, supers={supers}, awakenings={awakenings}, potions={potions}) ({copies} fixed waits per policy, stride {WAIT_STRIDE}) ==="
     );
     let mut results: Vec<(&str, Vec<MortyTrial>)> = Vec::new();
-    for (name, plan) in policies {
+    for &(name, plan) in policies {
         let next = AtomicUsize::new(0);
         let mut trials: Vec<MortyTrial> = thread::scope(|scope| {
             let handles: Vec<_> = (0..4)
@@ -2005,7 +1999,7 @@ fn ecruteak_morty_paired_arena() {
                         let mut mine = Vec::new();
                         loop {
                             let idx = next.fetch_add(1, Ordering::Relaxed);
-                            if idx >= COPIES {
+                            if idx >= copies {
                                 return mine;
                             }
                             let wait = waits[idx];
@@ -2030,21 +2024,25 @@ fn ecruteak_morty_paired_arena() {
                                 );
                                 obs = driver.run(&press(A, 4, 12)).unwrap();
                             }
+                            let lead_level = obs
+                                .party
+                                .as_ref()
+                                .and_then(|p| p.iter().find(|m| !m.egg).map(|m| m.level));
                             let start_frames = driver.frames();
                             let mut counter = MoveCounter::new(&mut driver);
-                            let won = match fight_with_plan(
+                            let (won, errored) = match fight_with_plan(
                                 &mut counter,
                                 80_000,
                                 Returns::NEVER,
                                 plan,
                             ) {
-                                Ok((_, outcome)) => outcome == BattleOutcome::Won,
+                                Ok((_, outcome)) => (outcome == BattleOutcome::Won, false),
                                 Err(err) => {
                                     println!(
                                         "  morty err policy={name} wait={wait} frames={}: {err}",
                                         counter.frames() - start_frames
                                     );
-                                    false
+                                    (false, true)
                                 }
                             };
                             let frames = counter.frames() - start_frames;
@@ -2057,6 +2055,7 @@ fn ecruteak_morty_paired_arena() {
                             mine.push(MortyTrial {
                                 wait,
                                 won,
+                                errored,
                                 hp_left,
                                 frames,
                                 potions_used: counter.potions_used,
@@ -2064,6 +2063,7 @@ fn ecruteak_morty_paired_arena() {
                                 cures_used: counter.cures_used,
                                 gengar_smokescreen: counter.gengar_smokescreen,
                                 by_move_id: counter.by_move_id,
+                                lead_level,
                                 lead_note: counter.saw_lead,
                                 gengar_note: counter.saw_gengar,
                             });
@@ -2079,6 +2079,7 @@ fn ecruteak_morty_paired_arena() {
         });
         trials.sort_by_key(|t| t.wait);
         let wins = trials.iter().filter(|t| t.won).count();
+        let errors = trials.iter().filter(|t| t.errored).count();
         let total_frames: u64 = trials.iter().map(|t| t.frames).sum();
         let potions_used: u32 = trials.iter().map(|t| t.potions_used).sum();
         let supers_used: u32 = trials.iter().map(|t| t.super_potions_used).sum();
@@ -2106,6 +2107,7 @@ fn ecruteak_morty_paired_arena() {
                 *total_moves.entry(id).or_default() += cnt;
             }
         }
+        let lead_level = trials.iter().find_map(|t| t.lead_level);
         let lead = trials
             .iter()
             .find_map(|t| t.lead_note.as_deref())
@@ -2115,13 +2117,13 @@ fn ecruteak_morty_paired_arena() {
             .find_map(|t| t.gengar_note.as_deref())
             .unwrap_or("none");
         println!(
-            "policy={name} wins={wins}/{COPIES} ({:.1}%) hp_min_med_max={hp_summary} avg_frames={} supers_used={supers_used} potions_used={potions_used} cures_used={cures_used} max_gengar_smoke={max_gengar_smoke} moves={total_moves:?}",
-            wins as f64 * 100.0 / COPIES as f64,
-            total_frames / COPIES as u64,
+            "policy={name} lead_level={lead_level:?} wins={wins}/{copies} ({:.1}%) errors={errors} hp_min_med_max={hp_summary} avg_frames={} supers_used={supers_used} potions_used={potions_used} cures_used={cures_used} max_gengar_smoke={max_gengar_smoke} moves={total_moves:?}",
+            wins as f64 * 100.0 / copies as f64,
+            total_frames / copies as u64,
         );
         println!("  sample lead:   {lead}");
         println!("  sample gengar: {gengar}");
-        assert_eq!(trials.len(), COPIES);
+        assert_eq!(trials.len(), copies);
         assert!(
             max_gengar_smoke <= 2,
             "policy {name} exceeded max 2 Smokescreens on Gengar: {max_gengar_smoke}"
@@ -2142,9 +2144,33 @@ fn ecruteak_morty_paired_arena() {
                 (false, true) => other_only += 1,
             }
         }
+        let delta_pp = (other_only as f64 - base_only as f64) * 100.0 / copies as f64;
         println!(
-            "  paired {} vs {}: both_win={both_win} other_only={other_only} base_only={base_only} both_lose={both_lose}",
+            "  paired {} vs {}: both_win={both_win} other_only={other_only} base_only={base_only} both_lose={both_lose} delta_pp={delta_pp:+.1}",
             results[i].0, results[0].0
         );
     }
+}
+
+#[test]
+#[ignore = "Requires the private Crystal 1.1 ROM and built ABI-7 native bridge"]
+fn ecruteak_morty_paired_arena() {
+    let policies = [
+        ("smokescreen_default", BattlePlan::DEFAULT),
+        ("with_cures", BattlePlan::WITH_CURES),
+        ("with_heals", BattlePlan::WITH_HEALS),
+        ("tactical", BattlePlan::TACTICAL),
+    ];
+    run_morty_paired_arena("morty", COPIES, &policies);
+}
+
+#[test]
+#[ignore = "Requires the private Crystal 1.1 ROM and built ABI-7 native bridge"]
+fn ecruteak_morty_200_paired_arena() {
+    let policies = [
+        ("smokescreen_default", BattlePlan::DEFAULT),
+        ("with_cures", BattlePlan::WITH_CURES),
+        ("tactical", BattlePlan::TACTICAL),
+    ];
+    run_morty_paired_arena("morty200", 200, &policies);
 }

@@ -69,10 +69,9 @@ fn native_backend() -> PathBuf {
         })
 }
 
-#[test]
-#[ignore = "Requires the private Crystal 1.1 ROM fixture and built native bridge"]
-fn wins_whitney_plain_badge_and_collects_squirtbottle() {
-    let scratch = Scratch::new("goldenrod");
+fn run_episode2_for(label: &str, starter: CrystalStarter) {
+    let started = std::time::Instant::now();
+    let scratch = Scratch::new(label);
     let rom_path = fixture(
         "POKEBRUTE_CRYSTAL_ROM",
         ".local/fixtures/crystal/crystal.gbc",
@@ -86,16 +85,17 @@ fn wins_whitney_plain_badge_and_collects_squirtbottle() {
     let mut driver = WorkerDriver::start(&mut client).unwrap();
 
     // 1. Reach Day Care on Route 34 from a blank Crystal 1.1 cartridge.
-    let day_care = egg::reach_day_care(&mut driver, CrystalStarter::Cyndaquil)
-        .expect("reach Day Care on Route 34");
+    let day_care = egg::reach_day_care(&mut driver, starter).expect("reach Day Care on Route 34");
     println!(
-        "arrived_day_care: map={:?} lead_lv={:?}",
+        "[{label}] arrived_day_care: map={:?} lead_lv={:?} frame={} elapsed_s={:.1}",
         day_care.location.as_ref().and_then(|l| l.map.as_deref()),
         day_care
             .party
             .as_ref()
             .and_then(|p| p.first())
             .map(|m| m.level),
+        day_care.frame,
+        started.elapsed().as_secs_f64(),
     );
 
     // 2. Navigate north into Goldenrod City via WorldGraph, heal, shop Super
@@ -111,7 +111,16 @@ fn wins_whitney_plain_badge_and_collects_squirtbottle() {
     let facts_c1 = after_c1.story_facts.as_ref().expect("story_facts after C1");
     let eval_c1 = evaluate_campaign(CRYSTAL_CAMPAIGN, facts_c1);
     assert_eq!(eval_c1.statuses["C1"], MilestoneStatus::Done);
-    println!("after_c1={c1_report:?}");
+    println!(
+        "[{label}] after_c1={c1_report:?} frame={} lead_lv={:?} elapsed_s={:.1}",
+        after_c1.frame,
+        after_c1
+            .party
+            .as_ref()
+            .and_then(|p| p.first())
+            .map(|m| m.level),
+        started.elapsed().as_secs_f64(),
+    );
 
     // 3. Visit Route 36 Floria and Goldenrod Flower Shop for Squirtbottle (C2).
     let (after_c2, c2_report) = fetch_squirtbottle(&mut driver, &graph, &settings, c1_report)
@@ -130,7 +139,33 @@ fn wins_whitney_plain_badge_and_collects_squirtbottle() {
     assert_eq!(eval_c2.statuses["C1"], MilestoneStatus::Done);
     assert_eq!(eval_c2.statuses["C2"], MilestoneStatus::Done);
     println!(
-        "after_c2={c2_report:?} eval_c1={:?} eval_c2={:?}",
-        eval_c2.statuses["C1"], eval_c2.statuses["C2"]
+        "[{label}] after_c2={c2_report:?} eval_c1={:?} eval_c2={:?} frame={} lead_lv={:?} elapsed_s={:.1}",
+        eval_c2.statuses["C1"],
+        eval_c2.statuses["C2"],
+        after_c2.frame,
+        after_c2
+            .party
+            .as_ref()
+            .and_then(|p| p.first())
+            .map(|m| m.level),
+        started.elapsed().as_secs_f64(),
     );
+}
+
+#[test]
+#[ignore = "Requires the private Crystal 1.1 ROM fixture and built native bridge"]
+fn wins_whitney_plain_badge_and_collects_squirtbottle() {
+    run_episode2_for("goldenrod", CrystalStarter::Cyndaquil);
+}
+
+#[test]
+#[ignore = "Requires the private Crystal 1.1 ROM fixture and built native bridge"]
+fn totodile_wins_whitney_and_collects_squirtbottle() {
+    run_episode2_for("goldenrod-totodile", CrystalStarter::Totodile);
+}
+
+#[test]
+#[ignore = "Requires the private Crystal 1.1 ROM fixture and built native bridge"]
+fn chikorita_wins_whitney_and_collects_squirtbottle() {
+    run_episode2_for("goldenrod-chikorita", CrystalStarter::Chikorita);
 }
