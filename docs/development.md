@@ -1113,3 +1113,10 @@ optional trainers, buys medicine, postpones the Surf battles and returns to
 the Center after the Ecruteak Gym trainers. The level and full HP are
 checked before branching. All 200 waits per policy must report level 28 and
 a completed outcome. This is separate from the older level-32 arena.
+
+If the active battler faints immediately after an item, Crystal can go
+straight to the forced replacement menu. The controller now reconciles the
+item at zero HP as well as at the main battle menu. This prevents an old
+item target from repeatedly selecting the fainted party member. The first
+level-28 comparison exposed this failure. Its incomplete trials cannot be
+used for promotion.

@@ -896,7 +896,14 @@ impl BattleState {
                 pending.left_main_menu = true;
             }
         }
-        if on_main_menu {
+        // A knockout after an item can go straight to forced replacement.
+        // Reconcile the spent item before that party list can be mistaken
+        // for another request to target the fainted user.
+        let fainted = observation
+            .battle
+            .as_ref()
+            .is_some_and(|b| b.player.hp == 0);
+        if on_main_menu || fainted {
             if self
                 .pending_item
                 .is_some_and(|pending| pending.left_main_menu)
@@ -2856,6 +2863,25 @@ mod tests {
             u16::from(A)
         );
         assert!(use_state.pending_item.unwrap().selected);
+        let mut forced_state = use_state.clone();
+        let mut forced = target_prompt.clone();
+        forced.battle.as_mut().unwrap().player.hp = 0;
+        forced.pockets.as_mut().unwrap().items = Some(vec![]);
+        forced.screen_text = Some(vec!["Which PKMN?".into()]);
+        forced.menu.as_mut().unwrap().cursor_line = "▶LEAD 0/ 70".into();
+        forced_state.observe(&forced);
+        assert!(forced_state.pending_item.is_none());
+        assert_eq!(forced_state.cures_used(), 1);
+        assert_eq!(
+            battle_input_with_plan_and_protected(
+                &forced,
+                &BattlePlan::SEARCH,
+                &mut forced_state,
+                PROTECTED_HM_MOVES,
+            )[0]
+            .keys,
+            u16::from(DOWN)
+        );
         let mut back_on_pack = obs.clone();
         back_on_pack.pockets = Some(Pockets {
             items: Some(vec![]),
