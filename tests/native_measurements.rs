@@ -10,6 +10,7 @@ use pokebrute::{
     observation::{Observation, Scene},
     protocol::Segment,
     road::{Memory, Next, Run, Settings, Trip, Went},
+    rod,
     routine::{B, Driver, WorkerDriver, continue_saved_game},
     search::{self, CrystalStarter, SearchDriver},
     session, tree,
@@ -291,6 +292,171 @@ fn bugsy_96_copies_divergence() {
 
     println!(
         "BUGSY_143 starter={starter:?} lead_level={lead_level} lead_hp={lead_hp} copies={COPIES} workers={WORKERS} wall_s={:.1}",
+        started.elapsed().as_secs_f64()
+    );
+    println!(
+        "distinct_story_and_length={} distinct_story_only={} distinct_length_only={}",
+        both.len(),
+        stories.len(),
+        lengths.len()
+    );
+    println!(
+        "wins={wins} losses={losses} win_hp_left_min_med_max={hp_min}/{hp_med}/{hp_max} game_s_min_med_max={len_min_s:.1}/{len_med_s:.1}/{len_max_s:.1}"
+    );
+}
+
+#[test]
+#[ignore = "Requires the private Crystal 1.1 ROM and built ABI-7 native bridge"]
+fn falkner_96_copies_divergence() {
+    const COPIES: u32 = 96;
+    const WORKERS: usize = 4;
+    const ZEPHYR_BADGE: u8 = 0x01;
+    let starter = CrystalStarter::Cyndaquil;
+    let started = Instant::now();
+    let scratch = Scratch::new("falkner");
+    let root_session = blank_cartridge(&scratch.0);
+
+    // Reach Violet Gym door from a blank cartridge with default road settings.
+    let (base_cp, base_memory, lead_level, lead_hp, base_frame) = {
+        let mut client = worker(&root_session);
+        let mut driver = WorkerDriver::start(&mut client).unwrap();
+        let mut run = Run::new(&mut driver);
+        let mut found = None;
+        let mut trip =
+            Trip::new(Settings::default()).on_hop(|_: &mut Run<'_, WorkerDriver<'_>>, hop| {
+                let map = hop
+                    .observation
+                    .location
+                    .as_ref()
+                    .and_then(|l| l.map.as_deref());
+                let has_zephyr = hop
+                    .observation
+                    .player
+                    .as_ref()
+                    .is_some_and(|p| p.badges & ZEPHYR_BADGE != 0);
+                if map == Some("VIOLET_GYM") && !has_zephyr {
+                    found = Some((
+                        hop.memory.clone(),
+                        hop.observation
+                            .party
+                            .as_ref()
+                            .and_then(|p| p.first())
+                            .map(|m| (m.level, m.hp)),
+                    ));
+                    Ok(Next::Stop)
+                } else {
+                    Ok(Next::GoOn)
+                }
+            });
+        let went = rod::reach_route_32_with_rod_with(&mut run, starter, &mut trip).unwrap();
+        assert!(
+            matches!(went, Went::Stopped(_)),
+            "expected stop at VIOLET_GYM"
+        );
+        drop(trip);
+        let (mem, lead) = found.expect("stopped inside VIOLET_GYM without metadata");
+        let (lvl, hp) = lead.expect("lead read inside VIOLET_GYM");
+        let frames = run.frames();
+        let cp = run.checkpoint("falkner door").unwrap();
+        (cp, mem, lvl, hp, frames)
+    };
+    println!(
+        "falkner base checkpoint ready: starter={starter:?} lead_level={lead_level} lead_hp={lead_hp} frame={base_frame} elapsed={:.1}s",
+        started.elapsed().as_secs_f64()
+    );
+
+    let next_wait = AtomicU32::new(0);
+    let results: Mutex<Vec<BugsyCopy>> = Mutex::new(Vec::new());
+    let branches_root = scratch.0.join("branches");
+    fs::create_dir(&branches_root).unwrap();
+
+    thread::scope(|scope| {
+        for worker_idx in 0..WORKERS {
+            let root_session = &root_session;
+            let base_cp = &base_cp;
+            let base_memory: &Memory = &base_memory;
+            let branches_root = &branches_root;
+            let next_wait = &next_wait;
+            let results = &results;
+            scope.spawn(move || {
+                let worker_dir = branches_root.join(format!("w{worker_idx}"));
+                fs::create_dir(&worker_dir).unwrap();
+                let (branch_dir, copy_cp) =
+                    session::branch(root_session, base_cp, &worker_dir).unwrap();
+                let mut client = worker(&branch_dir);
+                let mut driver = WorkerDriver::start(&mut client).unwrap();
+                loop {
+                    let wait = next_wait.fetch_add(1, Ordering::Relaxed);
+                    if wait >= COPIES {
+                        break;
+                    }
+                    driver.restore(&copy_cp).unwrap();
+                    driver.idle(u64::from(wait)).unwrap();
+                    let start = driver.frames();
+                    let mut recorder = StoryRecorder {
+                        inner: &mut driver,
+                        story: Vec::new(),
+                    };
+                    let mut trip = Trip::resume(Settings::default(), base_memory.clone())
+                        .on_hop(|_: &mut StoryRecorder<'_, WorkerDriver<'_>>, _| Ok(Next::Stop));
+                    let went = rod::fetch_old_rod_with(&mut recorder, &mut trip).unwrap();
+                    let end = recorder.frames();
+                    let obs = match went {
+                        Went::Arrived(o) | Went::Stopped(o) => o,
+                    };
+                    let won = obs
+                        .player
+                        .as_ref()
+                        .is_some_and(|p| p.badges & ZEPHYR_BADGE != 0);
+                    let hp_left = obs
+                        .party
+                        .as_ref()
+                        .and_then(|p| p.first())
+                        .map_or(0, |m| m.hp);
+                    results.lock().unwrap().push(BugsyCopy {
+                        wait,
+                        story: recorder.story,
+                        frames_len: end.saturating_sub(start),
+                        won,
+                        hp_left,
+                    });
+                }
+            });
+        }
+    });
+
+    let mut copies = results.into_inner().unwrap();
+    copies.sort_by_key(|c| c.wait);
+    assert_eq!(copies.len(), COPIES as usize);
+
+    let stories: BTreeSet<&[HpEvent]> = copies.iter().map(|c| c.story.as_slice()).collect();
+    let lengths: BTreeSet<u64> = copies.iter().map(|c| c.frames_len).collect();
+    let both: BTreeSet<(&[HpEvent], u64)> = copies
+        .iter()
+        .map(|c| (c.story.as_slice(), c.frames_len))
+        .collect();
+    let wins = copies.iter().filter(|c| c.won).count();
+    let losses = copies.len() - wins;
+    let mut hp_wins: Vec<u16> = copies.iter().filter(|c| c.won).map(|c| c.hp_left).collect();
+    hp_wins.sort_unstable();
+    let mut lens: Vec<u64> = copies.iter().map(|c| c.frames_len).collect();
+    lens.sort_unstable();
+
+    let (hp_min, hp_med, hp_max) = if hp_wins.is_empty() {
+        (0, 0, 0)
+    } else {
+        (
+            hp_wins[0],
+            hp_wins[hp_wins.len() / 2],
+            hp_wins[hp_wins.len() - 1],
+        )
+    };
+    let len_min_s = lens[0] as f64 / 59.7275;
+    let len_med_s = lens[lens.len() / 2] as f64 / 59.7275;
+    let len_max_s = lens[lens.len() - 1] as f64 / 59.7275;
+
+    println!(
+        "FALKNER_143 starter={starter:?} lead_level={lead_level} lead_hp={lead_hp} copies={COPIES} workers={WORKERS} wall_s={:.1}",
         started.elapsed().as_secs_f64()
     );
     println!(

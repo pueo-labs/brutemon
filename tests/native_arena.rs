@@ -10,14 +10,16 @@
 use pokebrute::{
     care::{ItemOrder, PocketKind, ShoppingTarget, shop_at_mart},
     client::Client,
+    ecruteak::{self, EcruteakSettings},
     egg,
     game::{
         Game,
         crystal_care::{
-            CRYSTAL_CURE_ITEMS, ITEM_POTION, ITEM_SUPER_POTION, PRICE_POTION, PRICE_SUPER_POTION,
-            bugsy_shopping_target,
+            CRYSTAL_CURE_ITEMS, ITEM_AWAKENING, ITEM_POTION, ITEM_SUPER_POTION, PRICE_AWAKENING,
+            PRICE_POTION, PRICE_SUPER_POTION, bugsy_shopping_target,
         },
     },
+    goldenrod::{GoldenrodSettings, fetch_squirtbottle, reach_plain_badge},
     observation::{Observation, Scene},
     protocol::Segment,
     road::{Kept, Next, Run, Settings, Trip, Went},
@@ -155,6 +157,7 @@ struct MoveCounter<'a, D: Driver> {
     croconaw_smokescreen: u32,
     scyther_smokescreen: u32,
     miltank_smokescreen: u32,
+    gengar_smokescreen: u32,
     prev_potions: Option<u8>,
     potions_used: u32,
     prev_super_potions: Option<u8>,
@@ -164,6 +167,7 @@ struct MoveCounter<'a, D: Driver> {
     saw_croconaw: Option<String>,
     saw_scyther: Option<String>,
     saw_miltank: Option<String>,
+    saw_gengar: Option<String>,
     saw_lead: Option<String>,
 }
 
@@ -180,6 +184,7 @@ impl<'a, D: Driver> MoveCounter<'a, D> {
             croconaw_smokescreen: 0,
             scyther_smokescreen: 0,
             miltank_smokescreen: 0,
+            gengar_smokescreen: 0,
             prev_potions: None,
             potions_used: 0,
             prev_super_potions: None,
@@ -189,6 +194,7 @@ impl<'a, D: Driver> MoveCounter<'a, D> {
             saw_croconaw: None,
             saw_scyther: None,
             saw_miltank: None,
+            saw_gengar: None,
             saw_lead: None,
         }
     }
@@ -294,6 +300,19 @@ impl<D: Driver> Driver for MoveCounter<'_, D> {
                     battle.opponent.stats.special_defense
                 ));
             }
+            if battle.opponent.species_index == 94 && self.saw_gengar.is_none() {
+                self.saw_gengar = Some(format!(
+                    "Gengar Lv{} HP {}/{} Atk {} Def {} Spd {} SpA {} SpD {:?}",
+                    battle.opponent.level,
+                    battle.opponent.hp,
+                    battle.opponent.max_hp,
+                    battle.opponent.stats.attack,
+                    battle.opponent.stats.defense,
+                    battle.opponent.stats.speed,
+                    battle.opponent.stats.special,
+                    battle.opponent.stats.special_defense
+                ));
+            }
             let cur = (
                 battle.player.species_index,
                 battle.player.moves.ids,
@@ -320,6 +339,9 @@ impl<D: Driver> Driver for MoveCounter<'_, D> {
                                 }
                                 if battle.opponent.species_index == 241 {
                                     self.miltank_smokescreen += used;
+                                }
+                                if battle.opponent.species_index == 94 {
+                                    self.gengar_smokescreen += used;
                                 }
                             }
                             _ => self.other_moves += used,
@@ -1385,15 +1407,13 @@ fn azalea_bugsy_chikorita_potions_paired_arena() {
     print_pair(results[1].0, &results[1].1, results[2].0, &results[2].1);
 }
 
-#[test]
-#[ignore = "Requires the private Crystal ROM and built native bridge"]
-fn worn_chikorita_ilex_30_waits() {
+fn run_ilex_30_waits(label: &str, starter: CrystalStarter) {
     let mut waits = Vec::with_capacity(30);
     waits.push(211u64);
     for i in 0..29u64 {
         waits.push(i * 19);
     }
-    let scratch = Scratch::new("worn-chikorita-30");
+    let scratch = Scratch::new(&format!("ilex-30-{label}"));
     let next = AtomicUsize::new(0);
     let outcomes: Vec<(u64, ResultKind, u64, u32)> = thread::scope(|scope| {
         let handles: Vec<_> = (0..4)
@@ -1415,9 +1435,7 @@ fn worn_chikorita_ilex_30_waits() {
                         run.idle(wait).unwrap();
                         let mut trip = Trip::default();
                         let went = tree::reach_ilex_forest_with_headbutt_with(
-                            &mut run,
-                            CrystalStarter::Chikorita,
-                            &mut trip,
+                            &mut run, starter, &mut trip,
                         );
                         let frames = run.frames();
                         let blackouts = run.losses().map_or(0, |l| l.blackouts);
@@ -1487,11 +1505,29 @@ fn worn_chikorita_ilex_30_waits() {
         )
     };
     println!(
-        "=== Worn Chikorita Ilex 30 waits (#183) === arrived={arrived} shiny_stops={shiny_stops} errors={} frames_min_med_max={f_summary} blackouts_min_med_max={b_summary}",
+        "=== Ilex 30 waits ({starter:?}, #183) === arrived={arrived} shiny_stops={shiny_stops} errors={} frames_min_med_max={f_summary} blackouts_min_med_max={b_summary}",
         errors.len()
     );
     assert!(errors.is_empty(), "stuck or errored runs: {errors:#?}");
     assert_eq!(arrived + shiny_stops, 30);
+}
+
+#[test]
+#[ignore = "Requires the private Crystal ROM and built native bridge"]
+fn worn_chikorita_ilex_30_waits() {
+    run_ilex_30_waits("chikorita", CrystalStarter::Chikorita);
+}
+
+#[test]
+#[ignore = "Requires the private Crystal ROM and built native bridge"]
+fn cyndaquil_ilex_30_waits() {
+    run_ilex_30_waits("cyndaquil", CrystalStarter::Cyndaquil);
+}
+
+#[test]
+#[ignore = "Requires the private Crystal ROM and built native bridge"]
+fn totodile_ilex_30_waits() {
+    run_ilex_30_waits("totodile", CrystalStarter::Totodile);
 }
 
 enum ResultKind {
@@ -1798,6 +1834,297 @@ fn goldenrod_whitney_paired_arena() {
         assert!(
             max_miltank_smoke <= 2,
             "policy {name} exceeded max 2 Smokescreens on Miltank: {max_miltank_smoke}"
+        );
+        results.push((name, trials));
+    }
+    for i in 1..results.len() {
+        let mut both_win = 0usize;
+        let mut both_lose = 0usize;
+        let mut base_only = 0usize;
+        let mut other_only = 0usize;
+        for (a, b) in results[0].1.iter().zip(results[i].1.iter()) {
+            assert_eq!(a.wait, b.wait);
+            match (a.won, b.won) {
+                (true, true) => both_win += 1,
+                (false, false) => both_lose += 1,
+                (true, false) => base_only += 1,
+                (false, true) => other_only += 1,
+            }
+        }
+        println!(
+            "  paired {} vs {}: both_win={both_win} other_only={other_only} base_only={base_only} both_lose={both_lose}",
+            results[i].0, results[0].0
+        );
+    }
+}
+
+fn capture_before_morty(root: &Path, starter: CrystalStarter) -> (PathBuf, String, u8, u8, u8) {
+    let blank = blank_cartridge(root);
+    let rom = fs::read(crystal_rom()).unwrap();
+    let graph = WorldGraph::from_crystal_rom(&rom).expect("parse Crystal 1.1 WorldGraph");
+    let ecruteak_mart = MapKey {
+        group: 4,
+        map_id: 6,
+    };
+    let mut client = worker(&blank);
+    let mut driver = WorkerDriver::start(&mut client).unwrap();
+    assert_eq!(driver.game, Game::Crystal);
+
+    // Reach Episode 3 C5 (HM03 Surf) via Episodes 1 and 2 from a blank cartridge.
+    egg::reach_day_care(&mut driver, starter).expect("reach Day Care");
+    let ep2 = GoldenrodSettings::default();
+    let (_, c1_report) =
+        reach_plain_badge(&mut driver, &graph, &ep2).expect("win Plain Badge (C1)");
+    let _ =
+        fetch_squirtbottle(&mut driver, &graph, &ep2, c1_report).expect("get Squirtbottle (C2)");
+    let ep3 = EcruteakSettings::default();
+    let _ = ecruteak::clear_sudowoodo(&mut driver, &graph, &ep3).expect("clear Sudowoodo (C3)");
+    let _ = ecruteak::release_beasts(&mut driver, &graph, &ep3).expect("release beasts (C4)");
+    let _ = ecruteak::fetch_hm03_surf(&mut driver, &graph, &ep3).expect("get HM03 Surf (C5)");
+
+    // Stock Super Potions, Awakenings (for Hypnosis), and Potions at ECRUTEAK_MART.
+    let _ = graph
+        .follow_route(&mut driver, ecruteak_mart, &Capabilities::none(), &[], 16)
+        .expect("route to ECRUTEAK_MART");
+    let _ = walk::walk(
+        &mut driver,
+        ecruteak_mart.to_walk_key(),
+        Goal::Tile(3, 3),
+        &[],
+        WALK_BUDGET,
+    )
+    .expect("walk to Ecruteak Mart counter");
+    let _ = walk::tap(&mut driver, LEFT).unwrap();
+    let mut clerk = driver.run(&press(A, 4, 24)).unwrap();
+    for _ in 0..20 {
+        if clerk.menu.is_some() {
+            break;
+        }
+        clerk = driver.run(&press(A, 4, 20)).unwrap();
+    }
+    assert!(
+        clerk.menu.is_some(),
+        "Ecruteak Mart clerk menu did not open"
+    );
+    let target = ShoppingTarget {
+        money_floor: 0,
+        orders: vec![
+            ItemOrder {
+                item: ITEM_SUPER_POTION,
+                name: "SUPER POTION",
+                target_count: 5,
+                unit_price: PRICE_SUPER_POTION,
+                pocket: PocketKind::Items,
+            },
+            ItemOrder {
+                item: ITEM_AWAKENING,
+                name: "AWAKENING",
+                target_count: 5,
+                unit_price: PRICE_AWAKENING,
+                pocket: PocketKind::Items,
+            },
+            ItemOrder {
+                item: ITEM_POTION,
+                name: "POTION",
+                target_count: 3,
+                unit_price: PRICE_POTION,
+                pocket: PocketKind::Items,
+            },
+        ],
+    };
+    let (after_shop, plan) =
+        shop_at_mart(&mut driver, &clerk, &target, 120_000).expect("shop at Ecruteak Mart");
+    let supers = after_shop
+        .pockets
+        .as_ref()
+        .and_then(|p| p.item_count(ITEM_SUPER_POTION))
+        .unwrap_or(0);
+    let awakenings = after_shop
+        .pockets
+        .as_ref()
+        .and_then(|p| p.item_count(ITEM_AWAKENING))
+        .unwrap_or(0);
+    let potions = after_shop
+        .pockets
+        .as_ref()
+        .and_then(|p| p.item_count(ITEM_POTION))
+        .unwrap_or(0);
+    println!(
+        "ecruteak_shop: spent={} supers={supers} awakenings={awakenings} potions={potions} money_after={}",
+        plan.spent,
+        after_shop.player.as_ref().map_or(0, |p| p.money)
+    );
+
+    let (ready, cp, pit_count) =
+        ecruteak::reach_morty_checkpoint(&mut driver, &graph, &ep3).expect("reach Morty");
+    println!(
+        "morty_checkpoint: frame={} pit_tiles_avoided={pit_count} loc={:?}",
+        ready.frame, ready.location
+    );
+    (blank, cp, supers, awakenings, potions)
+}
+
+#[derive(Debug, Clone)]
+struct MortyTrial {
+    wait: u64,
+    won: bool,
+    hp_left: u16,
+    frames: u64,
+    potions_used: u32,
+    super_potions_used: u32,
+    cures_used: u32,
+    gengar_smokescreen: u32,
+    by_move_id: BTreeMap<u8, u32>,
+    lead_note: Option<String>,
+    gengar_note: Option<String>,
+}
+
+#[test]
+#[ignore = "Requires the private Crystal 1.1 ROM and built ABI-7 native bridge"]
+fn ecruteak_morty_paired_arena() {
+    let scratch = Scratch::new("morty");
+    let (session_dir, cp, supers, awakenings, potions) =
+        capture_before_morty(&scratch.0, CrystalStarter::Cyndaquil);
+    let waits = fixed_waits();
+    let policies = [
+        ("smokescreen_default", BattlePlan::DEFAULT),
+        ("with_cures", BattlePlan::WITH_CURES),
+        ("with_heals", BattlePlan::WITH_HEALS),
+        ("tactical", BattlePlan::TACTICAL),
+    ];
+    println!(
+        "=== Arena: Ecruteak Morty (Cyndaquil, supers={supers}, awakenings={awakenings}, potions={potions}) ({COPIES} fixed waits per policy, stride {WAIT_STRIDE}) ==="
+    );
+    let mut results: Vec<(&str, Vec<MortyTrial>)> = Vec::new();
+    for (name, plan) in policies {
+        let next = AtomicUsize::new(0);
+        let mut trials: Vec<MortyTrial> = thread::scope(|scope| {
+            let handles: Vec<_> = (0..4)
+                .map(|_| {
+                    scope.spawn(|| {
+                        let mut mine = Vec::new();
+                        loop {
+                            let idx = next.fetch_add(1, Ordering::Relaxed);
+                            if idx >= COPIES {
+                                return mine;
+                            }
+                            let wait = waits[idx];
+                            let work = scratch.0.join(format!("{name}-{idx}"));
+                            fs::create_dir(&work).unwrap();
+                            let (branch, copy) = session::branch(&session_dir, &cp, &work).unwrap();
+                            let mut client = worker(&branch);
+                            let mut driver = WorkerDriver::start(&mut client).unwrap();
+                            driver.restore(&copy).unwrap();
+                            if wait > 0 {
+                                driver.idle(wait).unwrap();
+                            }
+                            let _ = driver.run(&press(UP, 2, 6)).unwrap();
+                            let mut obs = driver.run(&press(A, 4, 12)).unwrap();
+                            let deadline = driver.frames() + 8_000;
+                            while obs.scene != Scene::Battle {
+                                assert!(
+                                    driver.frames() < deadline,
+                                    "Morty battle did not start (scene {:?}, loc {:?})",
+                                    obs.scene,
+                                    obs.location
+                                );
+                                obs = driver.run(&press(A, 4, 12)).unwrap();
+                            }
+                            let start_frames = driver.frames();
+                            let mut counter = MoveCounter::new(&mut driver);
+                            let won = match fight_with_plan(
+                                &mut counter,
+                                80_000,
+                                Returns::NEVER,
+                                plan,
+                            ) {
+                                Ok((_, outcome)) => outcome == BattleOutcome::Won,
+                                Err(err) => {
+                                    println!(
+                                        "  morty err policy={name} wait={wait} frames={}: {err}",
+                                        counter.frames() - start_frames
+                                    );
+                                    false
+                                }
+                            };
+                            let frames = counter.frames() - start_frames;
+                            let hp_left = counter
+                                .run(&[Segment { keys: 0, frames: 1 }])
+                                .ok()
+                                .and_then(|o| o.party)
+                                .and_then(|p| p.iter().find(|m| !m.egg).map(|m| m.hp))
+                                .unwrap_or(0);
+                            mine.push(MortyTrial {
+                                wait,
+                                won,
+                                hp_left,
+                                frames,
+                                potions_used: counter.potions_used,
+                                super_potions_used: counter.super_potions_used,
+                                cures_used: counter.cures_used,
+                                gengar_smokescreen: counter.gengar_smokescreen,
+                                by_move_id: counter.by_move_id,
+                                lead_note: counter.saw_lead,
+                                gengar_note: counter.saw_gengar,
+                            });
+                            let _ = fs::remove_dir_all(&work);
+                        }
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .flat_map(|h| h.join().unwrap())
+                .collect()
+        });
+        trials.sort_by_key(|t| t.wait);
+        let wins = trials.iter().filter(|t| t.won).count();
+        let total_frames: u64 = trials.iter().map(|t| t.frames).sum();
+        let potions_used: u32 = trials.iter().map(|t| t.potions_used).sum();
+        let supers_used: u32 = trials.iter().map(|t| t.super_potions_used).sum();
+        let cures_used: u32 = trials.iter().map(|t| t.cures_used).sum();
+        let max_gengar_smoke = trials
+            .iter()
+            .map(|t| t.gengar_smokescreen)
+            .max()
+            .unwrap_or(0);
+        let mut winning_hp: Vec<u16> = trials.iter().filter(|t| t.won).map(|t| t.hp_left).collect();
+        winning_hp.sort_unstable();
+        let hp_summary = if winning_hp.is_empty() {
+            "none".to_owned()
+        } else {
+            format!(
+                "{}/{}/{}",
+                winning_hp[0],
+                winning_hp[winning_hp.len() / 2],
+                winning_hp[winning_hp.len() - 1]
+            )
+        };
+        let mut total_moves: BTreeMap<u8, u32> = BTreeMap::new();
+        for t in &trials {
+            for (&id, &cnt) in &t.by_move_id {
+                *total_moves.entry(id).or_default() += cnt;
+            }
+        }
+        let lead = trials
+            .iter()
+            .find_map(|t| t.lead_note.as_deref())
+            .unwrap_or("none");
+        let gengar = trials
+            .iter()
+            .find_map(|t| t.gengar_note.as_deref())
+            .unwrap_or("none");
+        println!(
+            "policy={name} wins={wins}/{COPIES} ({:.1}%) hp_min_med_max={hp_summary} avg_frames={} supers_used={supers_used} potions_used={potions_used} cures_used={cures_used} max_gengar_smoke={max_gengar_smoke} moves={total_moves:?}",
+            wins as f64 * 100.0 / COPIES as f64,
+            total_frames / COPIES as u64,
+        );
+        println!("  sample lead:   {lead}");
+        println!("  sample gengar: {gengar}");
+        assert_eq!(trials.len(), COPIES);
+        assert!(
+            max_gengar_smoke <= 2,
+            "policy {name} exceeded max 2 Smokescreens on Gengar: {max_gengar_smoke}"
         );
         results.push((name, trials));
     }
