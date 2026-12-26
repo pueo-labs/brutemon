@@ -227,3 +227,51 @@ Recorded on Linux (`--release`, `--no-default-features`, ABI `7`, protocol `8`) 
   - `matched_budget_paired_comparison_whole_vs_door_tree` (`354.2 s`): `whole_runs=2 whole_clean=1 whole_frames=593,088` vs `tree_door_frames=284,811 tree_copies=17 tree_clean=17 tree_frames=575,499`, `winner=whole` (`losses=0 stats=2179 frames=286,437` vs `losses=0 stats=2176 frames=306,043`). Caveat: `n=1` equal-frame pair, not #184's 8-contest study.
   - `tests/native_odd_egg.rs` (`124.70 s` author / `194.14 s` independent review): `arrived_frame=363,847`, refused unsupported targets with `0` frames spent, `attempts=5`, `distinct=2`, hatched shiny species `238` `2/10/10/10` at `delay=4` (`odds="14 in 100. ..."`).
 - **Wave 6A live Crystal 1.1 Episode 3 (#237 / #161, #162, #164, #166, `e0fa44b`):** `tests/native_episode3.rs` from blank cartridge with `Cyndaquil` (`155.12 s` author / `129.65 s` independent review): `ep2_done` (`GOLDENROD_FLOWER_SHOP`, Lv `28`), `C3` Sudowoodo defeated (`attempts=1`, `5,362` frames, `c3_sudowoodo_water`), `C4` Burned Tower rival + beasts + Eusine + ladder `(7, 15)`, `C5` `5` Kimono Girls + `HM03 Surf` (`surf_prompt_rules=[]` caveat: gentleman grants without a `Yes/No` prompt), `C6` Ecruteak Gym `29` pit tiles avoided (skipping Crystal 1.1 leftover `0x00` warp `8` at `(6, 7)`), `train_battles=0`, `morty_attempts=2`, `lead_level=33`, `C3=Done C4=Done C5=Done C6=Done`. Caveat: `Chikorita`/`Totodile` runs, Morty paired arena (`#163`), and Episode 4 remain follow-up work.
+
+## 12. Ecruteak Morty paired arena (#163)
+
+Added `ecruteak_morty_paired_arena` to `tests/native_arena.rs`, running from a blank Crystal 1.1 cartridge (`Cyndaquil`) through Episode 1, Episode 2 (`reach_plain_badge` + `fetch_squirtbottle`), and Episode 3 (`clear_sudowoodo`, `release_beasts`, `fetch_hm03_surf`), buying `5` Super Potions + `5` Awakenings + `3` Potions live at `ECRUTEAK_MART` `(4, 6)` (`spent=2,950`, `money_after=12,391`), and reaching Morty via `ecruteak::reach_morty_checkpoint` (`frame 621,319`, `pit_tiles_avoided=29`, `ECRUTEAK_GYM (5, 2)`).
+
+Lead at checkpoint: `Quilava` Lv `32` HP `90/90` Atk `54` Def `57` Spd `69` SpA `66` SpD `Some(57)`, moves `[172, 15, 29, 52]` (Flame Wheel, Cut, Headbutt, Ember), PP `[14, 30, 15, 21]`. Foe ace: `Gengar` Lv `25` HP `69/69` Atk `42` Def `39` Spd `64` SpA `74` SpD `Some(46)`. Because Quilava had already replaced Smokescreen, `max_gengar_smoke=0` across all policies.
+
+An initial run with a `30,000`-frame battle budget hit two timeouts and was not scored; the completed run below uses an `80,000`-frame budget with non-panicking error logging (`380.70 s` wall time, Linux `--release --no-default-features`, ABI `7`, protocol `8`, `36` fixed waits per policy, `stride 19`):
+
+| Policy | Wins | HP left (min / med / max) | Avg frames | Supers used | Potions used | Cures used | Errors | Moves (PP drops) |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `smokescreen_default` | `29/36 (80.6%)` | `0 / 69 / 92` | `10,420` | `0` | `0` | `0` | `0` | Growl (`45`): `85`, Ember (`52`): `22`, Flame Wheel (`172`): `181`, Charm (`204`): `40` |
+| `with_cures` | `36/36 (100.0%)` | `69 / 92 / 92` | `8,612` | `0` | `0` | `14` | `0` | Ember (`52`): `24`, Flame Wheel (`172`): `195` |
+| `with_heals` | `33/36 (91.7%)` | `12 / 69 / 92` | `12,255` | `27` | `0` | `0` | `1` | Growl (`45`): `3`, Ember (`52`): `30`, Flame Wheel (`172`): `191` |
+| `tactical` | `36/36 (100.0%)` | `69 / 92 / 92` | `8,612` | `0` | `0` | `14` | `0` | Ember (`52`): `24`, Flame Wheel (`172`): `195` |
+
+Notes and paired comparisons:
+- `with_cures` vs `smokescreen_default`: `both_win=29, other_only=7, base_only=0, both_lose=0` (`+19.4` percentage points).
+- `with_heals` vs `smokescreen_default`: `both_win=29, other_only=4, base_only=0, both_lose=3` (`+11.1` percentage points); `wait=456` timed out (`Battle did not end within 80000 frames` at `80,014` frames), consistent with a sleep/Super Potion stall loop without cures.
+- `tactical` vs `smokescreen_default`: `both_win=29, other_only=7, base_only=0, both_lose=0` (`+19.4` percentage points), identical to `with_cures` because curing sleep kept Quilava healthy enough that no heals or switches were needed.
+- On `smokescreen_default`, Growl (`45`) and Charm (`204`) reflect backup party members entering after Quilava fainted (`hp_min=0`).
+
+Honest caveat and promotion decision: `#163` requires `200` copies of Morty from one checkpoint at level `28` (`+15` percentage points). Because this measurement covers `36` copies at level `32` from live Episode 3 routing, `BattlePlan::DEFAULT` remains `BattlePlan::SMOKESCREEN` until a level-`28`, `200`-copy checkpoint test clears the bar.
+
+## 13. Cyndaquil and Totodile 30-wait Ilex Forest sweeps (#183)
+
+Refactored `worn_chikorita_ilex_30_waits` in `tests/native_arena.rs` into a shared `run_ilex_30_waits` helper and added `cyndaquil_ilex_30_waits` and `totodile_ilex_30_waits` (`30` fixed waits each, Linux `--release --no-default-features`, ABI `7`, protocol `8`), completing all three Crystal starters alongside `Chikorita` (section 7):
+
+| Starter | Wall time | Arrived | Shiny stops | Errors | Frames (min / med / max) | Blackouts (min / med / max) |
+| --- | ---: | ---: | ---: | ---: | --- | --- |
+| `Chikorita` (section 7) | `1,691.71 s` | `30` | `0` | `0` | `460,716 / 643,005 / 978,870` | `2 / 4 / 6` |
+| `Cyndaquil` | `1,150.70 s` | `30` | `0` | `0` | `334,672 / 434,885 / 635,296` | `0 / 2 / 6` |
+| `Totodile` | `1,165.87 s` | `29` | `1` | `0` | `382,931 / 466,482 / 612,216` | `1 / 2 / 3` |
+
+Combined result: `90/90` clean terminations (`89` arrived at Ilex Forest, `1` legitimate wild-shiny safety stop on `Totodile`, `0` errors or stuck loops).
+
+## 14. Falkner's door 96-copy divergence check (#143)
+
+Added `falkner_96_copies_divergence` to `tests/native_measurements.rs` (`Cyndaquil` from a blank Crystal 1.1 cartridge stopped at `VIOLET_GYM` with `!has_zephyr`, `lead_level=14`, `lead_hp=42`, `frame=174,079`, `elapsed=31.2 s`), then branched `96` fixed waits (`0..96`) across `4` workers via `rod::fetch_old_rod_with` (Linux `--release --no-default-features`, ABI `7`, protocol `8`, `150.55 s` wall time):
+
+- `distinct_story_and_length=96` (`96/96`)
+- `distinct_story_only=96` (`96/96`)
+- `distinct_length_only=83` (`83/96`)
+- `wins=96 losses=0`
+- `win_hp_left_min_med_max=9/28/38`
+- `game_s_min_med_max=239.4/261.1/312.5`
+
+Clears `#143`'s `>= 95 of 96` divergence bar on both HP story alone and `(HP story, frame length)`. Honest caveat: covers one starter (`Cyndaquil`) and one gym door (`VIOLET_GYM`); other starters and doors are not measured here.
