@@ -823,6 +823,151 @@ fn glyph_5x7(ch: char) -> [u8; 7] {
     }
 }
 
+/// Nearest-neighbor integer upscaler for crisp 200% pixel-sharp rendering
+/// (zero blur, identical layout proportions, zero coordinate drift).
+pub(crate) fn upscale_rgba_integer(src: &[u8], width: u32, height: u32, scale: u32) -> Vec<u8> {
+    let s = scale.clamp(1, 2);
+    if s == 1 {
+        return src.to_vec();
+    }
+    let w = width as usize;
+    let h = height as usize;
+    let su = s as usize;
+    let out_w = w * su;
+    let mut out = vec![0u8; out_w * h * su * 4];
+    for y in 0..h {
+        let src_row = &src[y * w * 4..(y + 1) * w * 4];
+        for sy in 0..su {
+            let dst_row = &mut out[(y * su + sy) * out_w * 4..(y * su + sy + 1) * out_w * 4];
+            for (x, px) in src_row.as_chunks::<4>().0.iter().enumerate() {
+                for sx in 0..su {
+                    let off = (x * su + sx) * 4;
+                    dst_row[off..off + 4].copy_from_slice(px);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Convert a milestone name recorded in `episode-story-log.json` (Episodes 1
+/// through 3) into a readable `StoryMarker`. Unknown milestone names are kept
+/// verbatim so newer episodes remain visible without guessing.
+fn story_marker_from_milestone(name: &str, frame: u64) -> StoryMarker {
+    let (kind, label, detail) = match name {
+        "poke_balls" => (
+            StoryEventKind::Milestone,
+            "Ep 1: Poke Balls".to_owned(),
+            "Ready to catch on Route 29/30".to_owned(),
+        ),
+        "zephyr_badge" => (
+            StoryEventKind::Badge,
+            "Badge #1: Zephyr Badge".to_owned(),
+            "Episode 1 Violet Gym cleared".to_owned(),
+        ),
+        "old_rod_ready" => (
+            StoryEventKind::Milestone,
+            "Ep 1: Old Rod".to_owned(),
+            "Fishing unlocked on Route 32".to_owned(),
+        ),
+        "hive_badge" => (
+            StoryEventKind::Badge,
+            "Badge #2: Hive Badge".to_owned(),
+            "Episode 1 Azalea Gym cleared".to_owned(),
+        ),
+        "tm_headbutt" => (
+            StoryEventKind::Milestone,
+            "Ep 1: TM Headbutt".to_owned(),
+            "Ilex Forest Headbutt unlocked".to_owned(),
+        ),
+        "plain_badge" => (
+            StoryEventKind::Badge,
+            "Badge #3: Plain Badge".to_owned(),
+            "Episode 2 Goldenrod Gym cleared".to_owned(),
+        ),
+        "squirtbottle" => (
+            StoryEventKind::Milestone,
+            "Ep 2: SquirtBottle".to_owned(),
+            "Goldenrod Flower Shop cleared".to_owned(),
+        ),
+        "cleared_sudowoodo" => (
+            StoryEventKind::Milestone,
+            "Ep 3: Sudowoodo".to_owned(),
+            "Route 36 passage opened".to_owned(),
+        ),
+        "released_beasts" => (
+            StoryEventKind::Milestone,
+            "Ep 3: Burned Tower".to_owned(),
+            "Beasts released in Ecruteak".to_owned(),
+        ),
+        "got_hm03_surf" => (
+            StoryEventKind::Milestone,
+            "Ep 3: HM03 Surf".to_owned(),
+            "Kimono Girls cleared".to_owned(),
+        ),
+        "fog_badge" => (
+            StoryEventKind::Badge,
+            "Badge #4: Fog Badge".to_owned(),
+            "Episode 3 Ecruteak Gym cleared".to_owned(),
+        ),
+        other => (
+            StoryEventKind::Milestone,
+            other.to_owned(),
+            "Recorded milestone".to_owned(),
+        ),
+    };
+    StoryMarker {
+        frame,
+        kind,
+        label,
+        detail,
+    }
+}
+
+/// Parse recorded multi-episode markers from `episode-story-log.json` text.
+#[allow(dead_code)]
+pub fn parse_story_log_markers(json: &str) -> Result<Vec<StoryMarker>, String> {
+    let value: serde_json::Value =
+        serde_json::from_str(json).map_err(|err| format!("Invalid episode story log: {err}"))?;
+    let milestones = value
+        .get("milestones")
+        .and_then(|v| v.as_array())
+        .ok_or_else(|| "Episode story log missing milestones array".to_owned())?;
+    let mut markers = Vec::with_capacity(milestones.len());
+    for entry in milestones {
+        let name = entry
+            .get("name")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "Episode story log milestone missing name".to_owned())?;
+        let frame = entry
+            .get("frame")
+            .and_then(|v| v.as_u64())
+            .ok_or_else(|| "Episode story log milestone missing frame".to_owned())?;
+        markers.push(story_marker_from_milestone(name, frame));
+    }
+    Ok(markers)
+}
+
+/// Read `episode-story-log.json` and convert its recorded milestones into
+/// `StoryMarker` timeline entries.
+#[allow(dead_code)]
+pub fn load_story_log_markers(path: &std::path::Path) -> Result<Vec<StoryMarker>, String> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|err| format!("Could not read {}: {err}", path.display()))?;
+    parse_story_log_markers(&text)
+}
+
+/// Render a high-contrast story board at `scale` (1 = 1280x720, 2 = 2560x1440).
+#[allow(dead_code)]
+pub fn render_story_board_scaled(
+    snapshot: &StorySnapshot,
+    scale: u32,
+    palette: &ShowPalette,
+) -> Vec<u8> {
+    let base = render_story_board(snapshot, 1280, 720, palette);
+    upscale_rgba_integer(&base, 1280, 720, scale)
+}
+
 /// Render a high-contrast 1280x720 (or scaled) Crystal story board with goal,
 /// team, pacing badge, offered options, who chose, visible losses, and
 /// timeline markers. Uses geometric layout only (zero game frames/sprites).
@@ -1142,6 +1287,96 @@ mod tests {
 
         let rgba = render_story_board(&snap, 1280, 720, &ShowPalette::for_theme(ThemeKind::Night));
         assert_eq!(rgba.len(), 1280 * 720 * 4);
+    }
+
+    #[test]
+    fn parses_multi_episode_story_log_and_scales_200pct_cleanly() {
+        let json = r#"{
+            "game": "crystal-en-1.1",
+            "milestones_reached": 5,
+            "milestones": [
+                {"name": "zephyr_badge", "frame": 172975, "memory_sha256": "aa"},
+                {"name": "hive_badge", "frame": 301585, "memory_sha256": "bb"},
+                {"name": "plain_badge", "frame": 412000, "memory_sha256": "cc"},
+                {"name": "fog_badge", "frame": 560000, "memory_sha256": "dd"},
+                {"name": "future_gate", "frame": 600000, "memory_sha256": "ee"}
+            ]
+        }"#;
+        let markers = parse_story_log_markers(json).unwrap();
+        assert_eq!(markers.len(), 5);
+        assert_eq!(markers[0].kind, StoryEventKind::Badge);
+        assert!(markers[0].label.contains("Zephyr Badge"));
+        assert!(markers[1].label.contains("Hive Badge"));
+        assert!(markers[2].label.contains("Plain Badge"));
+        assert!(markers[3].label.contains("Fog Badge"));
+        assert_eq!(markers[4].kind, StoryEventKind::Milestone);
+        assert_eq!(markers[4].label, "future_gate");
+
+        assert!(parse_story_log_markers("not-json").is_err());
+        assert!(parse_story_log_markers(r#"{"milestones": "bad"}"#).is_err());
+
+        let mut snap = StoryPresenter::demo_snapshot();
+        snap.is_demo = false;
+        snap.title = "Crystal Story View (Multi-Episode)".into();
+        snap.goal_title = "Goal: Fog Badge (#4)".into();
+        snap.campaign_progress = Some("EP 1-3: C1..C6 COMPLETE (4 BADGES)".into());
+        snap.badges = "0x0F".into();
+        snap.timeline = markers;
+
+        let palette = ShowPalette::for_theme(ThemeKind::Night);
+        let one_x = render_story_board_scaled(&snap, 1, &palette);
+        let two_x = render_story_board_scaled(&snap, 2, &palette);
+        assert_eq!(one_x.len(), 1280 * 720 * 4);
+        assert_eq!(two_x.len(), 2560 * 1440 * 4);
+        // Every 2x2 pixel block matches its 1x source pixel and stays opaque.
+        for y in (0..720usize).step_by(37) {
+            for x in (0..1280usize).step_by(53) {
+                let s = (y * 1280 + x) * 4;
+                let src = &one_x[s..s + 4];
+                assert_eq!(src[3], 255);
+                for dy in 0..2 {
+                    for dx in 0..2 {
+                        let d = ((y * 2 + dy) * 2560 + (x * 2 + dx)) * 4;
+                        assert_eq!(&two_x[d..d + 4], src);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "Writes a synthetic multi-episode story PPM to POKEBRUTE_MULTI_EPISODE_STORY_PREVIEW"]
+    fn render_multi_episode_story_offscreen() {
+        let out = std::env::var("POKEBRUTE_MULTI_EPISODE_STORY_PREVIEW")
+            .unwrap_or_else(|_| "wave7-story-multi-episode.ppm".into());
+        let json = r#"{
+            "game": "crystal-en-1.1",
+            "milestones_reached": 6,
+            "milestones": [
+                {"name": "zephyr_badge", "frame": 172975, "memory_sha256": "aa"},
+                {"name": "hive_badge", "frame": 301585, "memory_sha256": "bb"},
+                {"name": "plain_badge", "frame": 412000, "memory_sha256": "cc"},
+                {"name": "squirtbottle", "frame": 438000, "memory_sha256": "cd"},
+                {"name": "got_hm03_surf", "frame": 525000, "memory_sha256": "ce"},
+                {"name": "fog_badge", "frame": 560000, "memory_sha256": "dd"}
+            ]
+        }"#;
+        let mut snap = StoryPresenter::demo_snapshot();
+        snap.is_demo = false;
+        snap.title = "Crystal Story View (Ep 1-3 Log)".into();
+        snap.goal_title = "Goal: Fog Badge (#4)".into();
+        snap.campaign_progress = Some("EP 1-3: C1..C6 COMPLETE (4 BADGES)".into());
+        snap.place = "ECRUTEAK_GYM (5, 2)".into();
+        snap.badges = "0x0F".into();
+        snap.losses_line = "LOSSES: 0 (ALWAYS VISIBLE)".into();
+        snap.timeline = parse_story_log_markers(json).unwrap();
+        let rgba = render_story_board_scaled(&snap, 1, &ShowPalette::for_theme(ThemeKind::Night));
+        let mut ppm = "P6\n1280 720\n255\n".to_string().into_bytes();
+        ppm.reserve(1280 * 720 * 3);
+        for px in rgba.as_chunks::<4>().0 {
+            ppm.extend_from_slice(&px[..3]);
+        }
+        std::fs::write(out, ppm).unwrap();
     }
 
     #[test]

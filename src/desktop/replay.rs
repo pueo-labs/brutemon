@@ -1116,4 +1116,214 @@ mod tests {
             .unwrap();
         assert!(err.to_string().contains("starting save"), "{err}");
     }
+
+    struct MockReplayMachine {
+        frame: u64,
+        mem: Vec<u8>,
+        sram: Vec<u8>,
+        last_keys: u8,
+    }
+
+    impl MockReplayMachine {
+        fn new() -> Self {
+            Self {
+                frame: 0,
+                mem: vec![0x10; 16],
+                sram: vec![0x20; 16],
+                last_keys: 0,
+            }
+        }
+    }
+
+    impl pokebrute::replay::ReplayMachine for MockReplayMachine {
+        fn run_frames(&mut self, keys: &[u8], video: bool) -> Result<Option<Vec<u8>>> {
+            for &k in keys {
+                self.frame += 1;
+                self.last_keys = k;
+                self.mem[0] = self.mem[0].wrapping_add(1).wrapping_add(k & 0x0f);
+                self.sram[0] = self.sram[0].wrapping_add(k & 0x07);
+            }
+            Ok(video.then(|| vec![self.mem[0]; 160 * 144 * 4]))
+        }
+
+        fn configure_audio(&mut self, _rate: u32) -> Result<()> {
+            Ok(())
+        }
+
+        fn read_audio(&mut self, _max_frames: usize) -> Vec<i16> {
+            Vec::new()
+        }
+
+        fn read_memory(&mut self) -> Result<Vec<u8>> {
+            Ok(self.mem.clone())
+        }
+
+        fn read_sram(&mut self) -> Result<Vec<u8>> {
+            Ok(self.sram.clone())
+        }
+
+        fn save_state(&mut self) -> Result<Vec<u8>> {
+            let mut out = self.frame.to_le_bytes().to_vec();
+            out.extend_from_slice(&self.mem);
+            Ok(out)
+        }
+
+        fn load_state(&mut self, state: &[u8], save: &[u8]) -> Result<()> {
+            let frame_bytes: [u8; 8] = state[..8].try_into().unwrap();
+            self.frame = u64::from_le_bytes(frame_bytes);
+            self.mem = state[8..].to_vec();
+            self.sram = save.to_vec();
+            Ok(())
+        }
+
+        fn model(&mut self) -> Result<u8> {
+            Ok(0x80)
+        }
+    }
+
+    #[test]
+    fn takeover_origin_branch_and_hand_back_round_trip_keeps_parent_unmodified() {
+        let scratch = std::env::temp_dir().join(format!(
+            "pokebrute-replay-roundtrip-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&scratch).unwrap();
+        struct Cleanup(std::path::PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let _cleanup = Cleanup(scratch.clone());
+
+        use pokebrute::replay::ReplayMachine;
+        // Advance read-only parent replay to frame 12.
+        let recorded = Inputs::decode("1:20").unwrap();
+        let mut replay =
+            ReplaySession::new(MockReplayMachine::new(), &recorded, Vec::new()).unwrap();
+        for _ in 0..12 {
+            replay.step(1, false, false).unwrap();
+        }
+        assert_eq!(replay.frame(), 12);
+        let parent_mem_before = replay.machine_mut().read_memory().unwrap();
+        let parent_sram_before = replay.machine_mut().read_sram().unwrap();
+
+        // Optionally persist a real sibling takeover-branches copy when a local
+        // Crystal ROM is provided (read-only).
+        let disk_origin = std::env::var_os("POKEBRUTE_CRYSTAL_ROM").map(|rom_path| {
+            let parent_dir =
+                pokebrute::session::prepare(Path::new(&rom_path), None, &scratch).unwrap();
+            let manifest: serde_json::Value =
+                serde_json::from_slice(&fs::read(parent_dir.join("session.json")).unwrap())
+                    .unwrap();
+            let session_id = manifest["session_id"].as_str().unwrap();
+            let rom_sha256 = manifest["rom_sha256"].as_str().unwrap();
+            let mut state_bytes = vec![0u8; game::Game::Crystal.platform().state_bytes()];
+            state_bytes[0..4]
+                .copy_from_slice(&game::Game::Crystal.platform().state_magic().to_le_bytes());
+            let save_bytes = vec![0u8; game::Game::Crystal.save_bytes()];
+            let checkpoint_id = pokebrute::session::checkpoint::create(
+                &parent_dir.join("checkpoints"),
+                pokebrute::session::checkpoint::Capture {
+                    session_id,
+                    rom_sha256,
+                    engine: "synthetic-roundtrip",
+                    frame: 12,
+                    label: "replay-parent",
+                    save_revision: 0,
+                    state: &state_bytes,
+                    save: &save_bytes,
+                    origin: None,
+                },
+            )
+            .unwrap();
+            let manifest_before = fs::read(parent_dir.join("session.json")).unwrap();
+            let state_path = parent_dir
+                .join("checkpoints")
+                .join(&checkpoint_id)
+                .join("state.bin");
+            let state_before = fs::read(&state_path).unwrap();
+            let mut entries_before: Vec<String> = fs::read_dir(&parent_dir)
+                .unwrap()
+                .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .collect();
+            entries_before.sort();
+            (
+                ReplayOrigin {
+                    session_dir: parent_dir,
+                    checkpoint_id,
+                },
+                manifest_before,
+                state_path,
+                state_before,
+                entries_before,
+            )
+        });
+
+        // Fork TakeoverSession at frame 12.
+        let (mut branch, _pixels) = TakeoverSession::from_replay(
+            &mut replay,
+            12,
+            &recorded,
+            disk_origin
+                .as_ref()
+                .map(|(orig, ..)| orig.session_dir.clone()),
+            MockReplayMachine::new(),
+        )
+        .unwrap();
+        if let Some((orig, ..)) = disk_origin.as_ref() {
+            let sibling_root = default_branches_root(&orig.session_dir).unwrap();
+            let (branch_dir, _) = persist_takeover_branch(orig, &sibling_root).unwrap();
+            assert!(branch_dir.join("session.json").is_file());
+            assert!(!branch_dir.starts_with(&orig.session_dir));
+        }
+
+        // Play 5 manual frames in the isolated branch; parent stays untouched.
+        branch.play_manual(0x04, 5, true).unwrap();
+        assert_eq!(branch.frame(), 17);
+        assert_eq!(branch.manual_inputs().frames(), 5);
+        assert_ne!(
+            branch.machine_mut().read_memory().unwrap(),
+            parent_mem_before
+        );
+        assert_eq!(replay.frame(), 12);
+        assert_eq!(
+            replay.machine_mut().read_memory().unwrap(),
+            parent_mem_before
+        );
+        assert_eq!(
+            replay.machine_mut().read_sram().unwrap(),
+            parent_sram_before
+        );
+
+        // Hand back returns exact origin + manual inputs, and parent resumes cleanly.
+        let handoff = branch.hand_back().unwrap();
+        assert_eq!(handoff.origin.parent_frame, 12);
+        assert_eq!(handoff.manual_inputs.frames(), 5);
+        assert_eq!(replay.frame(), 12);
+        for _ in 0..3 {
+            replay.step(1, false, false).unwrap();
+        }
+        assert_eq!(replay.frame(), 15);
+
+        // If a disk origin was exercised, confirm parent session stayed byte-identical.
+        if let Some((orig, manifest_before, state_path, state_before, entries_before)) = disk_origin
+        {
+            let mut entries_after: Vec<String> = fs::read_dir(&orig.session_dir)
+                .unwrap()
+                .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .collect();
+            entries_after.sort();
+            assert_eq!(entries_after, entries_before);
+            assert_eq!(
+                fs::read(orig.session_dir.join("session.json")).unwrap(),
+                manifest_before
+            );
+            assert_eq!(fs::read(&state_path).unwrap(), state_before);
+        }
+    }
 }
