@@ -1120,3 +1120,24 @@ item at zero HP as well as at the main battle menu. This prevents an old
 item target from repeatedly selecting the fainted party member. The first
 level-28 comparison exposed this failure. Its incomplete trials cannot be
 used for promotion.
+
+### Crystal paired comparisons
+
+The first release-mode Linux sweep used the candidate before the forced
+replacement fix. Both policies ran the same 36 waits per row. Counts are
+wins, with the last two columns counting disagreements on the same wait.
+
+| Opponent and starter | Default | Search | Only default | Only search |
+| --- | ---: | ---: | ---: | ---: |
+| Bugsy, Chikorita | 4 | 1 | 3 | 0 |
+| Bugsy, Cyndaquil | 36 | 36 | 0 | 0 |
+| Bugsy, Totodile | 35 | 35 | 0 | 0 |
+| Azalea rival, Cyndaquil | 18 | 6 | 15 | 3 |
+| Whitney, Cyndaquil | 13 | 15 | 1 | 3 |
+
+The two regressions block promotion. Against the rival, search used
+Tackle 121 times and Ember 97 times, compared with 3 and 255 for the
+default. Smokescreen use was similar (65 and 66). These counts cover the
+whole battle. Inspect individual decisions before attributing the losses
+to one move. See [the paired arena change](https://github.com/pueo-labs/pokebrute/pull/253)
+for the separate 200-pair Morty rerun.

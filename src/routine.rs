@@ -2868,7 +2868,7 @@ mod tests {
         forced.battle.as_mut().unwrap().player.hp = 0;
         forced.pockets.as_mut().unwrap().items = Some(vec![]);
         forced.screen_text = Some(vec!["Which PKMN?".into()]);
-        forced.menu.as_mut().unwrap().cursor_line = "▶LEAD 0/ 70".into();
+        forced.menu.as_mut().unwrap().cursor_line = "\u{25b6}LEAD 0/ 70".into();
         forced_state.observe(&forced);
         assert!(forced_state.pending_item.is_none());
         assert_eq!(forced_state.cures_used(), 1);
