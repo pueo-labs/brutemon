@@ -33,7 +33,18 @@ slint::slint! {
     export struct TeamMember { name: string, level: int, hp: int, max-hp: int, note: string }
     export struct StatBar { label: string, value: int, maximum: int }
     export struct TaskOption { title: string, detail: string, available: bool }
-    export struct SaveRow { title: string, detail: string }
+    export struct HistoryRow {
+        label: string,
+        detail: string,
+        status: string,
+        ok: bool,
+        accessible-label: string,
+    }
+    export struct SaveRow {
+        title: string,
+        detail: string,
+        history: [HistoryRow],
+    }
     // kind: 0 opens, 1 cannot be opened, 2 waits for a recovery to be accepted
     export struct GameCard { title: string, player: string, team: string, when: string, note: string, kind: int, primary: bool, reviewing: bool }
     export struct Ability { name: string, note: string, available: bool }
@@ -519,8 +530,14 @@ slint::slint! {
                                         Text { text: "Library"; color: Theme.text; font-size: 22px; font-weight: 600; }
                                         Body { text: "Read only. Nothing here changes a save, a Pokémon, or a cartridge."; color: Theme.text-dim; font-size: 12px; }
                                     }
-                                    VerticalLayout {
-                                        alignment: start;
+                                    HorizontalLayout {
+                                        alignment: start; spacing: 8px;
+                                        Button {
+                                            text: "Export saved progress";
+                                            enabled: !root.failed && !root.closing && !root.recovering;
+                                            accessible-label: "Export saved progress: writes a cartridge save.sav with receipt, leaving imported clock data on the backup";
+                                            clicked => { root.export-save(); }
+                                        }
                                         Button { text: "Close"; width: 92px; accessible-label: "Close the library"; clicked => { root.library-open = false; root.focus-game(); } }
                                     }
                                 }
@@ -532,11 +549,31 @@ slint::slint! {
                                         Caption { text: "THIS GAME"; }
                                         for line in root.library-dex: Body { text: line; }
                                         Rectangle { height: 6px; }
-                                        Caption { text: "SAVED GAMES"; }
+                                        Caption { text: "SAVED GAMES & HISTORY"; }
                                         for save in root.library-saves: VerticalLayout {
-                                            spacing: 2px;
+                                            spacing: 4px;
+                                            accessible-role: groupbox;
+                                            accessible-label: save.title + ". " + save.detail;
                                             Text { text: save.title; color: Theme.text; font-size: 14px; font-weight: 600; overflow: elide; }
                                             Body { text: save.detail; font-size: 12px; }
+                                            for rev in save.history: Rectangle {
+                                                background: Theme.surface;
+                                                border-radius: 6px;
+                                                border-width: 1px;
+                                                border-color: rev.ok ? Theme.line : Theme.accent;
+                                                accessible-role: list-item;
+                                                accessible-label: rev.accessible-label;
+                                                VerticalLayout {
+                                                    padding: 8px; spacing: 2px;
+                                                    HorizontalLayout {
+                                                        spacing: 8px;
+                                                        Text { text: rev.label; color: Theme.text; font-size: 12px; font-weight: 600; overflow: elide; horizontal-stretch: 1; }
+                                                        Text { text: rev.status; color: rev.ok ? Theme.accent-bright : Theme.accent; font-size: 11px; font-weight: 700; }
+                                                    }
+                                                    Body { text: rev.detail; font-size: 11px; }
+                                                }
+                                            }
+                                            Rectangle { height: 4px; }
                                         }
                                         Rectangle { height: 6px; }
                                         Caption { text: "TAKING A SAVE TO A CARTRIDGE"; }

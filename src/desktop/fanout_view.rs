@@ -743,6 +743,18 @@ impl FanoutPresenter {
     }
 }
 
+/// Render a high-contrast fan-out board at `scale` (1 = 1280x720, 2 = 2560x1440).
+#[allow(dead_code)]
+pub fn render_fanout_board_scaled(
+    presenter: &FanoutPresenter,
+    now_ms: u64,
+    scale: u32,
+    palette: &ShowPalette,
+) -> Vec<u8> {
+    let base = render_fanout_board(presenter, now_ms, 1280, 720, palette);
+    super::story_view::upscale_rgba_integer(&base, 1280, 720, scale)
+}
+
 /// Render a high-contrast 1280x720 fan-out, cut-line, versus-card, delayed
 /// effect, and parent -> child family tree board (zero strobing, zero sprites).
 pub fn render_fanout_board(
@@ -1269,6 +1281,49 @@ mod tests {
         );
         let mut ppm = "P6\n1280 720\n255\n".to_string().into_bytes();
         ppm.reserve(1280 * 720 * 3);
+        for px in rgba.as_chunks::<4>().0 {
+            ppm.extend_from_slice(&px[..3]);
+        }
+        std::fs::write(out, ppm).unwrap();
+    }
+
+    #[test]
+    fn fanout_board_scales_cleanly_at_100pct_and_200pct() {
+        let presenter = FanoutPresenter::demo_presenter();
+        let palette = ShowPalette::for_theme(ThemeKind::Night);
+        let one_x = render_fanout_board_scaled(&presenter, 2_500, 1, &palette);
+        let two_x = render_fanout_board_scaled(&presenter, 2_500, 2, &palette);
+        assert_eq!(one_x.len(), 1280 * 720 * 4);
+        assert_eq!(two_x.len(), 2560 * 1440 * 4);
+        for y in (0..720usize).step_by(37) {
+            for x in (0..1280usize).step_by(53) {
+                let s = (y * 1280 + x) * 4;
+                let src = &one_x[s..s + 4];
+                assert_eq!(src[3], 255);
+                for dy in 0..2 {
+                    for dx in 0..2 {
+                        let d = ((y * 2 + dy) * 2560 + (x * 2 + dx)) * 4;
+                        assert_eq!(&two_x[d..d + 4], src);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "Writes a synthetic 200% scale fan-out preview PPM to POKEBRUTE_FANOUT_200PCT_PREVIEW"]
+    fn render_fanout_live_200pct_offscreen() {
+        let out = std::env::var("POKEBRUTE_FANOUT_200PCT_PREVIEW")
+            .unwrap_or_else(|_| "wave7-fanout-200pct.ppm".into());
+        let presenter = FanoutPresenter::demo_presenter();
+        let rgba = render_fanout_board_scaled(
+            &presenter,
+            2_500,
+            2,
+            &ShowPalette::for_theme(ThemeKind::Night),
+        );
+        let mut ppm = "P6\n2560 1440\n255\n".to_string().into_bytes();
+        ppm.reserve(2560 * 1440 * 3);
         for px in rgba.as_chunks::<4>().0 {
             ppm.extend_from_slice(&px[..3]);
         }
