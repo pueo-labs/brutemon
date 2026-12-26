@@ -330,6 +330,99 @@ pub fn battle_wait_key(wait_ticks: u32) -> u16 {
     }
 }
 
+/// One completed Gen 3 battle summary inside a multi-battle live loop.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BattleSummary {
+    pub battle_type_flags: u32,
+    pub is_wild: bool,
+    pub foe_species: u16,
+    pub foe_level: u8,
+    pub moves_chosen: Vec<u8>,
+    pub flee_attempted: bool,
+    pub frames: u32,
+    pub lead_hp_before: u16,
+    pub lead_hp_after: u16,
+    pub lead_xp_before: Option<u32>,
+    pub lead_xp_after: Option<u32>,
+    pub lead_level_after: Option<u8>,
+}
+
+/// Measured outcome of `play_overworld_and_wild_battles`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LeafGreenMultiBattleReport {
+    pub start_place: Place,
+    pub end_place: Place,
+    pub frames_run: u64,
+    pub overworld_snapshots: u32,
+    pub unique_sb1_ptrs: usize,
+    pub unique_sb2_ptrs: usize,
+    pub unique_keys: usize,
+    pub grass_steps: u32,
+    pub battles_completed: u32,
+    pub battles: Vec<BattleSummary>,
+    pub stale_flags_seen_outside_battle: bool,
+    pub returned_to_overworld: bool,
+    pub visited_maps: Vec<(u8, u8)>,
+    pub stuck_edges_learned: usize,
+    pub start_lead_level: Option<u8>,
+    pub end_lead_level: Option<u8>,
+    pub start_lead_xp: Option<u32>,
+    pub end_lead_xp: Option<u32>,
+    pub start_lead_hp: Option<u16>,
+    pub min_lead_hp: Option<u16>,
+    pub end_lead_hp: Option<u16>,
+    pub flee_attempts: u32,
+    pub pp_zero_rejected: bool,
+}
+
+/// Safe Gen 3 battle action chooser with low-HP / all-0-PP wild flee protection.
+///
+/// Returns `(step, confirmed_flee_press)`. Never selects a move slot whose PP is
+/// `0` and leaves trainer battles on the standard fight path.
+pub fn choose_action_for_battle_safe(
+    battle: &LeafGreenBattle,
+    low_hp_flee_pct: u8,
+) -> (BattleStep, bool) {
+    if battle.control == BattleControl::Waiting {
+        return (BattleStep::Wait, false);
+    }
+    let is_wild = battle.battle_type_flags & BATTLE_TYPE_TRAINER == 0;
+    let all_pp_zero = battle.player.pp.iter().all(|&p| p == 0);
+    let low_hp = low_hp_flee_pct > 0
+        && u32::from(battle.player.hp).saturating_mul(100)
+            <= u32::from(battle.player.max_hp).saturating_mul(u32::from(low_hp_flee_pct));
+    if is_wild && (low_hp || all_pp_zero) {
+        return match battle.control {
+            BattleControl::ChooseAction => (
+                BattleStep::Press(grid_2x2_cursor_key(battle.action_cursor, 3)),
+                battle.action_cursor == 3,
+            ),
+            BattleControl::ChooseMove => (BattleStep::Press(KEY_B), false),
+            BattleControl::Waiting => (BattleStep::Wait, false),
+        };
+    }
+    match super::leafgreen_live::choose_leafgreen_move(battle) {
+        LeafGreenAction::Wait => (BattleStep::Wait, false),
+        LeafGreenAction::OpenFight => (
+            BattleStep::Press(grid_2x2_cursor_key(battle.action_cursor, 0)),
+            false,
+        ),
+        LeafGreenAction::UseMove(slot) => {
+            if slot >= 4 || battle.player.pp[slot] == 0 {
+                return if is_wild {
+                    (BattleStep::Press(KEY_B), false)
+                } else {
+                    (BattleStep::Wait, false)
+                };
+            }
+            (
+                BattleStep::Press(grid_2x2_cursor_key(battle.move_cursor, slot as u8)),
+                false,
+            )
+        }
+    }
+}
+
 /// Choose the exact next button input for an active LeafGreen battle.
 pub fn choose_action_for_battle(battle: &LeafGreenBattle) -> BattleStep {
     match super::leafgreen_live::choose_leafgreen_move(battle) {
@@ -534,29 +627,79 @@ pub fn play_overworld_and_one_wild_battle(
     min_overworld_frames: u64,
     max_total_frames: u64,
 ) -> Result<LeafGreenPlayReport> {
+    let multi =
+        play_overworld_and_wild_battles(driver, rom, 1, 0, min_overworld_frames, max_total_frames)?;
+    let first = multi.battles.first();
+    Ok(LeafGreenPlayReport {
+        start_place: multi.start_place,
+        end_place: multi.end_place,
+        frames_run: multi.frames_run,
+        overworld_snapshots: multi.overworld_snapshots,
+        unique_sb1_ptrs: multi.unique_sb1_ptrs,
+        unique_sb2_ptrs: multi.unique_sb2_ptrs,
+        unique_keys: multi.unique_keys,
+        grass_steps: multi.grass_steps,
+        battle_entered: first.is_some(),
+        battle_type_flags: first.map(|b| b.battle_type_flags),
+        is_wild_battle: first.is_some_and(|b| b.is_wild),
+        battle_moves_chosen: first.map_or(0, |b| b.moves_chosen.len() as u32),
+        battle_frames: first.map_or(0, |b| b.frames),
+        returned_to_overworld: multi.returned_to_overworld,
+        stale_flags_seen_outside_battle: multi.stale_flags_seen_outside_battle,
+        foe_species: first.map(|b| b.foe_species),
+        foe_level: first.map(|b| b.foe_level),
+        visited_maps: multi.visited_maps,
+        stuck_edges_learned: multi.stuck_edges_learned,
+    })
+}
+
+/// Run sustained live overworld walking and `target_battles` consecutive wild
+/// battles on English LeafGreen 1.0, tracking XP, level, HP, multi-move `PP > 0`
+/// choices, low-HP flee safety, and dynamic save-block relocations.
+pub fn play_overworld_and_wild_battles(
+    driver: &mut WorkerDriver<'_>,
+    rom: &[u8],
+    target_battles: u32,
+    low_hp_flee_pct: u8,
+    min_overworld_frames: u64,
+    max_total_frames: u64,
+) -> Result<LeafGreenMultiBattleReport> {
     let start_snap =
         read_settled(driver)?.ok_or("Initial LeafGreen snapshot was torn or unreadable")?;
     let start_place = start_snap
         .place
         .ok_or("Initial LeafGreen SaveBlock1 place unread")?;
     let start_frames = driver.frames();
+    let start_lead = start_snap.party.as_ref().and_then(|p| p.first());
+    let start_lead_level = start_lead.map(|m| m.member.level);
+    let start_lead_xp = start_lead.map(|m| m.experience);
+    let start_lead_hp = start_lead.map(|m| m.member.hp);
+    let mut min_lead_hp = start_lead_hp;
+    let mut end_lead_level = start_lead_level;
+    let mut end_lead_xp = start_lead_xp;
+    let mut end_lead_hp = start_lead_hp;
 
-    let mut sb1_ptrs = std::collections::BTreeSet::new();
-    let mut sb2_ptrs = std::collections::BTreeSet::new();
-    let mut keys = std::collections::BTreeSet::new();
+    let mut sb1_ptrs = BTreeSet::new();
+    let mut sb2_ptrs = BTreeSet::new();
+    let mut keys = BTreeSet::new();
     let mut overworld_snapshots = 0u32;
     let mut grass_steps = 0u32;
-    let mut battle_entered = false;
-    let mut battle_type_flags = None;
-    let mut is_wild_battle = false;
-    let mut battle_moves_chosen = 0u32;
+    let mut battles: Vec<BattleSummary> = Vec::new();
+    let mut in_battle = false;
+    let mut battle_type_flags = 0u32;
+    let mut battle_start_frame = 0u64;
+    let mut battle_foe_species = 0u16;
+    let mut battle_foe_level = 0u8;
+    let mut battle_hp_before = 0u16;
+    let mut battle_xp_before: Option<u32> = None;
+    let mut battle_moves: Vec<u8> = Vec::new();
+    let mut last_move_sig: Option<([u8; 4], u8)> = None;
+    let mut battle_flee_attempted = false;
     let mut battle_wait_ticks = 0u32;
-    let mut battle_frames = 0u32;
-    let mut battle_start_frame = None;
+    let mut total_flee_attempts = 0u32;
+    let mut pp_zero_rejected = false;
     let mut returned_to_overworld = false;
     let mut stale_flags_seen_outside_battle = false;
-    let mut foe_species = None;
-    let mut foe_level = None;
     let mut last_place = start_place;
     let mut toggle = false;
     let mut visited_maps = BTreeSet::new();
@@ -584,17 +727,35 @@ pub fn play_overworld_and_one_wild_battle(
         if let Some(p) = snap.place {
             last_place = p;
         }
+        if let Some(lead) = snap.party.as_ref().and_then(|p| p.first()) {
+            end_lead_level = Some(lead.member.level);
+            end_lead_xp = Some(lead.experience);
+            end_lead_hp = Some(lead.member.hp);
+            min_lead_hp = Some(min_lead_hp.map_or(lead.member.hp, |m| m.min(lead.member.hp)));
+        }
 
         if let Some(battle) = snap.battle.as_ref() {
-            if !battle_entered {
-                battle_entered = true;
-                battle_type_flags = Some(battle.battle_type_flags);
-                is_wild_battle = battle.battle_type_flags & BATTLE_TYPE_TRAINER == 0;
-                battle_start_frame = Some(driver.frames());
-                foe_species = Some(battle.opponent.species);
-                foe_level = Some(battle.opponent.level);
+            if !in_battle {
+                in_battle = true;
+                returned_to_overworld = false;
+                battle_type_flags = battle.battle_type_flags;
+                battle_start_frame = driver.frames();
+                battle_foe_species = battle.opponent.species;
+                battle_foe_level = battle.opponent.level;
+                battle_hp_before = battle.player.hp;
+                battle_xp_before = end_lead_xp;
+                battle_moves.clear();
+                last_move_sig = None;
+                battle_flee_attempted = false;
+                battle_wait_ticks = 0;
             }
-            let key = match choose_action_for_battle(battle) {
+            min_lead_hp = Some(min_lead_hp.map_or(battle.player.hp, |m| m.min(battle.player.hp)));
+            let (step, is_flee) = choose_action_for_battle_safe(battle, low_hp_flee_pct);
+            if is_flee {
+                battle_flee_attempted = true;
+                total_flee_attempts += 1;
+            }
+            let key = match step {
                 BattleStep::Wait => {
                     battle_wait_ticks = battle_wait_ticks.saturating_add(1);
                     battle_wait_key(battle_wait_ticks)
@@ -602,13 +763,22 @@ pub fn play_overworld_and_one_wild_battle(
                 BattleStep::Press(k) => {
                     battle_wait_ticks = 0;
                     if battle.control == BattleControl::ChooseMove
-                        && battle.move_cursor
-                            == match super::leafgreen_live::choose_leafgreen_move(battle) {
-                                LeafGreenAction::UseMove(slot) => slot as u8,
-                                _ => u8::MAX,
-                            }
+                        && let LeafGreenAction::UseMove(slot) =
+                            super::leafgreen_live::choose_leafgreen_move(battle)
                     {
-                        battle_moves_chosen += 1;
+                        if slot < 4 && battle.player.pp[slot] == 0 {
+                            pp_zero_rejected = true;
+                        } else if !is_flee
+                            && k == KEY_A
+                            && slot < 4
+                            && battle.move_cursor == slot as u8
+                        {
+                            let sig = (battle.player.pp, slot as u8);
+                            if last_move_sig != Some(sig) {
+                                battle_moves.push(slot as u8);
+                                last_move_sig = Some(sig);
+                            }
+                        }
                     }
                     k
                 }
@@ -626,25 +796,41 @@ pub fn play_overworld_and_one_wild_battle(
             continue;
         }
 
-        if battle_entered {
-            // Confirm stale battle flags after returning to overworld do not keep Scene::Battle active.
+        if in_battle {
             if let Some(raw_flags) = read_u32(&prev, 0x0202_2b4c)
                 && raw_flags != 0
             {
                 stale_flags_seen_outside_battle = true;
             }
             if snap.in_overworld && snap.control {
-                battle_frames = driver
-                    .frames()
-                    .saturating_sub(battle_start_frame.unwrap_or(0))
-                    as u32;
+                let b_frames = driver.frames().saturating_sub(battle_start_frame) as u32;
+                battles.push(BattleSummary {
+                    battle_type_flags,
+                    is_wild: battle_type_flags & BATTLE_TYPE_TRAINER == 0,
+                    foe_species: battle_foe_species,
+                    foe_level: battle_foe_level,
+                    moves_chosen: std::mem::take(&mut battle_moves),
+                    flee_attempted: battle_flee_attempted,
+                    frames: b_frames,
+                    lead_hp_before: battle_hp_before,
+                    lead_hp_after: end_lead_hp.unwrap_or(battle_hp_before),
+                    lead_xp_before: battle_xp_before,
+                    lead_xp_after: end_lead_xp,
+                    lead_level_after: end_lead_level,
+                });
+                in_battle = false;
+                battle_wait_ticks = 0;
+                last_move = None;
                 returned_to_overworld = true;
-                break;
+                if battles.len() as u32 >= target_battles {
+                    break;
+                }
+                continue;
             }
-            // Post-battle text / fade transition.
+            battle_wait_ticks = battle_wait_ticks.saturating_add(1);
             driver.play(&[
                 Segment {
-                    keys: KEY_B,
+                    keys: battle_wait_key(battle_wait_ticks),
                     frames: 4,
                 },
                 Segment {
@@ -772,7 +958,7 @@ pub fn play_overworld_and_one_wild_battle(
         ])?;
     }
 
-    Ok(LeafGreenPlayReport {
+    Ok(LeafGreenMultiBattleReport {
         start_place,
         end_place: last_place,
         frames_run: driver.frames() - start_frames,
@@ -781,17 +967,21 @@ pub fn play_overworld_and_one_wild_battle(
         unique_sb2_ptrs: sb2_ptrs.len(),
         unique_keys: keys.len(),
         grass_steps,
-        battle_entered,
-        battle_type_flags,
-        is_wild_battle,
-        battle_moves_chosen,
-        battle_frames,
-        returned_to_overworld,
+        battles_completed: battles.len() as u32,
+        battles,
         stale_flags_seen_outside_battle,
-        foe_species,
-        foe_level,
+        returned_to_overworld,
         visited_maps: visited_order,
         stuck_edges_learned: blocked_edges.len(),
+        start_lead_level,
+        end_lead_level,
+        start_lead_xp,
+        end_lead_xp,
+        start_lead_hp,
+        min_lead_hp,
+        end_lead_hp,
+        flee_attempts: total_flee_attempts,
+        pp_zero_rejected,
     })
 }
 
@@ -840,6 +1030,47 @@ mod tests {
             (addr - EWRAM) as usize
         };
         buf[off..off + 2].copy_from_slice(&val.to_le_bytes());
+    }
+
+    #[test]
+    fn low_hp_and_zero_pp_trigger_safe_flee_without_picking_empty_move() {
+        let mut mon = test_mon(8, Gen3Type::Water, [33, 55, 0, 0], [35, 25, 0, 0]);
+        mon.hp = 10; // 25% of 40 max HP
+        let mut battle = LeafGreenBattle {
+            battle_type_flags: 4, // wild
+            outcome: 0,
+            action_cursor: 0,
+            move_cursor: 0,
+            control: BattleControl::ChooseAction,
+            player: mon,
+            opponent: test_mon(19, Gen3Type::Normal, [33, 0, 0, 0], [35, 0, 0, 0]),
+        };
+        // From FIGHT (0) toward RUN (3), move right first; confirm A once on 3.
+        assert_eq!(
+            choose_action_for_battle_safe(&battle, 25),
+            (BattleStep::Press(KEY_RIGHT), false)
+        );
+        battle.action_cursor = 3;
+        assert_eq!(
+            choose_action_for_battle_safe(&battle, 25),
+            (BattleStep::Press(KEY_A), true)
+        );
+        // Trainer battles never attempt to flee at low HP.
+        battle.battle_type_flags = BATTLE_TYPE_TRAINER;
+        battle.action_cursor = 0;
+        assert_eq!(
+            choose_action_for_battle_safe(&battle, 25),
+            (BattleStep::Press(KEY_A), false)
+        );
+        // All-0-PP wild battle backs out of ChooseMove to flee.
+        battle.battle_type_flags = 4;
+        battle.player.hp = 40;
+        battle.player.pp = [0, 0, 0, 0];
+        battle.control = BattleControl::ChooseMove;
+        assert_eq!(
+            choose_action_for_battle_safe(&battle, 25),
+            (BattleStep::Press(KEY_B), false)
+        );
     }
 
     #[test]

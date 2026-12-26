@@ -288,3 +288,34 @@ Recorded on Linux (`--release`, `--no-default-features`, ABI `7`, protocol `8`) 
   - `emerald_walks_grass_and_completes_one_wild_battle_live`: `(13, 6) (7, 4)` -> warp `(0, 5)` -> east `(0, 36) (71, 10)`, `behavior=Some(0)`, `2,866` frames, `85` snapshots, `11` grass steps, `stuck_edges_learned=0`, `unique_sb1_ptrs=4`, `unique_sb2_ptrs=4`, `unique_keys=4`, `battle_callback2=Some(0x0803_8421)`, `controller_funcs_seen` includes `0x0805_7589`/`0x0805_7bfd`, wild species `287` Lv `28` (`battle_type_flags=4`, `battle_moves_chosen=1`, `1,320` battle frames, `returned_to_overworld=true`), `stale_flags_seen_outside_battle=true`, end `battle=None in_overworld=true control=true`.
   - `gen3_16_wait_divergence_leafgreen_and_emerald`: LeafGreen `(3, 22) (87, 15)` `battles=16/16 distinct_pid=16/16 distinct_species_lv=5`; Emerald two fresh boots identical (`(13, 6) (7, 4)`, `party_len=1`, `588` frames, key `3123078967`) and `(0, 36) (71, 10)` `battles=16/16 distinct_pid=14/16 distinct_species_lv=7`.
 - **Wave 7A live Crystal 1.1 Episode 4 (#244 / #161, #162, #164, #165, #166, `2f32fde`):** `tests/native_episode4.rs` from blank cartridge (`Cyndaquil`, `299.11 s` author / `225.34 s` independent review, `809,458` frames): `C1..C12=Done` (`6` badges), `got_hm04_strength=true`, `jasmine_asked_for_medicine=true`, `mart_spent=9,000` (`15` Great Balls), caught helper species `98` Lv `10` (`fish_casts=1`), `taught_surf_slot=Some(2)`, `taught_strength_slot=Some(2)`, `got_secretpotion=true` (`c9_cianwood_pharmacy_potion`), `boulder_pushes=3`, `storm_badge=true` (`chuck_attempts=2`), `got_hm02_fly=true`, `gave_secretpotion_to_jasmine=true` (`c12_jasmine_secretpotion`, `"AMPHY"` token fix), `mineral_badge=true` (`jasmine_attempts=1`), `lead_level=39`, `final_map=OLIVINE_GYM`. Caveat: `Chikorita`/`Totodile` runs and Episodes 5-11 remain follow-up work.
+
+## 16. Ecruteak Morty 200-copy paired arena (#163)
+
+Extended `tests/native_arena.rs` by factoring `run_morty_paired_arena` and adding `ecruteak_morty_200_paired_arena`, running `200` fixed waits per policy (`stride 19`, `0..=3781`, `4` workers, `80,000`-frame battle budget) from the same live `ecruteak::reach_morty_checkpoint` state as section 12 (`frame 621,319`, `pit_tiles_avoided=29`, `ECRUTEAK_GYM (5, 2)`, `ECRUTEAK_MART` shop `spent=2,950`, `supers=5`, `awakenings=5`, `potions=3`, `money_after=12,391`).
+
+Lead at checkpoint: `Quilava` Lv `32` HP `90/90` Atk `54` Def `57` Spd `69` SpA `66` SpD `Some(57)`, moves `[172, 15, 29, 52]` (Flame Wheel, Cut, Headbutt, Ember), PP `[14, 30, 15, 21]`. Foe ace: `Gengar` Lv `25` HP `69/69` Atk `42` Def `39` Spd `64` SpA `74` SpD `Some(46)`. `max_gengar_smoke=0` across all policies.
+
+Result (`1,052.57 s` wall time, Linux `--release --no-default-features`, ABI `7`, protocol `8`, `0` errors across `600` battles):
+
+| Policy | Lead Lv | Wins | Errors | Survivor HP (min / med / max) | Avg frames | Supers used | Potions used | Cures used | Moves (PP drops) |
+| --- | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: | --- |
+| `smokescreen_default` | `32` | `166/200 (83.0%)` | `0` | `0 / 92 / 92` | `10,348` | `0` | `0` | `0` | Growl (`45`): `511`, Ember (`52`): `122`, Flame Wheel (`172`): `994`, Charm (`204`): `240` |
+| `with_cures` | `32` | `200/200 (100.0%)` | `0` | `69 / 92 / 92` | `8,495` | `0` | `0` | `64` | Ember (`52`): `151`, Flame Wheel (`172`): `1,067` |
+| `tactical` | `32` | `200/200 (100.0%)` | `0` | `69 / 92 / 92` | `8,495` | `0` | `0` | `64` | Ember (`52`): `151`, Flame Wheel (`172`): `1,067` |
+
+Paired comparisons against `smokescreen_default`:
+- `with_cures`: `both_win=166, other_only=34, base_only=0, both_lose=0` (`delta_pp=+17.0`).
+- `tactical`: `both_win=166, other_only=34, base_only=0, both_lose=0` (`delta_pp=+17.0`), identical to `with_cures` because curing Hypnosis kept Quilava healthy enough that no heals or switches were needed.
+
+Honest caveat and promotion decision: at `n=200`, `with_cures` and `tactical` clear `#163`'s `+15.0` percentage-point gain (`+17.0 pp`, `+34/-0`, `0` errors), but from the live Episode 3 earned lead level (`Lv 32`) rather than `#163`'s stated `Lv 28` checkpoint. `BattlePlan::DEFAULT` remains `BattlePlan::SMOKESCREEN` here (keeping the default conservative pending a `Lv 28` checkpoint check and noting `tactical` trailed `DEFAULT` by `1` win on Whitney in section 9, whereas `with_cures` showed zero regressions across measured arenas).
+
+## 17. Multi-starter live Crystal 1.1 Episode 2 (#166)
+
+Refactored `tests/native_episode2.rs` into `run_episode2_for` and added `totodile_wins_whitney_and_collects_squirtbottle` and `chikorita_wins_whitney_and_collects_squirtbottle` alongside `Cyndaquil` (`wins_whitney_plain_badge_and_collects_squirtbottle`), with zero edits to `src/goldenrod.rs` (Linux `--release --no-default-features`, ABI `7`, protocol `8`):
+
+| Starter | Wall time | `DAY_CARE` frame / Lv | `C1` frame / Lv | `C2` frame / Lv | Shop spent | Train battles | Gym attempts | Readiness before gym |
+| --- | ---: | --- | --- | --- | ---: | ---: | ---: | --- |
+| `Totodile` | `177.93 s` | `503,567` / Lv `26` (`158.6 s`) | `542,097` / Lv `28` (`169.3 s`) | `569,375` / Lv `28` (`177.9 s`) | `2,400` | `0` | `1` | `ready=false` (`potions=3/5`; level `26/26`, HP `80/80`, balls `5/5`) |
+| `Chikorita` | `441.63 s` | `854,251` / Lv `30` (`412.6 s`) | `891,941` / Lv `31` (`429.4 s`) | `925,821` / Lv `32` (`441.5 s`) | `2,400` | `0` | `1` | `ready=false` (`potions=3/5`; level `30/26`, HP `90/90`, balls `5/5`) |
+
+Both runs fired all three prompt rules (`c1_whitney_second_talk`, `c2_floria_route_36`, `c2_flower_shop_squirtbottle`) and ended at `GOLDENROD_FLOWER_SHOP` with `eval_c1=Done` and `eval_c2=Done`. Note: both starters entered Whitney with `potions=3/5` (`ready=false` on the advisory readiness report) and still cleared Whitney on attempt `1`. Combined with `Cyndaquil`, all three Crystal starters have live Episode 2 coverage.
