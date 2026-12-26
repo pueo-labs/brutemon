@@ -207,6 +207,72 @@ pub struct OptionDisplayRow {
     pub chooser: Option<String>,
 }
 
+/// Read-only summary extracted from a schema-3 `run-proof.json` file.
+/// Reading metadata on disk does NOT verify the replay; the badge explicitly
+/// tells the user to run `pokebrute verify` and separates `unverified_stats`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunProofBadge {
+    pub milestone_count: usize,
+    pub frames: u64,
+    pub from_power_on: bool,
+    pub copies_played: u64,
+    pub restores: u64,
+    pub layers: u32,
+    pub wall_ms: u64,
+}
+
+impl RunProofBadge {
+    pub fn headline(&self) -> String {
+        let origin = if self.from_power_on {
+            "from power-on"
+        } else {
+            "from saved start"
+        };
+        format!(
+            "Run proof v3: {} milestones, {origin} ({} frames; run pokebrute verify)",
+            self.milestone_count, self.frames
+        )
+    }
+
+    pub fn unverified_stats_line(&self) -> String {
+        format!(
+            "Unverified stats (not replay-checked): {} copies, {} restores, {} layers, {} ms",
+            self.copies_played, self.restores, self.layers, self.wall_ms
+        )
+    }
+}
+
+/// Parse a read-only summary badge from `run-proof.json` text (schema 3).
+pub fn parse_run_proof_badge(json: &str) -> Result<RunProofBadge, String> {
+    let proof: pokebrute::run_proof::RunProof =
+        serde_json::from_str(json).map_err(|err| format!("Invalid run-proof.json: {err}"))?;
+    if proof.schema_version != pokebrute::run_proof::RUN_SCHEMA_VERSION {
+        return Err(format!(
+            "Unsupported run-proof schema version {} (expected {})",
+            proof.schema_version,
+            pokebrute::run_proof::RUN_SCHEMA_VERSION
+        ));
+    }
+    let blank_sha = pokebrute::game::sha256(&pokebrute::game::blank_save());
+    let from_power_on = proof.start_sha256 == blank_sha;
+    Ok(RunProofBadge {
+        milestone_count: proof.milestones.len(),
+        frames: proof.frames,
+        from_power_on,
+        copies_played: proof.unverified_stats.copies_played,
+        restores: proof.unverified_stats.restores,
+        layers: proof.unverified_stats.layers,
+        wall_ms: proof.unverified_stats.wall_ms,
+    })
+}
+
+/// Read `run-proof.json` strictly read-only and extract its summary badge.
+pub fn load_run_proof_badge(path: &std::path::Path) -> Result<RunProofBadge, String> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|err| format!("Could not read {}: {err}", path.display()))?;
+    parse_run_proof_badge(&text)
+}
+
 /// Immutable story presentation snapshot pushed to the window or renderer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StorySnapshot {
@@ -214,6 +280,7 @@ pub struct StorySnapshot {
     pub is_demo: bool,
     pub goal_title: String,
     pub campaign_progress: Option<String>,
+    pub proof_badge: Option<RunProofBadge>,
     pub place: String,
     pub scene: String,
     pub badges: String,
@@ -450,6 +517,7 @@ impl StoryPresenter {
             is_demo: false,
             goal_title: format!("Goal: {}", page.goal),
             campaign_progress,
+            proof_badge: None,
             place: page.place.clone(),
             scene: page.scene.clone(),
             badges: page.badges.clone(),
@@ -474,6 +542,7 @@ impl StoryPresenter {
             is_demo: true,
             goal_title: "Goal: Hive Badge (Azalea Gym)".into(),
             campaign_progress: Some("Episode 1: 4 done, 3 pending, 0 unknown".into()),
+            proof_badge: None,
             place: "AZALEA_TOWN (15, 11)".into(),
             scene: "Overworld".into(),
             badges: "0x01 (Zephyr)".into(),
@@ -910,6 +979,36 @@ fn story_marker_from_milestone(name: &str, frame: u64) -> StoryMarker {
             "Badge #4: Fog Badge".to_owned(),
             "Episode 3 Ecruteak Gym cleared".to_owned(),
         ),
+        "got_hm04_strength" => (
+            StoryEventKind::Milestone,
+            "Ep 4: HM04 Strength".to_owned(),
+            "Olivine Cafe sailor cleared".to_owned(),
+        ),
+        "jasmine_asked_for_medicine" => (
+            StoryEventKind::Milestone,
+            "Ep 4: Lighthouse".to_owned(),
+            "Jasmine requested SecretPotion".to_owned(),
+        ),
+        "got_secretpotion" => (
+            StoryEventKind::Milestone,
+            "Ep 4: SecretPotion".to_owned(),
+            "Cianwood Pharmacy cleared".to_owned(),
+        ),
+        "storm_badge" => (
+            StoryEventKind::Badge,
+            "Badge #5: Storm Badge".to_owned(),
+            "Episode 4 Cianwood Gym cleared".to_owned(),
+        ),
+        "got_hm02_fly" => (
+            StoryEventKind::Milestone,
+            "Ep 4: HM02 Fly".to_owned(),
+            "Chuck's wife reward collected".to_owned(),
+        ),
+        "mineral_badge" => (
+            StoryEventKind::Badge,
+            "Badge #6: Mineral Badge".to_owned(),
+            "Episode 4 Olivine Gym cleared".to_owned(),
+        ),
         other => (
             StoryEventKind::Milestone,
             other.to_owned(),
@@ -995,8 +1094,11 @@ pub fn render_story_board(
     // Header bar
     c.fill_card(pad, pad, width - pad * 2, 74, card, line);
     c.fill_rect(pad + 14, pad + 14, 6, 46, accent);
-    c.draw_text(pad + 32, pad + 14, 3, text, &snapshot.title, 44);
-    c.draw_text(pad + 32, pad + 46, 2, accent, &snapshot.goal_title, 48);
+    c.draw_text(pad + 32, pad + 12, 3, text, &snapshot.title, 44);
+    c.draw_text(pad + 32, pad + 42, 2, accent, &snapshot.goal_title, 48);
+    if let Some(badge) = &snapshot.proof_badge {
+        c.draw_text(pad + 32, pad + 60, 1, good, &badge.headline(), 108);
+    }
 
     // Pace pill on top right
     let pace_color = if snapshot.pace.mode == PaceMode::Fast {
@@ -1157,7 +1259,7 @@ pub fn render_story_board(
         .unwrap_or(1)
         .max(1);
     let col_w = (width - pad * 2 - 40) / 2;
-    for (idx, marker) in snapshot.timeline.iter().take(6).enumerate() {
+    for (idx, marker) in snapshot.timeline.iter().take(8).enumerate() {
         let color = match marker.kind {
             StoryEventKind::Badge => accent,
             StoryEventKind::Catch => good,
@@ -1168,11 +1270,11 @@ pub fn render_story_board(
         let frac = marker.frame as f32 / max_frame as f32;
         let mx = track_x + ((track_w as f32) * frac.clamp(0.0, 1.0)) as u32;
         c.fill_rect(mx.saturating_sub(5), track_y - 5, 10, 14, color);
-        let col = (idx / 3) as u32;
-        let row = (idx % 3) as u32;
+        let col = (idx / 4) as u32;
+        let row = (idx % 4) as u32;
         let lx = pad + 18 + col * col_w;
-        let ly = tl_y + 74 + row * 22;
-        if ly + 14 < tl_y + tl_h {
+        let ly = tl_y + 70 + row * 19;
+        if ly + 12 < tl_y + tl_h {
             c.fill_rect(lx, ly + 1, 9, 9, color);
             c.draw_text(lx + 15, ly + 1, 1, text, &marker.timeline_caption(), 92);
         }
@@ -1342,6 +1444,132 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn parses_run_proof_badge_and_episode_4_markers_at_100_and_200pct() {
+        let blank_sha = pokebrute::game::sha256(&pokebrute::game::blank_save());
+        let proof = pokebrute::run_proof::RunProof {
+            schema_version: pokebrute::run_proof::RUN_SCHEMA_VERSION,
+            game_id: "crystal-en-1.1".into(),
+            rom_sha256: "00".into(),
+            engine: "mgba-test".into(),
+            bridge_abi: 7,
+            bridge_sha256: "11".into(),
+            model: 0x80,
+            clock_epoch_ms: pokebrute::proof::CLOCK_EPOCH_MS,
+            start_sha256: blank_sha,
+            inputs: "0:10".into(),
+            frames: 812_345,
+            milestones: vec![
+                pokebrute::run_proof::RunMilestone {
+                    name: "zephyr_badge".into(),
+                    frame: 172_975,
+                    memory_sha256: "aa".into(),
+                    sram_sha256: None,
+                    badge_side_save: None,
+                },
+                pokebrute::run_proof::RunMilestone {
+                    name: "mineral_badge".into(),
+                    frame: 812_345,
+                    memory_sha256: "bb".into(),
+                    sram_sha256: None,
+                    badge_side_save: None,
+                },
+            ],
+            finds: Vec::new(),
+            saved: None,
+            unverified_stats: pokebrute::run_proof::RunStats {
+                copies_played: 12,
+                restores: 3,
+                layers: 2,
+                wall_ms: 45_000,
+                note: "unverified".into(),
+            },
+            shows: "shows".into(),
+            does_not_show: "does not show".into(),
+        };
+        let badge = parse_run_proof_badge(&serde_json::to_string(&proof).unwrap()).unwrap();
+        assert_eq!(badge.milestone_count, 2);
+        assert!(badge.from_power_on);
+        assert!(badge.headline().contains("from power-on"));
+        assert!(badge.headline().contains("pokebrute verify"));
+        assert!(badge.unverified_stats_line().contains("12 copies"));
+
+        let mut saved_start = proof.clone();
+        saved_start.start_sha256 = "not-blank".into();
+        let saved_badge =
+            parse_run_proof_badge(&serde_json::to_string(&saved_start).unwrap()).unwrap();
+        assert!(!saved_badge.from_power_on);
+        assert!(saved_badge.headline().contains("from saved start"));
+
+        let mut bad_schema = proof;
+        bad_schema.schema_version = 99;
+        assert!(parse_run_proof_badge(&serde_json::to_string(&bad_schema).unwrap()).is_err());
+        assert!(parse_run_proof_badge("not-json").is_err());
+
+        let ep4_json = r#"{
+            "milestones": [
+                {"name": "zephyr_badge", "frame": 172975},
+                {"name": "hive_badge", "frame": 301585},
+                {"name": "plain_badge", "frame": 412000},
+                {"name": "fog_badge", "frame": 560000},
+                {"name": "got_hm04_strength", "frame": 610000},
+                {"name": "storm_badge", "frame": 710000},
+                {"name": "got_hm02_fly", "frame": 720000},
+                {"name": "mineral_badge", "frame": 812345}
+            ]
+        }"#;
+        let markers = parse_story_log_markers(ep4_json).unwrap();
+        assert_eq!(markers.len(), 8);
+        assert_eq!(markers[5].kind, StoryEventKind::Badge);
+        assert!(markers[5].label.contains("Storm Badge"));
+        assert_eq!(markers[7].kind, StoryEventKind::Badge);
+        assert!(markers[7].label.contains("Mineral Badge"));
+    }
+
+    #[test]
+    #[ignore = "Writes a synthetic Ep 1-4 story + run-proof badge PPM to POKEBRUTE_EP4_STORY_PREVIEW"]
+    fn render_story_ep1_4_proof_badge_offscreen() {
+        let out = std::env::var("POKEBRUTE_EP4_STORY_PREVIEW")
+            .unwrap_or_else(|_| "wave8-story-ep1-4-proof.ppm".into());
+        let ep4_json = r#"{
+            "milestones": [
+                {"name": "zephyr_badge", "frame": 172975},
+                {"name": "hive_badge", "frame": 301585},
+                {"name": "plain_badge", "frame": 412000},
+                {"name": "fog_badge", "frame": 560000},
+                {"name": "got_hm04_strength", "frame": 610000},
+                {"name": "got_secretpotion", "frame": 670000},
+                {"name": "storm_badge", "frame": 710000},
+                {"name": "mineral_badge", "frame": 812345}
+            ]
+        }"#;
+        let mut snap = StoryPresenter::demo_snapshot();
+        snap.is_demo = false;
+        snap.title = "Crystal Story View (Ep 1-4 Log)".into();
+        snap.goal_title = "Goal: Mineral Badge (#6)".into();
+        snap.campaign_progress = Some("EP 1-4: C1..C12 COMPLETE (6 BADGES)".into());
+        snap.proof_badge = Some(RunProofBadge {
+            milestone_count: 8,
+            frames: 812_345,
+            from_power_on: true,
+            copies_played: 12,
+            restores: 3,
+            layers: 2,
+            wall_ms: 45_000,
+        });
+        snap.place = "OLIVINE_GYM (5, 4)".into();
+        snap.badges = "0x3F".into();
+        snap.losses_line = "LOSSES: 0 (ALWAYS VISIBLE)".into();
+        snap.timeline = parse_story_log_markers(ep4_json).unwrap();
+        let rgba = render_story_board_scaled(&snap, 1, &ShowPalette::for_theme(ThemeKind::Night));
+        let mut ppm = "P6\n1280 720\n255\n".to_string().into_bytes();
+        ppm.reserve(1280 * 720 * 3);
+        for px in rgba.as_chunks::<4>().0 {
+            ppm.extend_from_slice(&px[..3]);
+        }
+        std::fs::write(out, ppm).unwrap();
     }
 
     #[test]
