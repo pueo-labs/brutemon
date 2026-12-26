@@ -25,6 +25,7 @@ pub mod hunt;
 pub mod journey;
 pub mod ledger;
 pub mod local_model;
+pub mod mahogany;
 pub mod observation;
 pub mod olivine;
 pub mod printable;
