@@ -228,7 +228,14 @@ fn campaign_restores_every_mahogany_boundary() {
         } else {
             let east = report.mahogany.unwrap();
             assert!(east.lance_agreed_to_help);
-            if goal != "C13" {
+            if goal == "C13" {
+                let encounter = east.gyarados_report.as_ref().unwrap();
+                assert_eq!(encounter.encounter_id, "red-gyarados");
+                assert_eq!(
+                    encounter.outcome,
+                    pokebrute::care::EncounterOutcome::Defeated
+                );
+            } else {
                 assert!(east.gyarados_report.is_none());
                 assert!(east.c13_prompt_rules.is_empty());
                 assert!(east.cleared_rocket_hideout && east.got_hm06_whirlpool);

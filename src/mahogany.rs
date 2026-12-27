@@ -522,7 +522,6 @@ pub fn clear_lake_of_rage<D: SearchDriver>(
 
     // Approach Red Gyarados (obj 9 at (18, 22)) on water from (18, 23) facing UP.
     let spec = red_gyarados_encounter(EncounterGoal::Defeat, settings.gyarados_max_attempts);
-    let mut gyarados_report = None;
     let at_gyarados = surf_leg_auto(
         driver,
         maps.lake_of_rage.to_walk_key(),
@@ -531,25 +530,36 @@ pub fn clear_lake_of_rage<D: SearchDriver>(
         "C13",
         settings.battle_plan,
     )?;
-    // If Red Gyarados is still on (18, 22), run it from the kept checkpoint.
-    let gyarados_present = at_gyarados.facing == Some(Facing::Up)
-        || at_gyarados
-            .area
-            .as_deref()
-            .is_some_and(|a| cell(a, 18, 22) == b'o');
-    if gyarados_present && at(&at_gyarados) == Some((18, 23)) {
+    let lake = maps.lake_of_rage.to_walk_key();
+    let ready = |obs: &Observation| {
+        walk::map_key(obs) == Some(lake)
+            && obs.scene == Scene::Overworld
+            && at(obs) == Some((18, 23))
+            && obs.area.as_deref().is_some_and(|a| cell(a, 18, 22) == b'o')
+    };
+    if !ready(&at_gyarados) {
+        return Err("Cannot confirm the fixed encounter at the Lake of Rage".into());
+    }
+    let gyarados_report = {
         let report = run_fixed_encounter(
             driver,
             &spec,
             |drv, _| {
-                walk::tap(drv, UP)?;
+                let faced = walk::tap(drv, UP)?;
+                if !ready(&faced) || faced.facing != Some(Facing::Up) {
+                    return Err("Lost the fixed encounter before interacting".into());
+                }
                 drv.run(&press(A))?;
                 // Red Gyarados is intentionally shiny; fight it directly with
                 // `fight_with_plan` instead of the random-shiny stop guard.
                 let mut cur = drv.run(&[Segment { keys: 0, frames: 2 }])?;
                 let limit = drv.frames().saturating_add(PROMPT_BUDGET);
+                let mut confirmed = false;
                 loop {
                     if cur.scene == Scene::Overworld && cur.menu.is_none() {
+                        if !confirmed {
+                            return Err("No fixed Gyarados battle observed".into());
+                        }
                         break;
                     }
                     if drv.frames() >= limit {
@@ -558,6 +568,14 @@ pub fn clear_lake_of_rage<D: SearchDriver>(
                         );
                     }
                     if cur.scene == Scene::Battle {
+                        if cur.battle.is_none() {
+                            cur = drv.run(&[Segment { keys: 0, frames: 4 }])?;
+                            continue;
+                        }
+                        if !is_lake_battle(&cur) {
+                            return Err("Unexpected opponent at the Lake of Rage".into());
+                        }
+                        confirmed = true;
                         cur = fight_with_plan(
                             drv,
                             BATTLE_BUDGET,
@@ -572,14 +590,17 @@ pub fn clear_lake_of_rage<D: SearchDriver>(
                 Ok(cur)
             },
             |after| {
-                if after.scene != Scene::Overworld {
+                if after.scene != Scene::Overworld || walk::map_key(after) != Some(lake) {
                     return None;
                 }
-                after.area.as_deref().map(|a| cell(a, 18, 22) != b'o')
+                after.area.as_deref().map(|a| cell(a, 18, 22) == AREA_WATER)
             },
         )?;
-        gyarados_report = Some(report);
-    }
+        if report.outcome != crate::care::EncounterOutcome::Defeated {
+            return Err("Fixed Gyarados defeat was not confirmed".into());
+        }
+        Some(report)
+    };
 
     // Surf back to shore beside Lance (obj 1 at (21, 28)); (21, 27) is a sign.
     surf_leg_auto(
@@ -603,6 +624,24 @@ pub fn clear_lake_of_rage<D: SearchDriver>(
         frames: 16,
     }])?;
     Ok((obs, gyarados_report, rules))
+}
+
+fn is_lake_battle(obs: &Observation) -> bool {
+    obs.battle.as_ref().is_some_and(|b| {
+        b.kind == BattleKind::Wild
+            && b.opponent.level == 30
+            && b.opponent.shiny == Some(true)
+            && crate::game::crystal_care::is_shiny_gyarados(&b.opponent)
+    })
+}
+
+// The second guard walks along this row to challenge the player. Its
+// position after battle depends on where the trainer saw the party.
+fn password_guard_x(obs: &Observation) -> Option<u8> {
+    let area = obs.area.as_deref()?;
+    let mut guards = (5..=7).filter(|&x| cell(area, x, 14) == b'o');
+    let x = guards.next()?;
+    guards.next().is_none().then_some(x as u8)
 }
 
 /// Clear `C14`: enter Mahogany Mart secret stairs into Team Rocket Base, gather
@@ -651,7 +690,7 @@ pub fn clear_rocket_hideout(
         let here = walk::map_key(&obs);
         let pos = at(&obs);
         let pw1 = flag(&obs, "rocket_password_1") == Some(true);
-        let pw2 = flag(&obs, "rocket_password_2") == Some(true);
+        let pw2 = flag(&obs, "rocket_password_2").ok_or("Unread second password flag")?;
         let office_open = flag(&obs, "rocket_b3f_office_open") == Some(true);
         let murkrow = flag(&obs, "rocket_murkrow_password") == Some(true);
         let b2f_door = flag(&obs, "rocket_b2f_door_open") == Some(true);
@@ -770,14 +809,35 @@ pub fn clear_rocket_hideout(
                 if west_wing {
                     let _ = leg(driver, maps.b3f.to_walk_key(), Goal::Tile(3, 2), &[]);
                 } else {
-                    let (_, rules) = talk_adjacent_with_prompts(
-                        driver,
-                        maps.b3f.to_walk_key(),
-                        &[((5, 15), UP), ((6, 14), LEFT), ((4, 14), RIGHT)],
-                        &b3f_stairs,
-                        "C14",
-                        settings.battle_plan,
-                    )?;
+                    let map = maps.b3f.to_walk_key();
+                    let near = leg(driver, map, Goal::Tile(5, 15), &b3f_stairs)?;
+                    if walk::map_key(&near) != Some(map) || at(&near) != Some((5, 15)) {
+                        continue;
+                    }
+                    let x =
+                        password_guard_x(&near).ok_or("Cannot locate the second password guard")?;
+                    if x != 5 {
+                        let beside = leg(driver, map, Goal::Tile(x, 15), &b3f_stairs)?;
+                        if walk::map_key(&beside) != Some(map)
+                            || at(&beside) != Some((x.into(), 15))
+                            || password_guard_x(&beside) != Some(x)
+                        {
+                            continue;
+                        }
+                    }
+                    let facing = walk::tap(driver, UP)?;
+                    if walk::map_key(&facing) != Some(map)
+                        || at(&facing) != Some((x.into(), 15))
+                        || facing.facing != Some(Facing::Up)
+                        || facing.scene != Scene::Overworld
+                        || flag(&facing, "rocket_password_2") != Some(false)
+                        || password_guard_x(&facing) != Some(x)
+                    {
+                        continue;
+                    }
+                    driver.run(&press(A))?;
+                    let (_, rules) =
+                        clear_with_prompts(driver, "C14", settings.battle_plan, PROMPT_BUDGET)?;
                     rules_seen.extend(rules);
                 }
             } else if !office_open {
@@ -1080,6 +1140,55 @@ mod tests {
         testkit::{mon, overworld},
     };
     use std::collections::BTreeMap;
+
+    #[test]
+    fn fixed_shiny_exception_requires_a_matching_wild_opponent() {
+        use crate::observation::Battle;
+        let mut obs = overworld(vec![], 0);
+        obs.scene = Scene::Battle;
+        assert!(!is_lake_battle(&obs));
+        let mut opponent = mon(130, [0xaa, 0xaa], 60);
+        opponent.level = 30;
+        opponent.shiny = Some(true);
+        obs.battle = Some(Battle {
+            kind: BattleKind::Wild,
+            player: mon(160, [0, 0], 80),
+            opponent,
+            modifiers: None,
+        });
+        assert!(is_lake_battle(&obs));
+        for change in [
+            |b: &mut Battle| b.kind = BattleKind::Trainer,
+            |b: &mut Battle| b.opponent.level = 29,
+            |b: &mut Battle| b.opponent.species_index = 129,
+            |b: &mut Battle| b.opponent.shiny = None,
+            |b: &mut Battle| b.opponent.dvs = crate::game::Dvs::from_packed([0, 0]),
+        ] {
+            let mut other = obs.clone();
+            change(other.battle.as_mut().unwrap());
+            assert!(!is_lake_battle(&other));
+        }
+    }
+
+    #[test]
+    fn second_password_guard_must_be_visible_and_unique_in_its_lane() {
+        let mut obs = overworld(vec![], 0);
+        assert_eq!(password_guard_x(&obs), None);
+        let border = AREA_BORDER as usize;
+        for guard in 5..=7 {
+            let mut rows = vec![".".repeat(border + 12); border + 15];
+            let row = &mut rows[border + 14];
+            let x = border + usize::from(guard);
+            row.replace_range(x..=x, "o");
+            rows[border + 12].replace_range(border + 3..=border + 3, "o");
+            obs.area = Some(rows);
+            assert_eq!(password_guard_x(&obs), Some(guard));
+        }
+        obs.area.as_mut().unwrap()[border + 14].replace_range(border + 5..=border + 5, "o");
+        assert_eq!(password_guard_x(&obs), None);
+        obs.area = Some(vec![]);
+        assert_eq!(password_guard_x(&obs), None);
+    }
 
     #[test]
     fn resume_requires_the_right_endpoint_and_known_hideout_state() {

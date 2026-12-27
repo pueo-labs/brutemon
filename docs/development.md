@@ -1347,6 +1347,12 @@ allows visiting the lake earlier.
 | C14 | Lake of Rage | Hideout cleared and HM06 Whirlpool received on B2F |
 | C15 | Hideout B2F | Glacier Badge earned in Mahogany Gym |
 
+Before attacking, C13 requires the visible lake target and a confirmed
+level 30 wild shiny Gyarados. A different opponent stops the run. In the
+hideout, the second password guard can move during the challenge. C14
+looks for one visible guard in its row and checks the position again
+before talking.
+
 The runner accepts these boundaries only. It cannot resume in the
 middle of the hideout puzzle. Use each returned branch with its own
 checkpoint IDs. The optional `report.mahogany` records current story
