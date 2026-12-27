@@ -1,4 +1,5 @@
 use pokebrute::{Result, game, printable::printable, session};
+
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
@@ -59,7 +60,7 @@ fn main() {
         "inspect" | "prepare" | "worker" | "smoke" | "starter-search" | "episode" | "grind"
         | "hunt" | "reach" | "travel" | "doctor" | "library" | "export" | "recover" | "verify"
         | "model-eval" | "mcp" | "hunt-stats" | "hunt-charts" | "cart-info" | "cart-dump"
-        | "cart-verify" | "cart-write" => {}
+        | "cart-verify" | "cart-write" | "plan-prep" => {}
         #[cfg(feature = "desktop")]
         "play" | "replay" => {}
         #[cfg(not(feature = "desktop"))]
@@ -172,6 +173,11 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
             &options,
         )?,
         "starter-search" => starter_search(&options)?,
+        "plan-prep" => plan_prep(
+            Path::new(option("--session")?),
+            option("--checkpoint")?,
+            &options,
+        )?,
         "episode" => episode(&options)?,
         "hunt-stats" => hunt_stats(Path::new(option("--report")?))?,
         "hunt-charts" => hunt_charts(option("--reports")?, Path::new(option("--out")?))?,
@@ -334,6 +340,7 @@ Search:
   hunt-charts     Charts and a table comparing starter-search reports
   hunt            Walk Crystal grass on one map and print the trial log
   reach           Walk Crystal to Route 29 grass and save there
+  plan-prep       Inspect Crystal supplies or HM candidates on a checkpoint copy
   episode         Play Crystal Episode 1 and write a RunProof v3 artifact
   verify          Play a find or run proof again from power-on and check it
   model-eval      Score a loopback local model on a DecisionTable sealed split
@@ -392,6 +399,30 @@ const fn value(name: &'static str) -> OptionSpec {
 /// Accepted options for each command. `--help` reads `usage`; the parser
 /// rejects any key that is not in `options`.
 const COMMANDS: &[CommandSpec] = &[
+    CommandSpec {
+        name: "plan-prep",
+        usage: "Usage: pokebrute plan-prep --session DIRECTORY --checkpoint ID [options]
+  --session DIRECTORY  English Crystal 1.1 session. Required.
+  --checkpoint ID  Overworld checkpoint to inspect on a copy. Required.
+  --backend LIBRARY  Native bridge. Default: beside the program or build/native.
+  --move NAME  Find a party user or a wild candidate for an HM move.
+  --item NAME  Find medicine or Poke Balls instead of an HM user.
+  --count N  Desired total stock, 1 to 99. Default: 1.
+  --money-floor N  Money to keep when planning a purchase. Default: 0.
+Choose either --move or --item. Stock options require --item.
+Print static route advice as JSON. No travel, teaching or purchases.",
+        options: &[
+            value("--session"),
+            value("--checkpoint"),
+            value("--backend"),
+            value("--move"),
+            value("--item"),
+            value("--count"),
+            value("--money-floor"),
+            flag("--help"),
+            flag("-h"),
+        ],
+    },
     CommandSpec {
         name: "replay",
         usage: "Usage: pokebrute replay PROOF_DIR --rom FILE [--backend LIBRARY]
@@ -3295,6 +3326,73 @@ struct Finished {
     cold_boot: Option<std::result::Result<(), String>>,
 }
 
+fn plan_prep(parent: &Path, id: &str, options: &BTreeMap<String, String>) -> Result<()> {
+    use pokebrute::{
+        preparation::{Planner, supply_id},
+        routine::{Driver, WorkerDriver},
+        world::Capabilities,
+    };
+    enum Goal {
+        Move(u8),
+        Stock(u8, u8, u32),
+    }
+    let goal = match (options.get("--move"), options.get("--item")) {
+        (Some(name), None)
+            if !options.contains_key("--count") && !options.contains_key("--money-floor") =>
+        {
+            Goal::Move(
+                game::find_move_id(game::Game::Crystal, name)
+                    .filter(|id| game::crystal_care::PROTECTED_HM_MOVES.contains(id))
+                    .ok_or("Expected an HM move")?,
+            )
+        }
+        (None, Some(name)) => {
+            let count = options
+                .get("--count")
+                .map_or("1", String::as_str)
+                .parse::<u8>()?;
+            if !(1..=99).contains(&count) {
+                return Err("Expected --count from 1 to 99".into());
+            }
+            Goal::Stock(
+                supply_id(name).ok_or("Unknown supply")?,
+                count,
+                options
+                    .get("--money-floor")
+                    .map_or("0", String::as_str)
+                    .parse()?,
+            )
+        }
+        _ => {
+            return Err(
+                "Choose --move or --item. Only --item accepts --count and --money-floor.".into(),
+            );
+        }
+    };
+    let backend = backend(options)?;
+    let (branch, copy) = session::branch(parent, id, parent)?;
+    let result = (|| -> Result<_> {
+        let rom = game::read_bounded(&branch.join("game.gb"), game::MAX_ROM_SIZE, "ROM")?;
+        let planner = Planner::from_rom(&rom)?;
+        let mut client = pokebrute::client::Client::spawn_headless(
+            &std::env::current_exe()?,
+            &branch,
+            &backend,
+        )?;
+        let mut driver = WorkerDriver::start(&mut client)?;
+        driver.restore(&copy)?;
+        let obs = driver.run(&[pokebrute::protocol::Segment { keys: 0, frames: 2 }])?;
+        let limits = Capabilities::none();
+        match goal {
+            Goal::Move(m) => planner.field_move(&obs, &limits, m),
+            Goal::Stock(item, count, floor) => planner.restock(&obs, &limits, item, count, floor),
+        }
+    })();
+    session::remove_branch(&branch)?;
+    println!("{}", serde_json::to_string_pretty(&result?)?);
+    Ok(())
+}
+
 /// The native bridge from --backend, or else next to the executable, or else
 /// in the build/native tree when running from target/<profile>/, or in the
 /// source tree it was built from. Never the working directory.
@@ -5027,6 +5125,21 @@ mod tests {
                 .to_string();
             assert!(err.contains("Unknown option"), "{err}");
             assert!(!err.contains("requires a value"), "{err}");
+        }
+    }
+
+    #[test]
+    fn preparation_goals_do_not_mix() {
+        for args in [
+            vec!["--move", "Surf", "--count", "2"],
+            vec!["--move", "Surf", "--item", "Potion"],
+            vec!["--item", "Potion", "--count", "0"],
+        ] {
+            let options = parse_options("plan-prep", args.into_iter().map(str::to_owned)).unwrap();
+            let error = plan_prep(Path::new("missing"), "missing", &options)
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains("--count"), "{error}");
         }
     }
 

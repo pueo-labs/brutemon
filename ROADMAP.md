@@ -109,7 +109,7 @@ It draws on milestones 3, 5, 7, and 8 below, whose rules and acceptance checks s
 Ordered by leverage for finishing full games adaptively without brittle boss-specific scripts:
 
 1. **Evaluate two-turn expectiminimax.** The opt-in Gen 1/2 trainer policy and a Gen 3 move evaluator are implemented in `src/battle_search.rs`. Check the [model and measurements](docs/development.md#two-turn-battle-search) against a wider boss set, improve missing effects and measure the cost of a third turn. Keep `SMOKESCREEN` as the default until the paired promotion checks pass.
-2. **ROM-derived Mart, encounter, and HM preparation planner:** let any starter locate medicine, balls, and HM catches directly from the ROM instead of hardcoded shopping lists.
+2. **Use preparation advice during play.** [`pokebrute plan-prep`](docs/development.md#crystal-preparation-advice) reads Crystal shop inventories, encounters and machine compatibility from the ROM. Next, verify live access, catch or buy what is missing and confirm each result before continuing the campaign.
 3. **Unified game-neutral `CampaignRunner` wired into Desktop Watch:** support continuous full-game adaptive play from any valid save through the credits in the live window.
 4. **Crystal Episodes 6-8 -> Hall of Fame -> Red and Gen 3 campaign progression:** finish Crystal past 7 badges and grow LeafGreen and Emerald beyond 5-battle wild loops.
 5. **Automatic failure-to-checkpoint post-mortems:** capture stalls and wipes as replayable checkpoints that turn directly into fast regression tests.

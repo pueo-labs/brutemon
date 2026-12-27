@@ -132,3 +132,11 @@ Later parallel hunts offer a session count from 1 through 16, with higher counts
 | [Research](docs/research.md) and [Gen1Recomp assessment](docs/gen1recomp.md) | Dated source evidence and untested integration hypotheses |
 
 Requirements describe what must be delivered; roadmap status records what has actually passed. Research establishes candidates without promoting them to verified support. When a decision changes, update its requirement, implementation rationale, milestone gate, and README summary together. Keep historical notes as pointers rather than competing specifications.
+
+## Crystal preparation advice
+
+A player can inspect supplies or look for an HM user from an overworld
+checkpoint. Show the reason for each recommendation, including any stock
+shortfall, missing machine or need to replace a move. Prefer the current
+party before suggesting a catch. Keep the original session intact and
+leave live travel, spending and moveset changes to a separate decision.

@@ -6,6 +6,8 @@
 //! a subset of primary effects and one policy-approved intervention at the
 //! root. It does not predict a trainer's AI, next party member, held items,
 //! weather, screens, abilities, criticals or secondary effects.
+//! GB forecasts decline when the active movesets expose a screen or a
+//! usable Rage whose battle state is missing from the observation.
 
 use crate::{
     game::{
@@ -167,6 +169,16 @@ impl Fighter {
                 continue;
             }
             let data = game::move_data(game, id)?;
+            // The screen duration is unknown even after the last PP was
+            // spent. Rage can grow in response to the *other* side's hits.
+            // Its lock (Gen 1) or damage counter (Crystal) isn't observed.
+            // Dropping just that move from minimax still changes the ranking
+            // of the opposing actions, so defer the whole decision.
+            if matches!(data.name, "REFLECT" | "LIGHT_SCREEN")
+                || (data.name == "RAGE" && mon.moves.pp[slot] != 0)
+            {
+                return None;
+            }
             let Some(effect) = Move::effect(data.name, data.power, mon.level) else {
                 continue;
             };
@@ -1068,6 +1080,39 @@ mod tests {
         assert_eq!(action(&obs), Some(BattleAction::SwitchTo(1)));
         obs.party.as_mut().unwrap()[1].egg = true;
         assert!(!matches!(action(&obs), Some(BattleAction::SwitchTo(_))));
+    }
+
+    #[test]
+    fn unobserved_screens_and_rage_defer_to_the_existing_policy() {
+        let mut obs = trainer([33, 43, 108, 52], [10, 43, 99, 55]);
+        let b = obs.battle.as_mut().unwrap();
+        b.player.level = 21;
+        b.player.species_index = 156;
+        b.opponent.level = 16;
+        b.opponent.species_index = 159;
+        b.modifiers.as_mut().unwrap()[US].types = [20; 2];
+        b.modifiers.as_mut().unwrap()[FOE].types = [21; 2];
+        let deferred = |obs: &Observation| {
+            assert_eq!(choose(obs, 2, &[]), None);
+            let state = BattleState::default();
+            assert_eq!(
+                choose_move(obs, &BattlePlan::SEARCH, &state),
+                choose_move(obs, &BattlePlan::SMOKESCREEN, &state)
+            );
+        };
+        deferred(&obs);
+        let mut screen = trainer([33, 45, 75, 115], [98, 43, 210, 0]);
+        deferred(&screen);
+        screen.battle.as_mut().unwrap().player.moves.pp[3] = 0;
+        deferred(&screen);
+        deferred(&trainer([1, 0, 0, 0], [1, 113, 0, 0]));
+
+        // A spent Rage is no longer an available reply. Similar names
+        // such as Dragon Rage still use their modeled fixed damage.
+        let mut spent = trainer([99, 1, 0, 0], [82, 0, 0, 0]);
+        deferred(&spent);
+        spent.battle.as_mut().unwrap().player.moves.pp[0] = 0;
+        assert_eq!(choose(&spent, 2, &[]), Some(BattleAction::UseMove(1)));
     }
 
     #[test]
