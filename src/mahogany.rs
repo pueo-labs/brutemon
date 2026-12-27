@@ -13,7 +13,7 @@ use crate::{
     Result,
     campaign::{MilestoneStatus, evaluate_campaign},
     care::{EncounterGoal, EncounterReport, run_fixed_encounter},
-    errand::{SCENE_BUDGET, describe, leg, press},
+    errand::{describe, leg, press},
     game::{
         Game, crystal_campaign::CRYSTAL_CAMPAIGN, crystal_care::red_gyarados_encounter,
         crystal_facts::JOHTO_BADGE_GLACIER,
@@ -951,19 +951,30 @@ pub fn earn_glacier_badge<D: SearchDriver>(
     Ok((obs, attempts, checkpoint_id, max_slides))
 }
 
-/// Run Episode 5 (`C13` Lake of Rage Red Gyarados & Lance -> `C14` Team Rocket
-/// Hideout & `HM06 Whirlpool` -> `C15` Mahogany Gym ice puzzle & Pryce Glacier
-/// Badge) starting after `olivine::run_episode4` (`C1..C12`, 6 badges).
-pub fn run_episode5<D: SearchDriver>(
-    driver: &mut D,
-    graph: &WorldGraph,
-    settings: &MahoganySettings,
-) -> Result<(Observation, Episode5Report)> {
-    let first = driver.run(&[Segment { keys: 0, frames: 2 }])?;
-    if first.game_id != Game::Crystal.id() {
-        return Err("Episode 5 Mahogany/Lake of Rage play is English Crystal 1.1 only".into());
+/// Only the verified endpoints of this guided route can seed the next leg.
+/// A completed goal must be at its own endpoint, not the preceding one.
+pub(crate) fn supported_start(obs: &Observation, goal: &str, done: bool) -> bool {
+    if obs.game_id != Game::Crystal.id() {
+        return false;
     }
-    let mut report = Episode5Report {
+    let name = match (goal, done) {
+        ("C13", false) => "OLIVINE_GYM",
+        ("C13", true) => "LAKE_OF_RAGE",
+        ("C14", false)
+            if has_cleared_rocket_hideout(obs) == Some(false)
+                && has_hm06_whirlpool(obs) == Some(false) =>
+        {
+            "LAKE_OF_RAGE"
+        }
+        ("C14", true) | ("C15", false) => "TEAM_ROCKET_BASE_B2F",
+        ("C15", true) => "MAHOGANY_GYM",
+        _ => return false,
+    };
+    key(name).is_ok_and(|expected| walk::map_key(obs) == Some(expected))
+}
+
+pub(crate) fn new_report() -> Episode5Report {
+    Episode5Report {
         final_map: None,
         lead_level: None,
         lance_agreed_to_help: false,
@@ -985,46 +996,78 @@ pub fn run_episode5<D: SearchDriver>(
         pryce_attempts: 0,
         pryce_checkpoint_id: None,
         blocker_note: None,
-    };
+    }
+}
 
-    // C13: Route 42 -> Mahogany -> Lake of Rage Red Gyarados -> Lance.
-    let (mut obs, gyarados_report, c13_rules) = clear_lake_of_rage(driver, graph, settings)?;
-    report.gyarados_report = gyarados_report;
-    report.c13_prompt_rules = c13_rules;
-    report.lance_agreed_to_help = has_lance_agreed(&obs) == Some(true);
+/// Keep activity local to this invocation. Reconstruct progress on restore.
+fn update_report(report: &mut Episode5Report, obs: &Observation) {
+    report.lance_agreed_to_help = has_lance_agreed(obs) == Some(true);
+    report.rocket_password_1 = flag(obs, "rocket_password_1") == Some(true);
+    report.rocket_password_2 = flag(obs, "rocket_password_2") == Some(true);
+    report.rocket_b3f_office_open = flag(obs, "rocket_b3f_office_open") == Some(true);
+    report.rocket_murkrow_password = flag(obs, "rocket_murkrow_password") == Some(true);
+    report.rocket_b2f_door_open = flag(obs, "rocket_b2f_door_open") == Some(true);
+    report.cleared_rocket_hideout = has_cleared_rocket_hideout(obs) == Some(true);
+    report.got_hm06_whirlpool = has_hm06_whirlpool(obs) == Some(true);
+    report.glacier_badge = has_glacier_badge(obs) == Some(true);
+    [report.c13_status, report.c14_status, report.c15_status] =
+        evaluate_episode5(obs).unwrap_or([MilestoneStatus::Unknown; 3]);
+    report.final_map = obs.location.as_ref().and_then(|l| l.map.clone());
+    report.lead_level = lead_level(obs);
+}
 
-    if !settings.stop_after_c13 && report.lance_agreed_to_help {
-        // C14: Team Rocket Hideout + HM06 Whirlpool.
-        let (after_c14, c14_rules) = clear_rocket_hideout(driver, graph, settings)?;
-        obs = after_c14;
-        report.c14_prompt_rules = c14_rules;
-        report.rocket_password_1 = flag(&obs, "rocket_password_1") == Some(true);
-        report.rocket_password_2 = flag(&obs, "rocket_password_2") == Some(true);
-        report.rocket_b3f_office_open = flag(&obs, "rocket_b3f_office_open") == Some(true);
-        report.rocket_murkrow_password = flag(&obs, "rocket_murkrow_password") == Some(true);
-        report.rocket_b2f_door_open = flag(&obs, "rocket_b2f_door_open") == Some(true);
-        report.cleared_rocket_hideout = has_cleared_rocket_hideout(&obs) == Some(true);
-        report.got_hm06_whirlpool = has_hm06_whirlpool(&obs) == Some(true);
-
-        if !settings.stop_after_c14 && report.cleared_rocket_hideout && report.got_hm06_whirlpool {
-            // C15: Mahogany Gym ice puzzle + Pryce Glacier Badge.
-            let (after_c15, tries, cp, slides) = earn_glacier_badge(driver, graph, settings)?;
-            obs = after_c15;
+pub(crate) fn step<D: SearchDriver>(
+    driver: &mut D,
+    graph: &WorldGraph,
+    settings: &MahoganySettings,
+    id: &str,
+    report: &mut Episode5Report,
+) -> Result<Observation> {
+    let obs = match id {
+        "C13" => {
+            let (obs, encounter, rules) = clear_lake_of_rage(driver, graph, settings)?;
+            report.gyarados_report = encounter;
+            report.c13_prompt_rules = rules;
+            obs
+        }
+        "C14" => {
+            let (obs, rules) = clear_rocket_hideout(driver, graph, settings)?;
+            report.c14_prompt_rules = rules;
+            obs
+        }
+        "C15" => {
+            let (obs, tries, cp, slides) = earn_glacier_badge(driver, graph, settings)?;
             report.pryce_attempts = tries;
             report.pryce_checkpoint_id = cp;
             report.ice_slides = slides;
-            report.glacier_badge = has_glacier_badge(&obs) == Some(true);
+            obs
+        }
+        _ => return Err("Unsupported Mahogany milestone".into()),
+    };
+    update_report(report, &obs);
+    Ok(obs)
+}
+
+/// Run Episode 5 (`C13` Lake of Rage Red Gyarados & Lance -> `C14` Team Rocket
+/// Hideout & `HM06 Whirlpool` -> `C15` Mahogany Gym ice puzzle & Pryce Glacier
+/// Badge) starting after `olivine::run_episode4` (`C1..C12`, 6 badges).
+pub fn run_episode5<D: SearchDriver>(
+    driver: &mut D,
+    graph: &WorldGraph,
+    settings: &MahoganySettings,
+) -> Result<(Observation, Episode5Report)> {
+    let first = driver.run(&[Segment { keys: 0, frames: 2 }])?;
+    if first.game_id != Game::Crystal.id() {
+        return Err("Episode 5 Mahogany/Lake of Rage play is English Crystal 1.1 only".into());
+    }
+    let mut report = new_report();
+    let mut obs = step(driver, graph, settings, "C13", &mut report)?;
+    if !settings.stop_after_c13 && report.lance_agreed_to_help {
+        obs = step(driver, graph, settings, "C14", &mut report)?;
+        if !settings.stop_after_c14 && report.cleared_rocket_hideout && report.got_hm06_whirlpool {
+            obs = step(driver, graph, settings, "C15", &mut report)?;
         }
     }
-
-    if let Some(statuses) = evaluate_episode5(&obs) {
-        report.c13_status = statuses[0];
-        report.c14_status = statuses[1];
-        report.c15_status = statuses[2];
-    }
-    report.final_map = obs.location.as_ref().and_then(|l| l.map.clone());
-    report.lead_level = lead_level(&obs);
-    let _ = SCENE_BUDGET;
     Ok((obs, report))
 }
 
@@ -1037,6 +1080,28 @@ mod tests {
         testkit::{mon, overworld},
     };
     use std::collections::BTreeMap;
+
+    #[test]
+    fn resume_requires_the_right_endpoint_and_known_hideout_state() {
+        let mut obs = overworld(vec![], 0);
+        obs.game_id = Game::Crystal.id().into();
+        let loc = obs.location.as_mut().unwrap();
+        (loc.map_group, loc.map_id) = key("LAKE_OF_RAGE").unwrap();
+        assert!(supported_start(&obs, "C13", true));
+        assert!(!supported_start(&obs, "C13", false));
+        assert!(!supported_start(&obs, "C14", false));
+        let mut facts = StoryFacts::default();
+        for (cleared, hm) in [(true, false), (false, true), (false, false)] {
+            facts.flags.insert("cleared_rocket_hideout".into(), cleared);
+            facts.flags.insert("got_hm06_whirlpool".into(), hm);
+            obs.story_facts = Some(facts.clone());
+            assert_eq!(supported_start(&obs, "C14", false), !cleared && !hm);
+        }
+        assert!(!supported_start(&obs, "C14", true));
+        assert!(!supported_start(&obs, "C15", false));
+        obs.game_id = Game::Yellow.id().into();
+        assert!(!supported_start(&obs, "C13", true));
+    }
 
     #[test]
     fn episode5_helpers_evaluate_c13_through_c15_from_story_facts() {

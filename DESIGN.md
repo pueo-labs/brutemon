@@ -158,3 +158,9 @@ co-player uses the existing party where possible, verifies teaching and
 stops if a required catch would need more party space. This route can
 spend money and replace moves on the campaign copy. The source session
 and its saves remain available.
+
+The guided route continues east from Jasmine to Pryce. It defeats the
+fixed red Gyarados on the copy. The player can keep the C12 checkpoint
+for a different encounter choice. Lance's agreement, the hideout exit
+with Whirlpool and the Glacier Badge are separate resume points. The
+player can skip Fly throughout this route.

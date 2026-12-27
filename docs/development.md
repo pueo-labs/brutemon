@@ -1197,7 +1197,7 @@ queries. This verifies advice only.
 ## Crystal campaign checkpoints
 
 After v0.6.0, the headless `campaign` command can play from a blank
-cartridge through the Mineral Badge. Use an English Crystal 1.1 session and the
+cartridge through the Glacier Badge. Use an English Crystal 1.1 session and the
 native bridge. The example starts a separate game from the session ROM.
 
 ```sh
@@ -1282,7 +1282,7 @@ The campaign reads the Goldenrod medicine clerk's inventory and prices
 from the verified ROM. After shopping, the planned purchase quantities,
 money spent and remaining reserve must agree with the observed pockets
 and balance. Legacy Episode 2 callers without a catalog keep their existing
-pricing policy. Desktop Watch and the later episodes
+pricing policy. Desktop Watch and episodes after Mahogany
 remain separate from this command. No model server is required.
 
 Run the private worker restart check with the Crystal fixture and bridge.
@@ -1325,4 +1325,38 @@ second worker restored at C9, run with the private fixture environment.
 
 ```sh
 cargo test --locked --release --test native_episode4 -- --ignored
+```
+
+### Lake of Rage, the hideout and the Glacier Badge
+
+To continue from Jasmine, use the session and checkpoint returned for C12.
+
+```sh
+pokebrute campaign --session "$BRANCH" --checkpoint "$C12_ID" --until C15
+```
+
+**C13 defeats the fixed red Gyarados on the campaign copy.** Stop at C12
+to keep that encounter available for a different plan. Reuse the C12
+checkpoint for a separate attempt. Fly stays optional. The guided route
+includes Chuck and Jasmine to prepare the team, even though the story
+allows visiting the lake earlier.
+
+| Goal | Start | Required evidence at the checkpoint |
+| --- | --- | --- |
+| C13 | Olivine Gym with a Surf user | Lance agrees to help at the Lake of Rage |
+| C14 | Lake of Rage | Hideout cleared and HM06 Whirlpool received on B2F |
+| C15 | Hideout B2F | Glacier Badge earned in Mahogany Gym |
+
+The runner accepts these boundaries only. It cannot resume in the
+middle of the hideout puzzle. Use each returned branch with its own
+checkpoint IDs. The optional `report.mahogany` records current story
+facts and new activity separately. A C14 restore can report both
+hideout proofs without reporting a new Gyarados fight or repeating
+the hideout dialogue.
+
+With the private fixture and native bridge configured, run the existing
+episode and the campaign test that restarts the worker at each boundary.
+
+```sh
+cargo test --locked --release --test native_episode5 -- --ignored
 ```

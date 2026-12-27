@@ -322,7 +322,7 @@ fn find_party_slot(observation: &Observation, predicate: impl Fn(u8) -> bool) ->
         .position(|member| !member.egg && predicate(member.species_index))
 }
 
-fn find_move_knower(observation: &Observation, move_id: u8) -> Option<usize> {
+pub(crate) fn find_move_knower(observation: &Observation, move_id: u8) -> Option<usize> {
     observation
         .party
         .as_ref()?
