@@ -1047,7 +1047,7 @@ All five PRs below are merged on `main` (`f259456`, after the Wave 7 docs sync i
 - Owner-gated Gen1Recomp integration (`#187`-`#192`, separate GPLv3 + Section 7 distribution decision).
 - Optional Link-Cable trading track.
 - Manual QA checks: physical gamepad shoulder triggers and interactive window `Q`/`E`, live windowed Episode 1 playback, compositor 200% DPI scaling, live 10-minute OBS capture and ffmpeg export (`#159`), and 5-viewer comprehension checks (`#154`, `#157`).
-- Remaining engineering/benchmarks: 2-3 ply Expectiminimax battle solver, ROM-derived Mart/encounter/HM preparation planner, unified game-neutral `CampaignRunner` wired into Desktop Watch, automatic failure-to-checkpoint post-mortems, `BattlePlan::DEFAULT` promotion bar (including `200`-copy Lv `28` Morty checkpoint `#163`), full 96-copy Gen 3 gym-door checks (`#143`), Episode 3-5 `Chikorita`/`Totodile` runs, Episodes 6-11 (Hall of Fame and Red), `100`-copy Indigo Plateau League and Red benchmarks (`#166`, `#167`), `300`-decision horizon-scored table (`#168`), and full `65,536`-attempt `--short-wait` CLI run.
+- Remaining engineering/benchmarks: 2-3 ply Expectiminimax battle solver, integrating preparation advice with live play, unified game-neutral `CampaignRunner` wired into Desktop Watch, automatic failure-to-checkpoint post-mortems, `BattlePlan::DEFAULT` promotion bar (including `200`-copy Lv `28` Morty checkpoint `#163`), full 96-copy Gen 3 gym-door checks (`#143`), Episode 3-5 `Chikorita`/`Totodile` runs, Episodes 6-11 (Hall of Fame and Red), `100`-copy Indigo Plateau League and Red benchmarks (`#166`, `#167`), `300`-decision horizon-scored table (`#168`), and full `65,536`-attempt `--short-wait` CLI run.
 
 The current IPC implements session ownership through a dedicated process and its writer lock. Checkpoints and observations are implemented as described above; checkpoint lineage, discovery guards, and objective history remain separate work.
 
@@ -1082,6 +1082,9 @@ omits unsupported effects and does not predict held items, screens,
 weather, abilities, secondary effects, trainer AI or the next combatant.
 Only the first turn can use a bag item or switch. The candidate falls back
 to the existing policy when it cannot evaluate a position.
+For Gen 1 and 2 this includes an active moveset on either side with
+Reflect, Light Screen or usable Rage. The observation lacks the duration
+or lock and damage counter needed to evaluate those turns.
 
 Run the synthetic timing sample separately from the private arenas.
 
@@ -1141,3 +1144,52 @@ default. Smokescreen use was similar (65 and 66). These counts cover the
 whole battle. Inspect individual decisions before attributing the losses
 to one move. See [the paired arena change](https://github.com/pueo-labs/pokebrute/pull/253)
 for the separate 200-pair Morty rerun.
+
+## Crystal preparation advice
+
+On the development branch after v0.6.0, use an English Crystal 1.1 session
+and a worker checkpoint taken in the overworld. A recording or a save
+revision alone is insufficient.
+
+```sh
+pokebrute plan-prep --session "$SESSION" --checkpoint "$ID" --move Surf
+pokebrute plan-prep --session "$SESSION" --checkpoint "$ID" \
+  --item Potion --count 5 --money-floor 500
+```
+
+The command restores a disposable branch inside the session, advances two
+frames with no keys held, removes the branch and prints JSON. The original
+checkpoint and save stay in place. The native bridge can be selected with
+`--backend`. A battle, inconsistent location or unread required field fails
+the request. Slots are numbered from one. Coordinates are zero-based.
+
+- For medicine and Poke Balls the count is the desired total. The response
+  reports stock already held or a seller, clerk coordinates, affordable
+  purchases and any deficit. The route ends on the shop map. The clerk
+  coordinates identify the counter separately. The planner reads prices
+  and script variants from the ROM, skips unknown flag branches and omits
+  timed and event-hidden sellers.
+- For any HM, prefer a party member who knows the move, then a compatible
+  non-egg with room. A full moveset requires review. Otherwise consider
+  normal land, cave, Surf and owned-rod encounters for the observed time.
+  The planner reports machine ownership separately. A missing reading is
+  unknown. Candidate weights only break ties on the same tile.
+- `unreachable` means no candidate under the known constraints. Static
+  routes account for the party, badges and caller-supplied closures.
+  Confirm live NPCs, story gates, boulders, swarms, Repel, bag space and
+  the time of arrival before acting. No inputs are sent to travel, catch,
+  buy, teach or replace moves.
+
+With the private fixture environment configured, check both ROM readers:
+
+```sh
+cargo test --locked --lib -- crystal_habitats crystal_shops preparation:: --include-ignored
+```
+
+A Linux smoke run queried Surf, Cut and a target of 15 Potions with a
+500 reserve at three private overworld checkpoints. The recommendations
+were Slowpoke in Slowpoke Well, Krabby on Route 34 and Poliwag in Ecruteak.
+The three shops were Azalea Mart, Goldenrod Department Store 2F and
+Ecruteak Mart. The lead could learn Cut at the first checkpoint and knew
+it at the other two. All original session file hashes matched after the
+queries. This verifies advice only.

@@ -95,6 +95,16 @@ For a fixed observation, plan and battle history, search must return the same ch
 
 Check move order, ties, misses, damage rolls, PP, status, consecutive hits and item or switch permissions. Compare against the default at identical frame waits from the same checkpoint. Promotion requires at least 15 percentage points more wins in 200 pairs at level 28 against Morty and no regressions across the other bosses. Report errors separately and keep synthetic timing results separate from gameplay.
 
+### TASK-PREP Crystal checkpoint advice
+
+Preparation must verify the build and checkpoint, inspect a disposable
+copy and preserve the original save. It must use ROM inventories, prices,
+encounter tables and machine compatibility. Unknown flags must never pick a
+conditional inventory. A purchase must respect the specified reserve. A
+route cannot assume that the requested move has already been learned or
+that a required badge or rod is owned. Report static candidates separately
+from live execution. Advice grants no authority to act.
+
 ### TASK-01 Persistent objectives and measured coverage
 
 Each task must specify an objective, stopping conditions, resource limits, and recovery behavior. Persist progress outside model context and reconcile it after manual play or checkpoint loading. Initial co-play targets one bounded grinding task; story support is added per tested segment.

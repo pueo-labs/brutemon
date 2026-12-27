@@ -800,6 +800,30 @@ impl WorldGraph {
         to: MapKey,
         capabilities: &Capabilities,
     ) -> Option<Vec<WorldStep>> {
+        self.find_tile(
+            start_node,
+            start_tile,
+            Some(to),
+            capabilities,
+            |map, _, _| map.key == to,
+        )
+        .map(|(_, steps)| steps)
+    }
+
+    /// One Dijkstra traversal can compare multiple stores or habitats.
+    /// A map-only destination stops at the warp. For a tile goal, account
+    /// for the player's actual position after stepping through each door.
+    pub(crate) fn find_tile(
+        &self,
+        start_node: &MapNode,
+        start_tile: Option<(u8, u8)>,
+        destination: Option<MapKey>,
+        capabilities: &Capabilities,
+        goal: impl Fn(&MapNode, u8, u8) -> bool,
+    ) -> Option<(TileState, Vec<WorldStep>)> {
+        if capabilities.blocked_maps.contains(&start_node.key) {
+            return None;
+        }
         let mut search = TileSearch::default();
 
         if let Some((sx, sy)) = start_tile {
@@ -831,12 +855,12 @@ impl WorldGraph {
             if cost != *search.dist.get(&state).unwrap_or(&u64::MAX) {
                 continue;
             }
-            if mk == to {
-                return Some(reconstruct_tile_steps(state, &search.prev));
-            }
             let Some(node) = self.maps.get(&mk) else {
                 continue;
             };
+            if goal(node, x, y) {
+                return Some((state, reconstruct_tile_steps(state, &search.prev)));
+            }
             let Some(here_raw) = node.raw_collision_at(x, y) else {
                 continue;
             };
@@ -874,7 +898,7 @@ impl WorldGraph {
                                 (state, cost),
                                 node,
                                 warp,
-                                to,
+                                destination,
                                 capabilities,
                             );
                             // Stepping onto an active warp tile triggers the warp
@@ -944,7 +968,7 @@ impl WorldGraph {
         (state, cost): (TileState, u64),
         from_node: &MapNode,
         warp: &WarpEvent,
-        target_map: MapKey,
+        target_map: Option<MapKey>,
         capabilities: &Capabilities,
     ) {
         if warp.dynamic
@@ -963,7 +987,7 @@ impl WorldGraph {
         };
         // Doors and outdoor cave entrances exit one tile south so the player
         // cannot walk back behind the roof above the doorway.
-        let (spawn_x, spawn_y) = if warp.dest_map != target_map {
+        let (spawn_x, spawn_y) = if Some(warp.dest_map) != target_map {
             let outdoor = matches!(dest_node.environment, 1 | 2);
             match dest_node.raw_collision_at(lx, ly) {
                 Some(raw)
