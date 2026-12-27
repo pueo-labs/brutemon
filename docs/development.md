@@ -1197,7 +1197,7 @@ queries. This verifies advice only.
 ## Crystal campaign checkpoints
 
 After v0.6.0, the headless `campaign` command can play from a blank
-cartridge through Goldenrod. Use an English Crystal 1.1 session and the
+cartridge through the Olivine lighthouse request. Use an English Crystal 1.1 session and the
 native bridge. The example starts a separate game from the session ROM.
 
 ```sh
@@ -1217,7 +1217,7 @@ pokebrute campaign --session "$BRANCH" --checkpoint "$C1_ID" --until C2
 ```
 
 Resume makes another copy. The input must be a compatible overworld engine
-checkpoint from the Day Care or Goldenrod area. Save revisions and `reach`
+checkpoint in a supported area for the next task. Save revisions and `reach`
 recordings have different formats. A session copy contains private game data.
 Keep it local. A failure retains the copy and reports available checkpoints.
 When play stops on an error, the command also attempts a diagnostic
@@ -1230,12 +1230,9 @@ observation must prove each dispatched milestone before another can start.
 `report.completed` lists new completions only. An already completed goal
 costs two neutral frames and dispatches nothing. The default `--budget` is
 1,600,000 frames across the entire invocation, including the opening route.
-`total_frames` includes the opening, while `report.frames` covers Goldenrod.
+`total_frames` includes the opening, while `report.frames` starts after the opening.
 A schedule that would exceed the remaining allowance is rejected in full.
 
-The runner currently uses the existing Goldenrod routines, including their
-shopping and gym retry rules. Integration with the preparation planner,
-later episodes and Desktop Watch is pending. No model server is required.
 
 With the private Crystal fixture and bridge configured, exercise checkpoint
 restore in a second worker and prove a repeat skips both tasks.
@@ -1250,3 +1247,42 @@ confirming Headbutt. Crystal now checks that the cursor matches the move
 slot and excludes the disabled move for that command menu. It reevaluates
 at the next command or on a change of active party member. No battle
 timeout was increased.
+
+### Ecruteak and Olivine
+
+Resume with the path and checkpoint ID from a previous successful run.
+
+```sh
+pokebrute campaign --session "$BRANCH" --checkpoint "$C2_ID" --until C8
+```
+
+| Goal | New work when the earlier goals are complete |
+| --- | --- |
+| C3 | Use the Squirtbottle and defeat Sudowoodo on Route 36 |
+| C4 | Release the beasts in the Burned Tower |
+| C5 | Obtain HM03 Surf at the Dance Theater |
+| C6 | Train as needed, cross the invisible floor and earn Morty's Fog Badge |
+| C7 | Get HM04 Strength at the Olivine Cafe |
+| C8 | Meet Jasmine on 6F and return to Olivine City |
+
+C4 and C5 both require C3. A standalone C5 request skips C4. The guided
+C6 through C8 routes include both branches, with the tower first when
+both are pending. These are route choices, separate from the badge rules.
+The campaign checks each milestone against story facts before recording
+its checkpoint. The report includes only encounters, dialogue and gym
+attempts from the current invocation. Restoring or rewinding a failed
+encounter does not refund frames. A map outside the next task's supported
+area stops dispatch. The command does not promise arbitrary save starts.
+
+The campaign reads the Goldenrod medicine clerk's inventory and prices
+from the verified ROM. After shopping, the planned purchase quantities,
+money spent and remaining reserve must agree with the observed pockets
+and balance. Legacy Episode 2 callers without a catalog keep their existing
+pricing policy. Live HM teaching, the sea crossing and Desktop Watch
+remain separate from this command. No model server is required.
+
+Run the private worker restart check with the Crystal fixture and bridge.
+
+```sh
+cargo test --locked --release --test native_episode3 campaign_resume_ecruteak -- --ignored
+```

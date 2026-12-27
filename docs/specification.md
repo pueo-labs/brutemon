@@ -121,6 +121,13 @@ frame budget must stop dispatch. A completed goal must require no button
 presses. Verify a fresh worker can resume after Whitney, collect the
 Squirtbottle and recognize both objectives on a subsequent request.
 
+For Crystal, a standalone Surf request must allow completion without a
+Burned Tower visit. The guided route to Olivine includes both Surf and
+the Fog Badge. Restoring a verified Surf checkpoint after the tower must
+allow continuing to Morty without replaying either stop. Count discarded
+trials and idle frames against the same limit. Validate Goldenrod medicine
+prices against the verified ROM and check stock and cash after shopping.
+
 ### START-01 Correct starter search
 
 Targets must follow the selected game's rules and distinguish a proven ceiling, a known impossible combination, an unproven reachable target, and the best observed candidate. Gen 1 uses four 0-15 DVs and derived HP; screen-only evaluation must preserve ambiguity. Gen 2 shiny constraints and Gen 3 IV/nature rules require separate validators.

@@ -347,7 +347,7 @@ Search:
   reach           Walk Crystal to Route 29 grass and save there
   plan-prep       Inspect Crystal supplies or HM candidates on a checkpoint copy
   episode         Play Crystal Episode 1 and write a RunProof v3 artifact
-  campaign        Play Crystal through C1 or C2 on a kept checkpoint copy
+  campaign        Play Crystal through the lighthouse on a separate copy
   verify          Play a find or run proof again from power-on and check it
   model-eval      Score a loopback local model on a DecisionTable sealed split
 
@@ -624,16 +624,18 @@ via eval::compare_on_sealed with validator veto on illegal outputs.",
     },
     CommandSpec {
         name: "campaign",
-        usage: "Usage: pokebrute campaign --session DIRECTORY --until C1|C2 [options]
+        usage: "Usage: pokebrute campaign --session DIRECTORY --until GOAL [options]
   --session DIRECTORY  English Crystal 1.1 session. Required.
   --checkpoint ID  Resume an engine checkpoint in that session.
   --new  Start a blank cartridge with a copy of the session ROM.
   --starter NAME  With --new only. Cyndaquil (default), Chikorita or Totodile.
-  --until C1|C2  Stop at the Plain Badge or the Squirtbottle. Required.
+  --until GOAL  C1 Plain Badge, C2 Squirtbottle, C3 Sudowoodo, C4 beasts,
+      C5 Surf, C6 Fog Badge, C7 Strength, or C8 lighthouse request.
+      C6 through C8 include Surf and the Fog Badge. Required.
   --budget N  Total frames, 1 to 10000000. Default: 1600000.
   --backend LIBRARY  Native bridge. Default: beside the program or build/native.
 Choose --new or --checkpoint. Keep the new game under campaign-branches.
-Resume from the Day Care or Goldenrod area. Keep each verified milestone.
+Resume near Goldenrod, Ecruteak or Olivine. Keep each verified milestone.
 Print JSON with the branch path, final engine checkpoint and run report.
 The parent save stays unchanged. If play fails, keep the branch for recovery.",
         options: &[
@@ -3366,13 +3368,10 @@ fn campaign_budget(value: Option<&str>) -> Result<u64> {
 }
 
 fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> Result<()> {
-    use pokebrute::{
-        client::Client, goldenrod::GoldenrodSettings, routine::WorkerDriver, runner,
-        world::WorldGraph,
-    };
+    use pokebrute::{client::Client, preparation::Planner, routine::WorkerDriver, runner};
 
-    if !matches!(until, "C1" | "C2") {
-        return Err("--until must be C1 or C2".into());
+    if !runner::CRYSTAL_GOALS.contains(&until) {
+        return Err("--until must be C1 through C8".into());
     }
     let budget = campaign_budget(options.get("--budget").map(String::as_str))?;
     let start = options.get("--checkpoint");
@@ -3402,7 +3401,7 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
     let mut checkpoints = BTreeMap::new();
     let result = (|| -> Result<()> {
         let rom = game::read_bounded(&branch.join("game.gb"), game::MAX_ROM_SIZE, "ROM")?;
-        let graph = WorldGraph::from_crystal_rom(&rom)?;
+        let planner = Planner::from_rom(&rom)?;
         let mut client = Client::spawn_headless(&executable, &branch, &backend)?;
         let mut driver = WorkerDriver::start(&mut client)?;
         if let Some(copy) = &copy {
@@ -3420,10 +3419,9 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
                 );
                 frames
             };
-            let (_, report) = runner::run_with_checkpoints(
+            let (_, report) = runner::run_campaign(
                 &mut driver,
-                &graph,
-                &GoldenrodSettings::default(),
+                &planner,
                 until,
                 budget - opening_frames,
                 |driver, step| {
@@ -5227,7 +5225,7 @@ mod tests {
         assert_eq!(error(&[]), "Missing --until");
         assert!(error(&["--until", "C2", "--new"]).contains("either"));
         assert!(error(&["--until", "C2", "--starter", "totodile"]).contains("leave out"));
-        assert!(error(&["--until", "C3"]).contains("C1 or C2"));
+        assert!(error(&["--until", "C9"]).contains("C1 through C8"));
         for budget in ["0", "10000001", "-1", "NaN", "18446744073709551616"] {
             assert!(error(&["--until", "C1", "--budget", budget]).contains("--budget"));
         }
