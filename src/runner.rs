@@ -1,13 +1,17 @@
 //! Reconcile a campaign goal against observed proofs after every milestone.
 //! Only a game adapter owns movement, dialogue and battle choices.
+mod budget;
 use crate::{
     Result,
     campaign::{MilestoneSpec, MilestoneStatus, evaluate_campaign, validate_campaign},
+    crystal_shops::Shop,
+    ecruteak::{self, EcruteakSettings, FogReport},
     game::crystal_campaign::CRYSTAL_CAMPAIGN,
     goldenrod::{self, BottleReport, Episode2Report, GoldenrodSettings},
     observation::{Observation, SCHEMA_VERSION, Scene},
     protocol::Segment,
     routine::Driver,
+    search::SearchDriver,
     story::StoryFacts,
     world::WorldGraph,
 };
@@ -98,11 +102,7 @@ struct Limited<'a, D> {
 impl<D: Driver> Driver for Limited<'_, D> {
     fn run(&mut self, segments: &[Segment]) -> Result<Observation> {
         let cost = segments.iter().map(|s| u64::from(s.frames)).sum::<u64>();
-        if cost > self.remaining || self.remaining == 0 {
-            self.remaining = 0;
-            return Err("Campaign frame budget exhausted".into());
-        }
-        self.remaining -= cost;
+        self.charge(cost)?;
         self.inner.run(segments)
     }
     fn frames(&self) -> u64 {
@@ -124,6 +124,11 @@ pub struct RunReport {
     pub frames: u64,
     pub badge: Option<Episode2Report>,
     pub bottle: Option<BottleReport>,
+    pub sudowoodo: Option<crate::care::EncounterReport>,
+    pub sudowoodo_prompt_rules: Vec<String>,
+    pub surf_prompt_rules: Vec<String>,
+    pub kimono_girls_talked: Option<u8>,
+    pub fog: Option<FogReport>,
 }
 
 /// Crystal Episode 2 adapter. No button is pressed before checking the
@@ -159,6 +164,54 @@ pub fn enter_day_care(
     Ok(budget - limited.remaining)
 }
 
+pub const CRYSTAL_GOALS: &[&str] = &["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8"];
+
+/// C5 is an independent branch after C3. The guided route through Morty
+/// includes Surf for the next leg without changing the cartridge's badge gates.
+fn route(goal: &str) -> Result<CampaignRunner<'static>> {
+    if !CRYSTAL_GOALS.contains(&goal) {
+        return Err("Expected C1 through C8".into());
+    }
+    let mut runner = CampaignRunner::new(CRYSTAL_CAMPAIGN, goal)?;
+    if matches!(goal, "C6" | "C7" | "C8") {
+        runner
+            .required
+            .extend(CampaignRunner::new(CRYSTAL_CAMPAIGN, "C6")?.required);
+        runner
+            .required
+            .extend(CampaignRunner::new(CRYSTAL_CAMPAIGN, "C5")?.required);
+    }
+    Ok(runner)
+}
+
+fn goldenrod_step(
+    driver: &mut impl Driver,
+    graph: &WorldGraph,
+    settings: &GoldenrodSettings,
+    shops: Option<&[Shop]>,
+    id: &str,
+    report: &mut RunReport,
+) -> Result<Observation> {
+    match id {
+        "C1" => {
+            let (obs, badge) = match shops {
+                Some(shops) => {
+                    goldenrod::reach_plain_badge_with_shops(driver, graph, settings, shops)?
+                }
+                None => goldenrod::reach_plain_badge(driver, graph, settings)?,
+            };
+            report.badge = Some(badge);
+            Ok(obs)
+        }
+        "C2" => {
+            let (obs, bottle) = goldenrod::collect_squirtbottle(driver, graph, settings)?;
+            report.bottle = Some(bottle);
+            Ok(obs)
+        }
+        _ => Err("Unsupported Goldenrod milestone".into()),
+    }
+}
+
 /// The callback may record a checkpoint after proof. It must not advance
 /// the game or change ownership.
 pub fn run_with_checkpoints<D: Driver>(
@@ -167,18 +220,89 @@ pub fn run_with_checkpoints<D: Driver>(
     settings: &GoldenrodSettings,
     goal: &str,
     budget: u64,
-    mut checkpoint: impl FnMut(&mut D, &str) -> Result<()>,
+    checkpoint: impl FnMut(&mut D, &str) -> Result<()>,
 ) -> Result<(Observation, RunReport)> {
     if !matches!(goal, "C1" | "C2") {
         return Err("Expected C1 or C2".into());
     }
-    let mut runner = CampaignRunner::new(CRYSTAL_CAMPAIGN, goal)?;
+    execute(driver, goal, budget, checkpoint, |d, id, _, report| {
+        goldenrod_step(d, graph, settings, None, id, report)
+    })
+}
+
+/// Use one verified ROM for navigation and live Mart prices.
+pub fn run_campaign<D: SearchDriver>(
+    driver: &mut D,
+    planner: &crate::preparation::Planner,
+    goal: &str,
+    budget: u64,
+    checkpoint: impl FnMut(&mut D, &str) -> Result<()>,
+) -> Result<(Observation, RunReport)> {
+    let graph = planner.graph();
+    let shops = Some(planner.shops());
+    let settings = EcruteakSettings::default();
+    execute(
+        driver,
+        goal,
+        budget,
+        checkpoint,
+        |d, id, current, report| match id {
+            "C1" | "C2" => {
+                goldenrod_step(d, graph, &GoldenrodSettings::default(), shops, id, report)
+            }
+            "C3" => {
+                let (obs, encounter, rules) = ecruteak::clear_sudowoodo(d, graph, &settings)?;
+                report.sudowoodo = encounter;
+                report.sudowoodo_prompt_rules = rules;
+                Ok(obs)
+            }
+            "C4" => ecruteak::release_beasts(d, graph, &settings),
+            "C5" => {
+                let (obs, rules, count) = ecruteak::fetch_hm03_surf(d, graph, &settings)?;
+                report.surf_prompt_rules = rules;
+                report.kimono_girls_talked = Some(count);
+                Ok(obs)
+            }
+            "C6" => {
+                let (obs, fog) =
+                    ecruteak::prepare_and_earn_fog_badge(d, graph, &settings, current)?;
+                report.fog = Some(fog);
+                Ok(obs)
+            }
+            "C7" => crate::olivine::collect_strength(
+                d,
+                graph,
+                &crate::olivine::OlivineSettings::default(),
+            ),
+            "C8" => crate::olivine::lighthouse_request(
+                d,
+                graph,
+                &crate::olivine::OlivineSettings::default(),
+            ),
+            _ => Err("Unsupported Crystal milestone".into()),
+        },
+    )
+}
+
+fn execute<D: Driver>(
+    driver: &mut D,
+    goal: &str,
+    budget: u64,
+    mut checkpoint: impl FnMut(&mut D, &str) -> Result<()>,
+    mut step: impl FnMut(&mut Limited<'_, D>, &str, &Observation, &mut RunReport) -> Result<Observation>,
+) -> Result<(Observation, RunReport)> {
+    let mut runner = route(goal)?;
     let mut report = RunReport {
         goal: goal.into(),
         completed: vec![],
         frames: 0,
         badge: None,
         bottle: None,
+        sudowoodo: None,
+        sudowoodo_prompt_rules: vec![],
+        surf_prompt_rules: vec![],
+        kimono_girls_talked: None,
+        fog: None,
     };
     let mut driver = Limited {
         inner: driver,
@@ -190,12 +314,19 @@ pub fn run_with_checkpoints<D: Driver>(
             || obs.scene != Scene::Overworld
             || obs.battle.is_some()
             || obs.unknown.contains_key("battle")
-            || !goldenrod::supported_start(&obs)
         {
-            return Err("Expected a Crystal overworld checkpoint in the Goldenrod area".into());
+            return Err("Expected a stable Crystal overworld checkpoint".into());
         }
         let facts = obs.story_facts.as_ref().ok_or("Missing campaign facts")?;
         let next = runner.advance(facts)?;
+        let supported = match next.unwrap_or(goal) {
+            "C1" | "C2" => goldenrod::supported_start(&obs),
+            "C7" | "C8" => crate::olivine::supported_start(&obs),
+            _ => ecruteak::supported_start(&obs),
+        };
+        if !supported {
+            return Err(format!("Unsupported starting map for {}", next.unwrap_or(goal)).into());
+        }
         if let Some(previous) = report.completed.last() {
             checkpoint(driver.inner, previous)?;
         }
@@ -204,20 +335,7 @@ pub fn run_with_checkpoints<D: Driver>(
             return Ok((obs, report));
         };
         let before = obs.frame;
-        match id {
-            "C1" => {
-                let (after, badge) = goldenrod::reach_plain_badge(&mut driver, graph, settings)?;
-                obs = after;
-                report.badge = Some(badge);
-            }
-            "C2" => {
-                let (after, bottle) =
-                    goldenrod::collect_squirtbottle(&mut driver, graph, settings)?;
-                obs = after;
-                report.bottle = Some(bottle);
-            }
-            _ => return Err("Unsupported Goldenrod milestone".into()),
-        }
+        obs = step(&mut driver, id, &obs, &mut report)?;
         if obs.frame <= before {
             return Err("Stale campaign observation".into());
         }
@@ -232,6 +350,39 @@ mod tests {
         game::crystal_facts::JOHTO_BADGE_PLAIN,
         testkit::{Script, overworld},
     };
+    #[test]
+    fn guided_route_and_independent_surf_goal_have_distinct_proofs() {
+        let mut facts = facts(true, true);
+        for flag in [
+            "cleared_sudowoodo",
+            "released_beasts",
+            "got_hm03_surf",
+            "got_hm04_strength",
+            "jasmine_asked_for_medicine",
+        ] {
+            facts.flags.insert(flag.into(), false);
+        }
+        let mut full = route("C8").unwrap();
+        assert_eq!(full.advance(&facts).unwrap(), Some("C3"));
+        facts.flags.insert("cleared_sudowoodo".into(), true);
+        assert_eq!(route("C5").unwrap().advance(&facts).unwrap(), Some("C5"));
+        assert_eq!(full.advance(&facts).unwrap(), Some("C4"));
+        facts.flags.insert("released_beasts".into(), true);
+        assert_eq!(full.advance(&facts).unwrap(), Some("C5"));
+        facts.flags.insert("got_hm03_surf".into(), true);
+        assert_eq!(full.advance(&facts).unwrap(), Some("C6"));
+        *facts.johto_badges.as_mut().unwrap() |= crate::game::crystal_facts::JOHTO_BADGE_FOG;
+        assert_eq!(full.advance(&facts).unwrap(), Some("C7"));
+        facts.flags.insert("got_hm04_strength".into(), true);
+        assert_eq!(full.advance(&facts).unwrap(), Some("C8"));
+        facts
+            .flags
+            .insert("jasmine_asked_for_medicine".into(), true);
+        assert_eq!(full.advance(&facts).unwrap(), None);
+        assert_eq!(route("C8").unwrap().advance(&facts).unwrap(), None);
+        assert!(route("C9").is_err());
+    }
+
     fn facts(plain: bool, bottle: bool) -> StoryFacts {
         let mut facts = StoryFacts {
             johto_badges: Some(if plain { JOHTO_BADGE_PLAIN } else { 0 }),

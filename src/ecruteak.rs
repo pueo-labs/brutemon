@@ -88,6 +88,27 @@ pub struct Episode3Report {
     pub pit_tiles_avoided: usize,
 }
 
+/// Training and gym evidence from the Fog Badge attempt alone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FogReport {
+    pub train_battles: u32,
+    pub morty_attempts: u8,
+    pub morty_checkpoint_id: String,
+    pub pit_tiles_avoided: usize,
+}
+
+const GOLDENROD_STARTS: &[&str] = &[
+    "GOLDENROD_FLOWER_SHOP",
+    "GOLDENROD_CITY",
+    "GOLDENROD_POKECENTER_1F",
+    "GOLDENROD_GYM",
+    "ROUTE_35",
+    "ROUTE_35_GOLDENROD_GATE",
+    "ROUTE_35_NATIONAL_PARK_GATE",
+    "NATIONAL_PARK",
+    "ROUTE_36_NATIONAL_PARK_GATE",
+];
+
 struct Maps {
     route_36: WorldMapKey,
     route_37: WorldMapKey,
@@ -116,6 +137,35 @@ impl Maps {
             gym: mk("ECRUTEAK_GYM")?,
         })
     }
+
+    fn contains_start(&self, here: WorldMapKey) -> bool {
+        [
+            self.route_36,
+            self.route_37,
+            self.ecruteak,
+            self.center,
+            self.burned_1f,
+            self.burned_b1f,
+            self.dance_theater,
+            self.gym,
+        ]
+        .contains(&here)
+    }
+}
+
+/// Check the Crystal build and grouped map ID before dispatching Episode 3.
+/// Callers still check scene and story facts.
+pub fn supported_start(obs: &Observation) -> bool {
+    let Some(here) = walk::map_key(obs).and_then(WorldMapKey::from_walk_key) else {
+        return false;
+    };
+    obs.game_id == Game::Crystal.id()
+        && Maps::new().is_ok_and(|maps| {
+            maps.contains_start(here)
+                || GOLDENROD_STARTS
+                    .iter()
+                    .any(|name| key(name).is_ok_and(|map| map == here.to_walk_key()))
+        })
 }
 
 /// Whether `StoryFacts` records `cleared_sudowoodo`, when read.
@@ -666,6 +716,29 @@ pub fn earn_fog_badge<D: SearchDriver>(
     Ok((obs, attempts, cp, pit_count))
 }
 
+/// Train on Route 37 if needed, then navigate the gym and challenge Morty.
+pub fn prepare_and_earn_fog_badge<D: SearchDriver>(
+    driver: &mut D,
+    graph: &WorldGraph,
+    settings: &EcruteakSettings,
+    current: &Observation,
+) -> Result<(Observation, FogReport)> {
+    let train_battles = if lead_level(current).unwrap_or(0) < settings.target_level {
+        train_on_route_37(driver, graph, &Maps::new()?, settings)?.1
+    } else {
+        0
+    };
+    let (obs, morty_attempts, morty_checkpoint_id, pit_tiles_avoided) =
+        earn_fog_badge(driver, graph, settings)?;
+    let report = FogReport {
+        train_battles,
+        morty_attempts,
+        morty_checkpoint_id,
+        pit_tiles_avoided,
+    };
+    Ok((obs, report))
+}
+
 /// Run Episode 3 (`C3` Sudowoodo -> `C4` Burned Tower beasts -> `C5` Dance
 /// Theater HM03 Surf -> `C6` Morty Fog Badge) starting after Goldenrod `C1`+`C2`.
 pub fn run_episode3<D: SearchDriver>(
@@ -678,38 +751,15 @@ pub fn run_episode3<D: SearchDriver>(
         return Err("Episode 3 Ecruteak play is English Crystal 1.1 only".into());
     }
     let maps = Maps::new()?;
-    let known = [
-        maps.route_36,
-        maps.route_37,
-        maps.ecruteak,
-        maps.center,
-        maps.burned_1f,
-        maps.burned_b1f,
-        maps.dance_theater,
-        maps.gym,
-    ];
     let (obs, _) = clear_with_prompts(driver, "C3", settings.battle_plan, SCENE_BUDGET)?;
     let here = walk::map_key(&obs).and_then(WorldMapKey::from_walk_key);
-    if !here.is_some_and(|m| known.contains(&m)) {
+    if !here.is_some_and(|m| maps.contains_start(m)) {
         // Goldenrod Flower Shop / Goldenrod City are valid starting points too.
         let goldenrod_ok = obs
             .location
             .as_ref()
             .and_then(|l| l.map.as_deref())
-            .is_some_and(|name| {
-                matches!(
-                    name,
-                    "GOLDENROD_FLOWER_SHOP"
-                        | "GOLDENROD_CITY"
-                        | "GOLDENROD_POKECENTER_1F"
-                        | "GOLDENROD_GYM"
-                        | "ROUTE_35"
-                        | "ROUTE_35_GOLDENROD_GATE"
-                        | "ROUTE_35_NATIONAL_PARK_GATE"
-                        | "NATIONAL_PARK"
-                        | "ROUTE_36_NATIONAL_PARK_GATE"
-                )
-            });
+            .is_some_and(|name| GOLDENROD_STARTS.contains(&name));
         if !goldenrod_ok {
             return Err(format!(
                 "Episode 3 starts after Goldenrod C1+C2, got: {}",
@@ -731,14 +781,7 @@ pub fn run_episode3<D: SearchDriver>(
         fetch_hm03_surf(driver, graph, settings)?;
 
     // C6: Optional training + Ecruteak Gym invisible floor + Morty Fog Badge.
-    let train_battles = if lead_level(&after_c5).unwrap_or(0) < settings.target_level {
-        train_on_route_37(driver, graph, &maps, settings)?.1
-    } else {
-        0
-    };
-    let (final_obs, morty_attempts, morty_checkpoint_id, pit_tiles_avoided) =
-        earn_fog_badge(driver, graph, settings)?;
-    let obs = final_obs;
+    let (obs, fog) = prepare_and_earn_fog_badge(driver, graph, settings, &after_c5)?;
 
     let (c3_status, c4_status, c5_status, c6_status) = evaluate_episode3(&obs).unwrap_or((
         MilestoneStatus::Unknown,
@@ -761,10 +804,10 @@ pub fn run_episode3<D: SearchDriver>(
         sudowoodo_prompt_rules,
         surf_prompt_rules,
         kimono_girls_talked,
-        train_battles,
-        morty_attempts,
-        morty_checkpoint_id,
-        pit_tiles_avoided,
+        train_battles: fog.train_battles,
+        morty_attempts: fog.morty_attempts,
+        morty_checkpoint_id: fog.morty_checkpoint_id,
+        pit_tiles_avoided: fog.pit_tiles_avoided,
     };
     Ok((obs, report))
 }
@@ -779,6 +822,28 @@ mod tests {
         world::{MapNode, WarpEvent},
     };
     use std::collections::BTreeMap;
+
+    #[test]
+    fn supported_start_uses_grouped_ids_across_both_regions() {
+        let mut obs = overworld(vec![], 0);
+        obs.game_id = Game::Crystal.id().into();
+        for name in GOLDENROD_STARTS
+            .iter()
+            .copied()
+            .chain(["DANCE_THEATER", "ECRUTEAK_GYM"])
+        {
+            let location = obs.location.as_mut().unwrap();
+            (location.map_group, location.map_id) = key(name).unwrap();
+            location.map = None;
+            assert!(supported_start(&obs), "{name}");
+        }
+        let location = obs.location.as_mut().unwrap();
+        location.map = Some("GOLDENROD_CITY".into());
+        (location.map_group, location.map_id) = key("DAY_CARE").unwrap();
+        assert!(!supported_start(&obs));
+        obs.location.as_mut().unwrap().map_group = None;
+        assert!(!supported_start(&obs));
+    }
 
     #[test]
     fn episode3_helpers_evaluate_c3_through_c6_from_story_facts() {

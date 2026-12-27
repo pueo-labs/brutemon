@@ -1475,11 +1475,35 @@ fn talk_to_chucks_wife(
     Ok(obs)
 }
 
-fn exit_ecruteak_if_needed(
-    driver: &mut impl Driver,
-    graph: &WorldGraph,
-    maps: &Maps,
-) -> Result<()> {
+/// Check the Crystal build and grouped map ID for the C7 and C8 routes.
+/// The caller must also verify the scene and campaign prerequisites.
+pub fn supported_start(obs: &Observation) -> bool {
+    let Some(here) = walk::map_key(obs).and_then(WorldMapKey::from_walk_key) else {
+        return false;
+    };
+    obs.game_id == Game::Crystal.id()
+        && [
+            "ECRUTEAK_GYM",
+            "ECRUTEAK_CITY",
+            "ECRUTEAK_POKECENTER_1F",
+            "ROUTE_38_ECRUTEAK_GATE",
+            "ROUTE_38",
+            "ROUTE_39",
+            "OLIVINE_CITY",
+            "OLIVINE_POKECENTER_1F",
+            "OLIVINE_CAFE",
+            "OLIVINE_LIGHTHOUSE_1F",
+            "OLIVINE_LIGHTHOUSE_2F",
+            "OLIVINE_LIGHTHOUSE_3F",
+            "OLIVINE_LIGHTHOUSE_4F",
+            "OLIVINE_LIGHTHOUSE_5F",
+            "OLIVINE_LIGHTHOUSE_6F",
+        ]
+        .iter()
+        .any(|name| key(name).is_ok_and(|map| map == here.to_walk_key()))
+}
+
+fn ecruteak_exit_capabilities(graph: &WorldGraph) -> Capabilities {
     let mut caps = Capabilities::none();
     if let Ok(gym) = key("ECRUTEAK_GYM")
         .and_then(|k| WorldMapKey::from_walk_key(k).ok_or_else(|| "ungrouped map".into()))
@@ -1493,13 +1517,87 @@ fn exit_ecruteak_if_needed(
             }
         }
     }
+    caps
+}
+
+/// Travel west from Ecruteak and collect HM04 from the Olivine Cafe sailor (C7).
+pub fn collect_strength(
+    driver: &mut impl Driver,
+    graph: &WorldGraph,
+    settings: &OlivineSettings,
+) -> Result<Observation> {
+    let first = driver.run(&[Segment { keys: 0, frames: 2 }])?;
+    if first.game_id != Game::Crystal.id() {
+        return Err("Episode 4 Olivine/Cianwood play is English Crystal 1.1 only".into());
+    }
+    let maps = Maps::new()?;
     let obs = driver.run(&[Segment { keys: 0, frames: 2 }])?;
     if let Ok(gym) = key("ECRUTEAK_GYM")
         && walk::map_key(&obs) == Some(gym)
     {
-        graph.follow_route(driver, maps.olivine_center, &caps, &[], 24)?;
+        graph.follow_route(
+            driver,
+            maps.olivine_center,
+            &ecruteak_exit_capabilities(graph),
+            &[],
+            24,
+        )?;
     }
-    Ok(())
+    // C7: Route 38 -> Route 39 -> Olivine City -> Olivine Cafe sailor (HM04 Strength).
+    graph.follow_route(driver, maps.olivine_center, &Capabilities::none(), &[], 24)?;
+    let mut obs = heal(driver, maps.olivine_center.to_walk_key())?;
+    if has_hm04_strength(&obs) != Some(true) {
+        graph.follow_route(driver, maps.olivine_cafe, &Capabilities::none(), &[], 24)?;
+        let _ = talk_adjacent_with_prompts(
+            driver,
+            maps.olivine_cafe.to_walk_key(),
+            &[((4, 4), UP), ((5, 3), LEFT)],
+            &[(2, 7), (3, 7)],
+            "C7",
+            settings.battle_plan,
+        )?;
+        obs = driver.run(&[Segment {
+            keys: 0,
+            frames: 16,
+        }])?;
+    }
+    Ok(obs)
+}
+
+/// Ask Jasmine about the sick Ampharos (C8) and return the observation
+/// from Olivine City after descending the lighthouse.
+pub fn lighthouse_request(
+    driver: &mut impl Driver,
+    graph: &WorldGraph,
+    settings: &OlivineSettings,
+) -> Result<Observation> {
+    let maps = Maps::new()?;
+    // C8: Olivine Lighthouse 1F -> 6F -> Jasmine asks for SecretPotion.
+    graph.follow_route(
+        driver,
+        maps.olivine_center,
+        &ecruteak_exit_capabilities(graph),
+        &[],
+        24,
+    )?;
+    let obs = heal(driver, maps.olivine_center.to_walk_key())?;
+    if has_jasmine_asked(&obs) != Some(true) {
+        climb_lighthouse_to_6f(driver, graph, &maps, settings, "C8")?;
+        let _ = talk_adjacent_with_prompts(
+            driver,
+            maps.lh_6f.to_walk_key(),
+            &[((8, 9), UP), ((7, 8), RIGHT)],
+            &[(9, 15), (16, 5), (17, 5)],
+            "C8",
+            settings.battle_plan,
+        )?;
+        driver.run(&[Segment {
+            keys: 0,
+            frames: 16,
+        }])?;
+        return descend_lighthouse_to_olivine(driver, graph, &maps, settings, "C8");
+    }
+    Ok(obs)
 }
 
 /// Run Episode 4 (`C7` HM04 Strength -> `C8` Lighthouse 6F Jasmine -> real
@@ -1511,10 +1609,6 @@ pub fn run_episode4<D: SearchDriver>(
     graph: &WorldGraph,
     settings: &OlivineSettings,
 ) -> Result<(Observation, Episode4Report)> {
-    let first = driver.run(&[Segment { keys: 0, frames: 2 }])?;
-    if first.game_id != Game::Crystal.id() {
-        return Err("Episode 4 Olivine/Cianwood play is English Crystal 1.1 only".into());
-    }
     let maps = Maps::new()?;
     let mut report = Episode4Report {
         final_map: None,
@@ -1547,51 +1641,14 @@ pub fn run_episode4<D: SearchDriver>(
         blocker_note: None,
     };
 
-    // C7: Route 38 -> Route 39 -> Olivine City -> Olivine Cafe sailor (HM04 Strength).
-    exit_ecruteak_if_needed(driver, graph, &maps)?;
-    graph.follow_route(driver, maps.olivine_center, &Capabilities::none(), &[], 24)?;
-    let mut obs = heal(driver, maps.olivine_center.to_walk_key())?;
-    if has_hm04_strength(&obs) != Some(true) {
-        graph.follow_route(driver, maps.olivine_cafe, &Capabilities::none(), &[], 24)?;
-        let _ = talk_adjacent_with_prompts(
-            driver,
-            maps.olivine_cafe.to_walk_key(),
-            &[((4, 4), UP), ((5, 3), LEFT)],
-            &[(2, 7), (3, 7)],
-            "C7",
-            settings.battle_plan,
-        )?;
-        obs = driver.run(&[Segment {
-            keys: 0,
-            frames: 16,
-        }])?;
-    }
-    report.got_hm04_strength = has_hm04_strength(&obs) == Some(true);
-
-    // C8: Olivine Lighthouse 1F -> 6F -> Jasmine asks for SecretPotion.
-    graph.follow_route(driver, maps.olivine_center, &Capabilities::none(), &[], 24)?;
-    obs = heal(driver, maps.olivine_center.to_walk_key())?;
-    if has_jasmine_asked(&obs) != Some(true) {
-        climb_lighthouse_to_6f(driver, graph, &maps, settings, "C8")?;
-        let _ = talk_adjacent_with_prompts(
-            driver,
-            maps.lh_6f.to_walk_key(),
-            &[((8, 9), UP), ((7, 8), RIGHT)],
-            &[(9, 15), (16, 5), (17, 5)],
-            "C8",
-            settings.battle_plan,
-        )?;
-        obs = driver.run(&[Segment {
-            keys: 0,
-            frames: 16,
-        }])?;
-        descend_lighthouse_to_olivine(driver, graph, &maps, settings, "C8")?;
-    }
-    report.jasmine_asked_for_medicine = has_jasmine_asked(&obs) == Some(true);
+    let strength = collect_strength(driver, graph, settings)?;
+    report.got_hm04_strength = has_hm04_strength(&strength) == Some(true);
+    let lighthouse = lighthouse_request(driver, graph, settings)?;
+    report.jasmine_asked_for_medicine = has_jasmine_asked(&lighthouse) == Some(true);
 
     // Buy Poke Balls + catch a Surf-capable Water helper via Old Rod + teach HM03/HM04.
     graph.follow_route(driver, maps.olivine_center, &Capabilities::none(), &[], 24)?;
-    obs = heal(driver, maps.olivine_center.to_walk_key())?;
+    let mut obs = heal(driver, maps.olivine_center.to_walk_key())?;
     if find_party_slot(&obs, is_surf_capable).is_none() {
         let (_, spent) = buy_balls_olivine(driver, graph, &maps, settings.target_poke_balls)?;
         report.mart_spent = spent;
@@ -1790,6 +1847,35 @@ mod tests {
         testkit::{mon, overworld},
     };
     use std::collections::BTreeMap;
+
+    #[test]
+    fn olivine_starts_require_crystal_and_grouped_route_ids() {
+        let mut obs = overworld(vec![], 0);
+        obs.game_id = Game::Crystal.id().into();
+        for name in [
+            "ECRUTEAK_GYM",
+            "ECRUTEAK_CITY",
+            "ROUTE_38_ECRUTEAK_GATE",
+            "ROUTE_39",
+            "OLIVINE_CAFE",
+            "OLIVINE_LIGHTHOUSE_6F",
+            "OLIVINE_CITY",
+        ] {
+            let location = obs.location.as_mut().unwrap();
+            location.map = None;
+            (location.map_group, location.map_id) = key(name).unwrap();
+            assert!(supported_start(&obs), "{name}");
+        }
+        obs.game_id.clear();
+        assert!(!supported_start(&obs));
+        obs.game_id = Game::Crystal.id().into();
+        let location = obs.location.as_mut().unwrap();
+        location.map = Some("OLIVINE_CITY".into());
+        (location.map_group, location.map_id) = key("CIANWOOD_CITY").unwrap();
+        assert!(!supported_start(&obs));
+        obs.location.as_mut().unwrap().map_group = None;
+        assert!(!supported_start(&obs));
+    }
 
     #[test]
     fn episode4_helpers_evaluate_c7_through_c12_from_story_facts() {

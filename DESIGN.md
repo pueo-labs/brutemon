@@ -147,5 +147,7 @@ A player can request a story goal on a separate copy. On resume, show
 which objectives the game already proves and which the co-player actually
 completed. Preserve intermediate checkpoints so a later failure does not
 cost a gym victory. A repeated request for a completed goal should leave
-the controller idle. The first headless path covers Crystal through the
-Goldenrod Flower Shop.
+the controller idle. The guided Crystal path covers the
+Goldenrod Flower Shop, Ecruteak and the Olivine lighthouse request. A
+separate Surf goal can skip the Burned Tower. The route through Morty
+includes both stops so the player has Surf for the sea crossing.

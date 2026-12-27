@@ -94,6 +94,9 @@ fn fishing_tile(node: &MapNode, x: u8, y: u8) -> bool {
 }
 
 impl Planner {
+    pub fn graph(&self) -> &WorldGraph {
+        &self.graph
+    }
     pub fn habitats(&self) -> &Habitats {
         &self.habitats
     }

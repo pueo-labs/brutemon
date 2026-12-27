@@ -10,8 +10,10 @@ use crate::{
     Result,
     campaign::{MilestoneStatus, evaluate_campaign},
     care::{
-        ItemOrder, PocketKind, ReadinessReport, ShoppingTarget, check_gym_readiness, shop_at_mart,
+        ItemOrder, PocketKind, ReadinessReport, ShopPlan, ShoppingTarget, check_gym_readiness,
+        shop_at_mart,
     },
+    crystal_shops::Shop,
     errand::{SCENE_BUDGET, describe, leg, press},
     game::{
         Game,
@@ -335,28 +337,113 @@ fn talk_with_prompts(
     clear_with_prompts(driver, milestone, battle_plan, PROMPT_BUDGET)
 }
 
+// Stand at (11, 5) facing the counter at (12, 5). The clerk on the
+// other side is one row above the ball seller.
+const MEDICINE_CLERK: (u8, u8) = (13, 5);
+
+fn potion_target(
+    shops: Option<&[Shop]>,
+    map: WorldMapKey,
+    obs: &Observation,
+    settings: &GoldenrodSettings,
+) -> Result<ShoppingTarget> {
+    let (super_price, potion_price) = if let Some(shops) = shops {
+        let mut counters = shops.iter().filter(|s| {
+            s.map == map && s.clerk == MEDICINE_CLERK && s.available(obs.story_facts.as_ref())
+        });
+        let shop = counters
+            .next()
+            .ok_or("No verified Goldenrod medicine clerk")?;
+        if counters.next().is_some() {
+            return Err("Ambiguous Goldenrod medicine clerk inventory".into());
+        }
+        let price = |item| {
+            shop.items
+                .iter()
+                .find(|&&(id, price)| id == item && price > 0)
+                .map(|&(_, price)| u32::from(price))
+                .ok_or("Missing Goldenrod medicine price")
+        };
+        (price(ITEM_SUPER_POTION)?, price(ITEM_POTION)?)
+    } else {
+        // Compatibility for callers without a ROM catalog.
+        (PRICE_SUPER_POTION, PRICE_POTION)
+    };
+    Ok(ShoppingTarget {
+        money_floor: settings.money_floor,
+        orders: vec![
+            ItemOrder {
+                item: ITEM_SUPER_POTION,
+                name: "SUPER POTION",
+                target_count: settings.target_super_potions,
+                unit_price: super_price,
+                pocket: PocketKind::Items,
+            },
+            ItemOrder {
+                item: ITEM_POTION,
+                name: "POTION",
+                target_count: 2,
+                unit_price: potion_price,
+                pocket: PocketKind::Items,
+            },
+        ],
+    })
+}
+
+fn verify_purchases(
+    before: &Observation,
+    after: &Observation,
+    plan: &ShopPlan,
+    floor: u32,
+) -> Result<u32> {
+    let money = |obs: &Observation| {
+        obs.player
+            .as_ref()
+            .map(|p| p.money)
+            .ok_or("Unread mart balance")
+    };
+    let balance = money(after)?;
+    if money(before)?.checked_sub(balance) != Some(plan.spent)
+        || balance != plan.money_after
+        || (plan.spent > 0 && balance < floor)
+    {
+        return Err("Goldenrod mart balance does not match the purchase plan".into());
+    }
+    for buy in &plan.buys {
+        let count = after
+            .pockets
+            .as_ref()
+            .and_then(|p| p.item_count(buy.item))
+            .ok_or("Unread potion stock after purchase")?;
+        if count.checked_sub(buy.current) != Some(buy.buy) {
+            return Err(format!("Goldenrod mart stock mismatch for {}", buy.name).into());
+        }
+    }
+    Ok(plan.spent)
+}
+
 fn buy_dept_store_potions(
     driver: &mut impl Driver,
     graph: &WorldGraph,
     maps: &Maps,
     settings: &GoldenrodSettings,
+    shops: Option<&[Shop]>,
 ) -> Result<(Observation, u32)> {
     let obs = graph.follow_route(driver, maps.dept_2f, &Capabilities::none(), &[], 16)?;
     let have_super = obs
         .pockets
         .as_ref()
-        .and_then(|p| p.items.as_deref())
-        .map_or(0u8, |list| {
-            list.iter()
-                .filter(|item| item.item == ITEM_SUPER_POTION)
-                .fold(0u8, |acc, item| acc.saturating_add(item.count))
-        });
+        .and_then(|p| p.item_count(ITEM_SUPER_POTION))
+        .ok_or("Unread potion stock before shopping")?;
     if have_super >= settings.target_super_potions {
         return Ok((obs, 0));
     }
+    let target = potion_target(shops, maps.dept_2f, &obs, settings)?;
     let standing = leg(driver, maps.dept_2f.to_walk_key(), Goal::Tile(11, 5), &[])?;
-    if walk::map_key(&standing) != Some(maps.dept_2f.to_walk_key()) {
-        return Ok((standing, 0));
+    if walk::map_key(&standing) != Some(maps.dept_2f.to_walk_key())
+        || at(&standing) != Some((11, 5))
+    {
+        return Err("Could not reach the Goldenrod medicine counter".into());
     }
     walk::tap(driver, RIGHT)?;
     let mut clerk = driver.run(&[
@@ -376,30 +463,15 @@ fn buy_dept_store_potions(
         clerk = driver.run(&press(A))?;
     }
     if clerk.menu.is_none() {
+        if shops.is_some() {
+            return Err("Goldenrod medicine clerk menu did not open".into());
+        }
         let (cleared, _) = clear_with_prompts(driver, "C1", settings.battle_plan, SCENE_BUDGET)?;
         return Ok((cleared, 0));
     }
-    let target = ShoppingTarget {
-        money_floor: settings.money_floor,
-        orders: vec![
-            ItemOrder {
-                item: ITEM_SUPER_POTION,
-                name: "SUPER POTION",
-                target_count: settings.target_super_potions,
-                unit_price: PRICE_SUPER_POTION,
-                pocket: PocketKind::Items,
-            },
-            ItemOrder {
-                item: ITEM_POTION,
-                name: "POTION",
-                target_count: 2,
-                unit_price: PRICE_POTION,
-                pocket: PocketKind::Items,
-            },
-        ],
-    };
     let (after, plan) = shop_at_mart(driver, &clerk, &target, 120_000)?;
-    Ok((after, plan.spent))
+    let spent = verify_purchases(&clerk, &after, &plan, settings.money_floor)?;
+    Ok((after, spent))
 }
 
 fn train_on_route_34(
@@ -490,6 +562,26 @@ pub fn reach_plain_badge(
     graph: &WorldGraph,
     settings: &GoldenrodSettings,
 ) -> Result<(Observation, Episode2Report)> {
+    reach_plain_badge_inner(driver, graph, settings, None)
+}
+
+/// Use the verified Crystal 1.1 catalog for this session. A failed purchase
+/// or unread result stops the attempt before training or another purchase.
+pub fn reach_plain_badge_with_shops(
+    driver: &mut impl Driver,
+    graph: &WorldGraph,
+    settings: &GoldenrodSettings,
+    shops: &[Shop],
+) -> Result<(Observation, Episode2Report)> {
+    reach_plain_badge_inner(driver, graph, settings, Some(shops))
+}
+
+fn reach_plain_badge_inner(
+    driver: &mut impl Driver,
+    graph: &WorldGraph,
+    settings: &GoldenrodSettings,
+    shops: Option<&[Shop]>,
+) -> Result<(Observation, Episode2Report)> {
     let maps = Maps::new()?;
     let first = driver.run(&[Segment { keys: 0, frames: 2 }])?;
     if first.game_id != Game::Crystal.id() {
@@ -511,11 +603,12 @@ pub fn reach_plain_badge(
     // 2. Buy Super Potions at Goldenrod Dept. Store 2F if affordable.
     let mut shop_spent = 0u32;
     if settings.target_super_potions > 0 {
-        match buy_dept_store_potions(driver, graph, &maps, settings) {
+        match buy_dept_store_potions(driver, graph, &maps, settings, shops) {
             Ok((after, spent)) => {
                 obs = after;
                 shop_spent = spent;
             }
+            Err(err) if shops.is_some() => return Err(err),
             Err(_) => {
                 // Keep going if Dept. Store stock or layout does not match;
                 // readiness_before_gym reports the exact potion count honestly.
@@ -845,6 +938,79 @@ mod tests {
         testkit::{mon, overworld},
     };
     use std::collections::BTreeMap;
+
+    #[test]
+    fn medicine_orders_use_the_correct_clerk_and_catalog_prices() {
+        let obs = overworld(vec![], 0);
+        let map = Maps::new().unwrap().dept_2f;
+        let mut medicine =
+            Shop::unconditional(map, vec![(ITEM_POTION, 290), (ITEM_SUPER_POTION, 680)]);
+        medicine.clerk = (13, 5);
+        let mut other = medicine.clone();
+        other.clerk = (13, 6);
+        let settings = GoldenrodSettings::default();
+        let target = |shops: &[Shop]| potion_target(Some(shops), map, &obs, &settings);
+        assert!(target(&[]).is_err());
+        assert!(target(std::slice::from_ref(&other)).is_err());
+        let orders = target(&[other, medicine.clone()]).unwrap().orders;
+        assert_eq!(orders[0].unit_price, 680);
+        assert_eq!(orders[1].unit_price, 290);
+        assert!(target(&[medicine.clone(), medicine.clone()]).is_err());
+        medicine.items.pop();
+        assert!(target(&[medicine]).is_err());
+    }
+
+    #[test]
+    fn verify_both_items_and_exact_balance_at_the_floor() {
+        use crate::{
+            care::plan_purchase,
+            observation::{ItemCount, Player},
+            story::Pockets,
+        };
+        let mut before = overworld(vec![], 0);
+        before.player = Some(Player {
+            name: String::new(),
+            trainer_id: 0,
+            money: 2200,
+            badges: 2,
+        });
+        let items = [
+            ItemCount {
+                item: ITEM_SUPER_POTION,
+                count: 1,
+            },
+            ItemCount {
+                item: ITEM_POTION,
+                count: 1,
+            },
+        ];
+        before.pockets = Some(Pockets {
+            items: Some(items.to_vec()),
+            ..Pockets::default()
+        });
+        let target = potion_target(
+            None,
+            Maps::new().unwrap().dept_2f,
+            &before,
+            &GoldenrodSettings::default(),
+        )
+        .unwrap();
+        let plan = plan_purchase(Some(2200), Some(&items), None, &target).unwrap();
+        let mut after = before.clone();
+        after.player.as_mut().unwrap().money = 500;
+        let stock = after.pockets.as_mut().unwrap().items.as_mut().unwrap();
+        stock[0].count = 3;
+        stock[1].count = 2;
+        assert_eq!(verify_purchases(&before, &after, &plan, 500).unwrap(), 1700);
+        assert!(verify_purchases(&before, &after, &plan, 501).is_err());
+        after.player.as_mut().unwrap().money = 501;
+        assert!(verify_purchases(&before, &after, &plan, 500).is_err());
+        after.player.as_mut().unwrap().money = 500;
+        after.pockets.as_mut().unwrap().items.as_mut().unwrap()[1].count = 1;
+        assert!(verify_purchases(&before, &after, &plan, 500).is_err());
+        after.pockets = None;
+        assert!(verify_purchases(&before, &after, &plan, 500).is_err());
+    }
 
     #[test]
     fn supported_start_requires_crystal_and_a_known_grouped_map() {
