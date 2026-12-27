@@ -128,6 +128,12 @@ allow continuing to Morty without replaying either stop. Count discarded
 trials and idle frames against the same limit. Validate Goldenrod medicine
 prices against the verified ROM and check stock and cash after shopping.
 
+The guided C12 route must verify the pharmacy visit, Storm Badge,
+medicine delivery and Mineral Badge without requiring optional Fly.
+A C9 checkpoint must resume without repeating preparation, purchases,
+teaching or the outbound crossing. Require verified party moves before
+sailing and check the balance and ball count after shopping.
+
 ### START-01 Correct starter search
 
 Targets must follow the selected game's rules and distinguish a proven ceiling, a known impossible combination, an unproven reachable target, and the best observed candidate. Gen 1 uses four 0-15 DVs and derived HP; screen-only evaluation must preserve ambiguity. Gen 2 shiny constraints and Gen 3 IV/nature rules require separate validators.

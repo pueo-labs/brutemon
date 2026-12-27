@@ -1197,7 +1197,7 @@ queries. This verifies advice only.
 ## Crystal campaign checkpoints
 
 After v0.6.0, the headless `campaign` command can play from a blank
-cartridge through the Olivine lighthouse request. Use an English Crystal 1.1 session and the
+cartridge through the Mineral Badge. Use an English Crystal 1.1 session and the
 native bridge. The example starts a separate game from the session ROM.
 
 ```sh
@@ -1228,7 +1228,11 @@ IDs. Checkpoints do not publish a game save to the parent.
 The runner considers only the goal and its prerequisites. A fresh story
 observation must prove each dispatched milestone before another can start.
 `report.completed` lists new completions only. An already completed goal
-costs two neutral frames and dispatches nothing. The default `--budget` is
+normally costs two neutral frames and dispatches nothing. If the initial
+Crystal overworld observation lacks a location during a map transition,
+the runner waits four more neutral frames once and checks the entire
+observation again. A missing or unsupported map still stops the run.
+The default `--budget` is
 1,600,000 frames across the entire invocation, including the opening route.
 `total_frames` includes the opening, while `report.frames` starts after the opening.
 A schedule that would exceed the remaining allowance is rejected in full.
@@ -1278,11 +1282,47 @@ The campaign reads the Goldenrod medicine clerk's inventory and prices
 from the verified ROM. After shopping, the planned purchase quantities,
 money spent and remaining reserve must agree with the observed pockets
 and balance. Legacy Episode 2 callers without a catalog keep their existing
-pricing policy. Live HM teaching, the sea crossing and Desktop Watch
+pricing policy. Desktop Watch and the later episodes
 remain separate from this command. No model server is required.
 
 Run the private worker restart check with the Crystal fixture and bridge.
 
 ```sh
 cargo test --locked --release --test native_episode3 campaign_resume_ecruteak -- --ignored
+```
+
+### Cianwood and the Mineral Badge
+
+```sh
+pokebrute campaign --session "$BRANCH" --checkpoint "$C8_ID" --until C12
+```
+
+| Goal | Action and resume boundary |
+| --- | --- |
+| C9 | Prepare in Olivine, cross the sea and receive the SecretPotion in Cianwood |
+| C10 | Solve the boulder puzzle and beat Chuck for the Storm Badge |
+| C11 | Speak to Chuck's wife for Fly, an optional stop after C10 |
+| C12 | Return across the sea, verify medicine delivery and beat Jasmine |
+
+The guided C10 and C12 routes visit the pharmacy before Chuck. For Fly,
+request C11 from the C10 checkpoint, then use the resulting session and
+checkpoint to continue to C12. The ordinary C12 route skips C11.
+A repeat at a completed boundary dispatches no tasks. The campaign does
+not accept arbitrary mid-ocean positions or mid-battle snapshots.
+
+The C9 command looks up Surf and Strength compatibility in the session
+ROM and checks the party for known moves. If it needs a Surf user, it
+requires party space, buys Great Balls as needed with a 200 reserve,
+verifies the count and money spent, and fishes with the registered Old
+Rod on Route 40. The command can teach field moves on the copy, including
+replacing an eligible move. Both moves must be observed before sailing.
+The returned `report.sea` includes observed milestone status, new teaching
+and fishing activity, boulder pushes and battle attempts. Party slot
+indices in this episode report start at zero.
+
+To check the legacy Episode 4 route and the new campaign including a
+second worker restored at C9, run with the private fixture environment.
+
+```sh
+cargo test --locked --release --test native_episode4 -- --ignored
 ```

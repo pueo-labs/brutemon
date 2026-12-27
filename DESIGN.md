@@ -151,3 +151,10 @@ the controller idle. The guided Crystal path covers the
 Goldenrod Flower Shop, Ecruteak and the Olivine lighthouse request. A
 separate Surf goal can skip the Burned Tower. The route through Morty
 includes both stops so the player has Surf for the sea crossing.
+
+The player can continue from the lighthouse to the pharmacy, Chuck and
+Jasmine. Fly is an optional request at Chuck's gym. Before sailing, the
+co-player uses the existing party where possible, verifies teaching and
+stops if a required catch would need more party space. This route can
+spend money and replace moves on the campaign copy. The source session
+and its saves remain available.

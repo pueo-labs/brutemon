@@ -129,6 +129,7 @@ pub struct RunReport {
     pub surf_prompt_rules: Vec<String>,
     pub kimono_girls_talked: Option<u8>,
     pub fog: Option<FogReport>,
+    pub sea: Option<crate::olivine::Episode4Report>,
 }
 
 /// Crystal Episode 2 adapter. No button is pressed before checking the
@@ -164,13 +165,15 @@ pub fn enter_day_care(
     Ok(budget - limited.remaining)
 }
 
-pub const CRYSTAL_GOALS: &[&str] = &["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8"];
+pub const CRYSTAL_GOALS: &[&str] = &[
+    "C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "C10", "C11", "C12",
+];
 
 /// C5 is an independent branch after C3. The guided route through Morty
 /// includes Surf for the next leg without changing the cartridge's badge gates.
 fn route(goal: &str) -> Result<CampaignRunner<'static>> {
     if !CRYSTAL_GOALS.contains(&goal) {
-        return Err("Expected C1 through C8".into());
+        return Err("Expected C1 through C12".into());
     }
     let mut runner = CampaignRunner::new(CRYSTAL_CAMPAIGN, goal)?;
     if matches!(goal, "C6" | "C7" | "C8") {
@@ -180,6 +183,14 @@ fn route(goal: &str) -> Result<CampaignRunner<'static>> {
         runner
             .required
             .extend(CampaignRunner::new(CRYSTAL_CAMPAIGN, "C5")?.required);
+    }
+    // Visit the pharmacy before Chuck. Fly remains a separate optional goal.
+    if matches!(goal, "C10" | "C11" | "C12") {
+        for extra in ["C9", "C10"] {
+            runner
+                .required
+                .extend(CampaignRunner::new(CRYSTAL_CAMPAIGN, extra)?.required);
+        }
     }
     Ok(runner)
 }
@@ -279,6 +290,15 @@ pub fn run_campaign<D: SearchDriver>(
                 graph,
                 &crate::olivine::OlivineSettings::default(),
             ),
+            "C9" | "C10" | "C11" | "C12" => crate::olivine::sea_step(
+                d,
+                graph,
+                &crate::olivine::OlivineSettings::default(),
+                id,
+                current.clone(),
+                report.sea.get_or_insert_with(crate::olivine::new_report),
+                Some(planner),
+            ),
             _ => Err("Unsupported Crystal milestone".into()),
         },
     )
@@ -303,12 +323,14 @@ fn execute<D: Driver>(
         surf_prompt_rules: vec![],
         kimono_girls_talked: None,
         fog: None,
+        sea: None,
     };
     let mut driver = Limited {
         inner: driver,
         remaining: budget,
     };
     let mut obs = driver.run(&[Segment { keys: 0, frames: 2 }])?;
+    let mut waited_for_map = false;
     loop {
         if obs.schema_version != SCHEMA_VERSION
             || obs.scene != Scene::Overworld
@@ -317,10 +339,27 @@ fn execute<D: Driver>(
         {
             return Err("Expected a stable Crystal overworld checkpoint".into());
         }
+        // A restored lighthouse exit can briefly report Overworld without
+        // a map. Wait once on neutral input and validate the new frame from
+        // scratch before letting any milestone act.
+        if !waited_for_map
+            && report.completed.is_empty()
+            && obs.location.is_none()
+            && obs.game_id == crate::game::Game::Crystal.id()
+        {
+            waited_for_map = true;
+            let before = obs.frame;
+            obs = driver.run(&[Segment { keys: 0, frames: 4 }])?;
+            if obs.frame <= before {
+                return Err("Stale campaign observation".into());
+            }
+            continue;
+        }
         let facts = obs.story_facts.as_ref().ok_or("Missing campaign facts")?;
         let next = runner.advance(facts)?;
         let supported = match next.unwrap_or(goal) {
             "C1" | "C2" => goldenrod::supported_start(&obs),
+            id @ ("C9" | "C10" | "C11" | "C12") => crate::olivine::supported_sea_start(&obs, id),
             "C7" | "C8" => crate::olivine::supported_start(&obs),
             _ => ecruteak::supported_start(&obs),
         };
@@ -380,7 +419,16 @@ mod tests {
             .insert("jasmine_asked_for_medicine".into(), true);
         assert_eq!(full.advance(&facts).unwrap(), None);
         assert_eq!(route("C8").unwrap().advance(&facts).unwrap(), None);
-        assert!(route("C9").is_err());
+        facts.flags.insert("got_secretpotion".into(), false);
+        facts.flags.insert("got_hm02_fly".into(), false);
+        let mut sea = route("C12").unwrap();
+        assert_eq!(sea.advance(&facts).unwrap(), Some("C9"));
+        facts.flags.insert("got_secretpotion".into(), true);
+        assert_eq!(sea.advance(&facts).unwrap(), Some("C10"));
+        *facts.johto_badges.as_mut().unwrap() |= crate::game::crystal_facts::JOHTO_BADGE_STORM;
+        assert_eq!(sea.advance(&facts).unwrap(), Some("C12"));
+        assert_eq!(route("C11").unwrap().advance(&facts).unwrap(), Some("C11"));
+        assert!(route("C13").is_err());
     }
 
     fn facts(plain: bool, bottle: bool) -> StoryFacts {
@@ -427,6 +475,65 @@ mod tests {
         assert!(limited.run(&[action]).is_err());
         assert_eq!(script.frames, 2);
         assert_eq!(script.presses, [1]);
+    }
+    #[test]
+    fn restored_map_gets_one_budgeted_neutral_wait_and_full_revalidation() {
+        let mut missing = overworld(vec![], 0);
+        missing.game_id = crate::game::Game::Crystal.id().into();
+        missing.location = None;
+        missing.frame = 2;
+        let mut ready = missing.clone();
+        ready.frame = 6;
+        ready.story_facts = Some(facts(true, false));
+        ready.location = Some(crate::observation::Location {
+            map_group: Some(11),
+            map_id: 3,
+            map: None,
+            x: 0,
+            y: 0,
+        });
+        let check = |end, budget, frames, success| {
+            let mut driver = Script::new([missing.clone()], end);
+            let result = execute(
+                &mut driver,
+                "C1",
+                budget,
+                |_, _| panic!(),
+                |_, _, _, _| panic!(),
+            );
+            assert_eq!(result.is_ok(), success);
+            assert_eq!(driver.frames, frames);
+            assert!(driver.presses.is_empty());
+        };
+        check(ready.clone(), 6, 6, true);
+        check(ready.clone(), 5, 2, false);
+        check(
+            Observation {
+                frame: 6,
+                ..missing.clone()
+            },
+            100,
+            6,
+            false,
+        );
+        check(
+            Observation {
+                frame: 2,
+                ..ready.clone()
+            },
+            100,
+            6,
+            false,
+        );
+        check(
+            Observation {
+                scene: Scene::Battle,
+                ..ready
+            },
+            100,
+            6,
+            false,
+        );
     }
     #[test]
     fn wrong_game_and_wrong_map_never_press_a_button() {

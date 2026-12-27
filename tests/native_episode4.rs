@@ -59,6 +59,13 @@ fn fixture(env_name: &str, relative: &str) -> PathBuf {
         .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join(relative))
 }
 
+fn crystal_fixture() -> PathBuf {
+    fixture(
+        "POKEBRUTE_CRYSTAL_ROM",
+        ".local/fixtures/crystal/crystal.gbc",
+    )
+}
+
 fn native_backend() -> PathBuf {
     std::env::var_os("POKEBRUTE_BACKEND")
         .map(PathBuf::from)
@@ -82,10 +89,7 @@ fn native_backend() -> PathBuf {
 #[ignore = "Requires the private Crystal 1.1 ROM fixture and built ABI-7 native bridge"]
 fn plays_episode4_from_olivine_through_mineral_badge() {
     let scratch = Scratch::new("olivine");
-    let rom_path = fixture(
-        "POKEBRUTE_CRYSTAL_ROM",
-        ".local/fixtures/crystal/crystal.gbc",
-    );
+    let rom_path = crystal_fixture();
     let rom = fs::read(&rom_path).expect("read Crystal 1.1 ROM");
     let graph = WorldGraph::from_crystal_rom(&rom).expect("parse Crystal 1.1 WorldGraph");
 
@@ -168,4 +172,90 @@ fn plays_episode4_from_olivine_through_mineral_badge() {
         ep4_report.boulder_pushes,
         driver.frames
     );
+}
+
+#[test]
+#[ignore = "Requires the private Crystal 1.1 ROM fixture and built native bridge"]
+fn campaign_resume_olivine() {
+    use pokebrute::{
+        observation::Observation,
+        preparation::Planner,
+        runner::{RunReport, enter_day_care, run_campaign},
+    };
+
+    const BUDGET: u64 = 1_600_000;
+    const ROUTE: [&str; 11] = [
+        "C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "C10", "C12",
+    ];
+
+    fn assert_mineral_badge(obs: &Observation, report: &RunReport) {
+        let facts = obs.story_facts.as_ref().expect("C12 story facts");
+        let eval = evaluate_campaign(CRYSTAL_CAMPAIGN, facts);
+        for id in ROUTE {
+            assert_eq!(eval.statuses[id], MilestoneStatus::Done, "{id}");
+        }
+        assert_eq!(eval.statuses["C11"], MilestoneStatus::Pending);
+        assert_eq!(facts.flag("gave_secretpotion_to_jasmine"), Some(true));
+        assert_eq!(has_storm_badge(obs), Some(true));
+        assert_eq!(has_mineral_badge(obs), Some(true));
+
+        assert_eq!(report.goal, "C12");
+        let sea = report.sea.as_ref().expect("Episode 4 report");
+        assert!(sea.storm_badge && sea.gave_secretpotion_to_jasmine && sea.mineral_badge);
+        assert!(!sea.got_hm02_fly);
+        let attempts = 1..=OlivineSettings::default().max_gym_tries;
+        assert!(attempts.contains(&sea.chuck_attempts));
+        assert!(attempts.contains(&sea.jasmine_attempts));
+    }
+
+    let scratch = Scratch::new("campaign-resume-olivine");
+    let rom_path = crystal_fixture();
+    let rom = fs::read(&rom_path).expect("read Crystal 1.1 ROM");
+    let planner = Planner::from_rom(&rom).expect("plan from Crystal 1.1 ROM");
+    let session = session::prepare(&rom_path, None, &scratch.0).expect("prepare blank cartridge");
+    let executable = Path::new(env!("CARGO_BIN_EXE_pokebrute"));
+    let backend = native_backend();
+    let checkpoint = {
+        let mut client = Client::spawn_headless(executable, &session, &backend).unwrap();
+        let mut driver = WorkerDriver::start(&mut client).unwrap();
+        let spent =
+            enter_day_care(&mut driver, CrystalStarter::Cyndaquil, BUDGET).expect("reach Day Care");
+        let mut proofs = Vec::new();
+        let mut checkpoint = None;
+        let (after, report) = run_campaign(
+            &mut driver,
+            &planner,
+            "C12",
+            BUDGET - spent,
+            |driver, step| {
+                proofs.push(step.to_owned());
+                if step == "C9" {
+                    checkpoint = Some(driver.checkpoint("campaign-c9")?);
+                }
+                Ok(())
+            },
+        )
+        .expect("run campaign through C12");
+        assert_eq!(report.completed, ROUTE);
+        assert_eq!(proofs, report.completed);
+        assert_mineral_badge(&after, &report);
+        client.stop().unwrap();
+        checkpoint.expect("checkpoint after proving C9")
+    };
+
+    // The new worker must infer the SecretPotion delivery is still pending.
+    // Chuck is on the guided route, but the optional Fly detour is not.
+    let mut client = Client::spawn_headless(executable, &session, &backend).unwrap();
+    let mut driver = WorkerDriver::start(&mut client).unwrap();
+    driver.restore(&checkpoint).expect("restore C9");
+    let mut proofs = Vec::new();
+    let (after, report) = run_campaign(&mut driver, &planner, "C12", BUDGET, |_, step| {
+        proofs.push(step.to_owned());
+        Ok(())
+    })
+    .expect("resume C12 from the C9 checkpoint");
+    assert_eq!(report.completed, ["C10", "C12"]);
+    assert_eq!(proofs, report.completed);
+    assert_mineral_badge(&after, &report);
+    client.stop().unwrap();
 }

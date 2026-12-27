@@ -16,6 +16,8 @@ use crate::{
     Result,
     campaign::{MilestoneStatus, evaluate_campaign},
     care::{ItemOrder, PocketKind, ShoppingTarget, check_teach_tm_hm, shop_at_mart},
+    crystal_habitats::Habitats,
+    crystal_shops::Shop,
     errand::{SCENE_BUDGET, describe, leg, press},
     game::{
         Game,
@@ -27,6 +29,7 @@ use crate::{
     goldenrod::clear_with_prompts,
     hunt::{self, CatchEnd, MenuMove, Reading},
     observation::{AREA_BORDER, AREA_WATER, BattleKind, Facing, Observation, Scene, Travel},
+    preparation::Planner,
     protocol::Segment,
     puzzle::{self, BoulderStep},
     rod::{OLD_ROD, at, heal, hurt, key, lead_level},
@@ -54,6 +57,7 @@ const HM03_SLOT: u8 = 53;
 const HM04_SLOT: u8 = 54;
 const ITEM_GREAT_BALL: u8 = 0x04;
 const PRICE_GREAT_BALL: u32 = 600;
+const MART_FLOOR: u32 = 200;
 
 /// Crystal 1.1 species reachable early on Olivine/Route 40/Cianwood waters
 /// (plus common starters/helpers) verified in ROM `BaseData` to learn HM03 Surf.
@@ -113,7 +117,7 @@ pub const STRENGTH_COMPATIBLE_SPECIES: &[u8] = &[
 /// Settings controlling Episode 4 progression from Ecruteak through Jasmine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OlivineSettings {
-    /// Minimum Poke Balls bought at Olivine Mart before fishing for a surfer.
+    /// Target total ball count after buying Great Balls at Olivine Mart.
     pub target_poke_balls: u8,
     /// Maximum Old Rod casts on Route 40 before giving up.
     pub max_fish_casts: u32,
@@ -892,30 +896,85 @@ fn total_balls(observation: &Observation) -> Option<u8> {
         .map(|balls| balls.iter().fold(0u8, |acc, s| acc.saturating_add(s.count)))
 }
 
+fn great_ball_price(shops: &[Shop], map: WorldMapKey, obs: &Observation) -> Result<u32> {
+    // The counter is at (2, 3), with the clerk one tile farther left.
+    let mut counters = shops
+        .iter()
+        .filter(|s| s.map == map && s.clerk == (1, 3) && s.available(obs.story_facts.as_ref()));
+    let counter = counters.next().ok_or("Missing Olivine Mart clerk")?;
+    if counters.next().is_some() {
+        return Err("Ambiguous Olivine Mart inventory".into());
+    }
+    counter
+        .items
+        .iter()
+        .find(|&&(item, price)| item == ITEM_GREAT_BALL && price > 0)
+        .map(|&(_, price)| u32::from(price))
+        .ok_or_else(|| "Missing Great Ball price at Olivine Mart".into())
+}
+
+fn great_ball_stock(obs: &Observation) -> Result<u8> {
+    obs.pockets
+        .as_ref()
+        .and_then(|p| p.ball_count(ITEM_GREAT_BALL))
+        .ok_or_else(|| "Unread Great Ball stock".into())
+}
+
+fn verify_ball_purchase(
+    before: &Observation,
+    after: &Observation,
+    price: u32,
+    spent: u32,
+) -> Result<()> {
+    let money = |obs: &Observation| {
+        obs.player
+            .as_ref()
+            .map(|p| p.money)
+            .ok_or("Unread Olivine Mart balance")
+    };
+    let balance = money(after)?;
+    let gained = great_ball_stock(after)?
+        .checked_sub(great_ball_stock(before)?)
+        .ok_or("Great Ball stock decreased at the mart")?;
+    if money(before)?.checked_sub(balance) != Some(spent)
+        || (spent > 0 && balance < MART_FLOOR)
+        || u32::from(gained).checked_mul(price) != Some(spent)
+    {
+        return Err("Olivine Mart balance or Great Ball count disagrees with the plan".into());
+    }
+    Ok(())
+}
+
 fn buy_balls_olivine(
     driver: &mut impl Driver,
     graph: &WorldGraph,
     maps: &Maps,
     target_balls: u8,
+    shops: Option<&[Shop]>,
 ) -> Result<(Observation, u32)> {
     let obs = graph.follow_route(driver, maps.olivine_mart, &Capabilities::none(), &[], 24)?;
-    let total = total_balls(&obs).unwrap_or(0);
+    let total = total_balls(&obs).ok_or("Unread ball stock at Olivine Mart")?;
     if total >= target_balls {
         return Ok((obs, 0));
     }
-    let have_great = obs
-        .pockets
-        .as_ref()
-        .and_then(|p| p.ball_count(ITEM_GREAT_BALL))
-        .unwrap_or(0);
+    let have_great = great_ball_stock(&obs)?;
+    let price = match shops {
+        Some(shops) => great_ball_price(shops, maps.olivine_mart, &obs)?,
+        None => PRICE_GREAT_BALL,
+    };
     let want_great = have_great.saturating_add(target_balls.saturating_sub(total));
     let exit_mat = [(2u8, 7u8), (3u8, 7u8)];
-    leg(
+    let standing = leg(
         driver,
         maps.olivine_mart.to_walk_key(),
         Goal::Tile(3, 3),
         &exit_mat,
     )?;
+    if walk::map_key(&standing) != Some(maps.olivine_mart.to_walk_key())
+        || at(&standing) != Some((3, 3))
+    {
+        return Err("Could not reach the Olivine Mart counter".into());
+    }
     walk::tap(driver, LEFT)?;
     driver.run(&press(A))?;
     let mut clerk = driver.run(&[Segment { keys: 0, frames: 2 }])?;
@@ -925,18 +984,24 @@ fn buy_balls_olivine(
         }
         clerk = driver.run(&press(B))?;
     }
-    // Olivine Mart sells Great Balls (0x04, 600), not Poke Balls.
+    if clerk.menu.is_none()
+        || great_ball_stock(&clerk)? != have_great
+        || total_balls(&clerk) != Some(total)
+    {
+        return Err("Olivine Mart menu or ball stock could not be confirmed".into());
+    }
     let target = ShoppingTarget {
-        money_floor: 200,
+        money_floor: MART_FLOOR,
         orders: vec![ItemOrder {
             item: ITEM_GREAT_BALL,
             name: "GREAT BALL",
             target_count: want_great,
-            unit_price: PRICE_GREAT_BALL,
+            unit_price: price,
             pocket: PocketKind::Balls,
         }],
     };
     let (after, plan) = shop_at_mart(driver, &clerk, &target, SHOP_BUDGET)?;
+    verify_ball_purchase(&clerk, &after, price, plan.spent)?;
     Ok((after, plan.spent))
 }
 
@@ -946,12 +1011,13 @@ fn fish_for_water_helper(
     maps: &Maps,
     settings: &OlivineSettings,
     mart_spent: u32,
+    surf_species: &[u8],
 ) -> Result<(Observation, Option<u8>, u32)> {
     let mut obs = graph.follow_route(driver, maps.route_40, &Capabilities::none(), &[], 24)?;
     let mut casts = 0u32;
     let mut last_catch_note = String::new();
     while casts < settings.max_fish_casts {
-        if let Some(slot) = find_party_slot(&obs, is_surf_capable) {
+        if let Some(slot) = find_party_slot(&obs, |sp| surf_species.contains(&sp)) {
             let sp = obs.party.as_ref().map(|p| p[slot].species_index);
             return Ok((obs, sp, casts));
         }
@@ -971,11 +1037,7 @@ fn fish_for_water_helper(
             .into());
         }
         if balls.is_none() {
-            obs = driver.run(&[Segment {
-                keys: 0,
-                frames: 16,
-            }])?;
-            continue;
+            return Err("Unread ball stock while fishing".into());
         }
         if hurt(&obs) {
             graph.follow_route(driver, maps.olivine_center, &Capabilities::none(), &[], 24)?;
@@ -1019,7 +1081,7 @@ fn fish_for_water_helper(
                 )
             });
             if let Some((sp, dvs, held_item)) = opp
-                && is_surf_capable(sp)
+                && surf_species.contains(&sp)
             {
                 let reading = Reading {
                     species_index: Some(sp),
@@ -1600,17 +1662,9 @@ pub fn lighthouse_request(
     Ok(obs)
 }
 
-/// Run Episode 4 (`C7` HM04 Strength -> `C8` Lighthouse 6F Jasmine -> real
-/// Old Rod helper catch + HM03 Surf / HM04 Strength teaching -> `C9` Cianwood
-/// SecretPotion -> `C10` Cianwood Gym Storm Badge -> `C11` HM02 Fly -> `C12`
-/// Lighthouse SecretPotion delivery & Olivine Gym Mineral Badge).
-pub fn run_episode4<D: SearchDriver>(
-    driver: &mut D,
-    graph: &WorldGraph,
-    settings: &OlivineSettings,
-) -> Result<(Observation, Episode4Report)> {
-    let maps = Maps::new()?;
-    let mut report = Episode4Report {
+/// Start a report with no inferred progress or actions.
+pub fn new_report() -> Episode4Report {
+    Episode4Report {
         final_map: None,
         lead_level: None,
         got_hm04_strength: false,
@@ -1639,45 +1693,138 @@ pub fn run_episode4<D: SearchDriver>(
         boulder_pushes: 0,
         mart_spent: 0,
         blocker_note: None,
+    }
+}
+
+/// Refresh progress from the latest observation while retaining action evidence.
+pub fn update_report(report: &mut Episode4Report, obs: &Observation) {
+    let statuses = evaluate_episode4(obs).unwrap_or([MilestoneStatus::Unknown; 6]);
+    [
+        report.c7_status,
+        report.c8_status,
+        report.c9_status,
+        report.c10_status,
+        report.c11_status,
+        report.c12_status,
+    ] = statuses;
+    report.got_hm04_strength = report.c7_status == MilestoneStatus::Done;
+    report.jasmine_asked_for_medicine = report.c8_status == MilestoneStatus::Done;
+    report.got_secretpotion = report.c9_status == MilestoneStatus::Done;
+    report.storm_badge = report.c10_status == MilestoneStatus::Done;
+    report.got_hm02_fly = report.c11_status == MilestoneStatus::Done;
+    report.gave_secretpotion_to_jasmine = has_delivered_secretpotion(obs) == Some(true);
+    report.mineral_badge = report.c12_status == MilestoneStatus::Done;
+    report.final_map = obs.location.as_ref().and_then(|l| l.map.clone());
+    report.lead_level = lead_level(obs);
+}
+
+/// Check the grouped map at each sea leg boundary, including the landing
+/// checkpoint when the requested goal is already complete.
+pub fn supported_sea_start(obs: &Observation, id: &str) -> bool {
+    if obs.game_id != Game::Crystal.id() {
+        return false;
+    }
+    let Some(here) = walk::map_key(obs).and_then(WorldMapKey::from_walk_key) else {
+        return false;
     };
+    let Ok(maps) = Maps::new() else {
+        return false;
+    };
+    match id {
+        "C9" => {
+            [maps.olivine, maps.olivine_center].contains(&here)
+                || (here == maps.cianwood_pharmacy && has_secretpotion(obs) == Some(true))
+        }
+        "C10" => {
+            [maps.cianwood_pharmacy, maps.cianwood, maps.cianwood_center].contains(&here)
+                || (here == maps.cianwood_gym && has_storm_badge(obs) == Some(true))
+        }
+        "C11" => [maps.cianwood_gym, maps.cianwood].contains(&here),
+        "C12" => {
+            [
+                maps.cianwood_pharmacy,
+                maps.cianwood_center,
+                maps.cianwood_gym,
+                maps.cianwood,
+            ]
+            .contains(&here)
+                || (here == maps.olivine_gym && has_mineral_badge(obs) == Some(true))
+        }
+        _ => false,
+    }
+}
 
-    let strength = collect_strength(driver, graph, settings)?;
-    report.got_hm04_strength = has_hm04_strength(&strength) == Some(true);
-    let lighthouse = lighthouse_request(driver, graph, settings)?;
-    report.jasmine_asked_for_medicine = has_jasmine_asked(&lighthouse) == Some(true);
+fn machine_learners(habitats: &Habitats, move_id: u8, slot: u8) -> Result<Vec<u8>> {
+    if habitats.hm_slot(move_id) != Some(slot) {
+        return Err("Unverified Crystal HM slot".into());
+    }
+    Ok((1..=251)
+        .filter(|&sp| habitats.can_learn(sp, move_id) == Some(true))
+        .collect())
+}
 
-    // Buy Poke Balls + catch a Surf-capable Water helper via Old Rod + teach HM03/HM04.
+fn require_sea_moves(obs: &Observation) -> Result<()> {
+    if find_move_knower(obs, MOVE_SURF).is_none() || find_move_knower(obs, MOVE_STRENGTH).is_none()
+    {
+        return Err("Surf and Strength must both be confirmed in the party before sailing".into());
+    }
+    Ok(())
+}
+
+fn fetch_secretpotion(
+    driver: &mut impl SearchDriver,
+    graph: &WorldGraph,
+    settings: &OlivineSettings,
+    report: &mut Episode4Report,
+    planner: Option<&Planner>,
+) -> Result<Observation> {
+    let maps = Maps::new()?;
+    let (surf_species, strength_species) = match planner {
+        Some(planner) => (
+            machine_learners(planner.habitats(), MOVE_SURF, HM03_SLOT)?,
+            machine_learners(planner.habitats(), MOVE_STRENGTH, HM04_SLOT)?,
+        ),
+        None => (
+            SURF_COMPATIBLE_SPECIES.to_vec(),
+            STRENGTH_COMPATIBLE_SPECIES.to_vec(),
+        ),
+    };
+    let surf_learner = |sp| surf_species.contains(&sp);
+    let strength_learner = |sp| strength_species.contains(&sp);
+    // Buy Great Balls + catch a Surf-capable Water helper via Old Rod + teach HM03/HM04.
     graph.follow_route(driver, maps.olivine_center, &Capabilities::none(), &[], 24)?;
     let mut obs = heal(driver, maps.olivine_center.to_walk_key())?;
-    if find_party_slot(&obs, is_surf_capable).is_none() {
-        let (_, spent) = buy_balls_olivine(driver, graph, &maps, settings.target_poke_balls)?;
+    if obs.party.as_ref().is_none_or(Vec::is_empty) {
+        return Err("Unread or empty party before preparing to sail".into());
+    }
+    if find_party_slot(&obs, surf_learner).is_none() && find_move_knower(&obs, MOVE_SURF).is_none()
+    {
+        if obs.party.as_ref().is_some_and(|party| party.len() >= 6) {
+            return Err("Need an open party slot before fishing for a Surf user".into());
+        }
+        let (_, spent) = buy_balls_olivine(
+            driver,
+            graph,
+            &maps,
+            settings.target_poke_balls,
+            planner.map(Planner::shops),
+        )?;
         report.mart_spent = spent;
         let (after_fish, caught_sp, casts) =
-            fish_for_water_helper(driver, graph, &maps, settings, spent)?;
+            fish_for_water_helper(driver, graph, &maps, settings, spent, &surf_species)?;
         obs = after_fish;
         report.caught_helper_species = caught_sp;
         report.fish_casts = casts;
-    } else if let Some(slot) = find_party_slot(&obs, is_surf_capable) {
-        report.caught_helper_species = obs.party.as_ref().map(|p| p[slot].species_index);
     }
 
-    if let Some(slot) = find_move_knower(&obs, MOVE_SURF) {
-        report.taught_surf_slot = Some(slot);
-    } else if let Some(slot) = find_party_slot(&obs, is_surf_capable) {
-        obs = teach_hm_to_slot(
-            driver,
-            slot,
-            "SURF",
-            MOVE_SURF,
-            HM03_SLOT,
-            SURF_COMPATIBLE_SPECIES,
-        )?;
+    if find_move_knower(&obs, MOVE_SURF).is_none() {
+        let slot = find_party_slot(&obs, surf_learner)
+            .ok_or("No Surf learner confirmed in the party after fishing")?;
+        obs = teach_hm_to_slot(driver, slot, "SURF", MOVE_SURF, HM03_SLOT, &surf_species)?;
         report.taught_surf_slot = Some(slot);
     }
 
-    if let Some(slot) = find_move_knower(&obs, MOVE_STRENGTH) {
-        report.taught_strength_slot = Some(slot);
-    } else {
+    if find_move_knower(&obs, MOVE_STRENGTH).is_none() {
         // Prefer teaching Strength to a non-lead helper (e.g. Krabby) so the
         // starter's combat moveset stays intact; fall back to any learner.
         let strength_slot = obs
@@ -1688,10 +1835,10 @@ pub fn run_episode4<D: SearchDriver>(
                     .iter()
                     .enumerate()
                     .skip(1)
-                    .find(|(_, m)| !m.egg && is_strength_capable(m.species_index))
+                    .find(|(_, m)| !m.egg && strength_learner(m.species_index))
                     .map(|(idx, _)| idx)
             })
-            .or_else(|| find_party_slot(&obs, is_strength_capable));
+            .or_else(|| find_party_slot(&obs, strength_learner));
         if let Some(slot) = strength_slot {
             obs = teach_hm_to_slot(
                 driver,
@@ -1699,7 +1846,7 @@ pub fn run_episode4<D: SearchDriver>(
                 "STRENGTH",
                 MOVE_STRENGTH,
                 HM04_SLOT,
-                STRENGTH_COMPATIBLE_SPECIES,
+                &strength_species,
             )?;
             report.taught_strength_slot = Some(slot);
         }
@@ -1707,6 +1854,7 @@ pub fn run_episode4<D: SearchDriver>(
 
     // C9: Surf Route 40 -> Route 41 -> Cianwood City -> Pharmacy (SecretPotion).
     if has_secretpotion(&obs) != Some(true) {
+        require_sea_moves(&obs)?;
         surf_olivine_to_cianwood(driver, graph, &maps, settings, "C9")?;
         graph.follow_route(driver, maps.cianwood_center, &Capabilities::none(), &[], 24)?;
         heal(driver, maps.cianwood_center.to_walk_key())?;
@@ -1731,110 +1879,177 @@ pub fn run_episode4<D: SearchDriver>(
             frames: 16,
         }])?;
     }
-    report.got_secretpotion = has_secretpotion(&obs) == Some(true);
+    Ok(obs)
+}
 
+fn earn_storm_badge(
+    driver: &mut impl SearchDriver,
+    graph: &WorldGraph,
+    settings: &OlivineSettings,
+    mut obs: Observation,
+    report: &mut Episode4Report,
+) -> Result<Observation> {
+    let maps = Maps::new()?;
+    // C10: Cianwood Gym boulder puzzle -> Chuck -> Storm Badge.
+    let mut attempts = 0u8;
+    while has_storm_badge(&obs) != Some(true) && attempts < settings.max_gym_tries {
+        attempts += 1;
+        graph.follow_route(driver, maps.cianwood_center, &Capabilities::none(), &[], 24)?;
+        heal(driver, maps.cianwood_center.to_walk_key())?;
+        graph.follow_route(driver, maps.cianwood_gym, &Capabilities::none(), &[], 24)?;
+        let (at_chuck, pushes) = solve_cianwood_boulders(driver, graph, &maps, settings)?;
+        report.boulder_pushes = report.boulder_pushes.max(pushes);
+        if walk::map_key(&at_chuck) == Some(maps.cianwood_gym.to_walk_key()) {
+            let _ = walk::tap(driver, UP)?;
+            if report.chuck_checkpoint_id.is_none() {
+                report.chuck_checkpoint_id = driver.checkpoint("before-chuck").ok();
+            }
+            driver.run(&press(A))?;
+            clear_with_prompts(driver, "C10", settings.battle_plan, PROMPT_BUDGET)?;
+            obs = driver.run(&[Segment {
+                keys: 0,
+                frames: 16,
+            }])?;
+        } else {
+            obs = at_chuck;
+        }
+    }
+    report.chuck_attempts = attempts;
+    Ok(obs)
+}
+
+fn earn_mineral_badge(
+    driver: &mut impl SearchDriver,
+    graph: &WorldGraph,
+    settings: &OlivineSettings,
+    report: &mut Episode4Report,
+) -> Result<Observation> {
+    let maps = Maps::new()?;
+    graph.follow_route(driver, maps.cianwood_center, &Capabilities::none(), &[], 24)?;
+    heal(driver, maps.cianwood_center.to_walk_key())?;
+    surf_cianwood_to_olivine(driver, graph, &maps, settings, "C12")?;
+    graph.follow_route(driver, maps.olivine_center, &Capabilities::none(), &[], 24)?;
+    let mut obs = heal(driver, maps.olivine_center.to_walk_key())?;
+    if has_delivered_secretpotion(&obs) != Some(true) {
+        climb_lighthouse_to_6f(driver, graph, &maps, settings, "C12")?;
+        let (_, rules) = talk_adjacent_with_prompts(
+            driver,
+            maps.lh_6f.to_walk_key(),
+            &[((8, 9), UP), ((7, 8), RIGHT)],
+            &[(9, 15), (16, 5), (17, 5)],
+            "C12",
+            settings.battle_plan,
+        )?;
+        report.c12_prompt_rules = rules;
+        driver.run(&[Segment {
+            keys: 0,
+            frames: 16,
+        }])?;
+        obs = descend_lighthouse_to_olivine(driver, graph, &maps, settings, "C12")?;
+    }
+    if has_delivered_secretpotion(&obs) != Some(true) {
+        return Err("Medicine delivery was not confirmed after leaving the lighthouse".into());
+    }
+
+    let mut j_attempts = 0u8;
+    while has_mineral_badge(&obs) != Some(true) && j_attempts < settings.max_gym_tries {
+        j_attempts += 1;
+        graph.follow_route(driver, maps.olivine_center, &Capabilities::none(), &[], 24)?;
+        heal(driver, maps.olivine_center.to_walk_key())?;
+        graph.follow_route(driver, maps.olivine_gym, &Capabilities::none(), &[], 24)?;
+        let at_j = leg(
+            driver,
+            maps.olivine_gym.to_walk_key(),
+            Goal::Tile(5, 4),
+            &[(4, 15), (5, 15)],
+        )?;
+        if walk::map_key(&at_j) == Some(maps.olivine_gym.to_walk_key()) {
+            let _ = walk::tap(driver, UP)?;
+            if report.jasmine_checkpoint_id.is_none() {
+                report.jasmine_checkpoint_id = driver.checkpoint("before-jasmine").ok();
+            }
+            driver.run(&press(A))?;
+            clear_with_prompts(driver, "C12", settings.battle_plan, PROMPT_BUDGET)?;
+            obs = driver.run(&[Segment {
+                keys: 0,
+                frames: 16,
+            }])?;
+        } else {
+            obs = at_j;
+        }
+    }
+    report.jasmine_attempts = j_attempts;
+    Ok(obs)
+}
+
+/// Attempt one sea leg after the caller checks the scene and campaign
+/// prerequisites. Verify the returned facts before recording completion,
+/// especially for the optional Fly visit and the two bounded gym fights.
+pub(crate) fn sea_step<D: SearchDriver>(
+    driver: &mut D,
+    graph: &WorldGraph,
+    settings: &OlivineSettings,
+    id: &str,
+    current: Observation,
+    report: &mut Episode4Report,
+    planner: Option<&Planner>,
+) -> Result<Observation> {
+    if !supported_sea_start(&current, id) {
+        return Err(format!("Unsupported sea route start for {id}").into());
+    }
+    let facts = current
+        .story_facts
+        .as_ref()
+        .ok_or("Missing sea route facts")?;
+    let state = evaluate_campaign(CRYSTAL_CAMPAIGN, facts);
+    match state.statuses[id] {
+        MilestoneStatus::Done => {
+            update_report(report, &current);
+            return Ok(current);
+        }
+        MilestoneStatus::Unknown => return Err(format!("Unread proof for {id}").into()),
+        MilestoneStatus::Pending => {}
+    }
+    if !state.unlocked_next.iter().any(|next| next == id) {
+        return Err(format!("Locked sea route milestone {id}").into());
+    }
+    let obs = match id {
+        "C9" => fetch_secretpotion(driver, graph, settings, report, planner)?,
+        "C10" => earn_storm_badge(driver, graph, settings, current, report)?,
+        "C11" if has_storm_badge(&current) == Some(true) => {
+            talk_to_chucks_wife(driver, graph, &Maps::new()?, settings)?
+        }
+        "C12" if has_secretpotion(&current) == Some(true) => {
+            earn_mineral_badge(driver, graph, settings, report)?
+        }
+        _ => return Err(format!("Missing prerequisite for {id}").into()),
+    };
+    update_report(report, &obs);
+    Ok(obs)
+}
+
+/// Run Episode 4 (`C7` HM04 Strength -> `C8` Lighthouse 6F Jasmine -> real
+/// Old Rod helper catch + HM03 Surf / HM04 Strength teaching -> `C9` Cianwood
+/// SecretPotion -> `C10` Cianwood Gym Storm Badge -> `C11` HM02 Fly -> `C12`
+/// Lighthouse SecretPotion delivery & Olivine Gym Mineral Badge).
+pub fn run_episode4<D: SearchDriver>(
+    driver: &mut D,
+    graph: &WorldGraph,
+    settings: &OlivineSettings,
+) -> Result<(Observation, Episode4Report)> {
+    let mut report = new_report();
+    collect_strength(driver, graph, settings)?;
+    let lighthouse = lighthouse_request(driver, graph, settings)?;
+    let mut obs = sea_step(driver, graph, settings, "C9", lighthouse, &mut report, None)?;
     if !settings.stop_after_c9 {
-        // C10: Cianwood Gym boulder puzzle -> Chuck -> Storm Badge.
-        let mut attempts = 0u8;
-        while has_storm_badge(&obs) != Some(true) && attempts < settings.max_gym_tries {
-            attempts += 1;
-            graph.follow_route(driver, maps.cianwood_center, &Capabilities::none(), &[], 24)?;
-            heal(driver, maps.cianwood_center.to_walk_key())?;
-            graph.follow_route(driver, maps.cianwood_gym, &Capabilities::none(), &[], 24)?;
-            let (at_chuck, pushes) = solve_cianwood_boulders(driver, graph, &maps, settings)?;
-            report.boulder_pushes = report.boulder_pushes.max(pushes);
-            if walk::map_key(&at_chuck) == Some(maps.cianwood_gym.to_walk_key()) {
-                let _ = walk::tap(driver, UP)?;
-                if report.chuck_checkpoint_id.is_none() {
-                    report.chuck_checkpoint_id = driver.checkpoint("before-chuck").ok();
-                }
-                driver.run(&press(A))?;
-                clear_with_prompts(driver, "C10", settings.battle_plan, PROMPT_BUDGET)?;
-                obs = driver.run(&[Segment {
-                    keys: 0,
-                    frames: 16,
-                }])?;
-            } else {
-                obs = at_chuck;
-            }
-        }
-        report.chuck_attempts = attempts;
-        report.storm_badge = has_storm_badge(&obs) == Some(true);
-
-        // C11 (optional): Chuck's wife outside Cianwood Gym (HM02 Fly).
+        obs = sea_step(driver, graph, settings, "C10", obs, &mut report, None)?;
         if report.storm_badge {
-            obs = talk_to_chucks_wife(driver, graph, &maps, settings)?;
-            report.got_hm02_fly = has_hm02_fly(&obs) == Some(true);
+            obs = sea_step(driver, graph, settings, "C11", obs, &mut report, None)?;
         }
-
-        // C12: Surf back -> Lighthouse 6F deliver SecretPotion -> Olivine Gym Jasmine.
         if report.got_secretpotion && report.storm_badge {
-            graph.follow_route(driver, maps.cianwood_center, &Capabilities::none(), &[], 24)?;
-            heal(driver, maps.cianwood_center.to_walk_key())?;
-            surf_cianwood_to_olivine(driver, graph, &maps, settings, "C12")?;
-            graph.follow_route(driver, maps.olivine_center, &Capabilities::none(), &[], 24)?;
-            heal(driver, maps.olivine_center.to_walk_key())?;
-            if has_delivered_secretpotion(&obs) != Some(true) {
-                climb_lighthouse_to_6f(driver, graph, &maps, settings, "C12")?;
-                let (_, rules) = talk_adjacent_with_prompts(
-                    driver,
-                    maps.lh_6f.to_walk_key(),
-                    &[((8, 9), UP), ((7, 8), RIGHT)],
-                    &[(9, 15), (16, 5), (17, 5)],
-                    "C12",
-                    settings.battle_plan,
-                )?;
-                report.c12_prompt_rules = rules;
-                obs = driver.run(&[Segment {
-                    keys: 0,
-                    frames: 16,
-                }])?;
-                descend_lighthouse_to_olivine(driver, graph, &maps, settings, "C12")?;
-            }
-            report.gave_secretpotion_to_jasmine = has_delivered_secretpotion(&obs) == Some(true);
-
-            let mut j_attempts = 0u8;
-            while has_mineral_badge(&obs) != Some(true) && j_attempts < settings.max_gym_tries {
-                j_attempts += 1;
-                graph.follow_route(driver, maps.olivine_center, &Capabilities::none(), &[], 24)?;
-                heal(driver, maps.olivine_center.to_walk_key())?;
-                graph.follow_route(driver, maps.olivine_gym, &Capabilities::none(), &[], 24)?;
-                let at_j = leg(
-                    driver,
-                    maps.olivine_gym.to_walk_key(),
-                    Goal::Tile(5, 4),
-                    &[(4, 15), (5, 15)],
-                )?;
-                if walk::map_key(&at_j) == Some(maps.olivine_gym.to_walk_key()) {
-                    let _ = walk::tap(driver, UP)?;
-                    if report.jasmine_checkpoint_id.is_none() {
-                        report.jasmine_checkpoint_id = driver.checkpoint("before-jasmine").ok();
-                    }
-                    driver.run(&press(A))?;
-                    clear_with_prompts(driver, "C12", settings.battle_plan, PROMPT_BUDGET)?;
-                    obs = driver.run(&[Segment {
-                        keys: 0,
-                        frames: 16,
-                    }])?;
-                } else {
-                    obs = at_j;
-                }
-            }
-            report.jasmine_attempts = j_attempts;
-            report.mineral_badge = has_mineral_badge(&obs) == Some(true);
+            obs = sea_step(driver, graph, settings, "C12", obs, &mut report, None)?;
         }
     }
-
-    if let Some(statuses) = evaluate_episode4(&obs) {
-        report.c7_status = statuses[0];
-        report.c8_status = statuses[1];
-        report.c9_status = statuses[2];
-        report.c10_status = statuses[3];
-        report.c11_status = statuses[4];
-        report.c12_status = statuses[5];
-    }
-    report.final_map = obs.location.as_ref().and_then(|l| l.map.clone());
-    report.lead_level = lead_level(&obs);
     Ok((obs, report))
 }
 
@@ -1847,6 +2062,85 @@ mod tests {
         testkit::{mon, overworld},
     };
     use std::collections::BTreeMap;
+
+    #[test]
+    fn sea_machine_compatibility_requires_verified_hm_slots() {
+        let tables = Habitats::synthetic(vec![], &[156]);
+        assert_eq!(
+            machine_learners(&tables, MOVE_SURF, HM03_SLOT).unwrap(),
+            vec![156]
+        );
+        assert!(machine_learners(&tables, MOVE_SURF, HM04_SLOT).is_err());
+        assert!(machine_learners(&tables, MOVE_STRENGTH, HM04_SLOT).is_err());
+    }
+
+    #[test]
+    fn sailing_requires_both_moves_on_non_eggs() {
+        let mut swimmer = mon(98, [0, 0], 20);
+        swimmer.moves.ids[0] = MOVE_SURF;
+        let mut helper = mon(156, [0, 0], 20);
+        helper.moves.ids[0] = MOVE_STRENGTH;
+        let mut obs = overworld(vec![swimmer, helper], 0);
+        assert!(require_sea_moves(&obs).is_ok());
+        obs.party.as_mut().unwrap()[1].egg = true;
+        assert!(require_sea_moves(&obs).is_err());
+        obs.party.as_mut().unwrap()[1].egg = false;
+        obs.party.as_mut().unwrap()[0].moves.ids[0] = 0;
+        assert!(require_sea_moves(&obs).is_err());
+        obs.party = None;
+        assert!(require_sea_moves(&obs).is_err());
+    }
+
+    #[test]
+    fn great_ball_order_uses_olivine_clerk_price_only() {
+        let obs = overworld(vec![], 0);
+        let map = Maps::new().unwrap().olivine_mart;
+        let mut clerk = Shop::unconditional(map, vec![(ITEM_GREAT_BALL, 550)]);
+        let price = |shops: &[Shop]| great_ball_price(shops, map, &obs);
+        assert_eq!(price(std::slice::from_ref(&clerk)).unwrap(), 550);
+        assert!(price(&[clerk.clone(), clerk.clone()]).is_err());
+        clerk.clerk = (1, 4);
+        assert!(price(std::slice::from_ref(&clerk)).is_err());
+        clerk.clerk = (1, 3);
+        clerk.items.clear();
+        assert!(price(&[clerk]).is_err());
+    }
+
+    #[test]
+    fn great_ball_purchase_requires_stock_and_money_deltas_above_floor() {
+        use crate::{
+            observation::{ItemCount, Player},
+            story::Pockets,
+        };
+        let stock = |money, count| {
+            let mut obs = overworld(vec![], 0);
+            obs.player = Some(Player {
+                name: String::new(),
+                trainer_id: 0,
+                money,
+                badges: 4,
+            });
+            obs.bag = None;
+            obs.pockets = Some(Pockets {
+                balls: Some(vec![ItemCount {
+                    item: ITEM_GREAT_BALL,
+                    count,
+                }]),
+                ..Pockets::default()
+            });
+            obs
+        };
+        let before = stock(1300, 1);
+        let verify = |a: &Observation, b: &Observation| verify_ball_purchase(a, b, 550, 1100);
+        assert!(verify(&before, &stock(200, 3)).is_ok());
+        assert!(verify(&before, &stock(201, 3)).is_err());
+        assert!(verify(&before, &stock(200, 2)).is_err());
+        assert!(verify(&stock(1299, 1), &stock(199, 3)).is_err());
+        let mut unread = before.clone();
+        unread.pockets = None;
+        assert!(verify(&unread, &stock(200, 3)).is_err());
+        assert!(verify(&before, &unread).is_err());
+    }
 
     #[test]
     fn olivine_starts_require_crystal_and_grouped_route_ids() {
@@ -1875,6 +2169,30 @@ mod tests {
         assert!(!supported_start(&obs));
         obs.location.as_mut().unwrap().map_group = None;
         assert!(!supported_start(&obs));
+    }
+
+    #[test]
+    fn sea_routes_require_grouped_boundary_maps() {
+        let mut obs = overworld(vec![], 0);
+        obs.game_id = Game::Crystal.id().into();
+        for (map, id, other) in [
+            ("OLIVINE_CITY", "C9", "C10"),
+            ("CIANWOOD_PHARMACY", "C10", "C11"),
+            ("CIANWOOD_GYM", "C11", "C9"),
+            ("CIANWOOD_CITY", "C12", "C9"),
+        ] {
+            let loc = obs.location.as_mut().unwrap();
+            loc.map = Some("OLIVINE_CITY".into());
+            (loc.map_group, loc.map_id) = key(map).unwrap();
+            assert!(supported_sea_start(&obs, id));
+            assert!(!supported_sea_start(&obs, other));
+            assert!(!supported_sea_start(&obs, "C8"));
+        }
+        obs.game_id.clear();
+        assert!(!supported_sea_start(&obs, "C12"));
+        obs.game_id = Game::Crystal.id().into();
+        obs.location.as_mut().unwrap().map_group = None;
+        assert!(!supported_sea_start(&obs, "C12"));
     }
 
     #[test]
@@ -1913,6 +2231,23 @@ mod tests {
         assert_eq!(has_hm02_fly(&obs), Some(true));
         assert_eq!(has_mineral_badge(&obs), Some(true));
         assert_eq!(evaluate_episode4(&obs), Some([MilestoneStatus::Done; 6]));
+
+        obs.game_id = Game::Crystal.id().into();
+        let loc = obs.location.as_mut().unwrap();
+        (loc.map_group, loc.map_id) = key("OLIVINE_GYM").unwrap();
+        assert!(supported_sea_start(&obs, "C12"));
+        let mut report = new_report();
+        report.fish_casts = 4;
+        update_report(&mut report, &obs);
+        assert!(report.got_secretpotion && report.storm_badge && report.got_hm02_fly);
+        assert!(report.gave_secretpotion_to_jasmine && report.mineral_badge);
+        obs.story_facts.as_mut().unwrap().johto_badges = Some(JOHTO_BADGE_STORM);
+        assert!(!supported_sea_start(&obs, "C12"));
+        obs.story_facts = None;
+        update_report(&mut report, &obs);
+        assert_eq!(report.c12_status, MilestoneStatus::Unknown);
+        assert!(!report.mineral_badge);
+        assert_eq!(report.fish_casts, 4);
     }
 
     #[test]
