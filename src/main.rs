@@ -347,7 +347,7 @@ Search:
   reach           Walk Crystal to Route 29 grass and save there
   plan-prep       Inspect Crystal supplies or HM candidates on a checkpoint copy
   episode         Play Crystal Episode 1 and write a RunProof v3 artifact
-  campaign        Play Crystal through the lighthouse on a separate copy
+  campaign        Play Crystal through the Mineral Badge on a separate copy
   verify          Play a find or run proof again from power-on and check it
   model-eval      Score a loopback local model on a DecisionTable sealed split
 
@@ -630,12 +630,13 @@ via eval::compare_on_sealed with validator veto on illegal outputs.",
   --new  Start a blank cartridge with a copy of the session ROM.
   --starter NAME  With --new only. Cyndaquil (default), Chikorita or Totodile.
   --until GOAL  C1 Plain Badge, C2 Squirtbottle, C3 Sudowoodo, C4 beasts,
-      C5 Surf, C6 Fog Badge, C7 Strength, or C8 lighthouse request.
-      C6 through C8 include Surf and the Fog Badge. Required.
+      C5 Surf, C6 Fog Badge, C7 Strength, C8 lighthouse request,
+      C9 SecretPotion, C10 Storm Badge, C11 Fly, or C12 Mineral Badge.
+      C6 onward includes Surf. C12 includes Chuck and skips optional Fly.
   --budget N  Total frames, 1 to 10000000. Default: 1600000.
   --backend LIBRARY  Native bridge. Default: beside the program or build/native.
 Choose --new or --checkpoint. Keep the new game under campaign-branches.
-Resume near Goldenrod, Ecruteak or Olivine. Keep each verified milestone.
+Resume at a supported checkpoint. Keep each verified milestone.
 Print JSON with the branch path, final engine checkpoint and run report.
 The parent save stays unchanged. If play fails, keep the branch for recovery.",
         options: &[
@@ -3371,7 +3372,7 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
     use pokebrute::{client::Client, preparation::Planner, routine::WorkerDriver, runner};
 
     if !runner::CRYSTAL_GOALS.contains(&until) {
-        return Err("--until must be C1 through C8".into());
+        return Err("--until must be C1 through C12".into());
     }
     let budget = campaign_budget(options.get("--budget").map(String::as_str))?;
     let start = options.get("--checkpoint");
@@ -5225,7 +5226,7 @@ mod tests {
         assert_eq!(error(&[]), "Missing --until");
         assert!(error(&["--until", "C2", "--new"]).contains("either"));
         assert!(error(&["--until", "C2", "--starter", "totodile"]).contains("leave out"));
-        assert!(error(&["--until", "C9"]).contains("C1 through C8"));
+        assert!(error(&["--until", "C13"]).contains("C1 through C12"));
         for budget in ["0", "10000001", "-1", "NaN", "18446744073709551616"] {
             assert!(error(&["--until", "C1", "--budget", budget]).contains("--budget"));
         }
