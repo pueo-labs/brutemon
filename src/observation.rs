@@ -150,6 +150,24 @@ pub struct Battle {
     pub kind: BattleKind,
     pub player: Pokemon,
     pub opponent: Pokemon,
+    /// Active player then opponent. Older schema 4 payloads omit this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modifiers: Option<[BattleModifiers; 2]>,
+}
+
+/// Live battle types and stages. Stages use -6 through +6, neutral at 0.
+/// Rollout counts only hits in the current lock, never an expired counter.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BattleModifiers {
+    pub types: [u8; 2],
+    pub attack: i8,
+    pub defense: i8,
+    pub accuracy: i8,
+    pub evasion: i8,
+    pub rollout: u8,
+    pub fury_cutter: u8,
+    pub curled: bool,
+    pub cursed: bool,
 }
 
 /// The way the player faces on the overworld, from Crystal

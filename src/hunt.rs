@@ -2081,6 +2081,7 @@ pub(crate) mod tests {
         observation.scene = Scene::Battle;
         observation.map_view = None;
         observation.battle = Some(Battle {
+            modifiers: None,
             kind: BattleKind::Wild,
             player: mon(dvs(8, 8, 8, 8), 0),
             opponent: mon(spread, 0x20),

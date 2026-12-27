@@ -108,7 +108,7 @@ It draws on milestones 3, 5, 7, and 8 below, whose rules and acceptance checks s
 
 Ordered by leverage for finishing full games adaptively without brittle boss-specific scripts:
 
-1. **2-3 ply Expectiminimax battle solver:** replace 1-turn heuristics so arbitrary bosses, stat ramps, sleep, and setup moves play adaptively without boss-specific rules.
+1. **Evaluate two-turn expectiminimax.** The opt-in Gen 1/2 trainer policy and a Gen 3 move evaluator are implemented in `src/battle_search.rs`. Check the [model and measurements](docs/development.md#two-turn-battle-search) against a wider boss set, improve missing effects and measure the cost of a third turn. Keep `SMOKESCREEN` as the default until the paired promotion checks pass.
 2. **ROM-derived Mart, encounter, and HM preparation planner:** let any starter locate medicine, balls, and HM catches directly from the ROM instead of hardcoded shopping lists.
 3. **Unified game-neutral `CampaignRunner` wired into Desktop Watch:** support continuous full-game adaptive play from any valid save through the credits in the live window.
 4. **Crystal Episodes 6-8 -> Hall of Fame -> Red and Gen 3 campaign progression:** finish Crystal past 7 badges and grow LeafGreen and Emerald beyond 5-battle wild loops.

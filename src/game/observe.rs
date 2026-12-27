@@ -536,10 +536,37 @@ fn battle(memory: &Snapshot) -> Result<Option<Battle>> {
         _ => return Err("battle is ending or in an unrecognized state".into()),
     };
     Ok(Some(Battle {
+        modifiers: None,
         kind,
         player: battle_mon(memory, BATTLE_MON, BATTLE_MON_NICK)?,
         opponent: battle_mon(memory, ENEMY_MON, ENEMY_MON_NICK)?,
     }))
+}
+
+/// wPlayerMonStatMods / wEnemyMonStatMods in the pinned Yellow symbols.
+/// Crystal has an additional Special Defense stage before accuracy.
+pub(super) fn modifiers(
+    memory: &Snapshot,
+    types: u16,
+    levels: u16,
+    accuracy: u16,
+) -> Result<crate::observation::BattleModifiers> {
+    let stage = |address| match memory.byte(address) {
+        n @ 1..=13 => Ok(n as i8 - 7),
+        _ => Err("invalid battle stage"),
+    };
+    let types = [memory.byte(types), memory.byte(types + 1)];
+    if !types.iter().all(|t| matches!(t, 0..=5 | 7..=9 | 20..=27)) {
+        return Err("invalid battle type".into());
+    }
+    Ok(crate::observation::BattleModifiers {
+        types,
+        attack: stage(levels)?,
+        defense: stage(levels + 1)?,
+        accuracy: stage(accuracy)?,
+        evasion: stage(accuracy + 1)?,
+        ..Default::default()
+    })
 }
 
 fn location(memory: &Snapshot) -> Location {
@@ -598,7 +625,21 @@ pub fn observe(
     };
     let player = stable(&mut unknown, "player", player(previous), player(current));
     let party = stable(&mut unknown, "party", party(previous), party(current));
-    let battle = stable(&mut unknown, "battle", battle(previous), battle(current)).flatten();
+    let mut battle = stable(&mut unknown, "battle", battle(previous), battle(current)).flatten();
+    if let Some(b) = &mut battle {
+        let read = |memory: &Snapshot| {
+            Ok([
+                modifiers(memory, BATTLE_MON + 5, 0xcd1a, 0xcd1e)?,
+                modifiers(memory, ENEMY_MON + 5, 0xcd2e, 0xcd32)?,
+            ])
+        };
+        b.modifiers = stable(
+            &mut unknown,
+            "battle.modifiers",
+            read(previous),
+            read(current),
+        );
+    }
     let screen_text = matches!(scene, Scene::TextOrMenu | Scene::Battle | Scene::OutsideMap)
         .then(|| screen_text(current));
     let bag = stable(&mut unknown, "bag", bag(previous), bag(current));

@@ -282,6 +282,33 @@ fn battle_mon(memory: &Snapshot, address: u16) -> Result<Pokemon> {
     })
 }
 
+/// wBattleMonType, wPlayerStatLevels, wPlayerSubStatus1,
+/// wPlayerRolloutCount and their enemy counterparts in the 1.1 symbols.
+fn modifiers(memory: &Snapshot) -> Result<[crate::observation::BattleModifiers; 2]> {
+    if memory.byte(BATTLE_MON) == 0 {
+        return Err("lead has not been sent out".into());
+    }
+    let side = |mon: u16, stages: u16, flags: u16, count: u16| -> Result<_> {
+        let mut m = super::observe::modifiers(memory, mon + 30, stages, stages + 5)?;
+        let substatus = memory.byte(flags);
+        m.cursed = substatus & 2 != 0;
+        m.curled = memory.byte(flags + 1) & 1 != 0;
+        if substatus & 0x40 != 0 {
+            m.rollout = memory.byte(count);
+            if !(1..=4).contains(&m.rollout) {
+                return Err("invalid active Rollout counter".into());
+            }
+        }
+        // Additional consecutive hits past four give the same multiplier.
+        m.fury_cutter = memory.byte(count + 6).min(4);
+        Ok(m)
+    };
+    Ok([
+        side(BATTLE_MON, 0xc6cc, 0xc668, 0xc672)?,
+        side(ENEMY_MON, 0xc6d4, 0xc66d, 0xc67a)?,
+    ])
+}
+
 fn battle(memory: &Snapshot) -> Result<Option<Battle>> {
     let kind = match memory.byte(BATTLE_MODE) {
         0 => return Ok(None),
@@ -290,6 +317,7 @@ fn battle(memory: &Snapshot) -> Result<Option<Battle>> {
         _ => return Err("battle mode is not recognized".into()),
     };
     Ok(Some(Battle {
+        modifiers: None,
         kind,
         player: player_side(memory)?,
         opponent: battle_mon(memory, ENEMY_MON)?,
@@ -618,7 +646,15 @@ pub fn observe(
     };
     let player = stable(&mut unknown, "player", player(previous), player(current));
     let party = stable(&mut unknown, "party", party(previous), party(current));
-    let battle = stable(&mut unknown, "battle", battle(previous), battle(current)).flatten();
+    let mut battle = stable(&mut unknown, "battle", battle(previous), battle(current)).flatten();
+    if let Some(b) = &mut battle {
+        b.modifiers = stable(
+            &mut unknown,
+            "battle.modifiers",
+            modifiers(previous),
+            modifiers(current),
+        );
+    }
     let time_of_day = stable(
         &mut unknown,
         "time_of_day",
@@ -966,6 +1002,53 @@ mod tests {
         assert_eq!(battle.player.species.as_deref(), Some("Cyndaquil"));
         assert_eq!(battle.player.level, 5);
         assert_eq!(battle.player.hp, 20);
+    }
+
+    #[test]
+    fn modifiers_are_independently_stable_and_expired_locks_are_ignored() {
+        let read = |flags, count| {
+            snapshot(|set| {
+                set(BATTLE_MODE, &[2]);
+                for address in [BATTLE_MON, ENEMY_MON] {
+                    let mut record = [0; 32];
+                    record[0] = 155;
+                    record[13] = 5;
+                    record[17] = 12;
+                    record[19] = 12;
+                    record[30..].copy_from_slice(&[20, 20]);
+                    set(address, &record);
+                }
+                set(0xc6cc, &[7; 7]);
+                set(0xc6d4, &[6, 8, 7, 7, 7, 5, 9]);
+                set(0xc66d, &[flags, 1]);
+                set(0xc67a, &[count]);
+                set(0xc678, &[3]);
+            })
+        };
+        let a = read(0x42, 3);
+        let b = read(0x42, 4);
+        let obs = observe(None, &a, &a, 10);
+        let battle = obs.battle.unwrap();
+        let [us, foe] = battle.modifiers.unwrap();
+        assert_eq!(us.fury_cutter, 3);
+        assert_eq!((foe.rollout, foe.cursed, foe.curled), (3, true, true));
+        assert_eq!(
+            (foe.attack, foe.defense, foe.accuracy, foe.evasion),
+            (-1, 1, -2, 2)
+        );
+        let torn = observe(None, &a, &b, 11);
+        assert!(torn.unknown.contains_key("battle.modifiers"));
+        assert!(torn.battle.unwrap().modifiers.is_none());
+        assert!(modifiers(&read(0x40, 5)).is_err());
+        assert_eq!(modifiers(&read(0, 5)).unwrap()[1].rollout, 0);
+        let mut old = serde_json::to_value(battle).unwrap();
+        old.as_object_mut().unwrap().remove("modifiers");
+        assert!(
+            serde_json::from_value::<Battle>(old)
+                .unwrap()
+                .modifiers
+                .is_none()
+        );
     }
 
     #[test]

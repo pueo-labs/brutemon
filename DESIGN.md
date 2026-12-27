@@ -109,6 +109,8 @@ All searches obtain candidates through gameplay. A target can be impossible, unp
 
 ## Optional capabilities and failures
 
+The optional battle search ranks choices locally from one stable observation. It compares the player's choices against the strongest modeled opposing reply, averaging random outcomes after both choose. It can decline a permitted item or switch. The battle controller owns permission, menu navigation and confirmation from subsequent observations. Search never sends inputs or changes the running game to test a choice.
+
 Manual play, game decoding, and deterministic search must work without Ollama or a downloaded model. Co-play works with a scripted policy; a local model is an optional enhancement on the user's own hardware. No feature requires a paid service or account. Visual inference is an optional reader for cases where it improves observation. Models, service processes, extra game engines, and presentation mods are selected capabilities, not unconditional startup requirements.
 
 When an active task loses reliable state or its decision provider, pause it with a concrete explanation and preserve the session. Manual controls remain available. Unknown builds may offer manual play if the runtime can handle them, but exact stat claims and compatible export require evidence.

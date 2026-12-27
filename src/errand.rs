@@ -689,6 +689,7 @@ mod tests {
         let mut shown = observation(None);
         shown.scene = Scene::Battle;
         shown.battle = Some(Battle {
+            modifiers: None,
             kind: BattleKind::Wild,
             player: mon(plain, Some(false)),
             opponent: mon(wild, packed.map(|_| gen2_shiny(&wild))),

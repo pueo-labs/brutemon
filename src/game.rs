@@ -1039,7 +1039,7 @@ pub fn is_accuracy_drop_move(game: Game, id: u8) -> bool {
     })
 }
 
-fn type_multipliers(game: Game, kind: u8, defender: [u8; 2]) -> (u32, Option<u32>) {
+pub(crate) fn type_multipliers(game: Game, kind: u8, defender: [u8; 2]) -> (u32, Option<u32>) {
     let chart: &[(u8, u8, u8)] = match game {
         Game::Yellow | Game::Blue | Game::Red => &tables::TYPE_MATCHUPS,
         Game::Crystal => &battle_tables::CRYSTAL_TYPE_MATCHUPS,

@@ -647,6 +647,8 @@ pub enum MovePolicy {
     LegacyTypeOnly,
     /// Gen 1/2 stat-aware expected damage, KO preference, and PP conservation.
     ExpectedDamage,
+    /// Two-turn trainer search with the expected-damage policy as fallback.
+    Expectiminimax,
 }
 
 /// Checked battle policy for `fight_with_plan`.
@@ -736,6 +738,11 @@ impl BattlePlan {
         switch_on_wall: true,
         learn_better_moves: true,
         ..Self::SMOKESCREEN
+    };
+    /// Opt-in arena candidate. Keep the same item and party guards as TACTICAL.
+    pub const SEARCH: Self = Self {
+        move_policy: MovePolicy::Expectiminimax,
+        ..Self::TACTICAL
     };
     /// Default policy used by `fight` and `fight_with` (unchanged until a
     /// live Morty paired benchmark confirms promotion).
@@ -889,7 +896,14 @@ impl BattleState {
                 pending.left_main_menu = true;
             }
         }
-        if on_main_menu {
+        // A knockout after an item can go straight to forced replacement.
+        // Reconcile the spent item before that party list can be mistaken
+        // for another request to target the fainted user.
+        let fainted = observation
+            .battle
+            .as_ref()
+            .is_some_and(|b| b.player.hp == 0);
+        if on_main_menu || fainted {
             if self
                 .pending_item
                 .is_some_and(|pending| pending.left_main_menu)
@@ -1158,22 +1172,36 @@ fn choose_switch_slot(
         .map(|(_, _, _, idx)| idx)
 }
 
-/// Choose the highest-priority battle action under `plan` and `state`.
+fn remaining_drops(plan: &BattlePlan, state: &BattleState) -> u8 {
+    if state.pending_drop {
+        0
+    } else {
+        plan.max_accuracy_drops.saturating_sub(state.drops_used)
+    }
+}
+
+/// Search can decline a permitted item or switch. No new action can be
+/// introduced by a forecast. Unsupported positions use the original policy.
 pub fn choose_battle_action(
     observation: &Observation,
     plan: &BattlePlan,
     state: &BattleState,
 ) -> Option<BattleAction> {
-    if let Some((item, name, _)) = choose_cure_item(observation, plan, state) {
-        return Some(BattleAction::UseItem { item, name });
+    let item = |(item, name, _)| BattleAction::UseItem { item, name };
+    let cure = choose_cure_item(observation, plan, state).map(item);
+    let heal = choose_heal_item(observation, plan, state).map(item);
+    let switch = choose_switch_slot(observation, plan, state).map(BattleAction::SwitchTo);
+    if plan.move_policy == MovePolicy::Expectiminimax {
+        let allowed: Vec<_> = [cure, heal, switch].into_iter().flatten().collect();
+        if let Some(action) =
+            crate::battle_search::choose(observation, remaining_drops(plan, state), &allowed)
+        {
+            return Some(action);
+        }
     }
-    if let Some((item, name, _)) = choose_heal_item(observation, plan, state) {
-        return Some(BattleAction::UseItem { item, name });
-    }
-    if let Some(slot) = choose_switch_slot(observation, plan, state) {
-        return Some(BattleAction::SwitchTo(slot));
-    }
-    choose_move(observation, plan, state).map(BattleAction::UseMove)
+    cure.or(heal)
+        .or(switch)
+        .or_else(|| heuristic_move(observation, plan, state).map(BattleAction::UseMove))
 }
 
 /// Parse the offered move ID from Crystal/Yellow level-up move-learning text.
@@ -1257,6 +1285,20 @@ pub fn best_move(observation: &Observation) -> Option<usize> {
 
 /// Choose a usable move slot under `plan` and the current `state`.
 pub fn choose_move(
+    observation: &Observation,
+    plan: &BattlePlan,
+    state: &BattleState,
+) -> Option<usize> {
+    if plan.move_policy == MovePolicy::Expectiminimax
+        && let Some(BattleAction::UseMove(slot)) =
+            crate::battle_search::choose(observation, remaining_drops(plan, state), &[])
+    {
+        return Some(slot);
+    }
+    heuristic_move(observation, plan, state)
+}
+
+fn heuristic_move(
     observation: &Observation,
     plan: &BattlePlan,
     state: &BattleState,
@@ -1539,12 +1581,20 @@ fn battle_input_with_plan_and_protected(
     }
     // Top-level 2x2 battle menu: choose cure/heal/switch, or navigate back to FIGHT.
     if let Some(which) = main_cursor {
-        if let Some((item, name, count_before)) = choose_cure_item(observation, plan, state) {
+        let action = choose_battle_action(observation, plan, state);
+        if let Some(BattleAction::UseItem { item, name }) = action
+            && let Some(count_before) = observation
+                .pockets
+                .as_ref()
+                .and_then(|p| p.item_count(item))
+            && count_before > 0
+        {
             state.pending_item = Some(PendingItem {
                 item,
                 name,
                 count_before,
-                is_cure: true,
+                is_cure: choose_cure_item(observation, plan, state)
+                    .is_some_and(|(id, ..)| id == item),
                 pocket_switches: 0,
                 rows_seen: 0,
                 selected: false,
@@ -1556,24 +1606,7 @@ fn battle_input_with_plan_and_protected(
                 MainMenuCursor::Pkmn | MainMenuCursor::Run => press(LEFT, 4, 10),
             };
         }
-        if let Some((item, name, count_before)) = choose_heal_item(observation, plan, state) {
-            state.pending_item = Some(PendingItem {
-                item,
-                name,
-                count_before,
-                is_cure: false,
-                pocket_switches: 0,
-                rows_seen: 0,
-                selected: false,
-                left_main_menu: false,
-            });
-            return match which {
-                MainMenuCursor::Pack => press(A, 4, 16),
-                MainMenuCursor::Fight => press(DOWN, 4, 10),
-                MainMenuCursor::Pkmn | MainMenuCursor::Run => press(LEFT, 4, 10),
-            };
-        }
-        if let Some(party_slot) = choose_switch_slot(observation, plan, state) {
+        if let Some(BattleAction::SwitchTo(party_slot)) = action {
             state.pending_switch = Some(PendingSwitch {
                 party_slot,
                 attempted: false,
@@ -1976,6 +2009,7 @@ mod tests {
             obs.game_id = Game::Crystal.id().into();
             obs.scene = Scene::Battle;
             obs.battle = Some(Battle {
+                modifiers: None,
                 kind,
                 player,
                 opponent,
@@ -2280,6 +2314,7 @@ mod tests {
                     tm_hms: Some(vec![]),
                 });
                 obs.battle = Some(Battle {
+                    modifiers: None,
                     kind,
                     player,
                     opponent,
@@ -2828,6 +2863,25 @@ mod tests {
             u16::from(A)
         );
         assert!(use_state.pending_item.unwrap().selected);
+        let mut forced_state = use_state.clone();
+        let mut forced = target_prompt.clone();
+        forced.battle.as_mut().unwrap().player.hp = 0;
+        forced.pockets.as_mut().unwrap().items = Some(vec![]);
+        forced.screen_text = Some(vec!["Which PKMN?".into()]);
+        forced.menu.as_mut().unwrap().cursor_line = "\u{25b6}LEAD 0/ 70".into();
+        forced_state.observe(&forced);
+        assert!(forced_state.pending_item.is_none());
+        assert_eq!(forced_state.cures_used(), 1);
+        assert_eq!(
+            battle_input_with_plan_and_protected(
+                &forced,
+                &BattlePlan::SEARCH,
+                &mut forced_state,
+                PROTECTED_HM_MOVES,
+            )[0]
+            .keys,
+            u16::from(DOWN)
+        );
         let mut back_on_pack = obs.clone();
         back_on_pack.pockets = Some(Pockets {
             items: Some(vec![]),
