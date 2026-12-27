@@ -1228,7 +1228,11 @@ IDs. Checkpoints do not publish a game save to the parent.
 The runner considers only the goal and its prerequisites. A fresh story
 observation must prove each dispatched milestone before another can start.
 `report.completed` lists new completions only. An already completed goal
-costs two neutral frames and dispatches nothing. The default `--budget` is
+normally costs two neutral frames and dispatches nothing. If the initial
+Crystal overworld observation lacks a location during a map transition,
+the runner waits four more neutral frames once and checks the entire
+observation again. A missing or unsupported map still stops the run.
+The default `--budget` is
 1,600,000 frames across the entire invocation, including the opening route.
 `total_frames` includes the opening, while `report.frames` starts after the opening.
 A schedule that would exceed the remaining allowance is rejected in full.

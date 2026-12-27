@@ -330,6 +330,7 @@ fn execute<D: Driver>(
         remaining: budget,
     };
     let mut obs = driver.run(&[Segment { keys: 0, frames: 2 }])?;
+    let mut waited_for_map = false;
     loop {
         if obs.schema_version != SCHEMA_VERSION
             || obs.scene != Scene::Overworld
@@ -337,6 +338,22 @@ fn execute<D: Driver>(
             || obs.unknown.contains_key("battle")
         {
             return Err("Expected a stable Crystal overworld checkpoint".into());
+        }
+        // A restored lighthouse exit can briefly report Overworld without
+        // a map. Wait once on neutral input and validate the new frame from
+        // scratch before letting any milestone act.
+        if !waited_for_map
+            && report.completed.is_empty()
+            && obs.location.is_none()
+            && obs.game_id == crate::game::Game::Crystal.id()
+        {
+            waited_for_map = true;
+            let before = obs.frame;
+            obs = driver.run(&[Segment { keys: 0, frames: 4 }])?;
+            if obs.frame <= before {
+                return Err("Stale campaign observation".into());
+            }
+            continue;
         }
         let facts = obs.story_facts.as_ref().ok_or("Missing campaign facts")?;
         let next = runner.advance(facts)?;
@@ -458,6 +475,65 @@ mod tests {
         assert!(limited.run(&[action]).is_err());
         assert_eq!(script.frames, 2);
         assert_eq!(script.presses, [1]);
+    }
+    #[test]
+    fn restored_map_gets_one_budgeted_neutral_wait_and_full_revalidation() {
+        let mut missing = overworld(vec![], 0);
+        missing.game_id = crate::game::Game::Crystal.id().into();
+        missing.location = None;
+        missing.frame = 2;
+        let mut ready = missing.clone();
+        ready.frame = 6;
+        ready.story_facts = Some(facts(true, false));
+        ready.location = Some(crate::observation::Location {
+            map_group: Some(11),
+            map_id: 3,
+            map: None,
+            x: 0,
+            y: 0,
+        });
+        let check = |end, budget, frames, success| {
+            let mut driver = Script::new([missing.clone()], end);
+            let result = execute(
+                &mut driver,
+                "C1",
+                budget,
+                |_, _| panic!(),
+                |_, _, _, _| panic!(),
+            );
+            assert_eq!(result.is_ok(), success);
+            assert_eq!(driver.frames, frames);
+            assert!(driver.presses.is_empty());
+        };
+        check(ready.clone(), 6, 6, true);
+        check(ready.clone(), 5, 2, false);
+        check(
+            Observation {
+                frame: 6,
+                ..missing.clone()
+            },
+            100,
+            6,
+            false,
+        );
+        check(
+            Observation {
+                frame: 2,
+                ..ready.clone()
+            },
+            100,
+            6,
+            false,
+        );
+        check(
+            Observation {
+                scene: Scene::Battle,
+                ..ready
+            },
+            100,
+            6,
+            false,
+        );
     }
     #[test]
     fn wrong_game_and_wrong_map_never_press_a_button() {
