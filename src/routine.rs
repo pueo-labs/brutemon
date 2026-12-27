@@ -805,6 +805,8 @@ struct PendingSwitch {
 /// bounded and loop-free.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct BattleState {
+    /// Crystal replaces TYPE/ with Disabled! only while hovering this move.
+    disabled_slot: Option<usize>,
     opponent: Option<OpponentKey>,
     last_opponent_hp: u16,
     last_player: Option<PlayerKey>,
@@ -848,6 +850,7 @@ impl BattleState {
                 dvs: battle.player.dvs,
             };
             if self.last_player != Some(player_key) {
+                self.disabled_slot = None;
                 if let Some(party) = &observation.party
                     && let Some(idx) = party.iter().position(|mon| {
                         !mon.egg
@@ -888,6 +891,9 @@ impl BattleState {
             self.pending_new_move_id = Some(move_id);
         }
         let on_main_menu = main_battle_menu_cursor(observation).is_some();
+        if on_main_menu {
+            self.disabled_slot = None;
+        }
         if observation.scene == Scene::Battle && !on_main_menu {
             if let Some(pending) = self.pending_item.as_mut() {
                 pending.left_main_menu = true;
@@ -1289,7 +1295,8 @@ pub fn choose_move(
     plan: &BattlePlan,
     state: &BattleState,
 ) -> Option<usize> {
-    if plan.move_policy == MovePolicy::Expectiminimax
+    if state.disabled_slot.is_none()
+        && plan.move_policy == MovePolicy::Expectiminimax
         && let Some(BattleAction::UseMove(slot)) =
             crate::battle_search::choose(observation, remaining_drops(plan, state), &[])
     {
@@ -1307,7 +1314,9 @@ fn heuristic_move(
     let game = crate::game::Game::from_id(&observation.game_id)?;
     let moves = &battle.player.moves;
     let usable: Vec<usize> = (0..4)
-        .filter(|&slot| moves.ids[slot] != 0 && moves.pp[slot] > 0)
+        .filter(|&slot| {
+            Some(slot) != state.disabled_slot && moves.ids[slot] != 0 && moves.pp[slot] > 0
+        })
         .collect();
     if usable.is_empty() {
         return None;
@@ -1624,7 +1633,25 @@ fn battle_input_with_plan_and_protected(
             MainMenuCursor::Pkmn | MainMenuCursor::Run => press(LEFT, 4, 10),
         };
     }
-    if text_contains(observation, "TYPE/")
+    // Match the highlighted move before treating a Disable message as a
+    // menu. Keep the exclusion when TYPE/ reappears on an adjacent row.
+    let disabled = game == Some(crate::game::Game::Crystal)
+        && text_contains(observation, "Disabled!")
+        && cursor.is_some();
+    if disabled && let Some(menu) = cursor {
+        let slot = usize::from(menu.current_item).wrapping_sub(1);
+        let id = observation
+            .battle
+            .as_ref()
+            .and_then(|b| b.player.moves.ids.get(slot));
+        let marked = cursor_entry(&menu.cursor_line)
+            .and_then(|name| crate::game::find_move_id(crate::game::Game::Crystal, name));
+        if marked.is_none() || id.copied() != marked {
+            return press(0, 4, 8);
+        }
+        state.disabled_slot = Some(slot);
+    }
+    if (disabled || text_contains(observation, "TYPE/"))
         && let (Some(menu), Some(best)) = (cursor, choose_move(observation, plan, state))
     {
         // The move list cursor is 1-based in wCurrentMenuItem.
@@ -1641,6 +1668,9 @@ fn battle_input_with_plan_and_protected(
                 press(A, 4, 16)
             }
         };
+    }
+    if disabled {
+        return press(B, 4, 12);
     }
     press(A, 4, 12)
 }
@@ -1973,6 +2003,47 @@ mod tests {
             &["▶YES", "NO", "Give up?"],
         );
         assert_eq!(battle_input(&other)[0].keys, u16::from(A));
+    }
+
+    #[test]
+    fn crystal_disable_excludes_a_move_until_the_next_command_menu() {
+        use crate::{
+            game::{Game, crystal_care::MOVE_HEADBUTT},
+            testkit::{battle, mon, overworld},
+        };
+        let mut lead = mon(156, [0; 2], 20);
+        lead.moves.ids = [33, 0, MOVE_HEADBUTT, 0];
+        lead.moves.pp = [12, 0, 10, 0];
+        let mut base = overworld(vec![lead], 0);
+        base.game_id = Game::Crystal.id().into();
+        let menu = |rows: &[&str], slot| {
+            let mut obs = battle(&base, mon(39, [0; 2], 1), rows);
+            obs.menu.as_mut().unwrap().current_item = slot;
+            obs
+        };
+        let blocked = menu(&[" Disabled!  69/ 74", "▶HEADBUTT"], 3);
+        let normal = menu(&["TYPE/", "▶TACKLE"], 1);
+        let main = menu(&["▶FIGHT  PKMN", " PACK   RUN"], 1);
+        for plan in [BattlePlan::DEFAULT, BattlePlan::SEARCH] {
+            let mut state = BattleState::default();
+            state.observe(&blocked);
+            let input = battle_input_with_plan_and_protected(&blocked, &plan, &mut state, &[]);
+            assert_eq!(input[0].keys, u16::from(UP));
+            state.observe(&normal);
+            assert_eq!(choose_move(&normal, &plan, &state), Some(0));
+            assert_eq!(
+                battle_input_with_plan_and_protected(&normal, &plan, &mut state, &[])[0].keys,
+                u16::from(A)
+            );
+            state.observe(&main);
+            assert_eq!(state.disabled_slot, None);
+            let mismatch = menu(&["Disabled!", "▶HEADBUTT"], 1);
+            assert_eq!(
+                battle_input_with_plan_and_protected(&mismatch, &plan, &mut state, &[])[0].keys,
+                0
+            );
+            assert_eq!(state.disabled_slot, None);
+        }
     }
 
     #[test]

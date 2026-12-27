@@ -60,7 +60,7 @@ fn main() {
         "inspect" | "prepare" | "worker" | "smoke" | "starter-search" | "episode" | "grind"
         | "hunt" | "reach" | "travel" | "doctor" | "library" | "export" | "recover" | "verify"
         | "model-eval" | "mcp" | "hunt-stats" | "hunt-charts" | "cart-info" | "cart-dump"
-        | "cart-verify" | "cart-write" | "plan-prep" => {}
+        | "cart-verify" | "cart-write" | "plan-prep" | "campaign" => {}
         #[cfg(feature = "desktop")]
         "play" | "replay" => {}
         #[cfg(not(feature = "desktop"))]
@@ -179,6 +179,11 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
             &options,
         )?,
         "episode" => episode(&options)?,
+        "campaign" => campaign(
+            Path::new(option("--session")?),
+            option("--until")?,
+            &options,
+        )?,
         "hunt-stats" => hunt_stats(Path::new(option("--report")?))?,
         "hunt-charts" => hunt_charts(option("--reports")?, Path::new(option("--out")?))?,
         "verify" => {
@@ -342,6 +347,7 @@ Search:
   reach           Walk Crystal to Route 29 grass and save there
   plan-prep       Inspect Crystal supplies or HM candidates on a checkpoint copy
   episode         Play Crystal Episode 1 and write a RunProof v3 artifact
+  campaign        Play Crystal through C1 or C2 on a kept checkpoint copy
   verify          Play a find or run proof again from power-on and check it
   model-eval      Score a loopback local model on a DecisionTable sealed split
 
@@ -612,6 +618,32 @@ via eval::compare_on_sealed with validator veto on illegal outputs.",
             flag("--pass-shinies"),
             flag("--fresh"),
             flag("--trace"),
+            flag("--help"),
+            flag("-h"),
+        ],
+    },
+    CommandSpec {
+        name: "campaign",
+        usage: "Usage: pokebrute campaign --session DIRECTORY --until C1|C2 [options]
+  --session DIRECTORY  English Crystal 1.1 session. Required.
+  --checkpoint ID  Resume an engine checkpoint in that session.
+  --new  Start a blank cartridge with a copy of the session ROM.
+  --starter NAME  With --new only. Cyndaquil (default), Chikorita or Totodile.
+  --until C1|C2  Stop at the Plain Badge or the Squirtbottle. Required.
+  --budget N  Total frames, 1 to 10000000. Default: 1600000.
+  --backend LIBRARY  Native bridge. Default: beside the program or build/native.
+Choose --new or --checkpoint. Keep the new game under campaign-branches.
+Resume from the Day Care or Goldenrod area. Keep each verified milestone.
+Print JSON with the branch path, final engine checkpoint and run report.
+The parent save stays unchanged. If play fails, keep the branch for recovery.",
+        options: &[
+            value("--session"),
+            value("--checkpoint"),
+            flag("--new"),
+            value("--starter"),
+            value("--until"),
+            value("--budget"),
+            value("--backend"),
             flag("--help"),
             flag("-h"),
         ],
@@ -3326,6 +3358,117 @@ struct Finished {
     cold_boot: Option<std::result::Result<(), String>>,
 }
 
+fn campaign_budget(value: Option<&str>) -> Result<u64> {
+    match value.unwrap_or("1600000").parse::<u64>() {
+        Ok(frames @ 1..=10_000_000) => Ok(frames),
+        _ => Err("--budget must be from 1 to 10000000 frames".into()),
+    }
+}
+
+fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> Result<()> {
+    use pokebrute::{
+        client::Client, goldenrod::GoldenrodSettings, routine::WorkerDriver, runner,
+        world::WorldGraph,
+    };
+
+    if !matches!(until, "C1" | "C2") {
+        return Err("--until must be C1 or C2".into());
+    }
+    let budget = campaign_budget(options.get("--budget").map(String::as_str))?;
+    let start = options.get("--checkpoint");
+    if options.contains_key("--new") == start.is_some() {
+        return Err("Choose either --new or --checkpoint".into());
+    }
+    let starter = reach_starter(options)?;
+    if session_game(parent)? != game::Game::Crystal {
+        return Err("campaign requires an English Crystal 1.1 session".into());
+    }
+    let backend = backend(options)?;
+    let executable = std::env::current_exe()?;
+    let parent = std::fs::canonicalize(parent)?;
+    let root = parent.join("campaign-branches");
+    if root.try_exists()? && std::fs::canonicalize(&root)? != root {
+        return Err("Refusing a redirected campaign-branches directory".into());
+    }
+    let (branch, copy) = if let Some(id) = start {
+        let (branch, copy) = session::branch(&parent, id, &root)?;
+        (branch, Some(copy))
+    } else {
+        (
+            session::prepare(&parent.join("game.gb"), None, &root)?,
+            None,
+        )
+    };
+    let mut checkpoints = BTreeMap::new();
+    let result = (|| -> Result<()> {
+        let rom = game::read_bounded(&branch.join("game.gb"), game::MAX_ROM_SIZE, "ROM")?;
+        let graph = WorldGraph::from_crystal_rom(&rom)?;
+        let mut client = Client::spawn_headless(&executable, &branch, &backend)?;
+        let mut driver = WorkerDriver::start(&mut client)?;
+        if let Some(copy) = &copy {
+            checkpoints.insert("start".to_owned(), copy.clone());
+            driver.restore(copy)?;
+        }
+        let play = (|| -> Result<_> {
+            let opening_frames = if copy.is_some() {
+                0
+            } else {
+                let frames = runner::enter_day_care(&mut driver, starter, budget)?;
+                checkpoints.insert(
+                    "day-care".to_owned(),
+                    driver.checkpoint("campaign-day-care")?,
+                );
+                frames
+            };
+            let (_, report) = runner::run_with_checkpoints(
+                &mut driver,
+                &graph,
+                &GoldenrodSettings::default(),
+                until,
+                budget - opening_frames,
+                |driver, step| {
+                    checkpoints.insert(
+                        step.to_owned(),
+                        driver.checkpoint(&format!("campaign-{step}"))?,
+                    );
+                    Ok(())
+                },
+            )?;
+            Ok((opening_frames, report))
+        })();
+        let (opening_frames, report) = play.map_err(|error| {
+            // A diagnostic snapshot is never proof of a completed goal.
+            match driver.checkpoint("campaign-stopped") {
+                Ok(id) => {
+                    checkpoints.insert("stopped".to_owned(), id);
+                    error
+                }
+                Err(reason) => format!("{error}. Could not record the stop ({reason})").into(),
+            }
+        })?;
+        let checkpoint = match checkpoints.get(until) {
+            Some(id) => id.clone(),
+            None => driver.checkpoint(&format!("campaign-{until}"))?,
+        };
+        client.stop()?;
+        let output = serde_json::json!({
+            "branch": branch.to_str().ok_or("The branch path is not UTF-8")?,
+            "checkpoint": checkpoint,
+            "checkpoints":checkpoints,
+            "total_frames":opening_frames+report.frames,
+            "report": serde_json::to_value(report)?,
+        });
+        write_out(format_args!("{output}"))
+    })();
+    result.map_err(|error| {
+        format!(
+            "{error}. Campaign copy retained at {}. Checkpoints {checkpoints:?}",
+            branch.display()
+        )
+        .into()
+    })
+}
+
 fn plan_prep(parent: &Path, id: &str, options: &BTreeMap<String, String>) -> Result<()> {
     use pokebrute::{
         preparation::{Planner, supply_id},
@@ -5060,6 +5203,35 @@ mod tests {
                 .to_string()
                 .contains("does not meet the requested target")
         );
+    }
+
+    #[test]
+    fn campaign_validates_goals_and_frame_limits_before_opening_a_session() {
+        assert!(top_help().contains("  campaign "));
+        assert!(command_help("campaign").contains("campaign-branches"));
+        assert_eq!(campaign_budget(None).unwrap(), 1_600_000);
+        assert_eq!(campaign_budget(Some("1")).unwrap(), 1);
+        assert_eq!(campaign_budget(Some("10000000")).unwrap(), 10_000_000);
+        let error = |tail: &[&str]| {
+            let args = [
+                "--session",
+                "missing-directory",
+                "--checkpoint",
+                "missing-id",
+            ]
+            .into_iter()
+            .chain(tail.iter().copied())
+            .map(String::from);
+            run("campaign", args).unwrap_err().to_string()
+        };
+        assert_eq!(error(&[]), "Missing --until");
+        assert!(error(&["--until", "C2", "--new"]).contains("either"));
+        assert!(error(&["--until", "C2", "--starter", "totodile"]).contains("leave out"));
+        assert!(error(&["--until", "C3"]).contains("C1 or C2"));
+        for budget in ["0", "10000001", "-1", "NaN", "18446744073709551616"] {
+            assert!(error(&["--until", "C1", "--budget", budget]).contains("--budget"));
+        }
+        assert!(error(&["--until", "C2", "--save"]).contains("Unknown option"));
     }
 
     #[test]

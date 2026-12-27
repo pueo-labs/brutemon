@@ -50,6 +50,13 @@ fn fixture(env_name: &str, relative: &str) -> PathBuf {
         .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join(relative))
 }
 
+fn crystal_rom_path() -> PathBuf {
+    fixture(
+        "POKEBRUTE_CRYSTAL_ROM",
+        ".local/fixtures/crystal/crystal.gbc",
+    )
+}
+
 fn native_backend() -> PathBuf {
     std::env::var_os("POKEBRUTE_BACKEND")
         .map(PathBuf::from)
@@ -72,10 +79,7 @@ fn native_backend() -> PathBuf {
 fn run_episode2_for(label: &str, starter: CrystalStarter) {
     let started = std::time::Instant::now();
     let scratch = Scratch::new(label);
-    let rom_path = fixture(
-        "POKEBRUTE_CRYSTAL_ROM",
-        ".local/fixtures/crystal/crystal.gbc",
-    );
+    let rom_path = crystal_rom_path();
     let rom = fs::read(&rom_path).expect("read Crystal 1.1 ROM");
     let graph = WorldGraph::from_crystal_rom(&rom).expect("parse Crystal 1.1 WorldGraph");
 
@@ -168,4 +172,73 @@ fn totodile_wins_whitney_and_collects_squirtbottle() {
 #[ignore = "Requires the private Crystal 1.1 ROM fixture and built native bridge"]
 fn chikorita_wins_whitney_and_collects_squirtbottle() {
     run_episode2_for("goldenrod-chikorita", CrystalStarter::Chikorita);
+}
+
+#[test]
+#[ignore = "Requires the private Crystal 1.1 ROM fixture and built native bridge"]
+fn campaign_resume_c2() {
+    use pokebrute::runner::run_goldenrod;
+
+    let scratch = Scratch::new("campaign-resume-c2");
+    let rom_path = crystal_rom_path();
+    let rom = fs::read(&rom_path).expect("read Crystal 1.1 ROM");
+    let graph = WorldGraph::from_crystal_rom(&rom).expect("parse Crystal 1.1 WorldGraph");
+    let settings = GoldenrodSettings::default();
+    let session = session::prepare(&rom_path, None, &scratch.0).expect("prepare blank cartridge");
+    let executable = Path::new(env!("CARGO_BIN_EXE_pokebrute"));
+    let backend = native_backend();
+    let checkpoint = {
+        let mut client = Client::spawn_headless(executable, &session, &backend).unwrap();
+        let mut driver = WorkerDriver::start(&mut client).unwrap();
+        egg::reach_day_care(&mut driver, CrystalStarter::Cyndaquil).expect("reach Day Care");
+        let (after, report) = run_goldenrod(&mut driver, &graph, &settings, "C1", 1_600_000)
+            .expect("run campaign through C1");
+        assert_eq!(report.completed, ["C1"]);
+        assert!(report.bottle.is_none());
+        let badge = report.badge.expect("C1 report");
+        assert_eq!(
+            badge.whitney_prompt_rule.as_deref(),
+            Some("c1_whitney_second_talk")
+        );
+        assert_eq!(has_plain_badge(&after), Some(true));
+        assert_eq!(has_squirtbottle(&after), Some(false));
+        let checkpoint = driver.checkpoint("campaign-c1").expect("checkpoint C1");
+        client.stop().unwrap();
+        checkpoint
+    };
+
+    // A fresh worker must infer progress from the restored game alone.
+    let mut client = Client::spawn_headless(executable, &session, &backend).unwrap();
+    let mut driver = WorkerDriver::start(&mut client).unwrap();
+    driver.restore(&checkpoint).expect("restore C1");
+    let (after, report) = run_goldenrod(&mut driver, &graph, &settings, "C2", 1_600_000)
+        .expect("resume campaign through C2");
+    assert_eq!(report.completed, ["C2"]);
+    assert!(report.badge.is_none());
+    let bottle = report.bottle.expect("C2 report");
+    assert_eq!(
+        bottle.floria_prompt_rule.as_deref(),
+        Some("c2_floria_route_36")
+    );
+    assert_eq!(
+        bottle.flower_shop_prompt_rule.as_deref(),
+        Some("c2_flower_shop_squirtbottle")
+    );
+    assert_eq!(has_plain_badge(&after), Some(true));
+    assert_eq!(has_squirtbottle(&after), Some(true));
+    let facts = after
+        .story_facts
+        .as_ref()
+        .expect("story facts after resume");
+    let eval = evaluate_campaign(CRYSTAL_CAMPAIGN, facts);
+    assert_eq!(eval.statuses["C1"], MilestoneStatus::Done);
+    assert_eq!(eval.statuses["C2"], MilestoneStatus::Done);
+
+    let (again, skipped) = run_goldenrod(&mut driver, &graph, &settings, "C2", 1_600_000)
+        .expect("skip completed campaign target");
+    assert!(skipped.completed.is_empty());
+    assert!(skipped.badge.is_none());
+    assert!(skipped.bottle.is_none());
+    assert_eq!(has_plain_badge(&again), Some(true));
+    assert_eq!(has_squirtbottle(&again), Some(true));
 }
