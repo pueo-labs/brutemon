@@ -2021,9 +2021,9 @@ mod tests {
             obs.menu.as_mut().unwrap().current_item = slot;
             obs
         };
-        let blocked = menu(&[" Disabled!  69/ 74", "▶HEADBUTT"], 3);
-        let normal = menu(&["TYPE/", "▶TACKLE"], 1);
-        let main = menu(&["▶FIGHT  PKMN", " PACK   RUN"], 1);
+        let blocked = menu(&[" Disabled!  69/ 74", "\u{25b6}HEADBUTT"], 3);
+        let normal = menu(&["TYPE/", "\u{25b6}TACKLE"], 1);
+        let main = menu(&["\u{25b6}FIGHT  PKMN", " PACK   RUN"], 1);
         for plan in [BattlePlan::DEFAULT, BattlePlan::SEARCH] {
             let mut state = BattleState::default();
             state.observe(&blocked);
@@ -2037,7 +2037,7 @@ mod tests {
             );
             state.observe(&main);
             assert_eq!(state.disabled_slot, None);
-            let mismatch = menu(&["Disabled!", "▶HEADBUTT"], 1);
+            let mismatch = menu(&["Disabled!", "\u{25b6}HEADBUTT"], 1);
             assert_eq!(
                 battle_input_with_plan_and_protected(&mismatch, &plan, &mut state, &[])[0].keys,
                 0
