@@ -140,6 +140,11 @@ red Gyarados. Verify Lance at the lake, both hideout clearance and HM06
 on B2F, then the badge in Mahogany Gym. A restored worker must skip
 completed legs and report only its own encounter and puzzle activity.
 
+After Pryce, C16 requires seven badges and a verified Basement Key before
+using the door. Check the used-key event in the underground before
+checkpointing. Account for each new milestone and initial observation
+within the same frame limit.
+
 ### START-01 Correct starter search
 
 Targets must follow the selected game's rules and distinguish a proven ceiling, a known impossible combination, an unproven reachable target, and the best observed candidate. Gen 1 uses four 0-15 DVs and derived HP; screen-only evaluation must preserve ambiguity. Gen 2 shiny constraints and Gen 3 IV/nature rules require separate validators.

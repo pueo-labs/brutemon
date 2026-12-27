@@ -164,3 +164,7 @@ fixed red Gyarados on the copy. The player can keep the C12 checkpoint
 for a different encounter choice. Lance's agreement, the hideout exit
 with Whirlpool and the Glacier Badge are separate resume points. The
 player can skip Fly throughout this route.
+
+After Pryce the guided route returns to Goldenrod for the Basement Key.
+The next checkpoint is the opened door. The campaign report separates
+initial observation cost from the frame cost of each new milestone.

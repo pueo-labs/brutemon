@@ -121,6 +121,10 @@ pub struct RunReport {
     pub goal: String,
     /// Only milestones completed by this invocation, in execution order.
     pub completed: Vec<String>,
+    /// Neutral input used to read the initial scene, before dispatch.
+    pub observation_frames: u64,
+    /// Frames charged per new task, including trials discarded by restores.
+    pub milestone_frames: std::collections::BTreeMap<String, u64>,
     pub frames: u64,
     pub badge: Option<Episode2Report>,
     pub bottle: Option<BottleReport>,
@@ -168,13 +172,14 @@ pub fn enter_day_care(
 
 pub const CRYSTAL_GOALS: &[&str] = &[
     "C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "C10", "C11", "C12", "C13", "C14", "C15",
+    "C16",
 ];
 
 /// C5 is an independent branch after C3. The guided route through Morty
 /// includes Surf for the next leg without changing the cartridge's badge gates.
 fn route(goal: &str) -> Result<CampaignRunner<'static>> {
     if !CRYSTAL_GOALS.contains(&goal) {
-        return Err("Expected C1 through C15".into());
+        return Err("Expected C1 through C16".into());
     }
     let mut runner = CampaignRunner::new(CRYSTAL_CAMPAIGN, goal)?;
     if matches!(goal, "C6" | "C7" | "C8") {
@@ -197,6 +202,9 @@ fn route(goal: &str) -> Result<CampaignRunner<'static>> {
     // party prepared on the guided route through Jasmine.
     if matches!(goal, "C13" | "C14" | "C15") {
         runner.required.extend(route("C12")?.required);
+    }
+    if goal == "C16" {
+        runner.required.extend(route("C15")?.required);
     }
     Ok(runner)
 }
@@ -325,6 +333,7 @@ pub fn run_campaign<D: SearchDriver>(
                         .get_or_insert_with(crate::mahogany::new_report),
                 )
             }
+            "C16" => crate::radio::open_basement(d, graph, current),
             _ => Err("Unsupported Crystal milestone".into()),
         },
     )
@@ -341,6 +350,8 @@ fn execute<D: Driver>(
     let mut report = RunReport {
         goal: goal.into(),
         completed: vec![],
+        observation_frames: 0,
+        milestone_frames: Default::default(),
         frames: 0,
         badge: None,
         bottle: None,
@@ -383,8 +394,12 @@ fn execute<D: Driver>(
             continue;
         }
         let facts = obs.story_facts.as_ref().ok_or("Missing campaign facts")?;
+        if report.completed.is_empty() {
+            report.observation_frames = budget - driver.remaining;
+        }
         let next = runner.advance(facts)?;
         let supported = match next.unwrap_or(goal) {
+            "C16" => crate::radio::supported_start(&obs, next.is_none()),
             "C1" | "C2" => goldenrod::supported_start(&obs),
             id @ ("C13" | "C14" | "C15") => {
                 crate::mahogany::supported_start(&obs, id, next.is_none())
@@ -404,11 +419,15 @@ fn execute<D: Driver>(
             return Ok((obs, report));
         };
         let before = obs.frame;
+        let allowance = driver.remaining;
         obs = step(&mut driver, id, &obs, &mut report)?;
         if obs.frame <= before {
             return Err("Stale campaign observation".into());
         }
         report.completed.push(id.into());
+        report
+            .milestone_frames
+            .insert(id.into(), allowance - driver.remaining);
     }
 }
 
@@ -477,9 +496,19 @@ mod tests {
         assert_eq!(east.advance(&facts).unwrap(), Some("C15"));
         *facts.johto_badges.as_mut().unwrap() |= crate::game::crystal_facts::JOHTO_BADGE_GLACIER;
         assert_eq!(east.advance(&facts).unwrap(), None);
+        assert!(route("C16").unwrap().advance(&facts).is_err());
+        facts.flags.insert("radio_tower_takeover".into(), false);
+        facts.kanto_badges = Some(0);
+        assert!(route("C16").unwrap().advance(&facts).is_err());
+        facts.johto_badges = Some(0x7f);
+        let mut tower = route("C16").unwrap();
+        assert_eq!(tower.advance(&facts).unwrap(), Some("C16"));
+        assert!(tower.advance(&facts).is_err());
+        facts.flags.insert("radio_tower_takeover".into(), true);
+        assert_eq!(route("C16").unwrap().advance(&facts).unwrap(), None);
         facts.flags.remove("got_hm06_whirlpool");
         assert!(route("C15").unwrap().advance(&facts).is_err());
-        assert!(route("C16").is_err());
+        assert!(route("C17").is_err());
     }
 
     fn facts(plain: bool, bottle: bool) -> StoryFacts {

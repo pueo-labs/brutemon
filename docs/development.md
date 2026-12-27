@@ -1197,7 +1197,7 @@ queries. This verifies advice only.
 ## Crystal campaign checkpoints
 
 After v0.6.0, the headless `campaign` command can play from a blank
-cartridge through the Glacier Badge. Use an English Crystal 1.1 session and the
+cartridge through the Goldenrod basement door. Use an English Crystal 1.1 session and the
 native bridge. The example starts a separate game from the session ROM.
 
 ```sh
@@ -1282,7 +1282,7 @@ The campaign reads the Goldenrod medicine clerk's inventory and prices
 from the verified ROM. After shopping, the planned purchase quantities,
 money spent and remaining reserve must agree with the observed pockets
 and balance. Legacy Episode 2 callers without a catalog keep their existing
-pricing policy. Desktop Watch and episodes after Mahogany
+pricing policy. Desktop Watch and milestones after C16
 remain separate from this command. No model server is required.
 
 Run the private worker restart check with the Crystal fixture and bridge.
@@ -1366,3 +1366,16 @@ episode and the campaign test that restarts the worker at each boundary.
 ```sh
 cargo test --locked --release --test native_episode5 -- --ignored
 ```
+
+### Goldenrod basement door
+
+Use `campaign --session "$BRANCH" --checkpoint "$C15_ID" --until C16`
+to return from Mahogany Gym via Route 42. The runner checks for a Surf
+user, heals, climbs the Radio Tower, confirms the Basement Key and uses
+it at the underground door. Only the door event proves C16. The switch
+room and Card Key are still pending.
+
+The sum of `report.milestone_frames` values and `report.observation_frames`
+equals `report.frames`. Each milestone includes discarded trials. Initial
+scene sampling is counted separately. The trip to Day Care is included
+only in `total_frames`.

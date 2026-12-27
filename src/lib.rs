@@ -38,6 +38,7 @@ pub mod prompt;
 pub mod proof;
 pub mod protocol;
 pub mod puzzle;
+mod radio;
 pub mod reach;
 pub mod replay;
 pub mod road;
