@@ -111,6 +111,16 @@ Each task must specify an objective, stopping conditions, resource limits, and r
 
 Verify completion across multiple starting fixtures and record interventions/failures. A full-game claim requires a full-game run on the advertised build. Neither a reference project nor a successful introductory sequence establishes broader coverage.
 
+### TASK-02 Campaign resume
+
+A campaign must preserve the input session's save and checkpoint. Resolve
+only the requested goal and its prerequisites. Require an eligible start,
+verified facts and a new observation proving each executed milestone.
+Unknown or contradictory evidence, a stalled milestone or an exhausted
+frame budget must stop dispatch. A completed goal must require no button
+presses. Verify a fresh worker can resume after Whitney, collect the
+Squirtbottle and recognize both objectives on a subsequent request.
+
 ### START-01 Correct starter search
 
 Targets must follow the selected game's rules and distinguish a proven ceiling, a known impossible combination, an unproven reachable target, and the best observed candidate. Gen 1 uses four 0-15 DVs and derived HP; screen-only evaluation must preserve ambiguity. Gen 2 shiny constraints and Gen 3 IV/nature rules require separate validators.

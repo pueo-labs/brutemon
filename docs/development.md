@@ -1193,3 +1193,60 @@ The three shops were Azalea Mart, Goldenrod Department Store 2F and
 Ecruteak Mart. The lead could learn Cut at the first checkpoint and knew
 it at the other two. All original session file hashes matched after the
 queries. This verifies advice only.
+
+## Crystal campaign checkpoints
+
+After v0.6.0, the headless `campaign` command can play from a blank
+cartridge through Goldenrod. Use an English Crystal 1.1 session and the
+native bridge. The example starts a separate game from the session ROM.
+
+```sh
+pokebrute campaign --session "$SESSION" --new --starter cyndaquil --until C2
+```
+
+Use `--until C1` for Whitney's Plain Badge or `--until C2` for the
+Squirtbottle. The new game takes the existing starter and Day Care route
+before entering the campaign runner. The default starter is Cyndaquil.
+Chikorita and Totodile are also accepted. The command keeps a session
+under `campaign-branches`. Its JSON includes the path in `branch`, the final
+engine checkpoint in `checkpoint` and intermediate IDs in `checkpoints`.
+To resume from Whitney, use the returned path and its C1 checkpoint.
+
+```sh
+pokebrute campaign --session "$BRANCH" --checkpoint "$C1_ID" --until C2
+```
+
+Resume makes another copy. The input must be a compatible overworld engine
+checkpoint from the Day Care or Goldenrod area. Save revisions and `reach`
+recordings have different formats. A session copy contains private game data.
+Keep it local. A failure retains the copy and reports available checkpoints.
+When play stops on an error, the command also attempts a diagnostic
+checkpoint named `stopped`. This may capture a battle or menu, so use
+a verified milestone for campaign resume. See the error for checkpoint
+IDs. Checkpoints do not publish a game save to the parent.
+
+The runner considers only the goal and its prerequisites. A fresh story
+observation must prove each dispatched milestone before another can start.
+`report.completed` lists new completions only. An already completed goal
+costs two neutral frames and dispatches nothing. The default `--budget` is
+1,600,000 frames across the entire invocation, including the opening route.
+`total_frames` includes the opening, while `report.frames` covers Goldenrod.
+A schedule that would exceed the remaining allowance is rejected in full.
+
+The runner currently uses the existing Goldenrod routines, including their
+shopping and gym retry rules. Integration with the preparation planner,
+later episodes and Desktop Watch is pending. No model server is required.
+
+With the private Crystal fixture and bridge configured, exercise checkpoint
+restore in a second worker and prove a repeat skips both tasks.
+
+```sh
+cargo test --locked --release --test native_episode2 campaign_resume_c2 -- --ignored
+```
+
+The first private resume test exposed a battle loop in Goldenrod Gym.
+Disable replaced the type label on the selected move. The controller kept
+confirming Headbutt. Crystal now checks that the cursor matches the move
+slot and excludes the disabled move for that command menu. It reevaluates
+at the next command or on a change of active party member. No battle
+timeout was increased.

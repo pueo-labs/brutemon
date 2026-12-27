@@ -44,6 +44,7 @@ pub mod road;
 pub mod rod;
 pub mod routine;
 pub mod run_proof;
+pub mod runner;
 pub mod search;
 pub mod session;
 pub mod shiny_hold;

@@ -140,3 +140,12 @@ checkpoint. Show the reason for each recommendation, including any stock
 shortfall, missing machine or need to replace a move. Prefer the current
 party before suggesting a catch. Keep the original session intact and
 leave live travel, spending and moveset changes to a separate decision.
+
+## Resuming a campaign
+
+A player can request a story goal on a separate copy. On resume, show
+which objectives the game already proves and which the co-player actually
+completed. Preserve intermediate checkpoints so a later failure does not
+cost a gym victory. A repeated request for a completed goal should leave
+the controller idle. The first headless path covers Crystal through the
+Goldenrod Flower Shop.

@@ -96,6 +96,13 @@ pub struct Episode2Report {
     pub readiness_before_gym: ReadinessReport,
 }
 
+/// Prompt evidence from C2 alone, including runs resumed after Whitney.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BottleReport {
+    pub floria_prompt_rule: Option<String>,
+    pub flower_shop_prompt_rule: Option<String>,
+}
+
 struct Maps {
     day_care: WorldMapKey,
     route_34: WorldMapKey,
@@ -124,6 +131,27 @@ impl Maps {
             route_36: mk("ROUTE_36")?,
         })
     }
+
+    fn contains_start(&self, obs: &Observation) -> bool {
+        let known = [
+            self.day_care,
+            self.route_34,
+            self.goldenrod,
+            self.center,
+            self.dept_2f,
+            self.gym,
+            self.flower_shop,
+            self.route_36,
+        ];
+        walk::map_key(obs)
+            .and_then(WorldMapKey::from_walk_key)
+            .is_some_and(|here| known.contains(&here))
+    }
+}
+
+/// Check the Crystal build and starting map. Callers still check scene and story facts.
+pub fn supported_start(obs: &Observation) -> bool {
+    obs.game_id == Game::Crystal.id() && Maps::new().is_ok_and(|maps| maps.contains_start(obs))
 }
 
 /// Whether the player holds Johto badge bit 2 (Plain Badge), when read.
@@ -467,19 +495,8 @@ pub fn reach_plain_badge(
     if first.game_id != Game::Crystal.id() {
         return Err("Episode 2 Goldenrod play is English Crystal 1.1 only".into());
     }
-    let known = [
-        maps.day_care,
-        maps.route_34,
-        maps.goldenrod,
-        maps.center,
-        maps.dept_2f,
-        maps.gym,
-        maps.flower_shop,
-        maps.route_36,
-    ];
     let (obs, _) = clear_with_prompts(driver, "C1", settings.battle_plan, SCENE_BUDGET)?;
-    let here = walk::map_key(&obs).and_then(WorldMapKey::from_walk_key);
-    if !here.is_some_and(|m| known.contains(&m)) {
+    if !maps.contains_start(&obs) {
         return Err(format!(
             "Episode 2 starts from Day Care or Goldenrod, got: {}",
             describe(&obs)
@@ -726,6 +743,30 @@ pub fn fetch_squirtbottle(
     settings: &GoldenrodSettings,
     mut report: Episode2Report,
 ) -> Result<(Observation, Episode2Report)> {
+    let (obs, bottle) = collect_squirtbottle(driver, graph, settings)?;
+    report.floria_prompt_rule = bottle.floria_prompt_rule.or(report.floria_prompt_rule);
+    report.flower_shop_prompt_rule = bottle
+        .flower_shop_prompt_rule
+        .or(report.flower_shop_prompt_rule);
+    let (c1_status, c2_status) =
+        evaluate_episode2(&obs).unwrap_or((MilestoneStatus::Unknown, MilestoneStatus::Unknown));
+    report.final_map = obs.location.as_ref().and_then(|l| l.map.clone());
+    report.lead_level = lead_level(&obs);
+    report.plain_badge = has_plain_badge(&obs) == Some(true);
+    report.got_squirtbottle = has_squirtbottle(&obs) == Some(true);
+    report.c1_status = c1_status;
+    report.c2_status = c2_status;
+    Ok((obs, report))
+}
+
+/// Attempt C2 from a supported start after confirming the Plain Badge.
+/// Verify the returned observation for proof of collection.
+pub fn collect_squirtbottle(
+    driver: &mut impl Driver,
+    graph: &WorldGraph,
+    settings: &GoldenrodSettings,
+) -> Result<(Observation, BottleReport)> {
+    let mut report = BottleReport::default();
     let maps = Maps::new()?;
     graph.follow_route(driver, maps.center, &Capabilities::none(), &[], 16)?;
     heal(driver, maps.center.to_walk_key())?;
@@ -792,14 +833,6 @@ pub fn fetch_squirtbottle(
         keys: 0,
         frames: 16,
     }])?;
-    let (c1_status, c2_status) =
-        evaluate_episode2(&obs).unwrap_or((MilestoneStatus::Unknown, MilestoneStatus::Unknown));
-    report.final_map = obs.location.as_ref().and_then(|l| l.map.clone());
-    report.lead_level = lead_level(&obs);
-    report.plain_badge = has_plain_badge(&obs) == Some(true);
-    report.got_squirtbottle = has_squirtbottle(&obs) == Some(true);
-    report.c1_status = c1_status;
-    report.c2_status = c2_status;
     Ok((obs, report))
 }
 
@@ -812,6 +845,22 @@ mod tests {
         testkit::{mon, overworld},
     };
     use std::collections::BTreeMap;
+
+    #[test]
+    fn supported_start_requires_crystal_and_a_known_grouped_map() {
+        let mut obs = overworld(vec![], 0);
+        let (group, id) = key("GOLDENROD_GYM").unwrap();
+        let location = obs.location.as_mut().unwrap();
+        location.map_group = group;
+        location.map_id = id;
+        assert!(!supported_start(&obs));
+        obs.game_id = Game::Crystal.id().into();
+        assert!(supported_start(&obs));
+        obs.location.as_mut().unwrap().map_group = None;
+        assert!(!supported_start(&obs));
+        obs.location = None;
+        assert!(!supported_start(&obs));
+    }
 
     #[test]
     fn episode2_helpers_evaluate_c1_and_c2_from_story_facts() {
