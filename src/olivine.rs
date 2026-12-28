@@ -1151,6 +1151,7 @@ fn teach_move_for_slot(
     item: &str,
     move_id: u8,
     rising: bool,
+    selected: bool,
 ) -> TeachAction {
     let already = observation
         .party
@@ -1206,14 +1207,21 @@ fn teach_move_for_slot(
         let Some(slot) = replaceable_move_slot(observation, party_slot) else {
             return TeachAction::Press(B);
         };
-        let current = usize::from(menu.current_item).saturating_sub(1);
+        if !selected
+            || !(1..=4).contains(&menu.current_item)
+            || marked.is_empty()
+            || cursor_row.is_none()
+        {
+            return TeachAction::Press(0);
+        }
+        let current = usize::from(menu.current_item) - 1;
         return TeachAction::Press(match current.cmp(&slot) {
             std::cmp::Ordering::Less => DOWN,
             std::cmp::Ordering::Greater => UP,
             std::cmp::Ordering::Equal => A,
         });
     }
-    if marked == item || marked.ends_with(&format!(" {item}")) || marked.starts_with("USE") {
+    if marked == item || marked.ends_with(&format!(" {item}")) || (selected && marked == "USE") {
         return TeachAction::Press(A);
     }
     let listed = rows.iter().position(|r| {
@@ -1229,7 +1237,7 @@ fn teach_move_for_slot(
     }
 }
 
-fn teach_hm_to_slot(
+pub(crate) fn teach_hm_to_slot(
     driver: &mut impl Driver,
     party_slot: usize,
     item: &str,
@@ -1260,8 +1268,22 @@ fn teach_hm_to_slot(
     let mut pockets = 0u8;
     let mut risen = 0u8;
     let mut seen_pockets = Vec::new();
+    let mut selected = false;
     for _ in 0..450 {
-        let action = teach_move_for_slot(&obs, party_slot, item, move_id, risen < RISE);
+        let action = teach_move_for_slot(&obs, party_slot, item, move_id, risen < RISE, selected);
+        if action == TeachAction::Open || action == TeachAction::Press(RIGHT) {
+            selected = false;
+        } else if action == TeachAction::Press(A)
+            && obs.menu.as_ref().is_some_and(|m| {
+                m.cursor_line
+                    .split_once('\u{25b6}')
+                    .is_some_and(|(_, label)| {
+                        label.trim() == item || label.trim().ends_with(&format!(" {item}"))
+                    })
+            })
+        {
+            selected = true;
+        }
         if action == TeachAction::Press(UP) && risen < RISE {
             risen += 1;
         }
@@ -1754,7 +1776,7 @@ pub fn supported_sea_start(obs: &Observation, id: &str) -> bool {
     }
 }
 
-fn machine_learners(habitats: &Habitats, move_id: u8, slot: u8) -> Result<Vec<u8>> {
+pub(crate) fn machine_learners(habitats: &Habitats, move_id: u8, slot: u8) -> Result<Vec<u8>> {
     if habitats.hm_slot(move_id) != Some(slot) {
         return Err("Unverified Crystal HM slot".into());
     }
@@ -2286,6 +2308,34 @@ mod tests {
     }
 
     #[test]
+    fn a_machine_and_a_readable_move_cursor_are_required_for_replacement() {
+        let mut helper = mon(98, [0x11, 0x11], 30);
+        helper.moves.ids = [145, 43, MOVE_SURF, MOVE_STRENGTH];
+        let mut obs = overworld(vec![helper], 0);
+        let mut choose = |label: &str, index, selected| {
+            let line = format!("\u{25b6}{label}");
+            obs.menu = Some(crate::observation::Menu {
+                cursor_line: line.clone(),
+                current_item: index,
+                max_item: 4,
+            });
+            obs.screen_text = Some(if label == "USE" {
+                vec![line]
+            } else {
+                vec![line, "Which move".into()]
+            });
+            teach_move_for_slot(&obs, 0, "WHIRLPOOL", 250, false, selected)
+        };
+        assert_ne!(choose("USE", 1, false), TeachAction::Press(A));
+        assert_eq!(choose("USE", 1, true), TeachAction::Press(A));
+        assert_ne!(choose("BUBBLE", 1, false), TeachAction::Press(A));
+        for index in [0, 5] {
+            assert_ne!(choose("BUBBLE", index, true), TeachAction::Press(A));
+        }
+        assert_eq!(choose("BUBBLE", 1, true), TeachAction::Press(A));
+    }
+
+    #[test]
     fn teach_move_for_slot_selects_helper_slot_and_refuses_not_able() {
         let mut lead = mon(157, [0x22, 0x22], 90);
         lead.moves.ids = [MOVE_SURF, 0, 0, 0];
@@ -2306,7 +2356,7 @@ mod tests {
             max_item: 2,
         });
         assert_eq!(
-            teach_move_for_slot(&obs, 1, "SURF", MOVE_SURF, false),
+            teach_move_for_slot(&obs, 1, "SURF", MOVE_SURF, false, false),
             TeachAction::Press(A)
         );
         obs.menu.as_mut().unwrap().current_item = 1;
@@ -2318,11 +2368,11 @@ mod tests {
             "Teach which".into(),
         ]);
         assert_eq!(
-            teach_move_for_slot(&obs, 1, "SURF", MOVE_SURF, false),
+            teach_move_for_slot(&obs, 1, "SURF", MOVE_SURF, false, false),
             TeachAction::Press(DOWN)
         );
         assert_eq!(
-            teach_move_for_slot(&obs, 0, "SURF", MOVE_SURF, false),
+            teach_move_for_slot(&obs, 0, "SURF", MOVE_SURF, false, false),
             TeachAction::Done
         );
         // Leading-space TM/HM rows scroll down instead of exiting the pocket.
@@ -2339,7 +2389,7 @@ mod tests {
             max_item: 7,
         });
         assert_eq!(
-            teach_move_for_slot(&obs, 1, "SURF", MOVE_SURF, false),
+            teach_move_for_slot(&obs, 1, "SURF", MOVE_SURF, false, false),
             TeachAction::Press(DOWN)
         );
         // Cursor directly on H3▶SURF confirms with A.
@@ -2354,7 +2404,7 @@ mod tests {
             max_item: 3,
         });
         assert_eq!(
-            teach_move_for_slot(&obs, 1, "SURF", MOVE_SURF, false),
+            teach_move_for_slot(&obs, 1, "SURF", MOVE_SURF, false, false),
             TeachAction::Press(A)
         );
     }

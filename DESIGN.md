@@ -189,6 +189,11 @@ Clair’s defeat in the gym. The Rising Badge belongs to the later
 Dragon’s Den quest. A return trip after a loss requires a verified
 healing center exit with both bridges intact.
 
+The Dragon’s Den route keeps field moves available when teaching
+Whirlpool. Confirm passage on the far side of the obstacle. At the
+shrine, use the question number, visible cursor and menu position
+together. A clean quiz and all eight badges end this leg.
+
 A Crystal team request describes a desired party separately from the
 current observation. Compare the whole roster at once so two requests
 cannot claim the same member. Treat DV requirements as fixed and level

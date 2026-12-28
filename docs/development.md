@@ -887,7 +887,7 @@ Reproduce counts with `cargo tree --target x86_64-pc-windows-msvc --features des
 - `src/skill.rs`, `src/world.rs`, `src/story.rs`, `src/prompt.rs`, and `src/care.rs`: typed skills and deterministic chooser, Crystal 1.1 ROM world graph and cross-map planner, game-neutral story/pocket and fail-closed prompt contracts, and shopping/readiness/care/fixed-encounter contracts.
 - `src/game/crystal_facts.rs`, `src/game/crystal_prompts.rs`, and `src/game/crystal_care.rs`: English Crystal 1.1 factual tables kept separate from the game-neutral contracts above.
 
-The wave notes below are historical. Issue states and next steps refer to each recorded revision. For current work, see the [roadmap](../ROADMAP.md) and [acceptance gaps](lets-play.md#current-acceptance-gaps-2026-12-27).
+The wave notes below are historical. Issue states and next steps refer to each recorded revision. For current work, see the [roadmap](../ROADMAP.md) and [acceptance gaps](lets-play.md#current-acceptance-gaps-2026-12-28).
 
 ### Wave 1 and 2 additions (2026-12-25)
 
@@ -1249,7 +1249,7 @@ inspect PC boxes, catch, rename, train or alter the campaign.
 ## Crystal campaign checkpoints
 
 After v0.6.0, the headless `campaign` command can play from a blank
-cartridge through the battle with Clair in Blackthorn City. Use an English Crystal 1.1 session and the
+cartridge through the Rising Badge at the Dragon Shrine. Use an English Crystal 1.1 session and the
 native bridge. The example starts a separate game from the session ROM.
 
 ```sh
@@ -1334,7 +1334,7 @@ The campaign reads the Goldenrod medicine clerk's inventory and prices
 from the verified ROM. After shopping, the planned purchase quantities,
 money spent and remaining reserve must agree with the observed pockets
 and balance. Legacy Episode 2 callers without a catalog keep their existing
-pricing policy. Desktop Watch and milestones after C21
+pricing policy. Desktop Watch and milestones after C22
 remain separate from this command. No model server is required.
 
 Run the private worker restart check with the Crystal fixture and bridge.
@@ -1533,3 +1533,29 @@ The player still needs Dragon’s Den for the eighth badge.
 A Linux Crystal 1.1 run from a Cyndaquil C20 checkpoint took 73,694
 frames including travel after defeat. Restoring C21 in a fresh worker
 took two frames with no new milestone.
+
+### Dragons Den
+
+```sh
+pokebrute campaign --session "$BRANCH" --checkpoint "$C21_ID" --until C22
+```
+
+Use the branch containing the Clair victory checkpoint. The runner
+leaves the gym, heals and teaches Whirlpool if needed. It checks HM06
+compatibility from the session ROM and prefers a helper over the lead.
+**A full moveset can lose a non-HM move on the copy.** The runner
+preserves protected field moves and checks for Surf and Whirlpool
+before leaving for Dragon’s Den.
+
+From (10,19) the player faces south and uses Whirlpool. The terrain
+reader cannot distinguish the obstruction from clear water, so the
+runner requires the player to reach (10,21). It then enters the shrine,
+checks each menu against the current question and confirms the visible
+cursor before answering. It stops in the shrine after the Rising Badge.
+This route does not take the optional gift, enter the League or publish
+a game save.
+
+In a Linux Crystal 1.1 run, a Cyndaquil campaign took 27,640 frames
+from C21 to C22. A fresh worker observed all eight badges, no wrong
+quiz answer and a Krabby with Surf, Strength and Whirlpool. Restoring
+C22 took two frames and replayed no milestone.

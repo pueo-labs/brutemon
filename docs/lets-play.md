@@ -1,6 +1,6 @@
 # The Let's Play plan
 
-The original design dates to 2026-12-24. Check the [acceptance gaps](#current-acceptance-gaps-2026-12-27) before using an estimate or planning a new run.
+The original design dates to 2026-12-24. Check the [acceptance gaps](#current-acceptance-gaps-2026-12-28) before using an estimate or planning a new run.
 
 ## The goal
 
@@ -65,7 +65,7 @@ Initial measurements on 2026-12-24 used one laptop and the real Crystal ROM. Sin
 - **Copies (#143): no two of 96 were the same, but the bar as written was missed.** 92 had a different order of hits, and the bar was 95. The four pairs that matched differed in length. The bar should compare both, and be tried again at Bugsy. All 96 won, with 9 to 38 HP left, which counts 2 HP gained from the last level. They are copies of one Quilava, so they say nothing about another starter.
 - **Short waits (#144): passes when the wait is early.** Waits of up to about one second in the bedroom and up to one more before the roll gave 3,969 different starters out of 4,096. Fair dice give about 3,971. Waits near the roll alone gave 1,829 or fewer, because equal totals meet the same dice. A perfect starter takes about 65,000 tries, so its waits would be longer than two seconds. Up to 256 frames at each place would be 8.5 seconds in all (estimate), and the search does not do this yet.
 
-### Current acceptance gaps (2026-12-27)
+### Current acceptance gaps (2026-12-28)
 
 Use the [roadmap by revision](../ROADMAP.md#crystal-progress-by-revision) for playable features. The tables below preserve the original experiment designs. A closed prerequisite or passing simulation does not establish live gameplay. See the [measurement log](measurements.md) for controls and sample sizes.
 
@@ -78,8 +78,8 @@ Use the [roadmap by revision](../ROADMAP.md#crystal-progress-by-revision) for pl
 | #149 | Full-HP Bugsy trial improved by two wins in 36 attempts | Compare both Chikorita starts over 60 trials each against the higher-level control, charging training frames. |
 | #154 to #159 | Hunt throughput, keyboard navigation, takeover and synthetic flash checks | Run viewer tasks, inspect live playback and record a ten-minute capture. Keep the renderer-cache discrepancy in three takeover trials visible. |
 | #160 to #162 | The campaign reads selected facts, plans routes and matches named prompts | Compare 20 pocket readings to the screen, test reached-town pairs and repeat each prompt group including the shrine quiz. |
-| #164, #165 | The guided route shops, catches an HM user and solves individual puzzles | Measure captures at the lake and repeated live puzzle crossings. Defeating the fixed encounter cannot satisfy the catch test. |
-| #166, #167 | Guided checkpoints preserve progress on a copy | Earn the eighth badge, pass the League comparison and verify a replay from power-on to the credits. Track Kanto and Red separately. |
+| #164, #165 | The guided route crossed Ice Path in 20 of 20 staggered starts from one C19 checkpoint. Nine of ten staggered starts beat Clair in an earlier C21 trial | Measure captures at the lake and verify ten successes for each remaining puzzle. Defeating the fixed encounter cannot satisfy the catch test. |
+| #166, #167 | Guided checkpoints reached the eighth badge at the Dragon Shrine on a copy | Pass the League comparison and verify a replay from power-on to the credits. Track Kanto and Red separately. |
 | #168 to #171 | A small decision table separates the script from random choices. Short local trials place inference between batches. | Expand to 300 decisions from 30 runs, repeat the 30-minute load test and compare plans on sealed decisions. |
 
 ## The work

@@ -178,6 +178,14 @@ Each requires a fully healed party at the Blackthorn center exit with
 both bridges present and Clair unbeaten. A completed checkpoint must
 reopen without repeating the battle.
 
+C22 starts at the verified Clair victory with Surf and HM06. Require
+a Whirlpool user or a compatible learner and preserve protected field
+moves. Confirm the landing on the far side of the whirlpool. Only answer
+a shrine menu when its index, cursor label and question agree. Require
+all eight Johto badges, a clear wrong-answer flag, Surf and Whirlpool
+on the party and a Dragon Shrine overworld observation before accepting
+C22. Reopening a completed checkpoint must send no buttons.
+
 ### TEAM-01 Crystal roster advice
 
 On a disposable overworld checkpoint copy, match one to six requests to
