@@ -26,7 +26,7 @@ const DEN: MapKey = MapKey::new(3, 81);
 const SHRINE: MapKey = MapKey::new(3, 82);
 const HM06: u8 = 56;
 
-fn verified(obs: &Observation, map: MapKey, done: bool) -> bool {
+pub(crate) fn verified(obs: &Observation, map: MapKey, done: bool) -> bool {
     let badges = if done { u8::MAX } else { !JOHTO_BADGE_RISING };
     obs.game_id == Game::Crystal.id()
         && obs.schema_version == SCHEMA_VERSION

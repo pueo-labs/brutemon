@@ -58,18 +58,10 @@ fn beside_clair(obs: &Observation) -> bool {
     verified(obs, GYM, false, true) && at(obs) == Some((6, 3))
 }
 
-fn fully_healed(obs: &Observation) -> bool {
-    obs.party.as_ref().is_some_and(|party| {
-        party.iter().any(|m| !m.egg)
-            && party
-                .iter()
-                .filter(|m| !m.egg)
-                .all(|m| m.hp > 0 && m.hp == m.max_hp && m.status == 0)
-    })
-}
-
 fn healed_return(obs: &Observation) -> bool {
-    verified(obs, MapKey::new(5, 10), false, true) && at(obs) == Some((21, 30)) && fully_healed(obs)
+    verified(obs, MapKey::new(5, 10), false, true)
+        && at(obs) == Some((21, 30))
+        && crate::rod::fully_healed(obs)
 }
 
 fn challenge(driver: &mut impl Driver, mut obs: Observation) -> Result<Observation> {
@@ -112,7 +104,7 @@ pub(crate) fn defeat(
     }
     let healed = heal(driver, CENTER.to_walk_key())?;
     if healed.frame <= center.frame
-        || !fully_healed(&healed)
+        || !crate::rod::fully_healed(&healed)
         || !verified(&healed, CENTER, false, false)
     {
         return Err("Lost Blackthorn progress during healing".into());

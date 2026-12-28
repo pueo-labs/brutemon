@@ -1249,7 +1249,7 @@ inspect PC boxes, catch, rename, train or alter the campaign.
 ## Crystal campaign checkpoints
 
 After v0.6.0, the headless `campaign` command can play from a blank
-cartridge through the Rising Badge at the Dragon Shrine. Use an English Crystal 1.1 session and the
+cartridge to the Indigo Plateau Pokémon Center. Use an English Crystal 1.1 session and the
 native bridge. The example starts a separate game from the session ROM.
 
 ```sh
@@ -1334,7 +1334,7 @@ The campaign reads the Goldenrod medicine clerk's inventory and prices
 from the verified ROM. After shopping, the planned purchase quantities,
 money spent and remaining reserve must agree with the observed pockets
 and balance. Legacy Episode 2 callers without a catalog keep their existing
-pricing policy. Desktop Watch and milestones after C22
+pricing policy. Desktop Watch and milestones after C23
 remain separate from this command. No model server is required.
 
 Run the private worker restart check with the Crystal fixture and bridge.
@@ -1559,3 +1559,33 @@ In a Linux Crystal 1.1 run, a Cyndaquil campaign took 27,640 frames
 from C21 to C22. A fresh worker observed all eight badges, no wrong
 quiz answer and a Krabby with Surf, Strength and Whirlpool. Restoring
 C22 took two frames and replayed no milestone.
+
+### Indigo Plateau
+
+```sh
+pokebrute campaign --session "$BRANCH" --checkpoint "$C22_ID" --until C23
+```
+
+Start inside the shrine after the clean quiz. The runner crosses back
+through the whirlpool and heals in Blackthorn. It checks the ROM for
+Waterfall compatibility and prefers a non-lead with a free move slot.
+If no member qualifies, it can fish for a level 10 Poliwag. This needs
+a healthy lead, a registered Old Rod, space in the party and a ball
+pocket containing only Poké Balls or Great Balls. It checks the catch
+against the observed DVs and refuses move replacement.
+
+The descent uses the ROM's ledges and observed obstacles. After healing
+in New Bark Town the runner checks the western cascade in Tohjo Falls,
+uses Waterfall, descends the eastern side and heals on Route 26. The
+badge gate leads to two ladders and the rival in Victory Road. A loss
+can return the player to Blackthorn and stop the run. Retry from C22.
+The Indigo checkpoint requires a new visit flag and a healthy party
+at the nurse's counter. It stops before the Elite Four.
+
+On Linux with English Crystal 1.1, one Cyndaquil campaign took 160,602
+frames from C22 to C23. A fresh worker checked that the Indigo visit
+flag changed from false to true. Typhlosion reached level 57, Krabby
+kept Surf, Strength and Whirlpool, and a level 10 Poliwag knew
+Waterfall. Reopening C23 took two observation frames and no tasks.
+A separate probe from the badge gate lost once and reached the center
+on a second timing. This is one route, with no League win rate yet.

@@ -172,14 +172,14 @@ pub fn enter_day_care(
 
 pub const CRYSTAL_GOALS: &[&str] = &[
     "C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "C10", "C11", "C12", "C13", "C14", "C15",
-    "C16", "C17", "C18", "C19", "C20", "C21", "C22",
+    "C16", "C17", "C18", "C19", "C20", "C21", "C22", "C23",
 ];
 
 /// C5 is an independent branch after C3. The guided route through Morty
 /// includes Surf for the next leg without changing the cartridge's badge gates.
 fn route(goal: &str) -> Result<CampaignRunner<'static>> {
     if !CRYSTAL_GOALS.contains(&goal) {
-        return Err("Expected C1 through C22".into());
+        return Err("Expected C1 through C23".into());
     }
     let mut runner = CampaignRunner::new(CRYSTAL_CAMPAIGN, goal)?;
     if matches!(goal, "C6" | "C7" | "C8") {
@@ -203,7 +203,10 @@ fn route(goal: &str) -> Result<CampaignRunner<'static>> {
     if matches!(goal, "C13" | "C14" | "C15") {
         runner.required.extend(route("C12")?.required);
     }
-    if matches!(goal, "C16" | "C17" | "C18" | "C19" | "C20" | "C21" | "C22") {
+    if matches!(
+        goal,
+        "C16" | "C17" | "C18" | "C19" | "C20" | "C21" | "C22" | "C23"
+    ) {
         runner.required.extend(route("C15")?.required);
     }
     Ok(runner)
@@ -340,6 +343,7 @@ pub fn run_campaign<D: SearchDriver>(
             "C20" => crate::ice_path::cross(d, graph, current),
             "C21" => crate::clair::defeat(d, graph, current),
             "C22" => crate::den::earn(d, graph, current, planner.habitats()),
+            "C23" => crate::league::approach(d, graph, current, planner.habitats()),
             _ => Err("Unsupported Crystal milestone".into()),
         },
     )
@@ -419,6 +423,7 @@ fn execute<D: Driver>(
             "C20" => crate::ice_path::supported_cross(&obs, next.is_none()),
             "C21" => crate::clair::supported_start(&obs, next.is_none()),
             "C22" => crate::den::supported_start(&obs, next.is_none()),
+            "C23" => crate::league::supported_start(&obs, next.is_none()),
             "C1" | "C2" => goldenrod::supported_start(&obs),
             id @ ("C13" | "C14" | "C15") => {
                 crate::mahogany::supported_start(&obs, id, next.is_none())
@@ -545,9 +550,16 @@ mod tests {
         assert_eq!(route("C22").unwrap().advance(&facts).unwrap(), Some("C22"));
         facts.johto_badges = Some(0xff);
         assert_eq!(route("C22").unwrap().advance(&facts).unwrap(), None);
+        assert!(route("C23").unwrap().advance(&facts).is_err());
+        facts.indigo_fly_unlocked = Some(false);
+        let mut league = route("C23").unwrap();
+        assert_eq!(league.advance(&facts).unwrap(), Some("C23"));
+        facts.indigo_fly_unlocked = Some(true);
+        assert_eq!(league.advance(&facts).unwrap(), None);
+        assert_eq!(route("C23").unwrap().advance(&facts).unwrap(), None);
         facts.flags.remove("got_hm06_whirlpool");
         assert!(route("C15").unwrap().advance(&facts).is_err());
-        assert!(route("C23").is_err());
+        assert!(route("C24").is_err());
     }
 
     fn facts(plain: bool, bottle: bool) -> StoryFacts {
