@@ -1,22 +1,26 @@
 # PokéBrute roadmap
 
-Updated 2026-12-27.
+Updated 2026-12-28.
 
 ## Crystal progress by revision
 
 Version 0.6.0 is a source-only development preview. <!-- current:version -->
-The [published tag](https://github.com/pueo-labs/pokebrute/releases/tag/v0.6.0) points to `b185e79`. Desktop Watch covers Episode 1. Separate headless episode tests played through the seventh badge. Those tests predate the resumable `campaign` command.
+The [pre-release](https://github.com/pueo-labs/pokebrute/releases/tag/v0.6.0) published on 2026-12-26 points to `b185e79`. Desktop Watch covers Episode 1. Separate headless episode tests played through the seventh badge. Those tests predate the resumable `campaign` command.
 
-| Revision | What changed after the preview |
+### Unreleased source
+
+The headless [campaign runner](docs/development.md#crystal-campaign-checkpoints) accepts goals C1 through C19. Each step needs a supported start and readable story facts. Restoring a checkpoint copies the session. It does not publish a game save to the parent or merge teams across branches.
+
+| Goals | What the runner checks |
 | --- | --- |
-| [Main at fcc7eb4](https://github.com/pueo-labs/pokebrute/tree/fcc7eb4) | The headless [campaign runner](docs/development.md#crystal-campaign-checkpoints) accepts C1 through C12. It checks story facts at each step and records engine checkpoints on a session copy. It checks Goldenrod and Olivine purchases and uses the ROM's Surf and Strength compatibility. [Preparation advice](docs/development.md#crystal-preparation-advice) and opt-in [battle search](docs/development.md#two-turn-battle-search) are also on main. |
-| [#258](https://github.com/pueo-labs/pokebrute/pull/258), based on main | C13 through C15 cover the Lake of Rage, Team Rocket Base and the Glacier Badge. |
-| [#259](https://github.com/pueo-labs/pokebrute/pull/259), based on #258 | C16 through C18 cover the basement door, Card Key and Goldenrod Radio Tower. The runner counts frames per milestone and bounds return trips after defeats in Goldenrod. |
-| [#260](https://github.com/pueo-labs/pokebrute/pull/260), based on #259 | C19 reaches [HM07 Waterfall](docs/development.md#hm07-waterfall) on Ice Path 1F. [Team planning](docs/development.md#crystal-team-planning) compares one to six requests with one checkpoint party. Each non-egg member can fill at most one request. The report includes nickname, level, DV or shiny targets, Johto starter evolutions, HM compatibility and direct wild candidates. |
+| C1 through C12 | The [earlier implementation](https://github.com/pueo-labs/pokebrute/tree/fcc7eb4) reached Jasmine's Mineral Badge. The runner checks Goldenrod and Olivine purchases and uses the ROM's Surf and Strength compatibility. |
+| C13 through C15 | The Lake of Rage, Team Rocket Base and Pryce's Glacier Badge each have a checkpoint. |
+| C16 through C18 | The runner checks the basement door, Card Key and Goldenrod Radio Tower. It counts frames per milestone and limits return trips after defeats in Goldenrod. |
+| C19 | From the cleared Radio Tower, the runner reaches [HM07 Waterfall](docs/development.md#hm07-waterfall) on Ice Path 1F. The receipt event and TM/HM pocket must agree. Teaching Waterfall and crossing the cave remain open. |
 
-These three pull requests are unreleased. The campaign needs a supported start and readable facts. Restoring a checkpoint copies the session. It does not publish a game save to the parent or merge teams across branches.
+[Preparation advice](docs/development.md#crystal-preparation-advice), [team planning](docs/development.md#crystal-team-planning) and opt-in [battle search](docs/development.md#two-turn-battle-search) are also available in source. The team report compares one to six requests with one checkpoint party. Each non-egg member can fill at most one request.
 
-**What the team experiment proves.** In the [Linux Crystal 1.1 experiment](https://github.com/pueo-labs/pokebrute/pull/260), gameplay from #259 carried a copy of a kept Totodile export through C18. The #260 report matched the starter family and DVs at all 17 guided checkpoints, skipping optional C11. The final party included a level 50 Feraligatr. The export stayed unchanged. This used a default name and the best of 32 attempts. Matching DVs alone cannot prove identity, and this run did not establish a perfect starter or a completed custom roster.
+**What the team experiment proves.** In the [Linux Crystal 1.1 experiment](https://github.com/pueo-labs/pokebrute/pull/260), a copy of a kept Totodile export reached C18. The team report matched the starter family and DVs at all 17 guided checkpoints, skipping optional C11. The final party included a level 50 Feraligatr. The export stayed unchanged. This used a default name and the best of 32 attempts. Matching DVs alone cannot prove identity, and this run did not establish a perfect starter or a completed custom roster.
 
 ## Foundations
 

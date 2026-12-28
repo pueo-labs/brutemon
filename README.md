@@ -93,14 +93,12 @@ With a GB Operator, `pokebrute cart-dump` reads your cartridge and `cart-write` 
 
 ## Which Crystal features can I use?
 
-| Source | What you can do |
-| --- | --- |
-| [v0.6.0 pre-release](https://github.com/pueo-labs/pokebrute/releases/tag/v0.6.0) at `b185e79` | Watch Episode 1 in the desktop app. Separate headless gameplay tests reached the Glacier Badge (seven badges) through Episode 5. See the [release notes](https://github.com/pueo-labs/pokebrute/releases/tag/v0.6.0) for the other games and features. |
-| [Main at fcc7eb4](https://github.com/pueo-labs/pokebrute/tree/fcc7eb4), after the preview | Run the headless `campaign` command from a new game or a supported checkpoint through Jasmine's Mineral Badge (C12). Use `plan-prep` to check supplies or HM candidates. |
-| Unreleased changes in [#258](https://github.com/pueo-labs/pokebrute/pull/258) and [#259](https://github.com/pueo-labs/pokebrute/pull/259) | Resume through the Glacier Badge (C15), the underground door (C16), the Card Key (C17) and the Goldenrod Radio Tower (C18). |
-| Unreleased [#260](https://github.com/pueo-labs/pokebrute/pull/260) | Resume from C18 to [collect HM07 Waterfall](docs/development.md#hm07-waterfall) on Ice Path 1F (C19). Compare one to six requested Pokémon against a checkpoint party with `plan-prep --team team.json`. The [team report](docs/development.md#crystal-team-planning) checks nicknames, level and DV targets, lists direct wild candidates and accounts for Johto starter evolutions. |
+The [v0.6.0 pre-release](https://github.com/pueo-labs/pokebrute/releases/tag/v0.6.0) from 2026-12-26 (`b185e79`) includes Desktop Watch for Episode 1. Separate headless episode tests reached the Glacier Badge (seven badges).
 
-The [campaign](docs/development.md#crystal-campaign-checkpoints) runs on a separate session copy. Its checkpoints preserve engine state. They do not publish a new in-game save to your original session.
+**Unreleased source** adds campaign play and read-only planning for English Crystal 1.1.
+
+- The headless [campaign](docs/development.md#crystal-campaign-checkpoints) can start a new game or resume a supported checkpoint. The route goes through the Goldenrod Radio Tower (C18) to [HM07 Waterfall](docs/development.md#hm07-waterfall) on Ice Path 1F (C19). It stops after picking up the machine. Engine checkpoints stay on a session copy and do not publish a new in-game save to your original session.
+- Use `plan-prep` to [check supplies or HM candidates](docs/development.md#crystal-preparation-advice). With `--team team.json`, the [team report](docs/development.md#crystal-team-planning) compares one to six requests against the checkpoint party. It checks nicknames, levels and DV targets, lists direct wild candidates and accounts for Johto starter evolutions.
 
 **Keeping a hunted starter?** Start with the search's exported save and follow the [handoff guide](docs/crystal-team.md). `campaign --new` starts a blank game. The roster report is read-only. It cannot inspect PC boxes, catch or rename teammates, train the party or verify maximum stat experience.
 
