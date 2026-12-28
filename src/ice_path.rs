@@ -162,7 +162,15 @@ fn wait_for_stop(
     mut obs: Observation,
     has_hm: bool,
 ) -> Result<Observation> {
-    let milestone = if has_hm { "C20" } else { "C19" };
+    let milestone = if !has_hm {
+        "C19"
+    } else if walk::map_key(&obs)
+        == Some(crate::game::crystal_puzzles::BLACKTHORN_GYM_2F.to_walk_key())
+    {
+        "C21"
+    } else {
+        "C20"
+    };
     let plan = MahoganySettings::default().battle_plan;
     for _ in 0..32 {
         if obs.scene != Scene::Overworld || obs.location.is_none() {

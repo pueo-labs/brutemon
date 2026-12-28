@@ -1249,7 +1249,7 @@ inspect PC boxes, catch, rename, train or alter the campaign.
 ## Crystal campaign checkpoints
 
 After v0.6.0, the headless `campaign` command can play from a blank
-cartridge through Ice Path to Blackthorn City. Use an English Crystal 1.1 session and the
+cartridge through the battle with Clair in Blackthorn City. Use an English Crystal 1.1 session and the
 native bridge. The example starts a separate game from the session ROM.
 
 ```sh
@@ -1334,7 +1334,7 @@ The campaign reads the Goldenrod medicine clerk's inventory and prices
 from the verified ROM. After shopping, the planned purchase quantities,
 money spent and remaining reserve must agree with the observed pockets
 and balance. Legacy Episode 2 callers without a catalog keep their existing
-pricing policy. Desktop Watch and milestones after C20
+pricing policy. Desktop Watch and milestones after C21
 remain separate from this command. No model server is required.
 
 Run the private worker restart check with the Crystal fixture and bridge.
@@ -1511,3 +1511,25 @@ On Linux with English Crystal 1.1, all 20 staggered starts from one
 Cyndaquil checkpoint reached Blackthorn City. Including the initial
 delay, the crossings took 13,558 to 25,553 frames. Reopening the
 undelayed result in another worker took two frames and no new milestone.
+
+### Blackthorn Gym
+
+```sh
+pokebrute campaign --session "$BRANCH" --checkpoint "$C20_ID" --until C21
+```
+
+The runner heals in Blackthorn and takes the west stairs to 2F.
+It solves the southern pair of boulders first, then the upper pair.
+The drops at (8,7) and (8,3) open the two crossings on 1F. The western
+hole at (2,5) is optional. Before challenging Clair the runner checks
+the two events, the tile beside her and the direction the player faces.
+
+After a loss the runner allows five return trips within the same frame
+budget. It requires the center exit at (21,30), full party HP, both
+bridges, no victory event and no Rising Badge. It stops if a required
+fact is unread. A C21 checkpoint means Clair was beaten in the gym.
+The player still needs Dragon’s Den for the eighth badge.
+
+A Linux Crystal 1.1 run from a Cyndaquil C20 checkpoint took 73,694
+frames including travel after defeat. Restoring C21 in a fresh worker
+took two frames with no new milestone.

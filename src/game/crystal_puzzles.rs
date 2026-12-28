@@ -51,7 +51,7 @@ pub const BLACKTHORN_GYM_2F_SOUTH_BOULDERS: &[(u8, u8)] = &[(6, 16), (8, 14)];
 pub const BLACKTHORN_GYM_2F_ALL_BOULDERS: &[(u8, u8)] =
     &[(8, 2), (2, 3), (6, 16), (3, 3), (6, 1), (8, 14)];
 /// Holes needed to cross to Clair on 1F (`docs/roads.md`).
-pub const BLACKTHORN_GYM_2F_REQUIRED_HOLES: &[(u8, u8)] = &[(2, 5), (8, 7)];
+pub const BLACKTHORN_GYM_2F_REQUIRED_HOLES: &[(u8, u8)] = &[(8, 3), (8, 7)];
 
 // Goldenrod Underground switch room factual coordinates (ROM-verified bg events).
 pub const UNDERGROUND_SWITCH_1: (u8, u8) = (16, 1);
@@ -130,7 +130,7 @@ mod tests {
         let (bt_puzzle, bt_state, bt_goal) = blackthorn_gym_2f_boulder_puzzle(
             BLACKTHORN_GYM_2F_STAIRS_WEST,
             BLACKTHORN_GYM_2F_WEST_BOULDERS,
-            BLACKTHORN_GYM_2F_REQUIRED_HOLES[0],
+            BLACKTHORN_GYM_2F_HOLES[0],
         );
         assert_eq!(bt_puzzle.holes.len(), 3);
         assert_eq!(bt_state.boulders, vec![(2, 3), (3, 3)]);

@@ -205,6 +205,8 @@ fn campaign_restores_every_mahogany_boundary() {
         ("C19", &[][..]),
         ("C20", &["C20"][..]),
         ("C20", &[][..]),
+        ("C21", &["C21"][..]),
+        ("C21", &[][..]),
     ] {
         let mut client = Client::spawn_headless(exe, &session, &native_backend()).unwrap();
         let mut driver = WorkerDriver::start(&mut client).unwrap();
@@ -263,6 +265,16 @@ fn campaign_restores_every_mahogany_boundary() {
                 obs.location.as_ref().unwrap().map.as_deref(),
                 Some("RADIO_TOWER_5F")
             );
+        } else if goal == "C21" {
+            assert_eq!(
+                obs.location.as_ref().unwrap().map.as_deref(),
+                Some("BLACKTHORN_GYM_1F")
+            );
+            let facts = obs.story_facts.as_ref().unwrap();
+            assert_eq!(facts.flag("beat_clair"), Some(true));
+            assert_eq!(facts.johto_badges.unwrap().count_ones(), 7);
+            assert_eq!(facts.flag("blackthorn_boulder_1"), Some(true));
+            assert_eq!(facts.flag("blackthorn_boulder_3"), Some(true));
         } else if goal == "C20" {
             assert_eq!(
                 obs.location.as_ref().unwrap().map.as_deref(),

@@ -23,7 +23,7 @@ use crate::{
 
 type Tile = (u8, u8);
 
-fn position(obs: &Observation) -> Result<Tile> {
+pub(crate) fn position(obs: &Observation) -> Result<Tile> {
     let loc = obs.location.as_ref().ok_or("Missing Ice Path position")?;
     Ok((loc.x, loc.y))
 }
@@ -35,7 +35,7 @@ fn dropped(obs: &Observation) -> Result<bool> {
         .ok_or_else(|| "Unread second boulder event".into())
 }
 
-fn rock(obs: &Observation, (x, y): Tile) -> Result<bool> {
+pub(crate) fn rock(obs: &Observation, (x, y): Tile) -> Result<bool> {
     let border = AREA_BORDER as usize;
     let cell = obs
         .area
@@ -46,23 +46,28 @@ fn rock(obs: &Observation, (x, y): Tile) -> Result<bool> {
     Ok(*cell == b'o')
 }
 
-fn activate(driver: &mut impl Driver, obs: &Observation, dir: Direction) -> Result<Observation> {
+pub(crate) fn activate(
+    driver: &mut impl Driver,
+    obs: &Observation,
+    dir: Direction,
+    same_phase: impl Fn(&Observation) -> bool,
+) -> Result<Observation> {
     let turned = walk::tap(driver, dir.key())?;
     let faced = settle(driver, turned)?;
     if faced.frame <= obs.frame
         || faced.location != obs.location
         || faced.facing.map(Facing::step) != Some(dir.delta())
         || faced.ahead() != Some(b'o')
-        || dropped(&faced)?
+        || !same_phase(&faced)
         || find_move_knower(&faced, MOVE_STRENGTH).is_none()
     {
-        return Err("Cannot confirm Strength beside the Ice Path boulder".into());
+        return Err("Cannot confirm Strength beside the boulder".into());
     }
     driver.run(&press(A))?;
     let used = answer_field_move_prompt(driver, "STRENGTH", 8_000)?;
     let after = settle(driver, used)?;
-    if after.frame <= faced.frame || after.location != faced.location || dropped(&after)? {
-        return Err("Lost Ice Path position during Strength".into());
+    if after.frame <= faced.frame || after.location != faced.location || !same_phase(&after) {
+        return Err("Lost position during Strength".into());
     }
     Ok(after)
 }
@@ -124,7 +129,7 @@ pub(crate) fn descend(
                 return Err(format!("Unexpected B1F boulder layout for {step:?}").into());
             }
             if !active {
-                obs = activate(driver, &obs, dir)?;
+                obs = activate(driver, &obs, dir, |o| matches!(dropped(o), Ok(false)))?;
                 active = true;
                 continue;
             }

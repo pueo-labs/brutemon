@@ -120,6 +120,8 @@ pub const CRYSTAL_FLAGS: &[FlagSpec] = &[
     ev("beat_champion_lance", 1468, FlagGroup::EliteFour),
     ev("got_hm07_waterfall", 1672, FlagGroup::FieldMove),
     ev("kurt_left_for_well", 0x6fa, FlagGroup::MainStory),
+    ev("blackthorn_boulder_1", 1798, FlagGroup::MainStory),
+    ev("blackthorn_boulder_3", 1800, FlagGroup::MainStory),
     ev("ice_path_boulder_2", 1802, FlagGroup::MainStory),
     FlagSpec::new(
         "visited_blackthorn",

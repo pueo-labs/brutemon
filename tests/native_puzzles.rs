@@ -8,8 +8,9 @@ use std::{collections::BTreeSet, path::PathBuf};
 
 use pokebrute::{
     game::crystal_puzzles::{
-        BLACKTHORN_GYM_2F, BLACKTHORN_GYM_2F_REQUIRED_HOLES, BLACKTHORN_GYM_2F_SOUTH_BOULDERS,
-        BLACKTHORN_GYM_2F_STAIRS_EAST, BLACKTHORN_GYM_2F_STAIRS_WEST,
+        BLACKTHORN_GYM_2F, BLACKTHORN_GYM_2F_HOLES, BLACKTHORN_GYM_2F_REQUIRED_HOLES,
+        BLACKTHORN_GYM_2F_SOUTH_BOULDERS, BLACKTHORN_GYM_2F_STAIRS_EAST,
+        BLACKTHORN_GYM_2F_STAIRS_WEST, BLACKTHORN_GYM_2F_TOP_BOULDERS,
         BLACKTHORN_GYM_2F_WEST_BOULDERS, CIANWOOD_GYM, ICE_PATH_1F, ICE_PATH_1F_ENTRANCE,
         ICE_PATH_1F_STAIRS_TO_B1F, ICE_PATH_1F_WATERFALL_ITEM, ICE_PATH_B1F,
         ICE_PATH_B1F_CENTRAL_BOULDERS, ICE_PATH_B1F_HOLE_3, ICE_PATH_B1F_HOLES,
@@ -139,18 +140,28 @@ fn crystal_puzzles_solve_directly_from_rom_collisions() {
 
     // 4. Blackthorn Gym 2F: west and south boulder pairs dropped into holes (2, 5) and (8, 7).
     let bt_2f = graph.map(BLACKTHORN_GYM_2F).expect("BLACKTHORN_GYM_2F");
-    let (bt1_puzzle, bt1_state, bt1_goal) = blackthorn_gym_2f_boulder_puzzle(
+    let (west_puzzle, west_state, west_goal) = blackthorn_gym_2f_boulder_puzzle(
         BLACKTHORN_GYM_2F_STAIRS_WEST,
         BLACKTHORN_GYM_2F_WEST_BOULDERS,
-        BLACKTHORN_GYM_2F_REQUIRED_HOLES[0],
+        BLACKTHORN_GYM_2F_HOLES[0],
     );
-    let bt1_plan = solve_boulders(bt_2f, &bt1_puzzle, &bt1_state, &bt1_goal, &caps)
-        .expect("Blackthorn Gym 2F boulder 1 solution");
-    let bt1_pushes = bt1_plan.iter().filter(|step| step.is_push()).count();
+    let west_plan = solve_boulders(bt_2f, &west_puzzle, &west_state, &west_goal, &caps)
+        .expect("Blackthorn Gym 2F optional west boulder solution");
+    let west_pushes = west_plan.iter().filter(|step| step.is_push()).count();
     assert_eq!(
-        bt1_pushes, 4,
+        west_pushes, 4,
         "Blackthorn Gym 2F hole (2, 5) takes 4 pushes"
     );
+
+    // The top and south holes create both walkable landings below.
+    let (top_puzzle, top_state, top_goal) = blackthorn_gym_2f_boulder_puzzle(
+        BLACKTHORN_GYM_2F_STAIRS_WEST,
+        BLACKTHORN_GYM_2F_TOP_BOULDERS,
+        BLACKTHORN_GYM_2F_REQUIRED_HOLES[0],
+    );
+    let top_plan = solve_boulders(bt_2f, &top_puzzle, &top_state, &top_goal, &caps)
+        .expect("Blackthorn Gym 2F top boulder solution");
+    assert!(top_plan.iter().any(|step| step.is_push()));
 
     let (bt3_puzzle, bt3_state, bt3_goal) = blackthorn_gym_2f_boulder_puzzle(
         BLACKTHORN_GYM_2F_STAIRS_EAST,
@@ -182,8 +193,8 @@ fn crystal_puzzles_solve_directly_from_rom_collisions() {
         cw_plan.len()
     );
     println!(
-        "BlackthornGym2F: boulder1_pushes={bt1_pushes} (inputs={}), boulder3_pushes={bt3_pushes} (inputs={})",
-        bt1_plan.len(),
+        "BlackthornGym2F: optional_west_pushes={west_pushes} (inputs={}), boulder3_pushes={bt3_pushes} (inputs={})",
+        west_plan.len(),
         bt3_plan.len()
     );
 }
