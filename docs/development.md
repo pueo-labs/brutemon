@@ -887,6 +887,8 @@ Reproduce counts with `cargo tree --target x86_64-pc-windows-msvc --features des
 - `src/skill.rs`, `src/world.rs`, `src/story.rs`, `src/prompt.rs`, and `src/care.rs`: typed skills and deterministic chooser, Crystal 1.1 ROM world graph and cross-map planner, game-neutral story/pocket and fail-closed prompt contracts, and shopping/readiness/care/fixed-encounter contracts.
 - `src/game/crystal_facts.rs`, `src/game/crystal_prompts.rs`, and `src/game/crystal_care.rs`: English Crystal 1.1 factual tables kept separate from the game-neutral contracts above.
 
+The wave notes below are historical. Issue states and next steps refer to each recorded revision. For current work, see the [roadmap](../ROADMAP.md) and [acceptance gaps](lets-play.md#current-acceptance-gaps-2026-12-27).
+
 ### Wave 1 and 2 additions (2026-12-25)
 
 All items below are merged on `main` (`2e98124`), built from source with no new crate dependencies, no Python scripts, and no binary releases. Evidence distinguishes unit/synthetic tests from ignored real-ROM checks run on Linux.

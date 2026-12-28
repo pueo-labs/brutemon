@@ -1,10 +1,8 @@
 # The roads to the credits
 
-What stands between today's co-player and the end of each game, for the [Let's Play plan](lets-play.md). Written 2026-12-24.
+This [Let's Play](lets-play.md) route study dates to 2026-12-24. Its tables describe planned paths and proof conditions. For later gameplay results, see [progress by revision](../ROADMAP.md#crystal-progress-by-revision) and [campaign checkpoints](development.md#crystal-campaign-checkpoints).
 
-**Read on paper, not played.** Every address, party, puzzle answer, and level here comes from reading the pret disassemblies and from searches over their map data. Nothing below was tried in a game. The searches ignore wandering people. The facts are used; no code or text of those projects is, because no license was found in them.
-
-Crystal is English 1.1, from pokecrystal at the commit the project pins. LeafGreen is English 1.0. The co-player today reaches the Day Care on Crystal's Route 34 and has no road in LeafGreen or Emerald.
+The original study used factual map and event data from the pret disassemblies and static searches that ignore wandering people. It used English Crystal 1.1 and LeafGreen 1.0. A route in these tables alone does not prove that a worker can play it. The original starting point was the Day Care on Route 34. LeafGreen and Emerald now have limited wild battle tests.
 
 ## Reading the Crystal tables
 
@@ -90,7 +88,7 @@ Four scripts will trap a naive player. Whitney's badge needs a second talk. The 
 
 ## Crystal: missing skills
 
-"Needed by" counts milestones that cannot be done without it, out of 40. "First wall" is where the road stops without it.
+This is the initial dependency analysis. See the [remaining acceptance tests](lets-play.md#current-acceptance-gaps-2026-12-27) for current gaps. "Needed by" counts milestones that cannot be done without it, out of 40. "First wall" is where the road stops without it.
 
 | Rank | Skill | Needed by | To the Hall of Fame (25) | First wall | Size |
 |---|---|---|---|---|---|
