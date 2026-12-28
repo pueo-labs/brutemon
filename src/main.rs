@@ -377,7 +377,7 @@ Search:
   hunt            Walk Crystal grass on one map and print the trial log
   reach           Walk Crystal to Route 29 grass and save there
   name-preview    Plan nicknames for any supported game
-  collection-preview  Preview Crystal species, stat targets and nicknames offline
+  collection-preview  Preview Crystal collection goals offline
   plan-prep       Check a Crystal roster, supplies or HM candidates
   episode         Play Crystal Episode 1 and write a RunProof v3 artifact
   campaign        Play Crystal through the Hall of Fame on a separate copy
@@ -3469,6 +3469,10 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
             None,
         )
     };
+    eprintln!(
+        "Campaign branch {}",
+        printable(&branch.display().to_string())
+    );
     let mut checkpoints = BTreeMap::new();
     let result = (|| -> Result<()> {
         let rom = game::read_bounded(&branch.join("game.gb"), game::MAX_ROM_SIZE, "ROM")?;

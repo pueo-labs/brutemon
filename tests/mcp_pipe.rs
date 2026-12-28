@@ -229,6 +229,12 @@ fn an_agent_discovers_lists_reads_and_is_refused_over_pipes() {
         names["structuredContent"]["choices"],
         json!([{"dex":252,"nickname":"SOUP DAD"},{"dex":258,"nickname":null}])
     );
+    let bad = agent.call(
+        104,
+        "name_preview",
+        json!({"game":"red-en","dex":[1],"names":[["WRONG"]]}),
+    );
+    assert_eq!(bad["isError"], true);
     let refused = agent.call(101, "name_preview", json!({"game":"red-en","dex":[252]}));
     assert_eq!(refused["isError"], true);
     let refused = agent.call(

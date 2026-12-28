@@ -20,8 +20,7 @@ There are two ways in, and they run the same code:
   options.
 
 The names below are the server's tool arguments. On the command line most
-are the same word with dashes (`max_battles` is `--max-battles`), with
-including the following differences. The tool `starter_search` is the command
+are the same word with dashes (`max_battles` is `--max-battles`). The tool `starter_search` is the command
 `starter-search`, `keep_best: true` is `--save best`, and `max_seconds`
 exists only on the server.
 
@@ -51,13 +50,16 @@ a session. For a Crystal stat and prerequisite check use the CLI
 
 - `campaign` (Crystal 1.1) requires session, checkpoint, until (C1 through
   C25), frames and max_seconds. Use a checkpoint ID from a recording or
-  the last campaign response and its owning session. On the CLI use
-  `--budget` for frames. Play on a new branch. Passing C13 defeats the
-  fixed red Gyarados on that copy. Avoid crossing it if the player wants
-  to keep the encounter. Read the report and returned branch before
+  the last campaign response and its owning session. To start from
+  Episode 1, use reach until day-care and read recording.checkpoint. On the CLI use
+  `--budget` for frames. Play on a new branch. C3 defeats Sudowoodo and C13 defeats
+  the fixed red Gyarados on that copy. Stop before either if the player
+  wants to keep that encounter. Read the report and returned branch before
   continuing. Use that branch with its checkpoint IDs. C24 ends after
   Lance. C25 checks Hall of Fame publication. Never call a branch resume
-  a continuous playthrough.
+  a continuous playthrough. After a timeout check the reported branch
+  and use library under the parent campaign-branches directory. Never
+  assume the parent contains the result or retry an unidentified branch.
 - `reach` (Crystal): plays from a new game or the current save to Route 29
   and saves in the game. `until: "poke-balls"` first runs the errand that
   gives the first five Poke Balls. `until: "old-rod"` plays on through

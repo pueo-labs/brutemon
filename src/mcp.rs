@@ -68,7 +68,7 @@ const OUTPUT_LIMIT: u64 = 8 * 1024 * 1024;
 const LINE_LIMIT: usize = 4 * 1024 * 1024;
 const RECORD_LIMIT: usize = 65_536;
 
-const INSTRUCTIONS: &str = "PokeBrute plays the user's own Pokemon Red, Blue, Yellow, or Crystal 1.1 ROM in a local emulator, and searches LeafGreen 1.0's starter. Start with doctor, then library to see the sessions. A played tool (reach, hunt, grind, travel, starter_search) needs an explicit budget, takes the session's writer lock, and is refused while a window or another worker owns the session. Campaign requires an engine checkpoint and explicit frame and time budgets. It plays and locks a new copy, leaving the parent untouched. Every result is the JSON the command of the same name prints. Read its stop reason before the next call: a stop is a handback, not a failure to retry blindly. A find of a hunt is the user's to decide: ask before catching it or setting it aside. There is no tool that edits a save, a DV, an item, or memory, no savestate frame search, no button stream, and no cartridge upload. A kept Pokemon is a record of what was preserved, not a claim that it is legitimate or tournament legal. An unread value is unknown, never a negative.";
+const INSTRUCTIONS: &str = "PokeBrute plays the user's own Pokemon Red, Blue, Yellow, or Crystal 1.1 ROM in a local emulator, and searches LeafGreen 1.0's starter. Use name_preview offline for story nicknames across all six builds. For play start with doctor, then library to see the sessions. A played tool (reach, hunt, grind, travel, starter_search) needs an explicit budget, takes the session's writer lock, and is refused while a window or another worker owns the session. Campaign requires an engine checkpoint and explicit frame and time budgets. It plays and locks a new copy, leaving the parent untouched. Every result is the JSON the command of the same name prints. Read its stop reason before the next call: a stop is a handback, not a failure to retry blindly. A find of a hunt is the user's to decide: ask before catching it or setting it aside. There is no tool that edits a save, a DV, an item, or memory, no savestate frame search, no button stream, and no cartridge upload. A kept Pokemon is a record of what was preserved, not a claim that it is legitimate or tournament legal. An unread value is unknown, never a negative.";
 
 type Output = Arc<Mutex<Box<dyn Write + Send>>>;
 
@@ -438,24 +438,56 @@ pub fn tools() -> Vec<Value> {
                     &crate::game::Game::ALL.map(|g| g.id()),
                 );
                 let dex = json!({"type":"integer","minimum":1,"maximum":386});
-                let nick = json!({"type":"string","minLength":1,"maxLength":10,"pattern":"^[A-Za-z!? -]+$"});
+                let nick = json!({
+                    "type":"string", "minLength":1, "maxLength":10,
+                    "pattern":"^[A-Za-z!?-]([A-Za-z!? -]*[A-Za-z!?-])?$"
+                });
                 p.insert(
                     "dex".into(),
-                    json!({"type":"array","items":dex,"minItems":1,"maxItems":386}),
+                    json!({
+                        "type":"array","items":dex,"minItems":1,"maxItems":386
+                    }),
                 );
-                p.insert("used_names".into(),json!({"type":"array","items":{"type":"string"},"description":"Complete local history required for no_repeats. Omit when unknown."}));
-                p.insert("names".into(),json!({"oneOf":[{"type":"array","items":{"type":"object","additionalProperties":false,"required":["games","dex","nickname","why"],"properties":{"games":{"type":"array","minItems":1,"items":{"type":"string"}},"dex":dex,"nickname":nick,"why":{"type":"string","minLength":1}}}},{"type":"object","additionalProperties":false,"properties":{
-                    "pool":{"type":"array","items":nick},
-                    "seed":{"type":"integer","minimum":0,"description":"Shuffle reproducibly. Omit for sequential order."},
-                    "no_repeats":{"type":"boolean"},
-                    "overrides":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["dex","nickname"],"properties":{"dex":dex,"nickname":{"anyOf":[nick,{"type":"null"}]}}}}
-                }}]}));
+                p.insert("used_names".into(),json!({
+                    "type":"array","items":{"type":"string"},
+                    "description":"Complete local history required for no_repeats. Omit when unknown."
+                }));
+                let story = json!({
+                    "type":"object","additionalProperties":false,
+                    "required":["games","dex","nickname","why"],
+                    "properties":{
+                        "games":{"type":"array","minItems":1,"uniqueItems":true,
+                            "items":{"type":"string","enum":crate::game::Game::ALL.map(|g|g.id())}},
+                        "dex":dex, "nickname":nick,
+                        "why":{"type":"string","minLength":1,"maxLength":256,
+                            "description":"One line of plain text, up to 256 UTF-8 bytes."}
+                    }
+                });
+                let manual = json!({
+                    "type":"object","additionalProperties":false,
+                    "required":["dex","nickname"],
+                    "properties":{"dex":dex,"nickname":{"anyOf":[nick,{"type":"null"}]}}
+                });
+                let pool = json!({
+                    "type":"object","additionalProperties":false,
+                    "properties":{
+                        "pool":{"type":"array","items":nick},
+                        "seed":{"type":"integer","minimum":0,"maximum":u64::MAX,
+                            "description":"Shuffle reproducibly. Omit for sequential order."},
+                        "no_repeats":{"type":"boolean"},
+                        "overrides":{"type":"array","items":manual}
+                    }
+                });
+                p.insert(
+                    "names".into(),
+                    json!({"oneOf":[{"type":"array","items":story},pool]}),
+                );
             },
         ),
         tool(
             "campaign",
             "Resume a Crystal campaign on a copy",
-            "English Crystal 1.1 only. Play a supported engine checkpoint toward a Johto milestone on a new copy under campaign-branches. The parent stays unchanged. Passing C13 defeats the red Gyarados on the copy. C24 stops after Lance, C25 includes the Hall of Fame save. Return the branch path, checkpoint IDs and report. Use that branch as the session for its checkpoints. Inspect any stop before continuing.",
+            "English Crystal 1.1 only. Play a supported engine checkpoint toward a Johto milestone on a new copy under campaign-branches. The parent stays unchanged. C3 defeats Sudowoodo and C13 defeats the red Gyarados on the copy. C24 stops after Lance, C25 includes the Hall of Fame save. Return the branch path, checkpoint IDs and report. Use that branch as the session for its checkpoints. Inspect any stop before continuing.",
             false,
             &["session", "checkpoint", "until", "frames", "max_seconds"],
             |p| {

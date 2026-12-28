@@ -536,17 +536,20 @@ fn crystal_collection_preview_distinguishes_choices_from_evidence() {
             .unwrap()
     };
     let result = preview(
-        r#"{"game":"crystal-en-1.1","targets":[{"dex":152,"target":"perfect-shiny"},{"dex":155,"target":"any"},{"dex":208,"target":"perfect-dvs"}]}"#,
+        r#"{"game":"crystal-en-1.1","targets":[{"dex":152,"target":"perfect-shiny"},{"dex":155,"target":"any"},{"dex":208,"target":"perfect-dvs"},{"dex":179,"target":"any"}]}"#,
     );
     assert!(result.status.success(), "{}", text(&result.stderr));
     let report: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
     assert_eq!(report["save_verified"], false);
     assert_eq!(report["competing_starter_families"], true);
     assert_eq!(report["targets"][2]["path"], "trade_with_metal_coat");
+    assert_eq!(report["targets"][3]["path"], "external_source_required");
     assert_eq!(report["targets"][0]["minimum"]["defense"], 10);
     assert_eq!(report["targets"][0]["nickname"], "HARD CHARD");
     for input in [
         r#"{"game":"crystal-en-1.1","targets":[]}"#,
+        r#"{"game":"crystal-en-1.1","targets":[[1,"any"]]}"#,
+        r#"["crystal-en-1.1",[{"dex":1,"target":"any"}]]"#,
         r#"{"game":"crystal-en-1.1","targets":[{"dex":1,"target":"shiny:15,15,15,15"}]}"#,
         r#"{"game":"crystal-en-1.1","targets":[{"dex":1,"target":"any"}],"names":{"no_repeats":true,"pool":["ONCE"]}}"#,
         r#"{"game":"red-en","targets":[{"dex":1,"target":"any"}]}"#,

@@ -13,6 +13,7 @@ use std::collections::BTreeSet;
 #[serde(deny_unknown_fields)]
 struct Preset {
     game: String,
+    #[serde(deserialize_with = "crate::names::objects")]
     targets: Vec<Request>,
     names: Option<Source>,
     used_names: Option<Vec<String>>,
@@ -55,13 +56,18 @@ fn path(dex: u8) -> &'static str {
         208 | 212 => "trade_with_metal_coat",
         230 => "trade_with_dragon_scale",
         233 => "trade_with_up_grade",
-        251 => "event_or_external_source_required",
+        1..=9 | 37 | 38 | 56 | 57 | 138..=141 | 144..=146 | 150 | 179..=181 | 203 | 223 | 224 => {
+            "external_source_required"
+        }
+        151 | 251 => "event_or_external_source_required",
         _ => "unknown",
     }
 }
 
 pub fn preview(bytes: &[u8]) -> Result<Preview> {
-    let preset: Preset = serde_json::from_slice(bytes)?;
+    let mut reader = serde_json::Deserializer::from_slice(bytes);
+    let preset: Preset = crate::names::object(&mut reader)?;
+    reader.end()?;
     if preset.game != Game::Crystal.id() {
         return Err("Collection preview requires crystal-en-1.1".into());
     }

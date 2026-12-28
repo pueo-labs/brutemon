@@ -4,12 +4,44 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
+// Derived structs normally accept positional arrays. A malformed story list
+// must never be reinterpreted as a pool, even by an untagged enum.
+pub(crate) fn object<'de, D, T>(d: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    struct Named<T>(std::marker::PhantomData<T>);
+    impl<'de, T: Deserialize<'de>> serde::de::Visitor<'de> for Named<T> {
+        type Value = T;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a JSON object")
+        }
+        fn visit_map<A: serde::de::MapAccess<'de>>(self, map: A) -> Result<T, A::Error> {
+            T::deserialize(serde::de::value::MapAccessDeserializer::new(map))
+        }
+    }
+    d.deserialize_map(Named(std::marker::PhantomData))
+}
+
+pub(crate) fn objects<'de, D, T>(d: D) -> Result<Vec<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(transparent, bound(deserialize = "T: Deserialize<'de>"))]
+    struct Row<T>(#[serde(deserialize_with = "object")] T);
+    Vec::<Row<T>>::deserialize(d).map(|rows| rows.into_iter().map(|row| row.0).collect())
+}
+
 #[derive(Deserialize, Default)]
 #[serde(default, deny_unknown_fields)]
 pub struct NicknamePreset {
     pool: Vec<String>,
     pub seed: Option<u64>,
     pub no_repeats: bool,
+    #[serde(deserialize_with = "objects")]
     overrides: Vec<Override>,
 }
 
@@ -58,8 +90,10 @@ impl NicknamePreset {
         let max = max_dex(game);
         let mut overrides = BTreeMap::new();
         for entry in &self.overrides {
-            if !(1..=386).contains(&entry.dex) {
-                return Err("Override requires a national Dex number from 1 to 386".into());
+            if !(1..=max).contains(&entry.dex) {
+                return Err(format!(
+                    "Override requires a national Dex number from 1 to {max}"
+                ));
             }
             if let Some(name) = &entry.nickname {
                 validate(name)?;
@@ -134,8 +168,8 @@ pub struct Story {
 #[derive(Deserialize)]
 #[serde(untagged)]
 pub enum Source {
-    Stories(Vec<Story>),
-    Custom(NicknamePreset),
+    Stories(#[serde(deserialize_with = "objects")] Vec<Story>),
+    Custom(#[serde(deserialize_with = "object")] NicknamePreset),
 }
 
 fn builtins() -> crate::Result<Vec<Story>> {
@@ -270,6 +304,19 @@ mod tests {
 
     fn preset(json: &str) -> NicknamePreset {
         serde_json::from_str(json).unwrap()
+    }
+
+    #[test]
+    fn positional_data_is_never_a_catalog_or_an_override() {
+        for input in [
+            r#"[["WRONG"]]"#,
+            r#"[["red-en",1,"ROOT","test"]]"#,
+            r#"{"overrides":[[1,"A"]]}"#,
+        ] {
+            assert!(serde_json::from_str::<Source>(input).is_err(), "{input}");
+        }
+        let request:NameRequest=serde_json::from_str(r#"{"game":"red-en","dex":[1],"names":{"pool":["OK"],"overrides":[{"dex":252,"nickname":"OUT"}]}}"#).unwrap();
+        assert!(request.report().is_err());
     }
 
     #[test]
