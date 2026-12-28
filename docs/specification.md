@@ -170,6 +170,14 @@ Blackthorn visit flag set and HM07 still in the pocket. Reject partial
 cave starts and unread or contradictory facts. A repeat must send no
 buttons.
 
+C21 starts in Blackthorn City after C20 with neither eastern bridge
+open. Require the south and top boulder events, the gym map and the
+Clair victory event while the Rising Badge is still absent. Allow up
+to five return trips after a defeat within the original frame budget.
+Each requires a fully healed party at the Blackthorn center exit with
+both bridges present and Clair unbeaten. A completed checkpoint must
+reopen without repeating the battle.
+
 ### TEAM-01 Crystal roster advice
 
 On a disposable overworld checkpoint copy, match one to six requests to

@@ -184,6 +184,11 @@ Crossing Ice Path requires live evidence of both the boulder drop and
 arrival in Blackthorn. Replan from actual positions after each push.
 The cave event alone changes well before the player reaches the exit.
 
+Blackthorn Gym has two separate outcomes. Confirm both bridges and
+Clair’s defeat in the gym. The Rising Badge belongs to the later
+Dragon’s Den quest. A return trip after a loss requires a verified
+healing center exit with both bridges intact.
+
 A Crystal team request describes a desired party separately from the
 current observation. Compare the whole roster at once so two requests
 cannot claim the same member. Treat DV requirements as fixed and level

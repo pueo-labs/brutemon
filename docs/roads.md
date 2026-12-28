@@ -78,7 +78,7 @@ All of these come from breadth-first search over the real collision data. None w
 | Ice Path 1F | Entrance to Waterfall in 79 tiles of walking and sliding; entrance to B1F in 96 |
 | Ice Path boulders | From the normal stairs the lower floor needs all four boulders. If the player jumps into hole 3 at B1F (5,12), only boulder 2 is needed. 10 pushes in all: push boulder 3 right; 2 left, left, up, up, left, down; 3 down three times; then walk to (5,12) |
 | Cianwood Gym | 3 pushes on the row of three: left boulder up, right boulder up, middle boulder left. Then a clear walk to Chuck |
-| Blackthorn Gym | Boulders 1 and 3 open the way to Clair; boulder 2 is not needed. Boulder 1 takes 4 pushes, boulder 3 takes 14 |
+| Blackthorn Gym | The south and top pairs fill (8,7) and (8,3), opening the eastern path to Clair. The western hole at (2,5) is optional |
 | Underground switches | From all off: switch 3, then 2, then 1. Doors 6, 8, 9 and 11 are then open |
 | Rocket base B1F | All 22 floor traps can be avoided. The cameras cannot be avoided on foot; each brings a grunt |
 | Dragon Shrine quiz | Rows 1, 1, 2, 1, 2 are accepted (DragonShrine.asm:28-78) |
