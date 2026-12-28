@@ -172,14 +172,14 @@ pub fn enter_day_care(
 
 pub const CRYSTAL_GOALS: &[&str] = &[
     "C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "C10", "C11", "C12", "C13", "C14", "C15",
-    "C16",
+    "C16", "C17", "C18",
 ];
 
 /// C5 is an independent branch after C3. The guided route through Morty
 /// includes Surf for the next leg without changing the cartridge's badge gates.
 fn route(goal: &str) -> Result<CampaignRunner<'static>> {
     if !CRYSTAL_GOALS.contains(&goal) {
-        return Err("Expected C1 through C16".into());
+        return Err("Expected C1 through C18".into());
     }
     let mut runner = CampaignRunner::new(CRYSTAL_CAMPAIGN, goal)?;
     if matches!(goal, "C6" | "C7" | "C8") {
@@ -203,7 +203,7 @@ fn route(goal: &str) -> Result<CampaignRunner<'static>> {
     if matches!(goal, "C13" | "C14" | "C15") {
         runner.required.extend(route("C12")?.required);
     }
-    if goal == "C16" {
+    if matches!(goal, "C16" | "C17" | "C18") {
         runner.required.extend(route("C15")?.required);
     }
     Ok(runner)
@@ -334,6 +334,8 @@ pub fn run_campaign<D: SearchDriver>(
                 )
             }
             "C16" => crate::radio::open_basement(d, graph, current),
+            "C17" => crate::radio::card_key(d, current),
+            "C18" => crate::radio::clear_tower(d, graph, current),
             _ => Err("Unsupported Crystal milestone".into()),
         },
     )
@@ -399,7 +401,7 @@ fn execute<D: Driver>(
         }
         let next = runner.advance(facts)?;
         let supported = match next.unwrap_or(goal) {
-            "C16" => crate::radio::supported_start(&obs, next.is_none()),
+            id @ ("C16" | "C17" | "C18") => crate::radio::supported_start(&obs, id, next.is_none()),
             "C1" | "C2" => goldenrod::supported_start(&obs),
             id @ ("C13" | "C14" | "C15") => {
                 crate::mahogany::supported_start(&obs, id, next.is_none())
@@ -508,7 +510,7 @@ mod tests {
         assert_eq!(route("C16").unwrap().advance(&facts).unwrap(), None);
         facts.flags.remove("got_hm06_whirlpool");
         assert!(route("C15").unwrap().advance(&facts).is_err());
-        assert!(route("C17").is_err());
+        assert!(route("C19").is_err());
     }
 
     fn facts(plain: bool, bottle: bool) -> StoryFacts {

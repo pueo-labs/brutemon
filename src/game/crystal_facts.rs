@@ -102,6 +102,10 @@ pub const CRYSTAL_FLAGS: &[FlagSpec] = &[
     ev("restored_power_to_kanto", 205, FlagGroup::Kanto),
     ev("found_machine_part", 251, FlagGroup::Kanto),
     // Rocket Hideout passwords and doors.
+    ev("underground_switch_1", 723, FlagGroup::RocketAndRadio),
+    ev("underground_switch_2", 724, FlagGroup::RocketAndRadio),
+    ev("underground_switch_3", 725, FlagGroup::RocketAndRadio),
+    ev("emergency_switch", 726, FlagGroup::RocketAndRadio),
     ev("rocket_murkrow_password", 767, FlagGroup::RocketAndRadio),
     ev("rocket_b2f_door_open", 768, FlagGroup::RocketAndRadio),
     ev("rocket_password_1", 769, FlagGroup::RocketAndRadio),

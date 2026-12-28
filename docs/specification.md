@@ -145,6 +145,12 @@ using the door. Check the used-key event in the underground before
 checkpointing. Account for each new milestone and initial observation
 within the same frame limit.
 
+C17 must confirm each underground switch in order, the Card Key in the
+key item pocket and the receipt event at the warehouse. C18 requires
+the Card Key, confirmation of its use and the tower clearance event.
+Do not accept switch confirmations after a context change. A repeat
+at either completed boundary must not replay the interaction.
+
 ### START-01 Correct starter search
 
 Targets must follow the selected game's rules and distinguish a proven ceiling, a known impossible combination, an unproven reachable target, and the best observed candidate. Gen 1 uses four 0-15 DVs and derived HP; screen-only evaluation must preserve ambiguity. Gen 2 shiny constraints and Gen 3 IV/nature rules require separate validators.
