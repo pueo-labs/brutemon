@@ -200,6 +200,17 @@ pub const CRYSTAL_PROMPTS: &[PromptRule] = &[
         forbids_flags: &["got_card_key"],
         answer: PromptAnswer::Yes,
     },
+    PromptRule {
+        id: "c18_emergency_switch",
+        milestone: "C18",
+        map: "GOLDENROD_UNDERGROUND_SWITCH_ROOM_ENTRANCES",
+        step: Some(4),
+        kind: PromptKind::SwitchOrder,
+        match_token: "EMERGENCY",
+        requires_flags: &["got_card_key"],
+        forbids_flags: &["emergency_switch"],
+        answer: PromptAnswer::Yes,
+    },
     // C22: Dragon Shrine five-question quiz (rows 1, 1, 2, 1, 2).
     PromptRule {
         id: "c22_dragon_shrine_q1",

@@ -164,3 +164,14 @@ fixed red Gyarados on the copy. The player can keep the C12 checkpoint
 for a different encounter choice. Lance's agreement, the hideout exit
 with Whirlpool and the Glacier Badge are separate resume points. The
 player can skip Fly throughout this route.
+
+After Pryce the guided route returns to Goldenrod for the Basement Key.
+The next checkpoint is the opened door. The campaign report separates
+initial observation cost from the frame cost of each new milestone.
+
+The guided return to Goldenrod continues through the warehouse and the
+Radio Tower. A switch label can precede its confirmation menu. The
+controller may remember the label for this interaction only, while the
+location, facing and story facts still identify the same switch.
+After a defeat the controller can walk back from the Goldenrod healing
+center only when the party, return tile and quest stage agree.

@@ -1197,7 +1197,7 @@ queries. This verifies advice only.
 ## Crystal campaign checkpoints
 
 After v0.6.0, the headless `campaign` command can play from a blank
-cartridge through the Glacier Badge. Use an English Crystal 1.1 session and the
+cartridge through the Goldenrod Radio Tower. Use an English Crystal 1.1 session and the
 native bridge. The example starts a separate game from the session ROM.
 
 ```sh
@@ -1282,7 +1282,7 @@ The campaign reads the Goldenrod medicine clerk's inventory and prices
 from the verified ROM. After shopping, the planned purchase quantities,
 money spent and remaining reserve must agree with the observed pockets
 and balance. Legacy Episode 2 callers without a catalog keep their existing
-pricing policy. Desktop Watch and episodes after Mahogany
+pricing policy. Desktop Watch and milestones after C18
 remain separate from this command. No model server is required.
 
 Run the private worker restart check with the Crystal fixture and bridge.
@@ -1366,3 +1366,45 @@ episode and the campaign test that restarts the worker at each boundary.
 ```sh
 cargo test --locked --release --test native_episode5 -- --ignored
 ```
+
+### Goldenrod basement door
+
+Use `campaign --session "$BRANCH" --checkpoint "$C15_ID" --until C16`
+to return from Mahogany Gym via Route 42. The runner checks for a Surf
+user, heals, climbs the Radio Tower, confirms the Basement Key and uses
+it at the underground door. Only the door event proves C16.
+
+The sum of `report.milestone_frames` values and `report.observation_frames`
+equals `report.frames`. Each milestone includes discarded trials. Initial
+scene sampling is counted separately. The trip to Day Care is included
+only in `total_frames`.
+
+### Underground switches and Radio Tower
+
+```sh
+pokebrute campaign --session "$BRANCH" --checkpoint "$C16_ID" --until C18
+```
+
+C17 starts at the opened underground door. It takes the rival battle,
+uses the switches in order 3, 2, 1 and collects the Card Key in the
+warehouse. The switch label and Yes cursor appear on separate screens.
+Recognition lasts for one interaction at a single tile. The runner checks
+the map, facing, switch state and Card Key flag again before accepting a
+marked Yes. Each switch must change state before the runner proceeds.
+
+C18 starts in the warehouse with the Card Key. It uses the emergency
+switch, leaves the basement, heals in Goldenrod and returns to the tower.
+The controller checks the Card Key slot on 3F and the tower clearance
+event on 5F. The C17 and C18 checkpoints can each seed a fresh worker.
+Intermediate switch positions and mid-battle snapshots are unsupported.
+
+The runner can walk back after a defeat on the way to the Basement Key,
+before reaching the first switch or after unlocking the tower. Each stage
+allows three return trips within the original frame budget. The runner
+checks for a fully healed party at the Goldenrod healing center entrance
+and matching quest flags. It uses the northern underground entrance to
+reach the switches from the center.
+
+The private `native_episode5` suite above also checks C16 through C18,
+including a repeat at each completed boundary and per-milestone frame
+totals. Keep the session and its checkpoints local.

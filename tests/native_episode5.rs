@@ -194,6 +194,12 @@ fn campaign_restores_every_mahogany_boundary() {
         ("C14", &["C14"][..]),
         ("C15", &["C15"][..]),
         ("C15", &[][..]),
+        ("C16", &["C16"][..]),
+        ("C16", &[][..]),
+        ("C17", &["C17"][..]),
+        ("C17", &[][..]),
+        ("C18", &["C18"][..]),
+        ("C18", &[][..]),
     ] {
         let mut client = Client::spawn_headless(exe, &session, &native_backend()).unwrap();
         let mut driver = WorkerDriver::start(&mut client).unwrap();
@@ -220,10 +226,39 @@ fn campaign_restores_every_mahogany_boundary() {
         .unwrap();
         assert_eq!(report.completed, expected);
         assert_eq!(proofs, report.completed);
+        assert_eq!(report.milestone_frames.len(), expected.len());
+        for id in expected {
+            assert!(report.milestone_frames[*id] > 0);
+        }
+        assert_eq!(
+            report.frames,
+            report.observation_frames + report.milestone_frames.values().sum::<u64>()
+        );
         let eval = evaluate_campaign(CRYSTAL_CAMPAIGN, obs.story_facts.as_ref().unwrap());
         assert_eq!(eval.statuses[goal], MilestoneStatus::Done);
         assert_eq!(eval.statuses["C11"], MilestoneStatus::Pending);
-        if expected.is_empty() || goal == "C12" {
+        if goal == "C16" {
+            assert!(report.mahogany.is_none());
+            assert_eq!(
+                obs.location.as_ref().unwrap().map.as_deref(),
+                Some("GOLDENROD_UNDERGROUND")
+            );
+            assert_eq!(eval.statuses["C17"], MilestoneStatus::Pending);
+            assert!(eval.unlocked_next.iter().any(|id| id == "C17"));
+        } else if goal == "C17" {
+            assert!(report.mahogany.is_none());
+            assert_eq!(obs.pockets.as_ref().unwrap().has_key_item(0x7f), Some(true));
+            assert_eq!(eval.statuses["C18"], MilestoneStatus::Pending);
+        } else if goal == "C18" {
+            assert_eq!(
+                obs.story_facts.as_ref().unwrap().flag("used_card_key"),
+                Some(true)
+            );
+            assert_eq!(
+                obs.location.as_ref().unwrap().map.as_deref(),
+                Some("RADIO_TOWER_5F")
+            );
+        } else if expected.is_empty() || goal == "C12" {
             assert!(report.mahogany.is_none());
         } else {
             let east = report.mahogany.unwrap();

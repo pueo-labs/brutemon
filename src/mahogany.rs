@@ -296,7 +296,7 @@ fn answer_surf_prompt(driver: &mut impl Driver, budget: u64) -> Result<Observati
 /// Move across mixed land and water tiles on `map`, automatically activating
 /// `HM03 Surf` whenever the next step from `plan_surf` enters water (`~`).
 /// Stops without pressing a button on any unexpected wild shiny encounter.
-fn surf_leg_auto(
+pub(crate) fn surf_leg_auto(
     driver: &mut impl Driver,
     map: MapKey,
     goal: Goal,

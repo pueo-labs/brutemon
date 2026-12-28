@@ -632,7 +632,8 @@ via eval::compare_on_sealed with validator veto on illegal outputs.",
   --until GOAL  C1 Plain Badge, C2 Squirtbottle, C3 Sudowoodo, C4 beasts,
       C5 Surf, C6 Fog Badge, C7 Strength, C8 lighthouse request,
       C9 SecretPotion, C10 Storm Badge, C11 Fly, C12 Mineral Badge,
-      C13 Lance, C14 hideout and Whirlpool, or C15 Glacier Badge.
+      C13 Lance, C14 hideout and Whirlpool, C15 Glacier Badge,
+      C16 Goldenrod basement door, C17 Card Key, or C18 Radio Tower.
       C6 onward includes Surf. C12 onward includes Chuck and skips optional Fly.
       C13 onward defeats the red Gyarados on the campaign copy.
   --budget N  Total frames, 1 to 10000000. Default: 1600000.
@@ -3374,7 +3375,7 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
     use pokebrute::{client::Client, preparation::Planner, routine::WorkerDriver, runner};
 
     if !runner::CRYSTAL_GOALS.contains(&until) {
-        return Err("--until must be C1 through C15".into());
+        return Err("--until must be C1 through C18".into());
     }
     let budget = campaign_budget(options.get("--budget").map(String::as_str))?;
     let start = options.get("--checkpoint");
@@ -5228,7 +5229,7 @@ mod tests {
         assert_eq!(error(&[]), "Missing --until");
         assert!(error(&["--until", "C2", "--new"]).contains("either"));
         assert!(error(&["--until", "C2", "--starter", "totodile"]).contains("leave out"));
-        assert!(error(&["--until", "C16"]).contains("C1 through C15"));
+        assert!(error(&["--until", "C19"]).contains("C1 through C18"));
         for budget in ["0", "10000001", "-1", "NaN", "18446744073709551616"] {
             assert!(error(&["--until", "C1", "--budget", budget]).contains("--budget"));
         }
