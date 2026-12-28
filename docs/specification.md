@@ -155,6 +155,13 @@ approaching the first switch or climbing the unlocked tower. Require a
 fully healed party, the Goldenrod center return tile and matching quest
 flags before each trip.
 
+C19 starts on Radio Tower 5F after clearance with a Surf user and no
+Waterfall machine. On Ice Path 1F, confirm the approach tile and facing
+before interacting. Require a fresh observation with the receipt event
+and one HM07 in the machine pocket before checkpointing. A repeat at
+the completed boundary must send no buttons. During prompt handling,
+wait for a readable wild opponent and stop on a shiny before combat.
+
 ### TEAM-01 Crystal roster advice
 
 On a disposable overworld checkpoint copy, match one to six requests to

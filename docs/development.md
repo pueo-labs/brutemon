@@ -1249,7 +1249,7 @@ inspect PC boxes, catch, rename, train or alter the campaign.
 ## Crystal campaign checkpoints
 
 After v0.6.0, the headless `campaign` command can play from a blank
-cartridge through the Goldenrod Radio Tower. Use an English Crystal 1.1 session and the
+cartridge through HM07 Waterfall on Ice Path 1F. Use an English Crystal 1.1 session and the
 native bridge. The example starts a separate game from the session ROM.
 
 ```sh
@@ -1334,7 +1334,7 @@ The campaign reads the Goldenrod medicine clerk's inventory and prices
 from the verified ROM. After shopping, the planned purchase quantities,
 money spent and remaining reserve must agree with the observed pockets
 and balance. Legacy Episode 2 callers without a catalog keep their existing
-pricing policy. Desktop Watch and milestones after C18
+pricing policy. Desktop Watch and milestones after C19
 remain separate from this command. No model server is required.
 
 Run the private worker restart check with the Crystal fixture and bridge.
@@ -1460,3 +1460,27 @@ reach the switches from the center.
 The private `native_episode5` suite above also checks C16 through C18,
 including a repeat at each completed boundary and per-milestone frame
 totals. Keep the session and its checkpoints local.
+
+### HM07 Waterfall
+
+```sh
+pokebrute campaign --session "$BRANCH" --checkpoint "$C18_ID" --until C19
+```
+
+Start at the cleared Radio Tower on 5F with a party member that knows
+Surf. The runner heals in Goldenrod, crosses Route 42, heals in Mahogany
+and heads east on Route 44. On Ice Path 1F it plans again after each stop,
+avoiding warps and the item itself. It checks for position (30,7) facing
+right before taking the machine at (31,7). The receipt event and TM/HM
+pocket slot 57 must agree before and after pickup. C19 ends on this floor.
+It does not teach Waterfall, cross the cave or publish a game save.
+
+Each invocation gets a separate frame budget. For a long run from a blank
+game, consider `--budget 2400000`. In one Linux Crystal 1.1 run Chikorita
+needed 1,731,390 frames just to reach C18, exceeding the 1,600,000 default.
+
+On Linux with English Crystal 1.1, a Cyndaquil checkpoint from C18 on
+`08f210b` took 40,638 frames to reach C19, including two observation
+frames. A separate worker restored C19 and completed in two frames
+without replaying a milestone. The private `native_episode5` suite
+checks the receipt, pocket and map on both arrival and restore.

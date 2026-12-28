@@ -245,16 +245,22 @@ pub fn clear_with_prompts(
                 )
                 .into());
             }
+            // Wait for a readable opponent before delegating the entire battle.
+            // A trainer's challenge can precede the first opponent record.
             if observation
                 .battle
                 .as_ref()
-                .is_some_and(|b| b.opponent.shiny.is_none())
-                && observation
+                .is_none_or(|b| b.kind == BattleKind::Wild && b.opponent.shiny.is_none())
+            {
+                observation = if observation
                     .screen_text
                     .as_ref()
                     .is_some_and(|rows| rows.iter().any(|r| r.contains("wants to battle!")))
-            {
-                observation = driver.run(&press(A))?;
+                {
+                    driver.run(&press(A))?
+                } else {
+                    driver.run(&[Segment { keys: 0, frames: 8 }])?
+                };
                 continue;
             }
             let left = limit.saturating_sub(driver.frames()).min(BATTLE_BUDGET);
@@ -938,6 +944,27 @@ mod tests {
         testkit::{mon, overworld},
     };
     use std::collections::BTreeMap;
+
+    #[test]
+    fn wait_for_wild_identity_before_committing_to_combat() {
+        use crate::testkit::{Script, battle};
+        let mut wild = mon(41, [0xaa, 0xaa], 20);
+        let unread = battle(&overworld(vec![], 0), wild.clone(), &[]);
+        let mut missing = unread.clone();
+        missing.battle = None;
+        wild.shiny = Some(true);
+        let shiny = battle(&overworld(vec![], 0), wild, &[]);
+        let mut driver = Script::new([missing, unread], shiny);
+        let error = clear_with_prompts(
+            &mut driver,
+            "C19",
+            GoldenrodSettings::default().battle_plan,
+            100,
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("shiny"));
+        assert!(driver.presses.is_empty());
+    }
 
     #[test]
     fn medicine_orders_use_the_correct_clerk_and_catalog_prices() {

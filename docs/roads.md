@@ -35,7 +35,7 @@ A milestone counts only when two samples agree. An unread field is "not yet", ne
 | C16 | Basement door open | event 73, `da7b.1` | Goldenrod Radio Tower 1F to 5F, Underground | Starts when the seventh Johto badge is counted, whichever it is (`ifequal 7`, GoldenrodGym.asm:82-91) | False director: Koffing 30 x5, Weezing 32; up to eight grunts and scientists on the shortest road | W F Q B |
 | C17 | Card Key | event 74, `da7b.2` | Underground switch rooms, Warehouse | Three switches, order 3, 2, 1 (see puzzles) | Rival: Golbat 30, Magnemite 28, Haunter 30, Sneasel 32, starter 32; three grunts | W F Q B |
 | C18 | Radio Tower cleared | event 33, `da76.1` | Radio Tower 3F to 5F | Card Key slot on 3F (event 37, `da76.5`) | Executives: Golbat 36; Arbok, Vileplume, Murkrow 32; Houndour 33, Koffing 33, Houndoom 35 | W F Q B |
-| C19 | HM07 Waterfall | event 1672, `db43.0` | Route 44, Ice Path 1F | Surf on Route 44, ice floor, item ball at (31,7) | none forced | W F S G |
+| C19 | HM07 Waterfall | event 1672, `db43.0` | Route 44, Ice Path 1F | Surf on the return through Route 42, Route 44 by land, ice floor, item ball at (31,7) | none forced | W F S G |
 | C20 | Ice Path crossed | event 1802, `db53.2`, then map Blackthorn | Ice Path B1F, B2F, B3F | One boulder and one jump (see puzzles), ice floors | none forced | W F R G |
 | C21 | Clair beaten | event 1220, `db0a.4` | Blackthorn Gym 1F, 2F | Boulders 1 and 3 dropped (see puzzles) | Clair: Dragonair 37 x3, Kingdra 40; at least one gym trainer | W F R B |
 | C22 | Rising Badge | `d857` bit 7 | Dragons Den, Dragon Shrine | Surf, Whirlpool at (10,19), five-question quiz. The badge is given here, not by Clair (DragonShrine.asm:161) | Cooltrainer Darin | W F S Q |

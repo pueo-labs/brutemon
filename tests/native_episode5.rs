@@ -200,6 +200,8 @@ fn campaign_restores_every_mahogany_boundary() {
         ("C17", &[][..]),
         ("C18", &["C18"][..]),
         ("C18", &[][..]),
+        ("C19", &["C19"][..]),
+        ("C19", &[][..]),
     ] {
         let mut client = Client::spawn_headless(exe, &session, &native_backend()).unwrap();
         let mut driver = WorkerDriver::start(&mut client).unwrap();
@@ -257,6 +259,16 @@ fn campaign_restores_every_mahogany_boundary() {
             assert_eq!(
                 obs.location.as_ref().unwrap().map.as_deref(),
                 Some("RADIO_TOWER_5F")
+            );
+        } else if goal == "C19" {
+            assert_eq!(obs.pockets.as_ref().unwrap().tm_hm_count(57), Some(1));
+            assert_eq!(
+                obs.location.as_ref().unwrap().map.as_deref(),
+                Some("ICE_PATH_1F")
+            );
+            assert_eq!(
+                obs.story_facts.as_ref().unwrap().flag("got_hm07_waterfall"),
+                Some(true)
             );
         } else if expected.is_empty() || goal == "C12" {
             assert!(report.mahogany.is_none());

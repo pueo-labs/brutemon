@@ -25,6 +25,7 @@ pub mod goldenrod;
 pub mod grind;
 pub mod handoff;
 pub mod hunt;
+mod ice_path;
 pub mod journey;
 pub mod ledger;
 pub mod local_model;
