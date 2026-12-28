@@ -130,6 +130,7 @@ pub struct RunReport {
     pub kimono_girls_talked: Option<u8>,
     pub fog: Option<FogReport>,
     pub sea: Option<crate::olivine::Episode4Report>,
+    pub mahogany: Option<crate::mahogany::Episode5Report>,
 }
 
 /// Crystal Episode 2 adapter. No button is pressed before checking the
@@ -166,14 +167,14 @@ pub fn enter_day_care(
 }
 
 pub const CRYSTAL_GOALS: &[&str] = &[
-    "C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "C10", "C11", "C12",
+    "C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "C10", "C11", "C12", "C13", "C14", "C15",
 ];
 
 /// C5 is an independent branch after C3. The guided route through Morty
 /// includes Surf for the next leg without changing the cartridge's badge gates.
 fn route(goal: &str) -> Result<CampaignRunner<'static>> {
     if !CRYSTAL_GOALS.contains(&goal) {
-        return Err("Expected C1 through C12".into());
+        return Err("Expected C1 through C15".into());
     }
     let mut runner = CampaignRunner::new(CRYSTAL_CAMPAIGN, goal)?;
     if matches!(goal, "C6" | "C7" | "C8") {
@@ -191,6 +192,11 @@ fn route(goal: &str) -> Result<CampaignRunner<'static>> {
                 .required
                 .extend(CampaignRunner::new(CRYSTAL_CAMPAIGN, extra)?.required);
         }
+    }
+    // The lake is accessible earlier, but this adapter sails from the
+    // party prepared on the guided route through Jasmine.
+    if matches!(goal, "C13" | "C14" | "C15") {
+        runner.required.extend(route("C12")?.required);
     }
     Ok(runner)
 }
@@ -299,6 +305,26 @@ pub fn run_campaign<D: SearchDriver>(
                 report.sea.get_or_insert_with(crate::olivine::new_report),
                 Some(planner),
             ),
+            "C13" | "C14" | "C15" => {
+                if id == "C13"
+                    && crate::olivine::find_move_knower(
+                        current,
+                        crate::game::crystal_care::MOVE_SURF,
+                    )
+                    .is_none()
+                {
+                    return Err("Expected a confirmed Surf user before Route 42".into());
+                }
+                crate::mahogany::step(
+                    d,
+                    graph,
+                    &crate::mahogany::MahoganySettings::default(),
+                    id,
+                    report
+                        .mahogany
+                        .get_or_insert_with(crate::mahogany::new_report),
+                )
+            }
             _ => Err("Unsupported Crystal milestone".into()),
         },
     )
@@ -324,6 +350,7 @@ fn execute<D: Driver>(
         kimono_girls_talked: None,
         fog: None,
         sea: None,
+        mahogany: None,
     };
     let mut driver = Limited {
         inner: driver,
@@ -359,6 +386,9 @@ fn execute<D: Driver>(
         let next = runner.advance(facts)?;
         let supported = match next.unwrap_or(goal) {
             "C1" | "C2" => goldenrod::supported_start(&obs),
+            id @ ("C13" | "C14" | "C15") => {
+                crate::mahogany::supported_start(&obs, id, next.is_none())
+            }
             id @ ("C9" | "C10" | "C11" | "C12") => crate::olivine::supported_sea_start(&obs, id),
             "C7" | "C8" => crate::olivine::supported_start(&obs),
             _ => ecruteak::supported_start(&obs),
@@ -428,7 +458,28 @@ mod tests {
         *facts.johto_badges.as_mut().unwrap() |= crate::game::crystal_facts::JOHTO_BADGE_STORM;
         assert_eq!(sea.advance(&facts).unwrap(), Some("C12"));
         assert_eq!(route("C11").unwrap().advance(&facts).unwrap(), Some("C11"));
-        assert!(route("C13").is_err());
+        for flag in [
+            "lance_agreed_to_help",
+            "cleared_rocket_hideout",
+            "got_hm06_whirlpool",
+        ] {
+            facts.flags.insert(flag.into(), false);
+        }
+        let mut east = route("C15").unwrap();
+        assert_eq!(east.advance(&facts).unwrap(), Some("C12"));
+        *facts.johto_badges.as_mut().unwrap() |= crate::game::crystal_facts::JOHTO_BADGE_MINERAL;
+        assert_eq!(east.advance(&facts).unwrap(), Some("C13"));
+        facts.flags.insert("lance_agreed_to_help".into(), true);
+        assert_eq!(east.advance(&facts).unwrap(), Some("C14"));
+        facts.flags.insert("cleared_rocket_hideout".into(), true);
+        assert_eq!(route("C15").unwrap().advance(&facts).unwrap(), Some("C14"));
+        facts.flags.insert("got_hm06_whirlpool".into(), true);
+        assert_eq!(east.advance(&facts).unwrap(), Some("C15"));
+        *facts.johto_badges.as_mut().unwrap() |= crate::game::crystal_facts::JOHTO_BADGE_GLACIER;
+        assert_eq!(east.advance(&facts).unwrap(), None);
+        facts.flags.remove("got_hm06_whirlpool");
+        assert!(route("C15").unwrap().advance(&facts).is_err());
+        assert!(route("C16").is_err());
     }
 
     fn facts(plain: bool, bottle: bool) -> StoryFacts {

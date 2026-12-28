@@ -165,3 +165,89 @@ fn plays_episode5_from_lake_of_rage_through_glacier_badge() {
         ep5_report.ice_slides, ep5_report.pryce_attempts, driver.frames
     );
 }
+
+#[test]
+#[ignore = "Requires the private Crystal 1.1 ROM fixture and built native bridge"]
+fn campaign_restores_every_mahogany_boundary() {
+    use pokebrute::{
+        preparation::Planner,
+        runner::{enter_day_care, run_campaign},
+    };
+    const BUDGET: u64 = 1_600_000;
+    let scratch = Scratch::new("mahogany-resume");
+    let path = fixture(
+        "POKEBRUTE_CRYSTAL_ROM",
+        ".local/fixtures/crystal/crystal.gbc",
+    );
+    let planner = Planner::from_rom(&fs::read(&path).unwrap()).unwrap();
+    let session = session::prepare(&path, None, &scratch.0).unwrap();
+    let exe = Path::new(env!("CARGO_BIN_EXE_pokebrute"));
+    let mut checkpoint = None;
+    for (goal, expected) in [
+        (
+            "C12",
+            &[
+                "C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "C10", "C12",
+            ][..],
+        ),
+        ("C13", &["C13"][..]),
+        ("C14", &["C14"][..]),
+        ("C15", &["C15"][..]),
+        ("C15", &[][..]),
+    ] {
+        let mut client = Client::spawn_headless(exe, &session, &native_backend()).unwrap();
+        let mut driver = WorkerDriver::start(&mut client).unwrap();
+        let spent = if let Some(id) = checkpoint.as_deref() {
+            driver.restore(id).unwrap();
+            0
+        } else {
+            enter_day_care(&mut driver, CrystalStarter::Cyndaquil, BUDGET).unwrap()
+        };
+        let mut proofs = Vec::new();
+        let (obs, report) = run_campaign(
+            &mut driver,
+            &planner,
+            goal,
+            BUDGET - spent,
+            |driver, step| {
+                proofs.push(step.to_owned());
+                if step == goal {
+                    checkpoint = Some(driver.checkpoint("mahogany-boundary")?);
+                }
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(report.completed, expected);
+        assert_eq!(proofs, report.completed);
+        let eval = evaluate_campaign(CRYSTAL_CAMPAIGN, obs.story_facts.as_ref().unwrap());
+        assert_eq!(eval.statuses[goal], MilestoneStatus::Done);
+        assert_eq!(eval.statuses["C11"], MilestoneStatus::Pending);
+        if expected.is_empty() || goal == "C12" {
+            assert!(report.mahogany.is_none());
+        } else {
+            let east = report.mahogany.unwrap();
+            assert!(east.lance_agreed_to_help);
+            if goal == "C13" {
+                let encounter = east.gyarados_report.as_ref().unwrap();
+                assert_eq!(encounter.encounter_id, "red-gyarados");
+                assert_eq!(
+                    encounter.outcome,
+                    pokebrute::care::EncounterOutcome::Defeated
+                );
+            } else {
+                assert!(east.gyarados_report.is_none());
+                assert!(east.c13_prompt_rules.is_empty());
+                assert!(east.cleared_rocket_hideout && east.got_hm06_whirlpool);
+            }
+            if goal == "C15" {
+                assert!(east.c14_prompt_rules.is_empty());
+                assert!(east.glacier_badge && east.ice_slides > 0);
+                assert!(
+                    (1..=MahoganySettings::default().max_gym_tries).contains(&east.pryce_attempts)
+                );
+            }
+        }
+        client.stop().unwrap();
+    }
+}

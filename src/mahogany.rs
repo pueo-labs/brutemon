@@ -13,7 +13,7 @@ use crate::{
     Result,
     campaign::{MilestoneStatus, evaluate_campaign},
     care::{EncounterGoal, EncounterReport, run_fixed_encounter},
-    errand::{SCENE_BUDGET, describe, leg, press},
+    errand::{describe, leg, press},
     game::{
         Game, crystal_campaign::CRYSTAL_CAMPAIGN, crystal_care::red_gyarados_encounter,
         crystal_facts::JOHTO_BADGE_GLACIER,
@@ -522,7 +522,6 @@ pub fn clear_lake_of_rage<D: SearchDriver>(
 
     // Approach Red Gyarados (obj 9 at (18, 22)) on water from (18, 23) facing UP.
     let spec = red_gyarados_encounter(EncounterGoal::Defeat, settings.gyarados_max_attempts);
-    let mut gyarados_report = None;
     let at_gyarados = surf_leg_auto(
         driver,
         maps.lake_of_rage.to_walk_key(),
@@ -531,25 +530,36 @@ pub fn clear_lake_of_rage<D: SearchDriver>(
         "C13",
         settings.battle_plan,
     )?;
-    // If Red Gyarados is still on (18, 22), run it from the kept checkpoint.
-    let gyarados_present = at_gyarados.facing == Some(Facing::Up)
-        || at_gyarados
-            .area
-            .as_deref()
-            .is_some_and(|a| cell(a, 18, 22) == b'o');
-    if gyarados_present && at(&at_gyarados) == Some((18, 23)) {
+    let lake = maps.lake_of_rage.to_walk_key();
+    let ready = |obs: &Observation| {
+        walk::map_key(obs) == Some(lake)
+            && obs.scene == Scene::Overworld
+            && at(obs) == Some((18, 23))
+            && obs.area.as_deref().is_some_and(|a| cell(a, 18, 22) == b'o')
+    };
+    if !ready(&at_gyarados) {
+        return Err("Cannot confirm the fixed encounter at the Lake of Rage".into());
+    }
+    let gyarados_report = {
         let report = run_fixed_encounter(
             driver,
             &spec,
             |drv, _| {
-                walk::tap(drv, UP)?;
+                let faced = walk::tap(drv, UP)?;
+                if !ready(&faced) || faced.facing != Some(Facing::Up) {
+                    return Err("Lost the fixed encounter before interacting".into());
+                }
                 drv.run(&press(A))?;
                 // Red Gyarados is intentionally shiny; fight it directly with
                 // `fight_with_plan` instead of the random-shiny stop guard.
                 let mut cur = drv.run(&[Segment { keys: 0, frames: 2 }])?;
                 let limit = drv.frames().saturating_add(PROMPT_BUDGET);
+                let mut confirmed = false;
                 loop {
                     if cur.scene == Scene::Overworld && cur.menu.is_none() {
+                        if !confirmed {
+                            return Err("No fixed Gyarados battle observed".into());
+                        }
                         break;
                     }
                     if drv.frames() >= limit {
@@ -558,6 +568,14 @@ pub fn clear_lake_of_rage<D: SearchDriver>(
                         );
                     }
                     if cur.scene == Scene::Battle {
+                        if cur.battle.is_none() {
+                            cur = drv.run(&[Segment { keys: 0, frames: 4 }])?;
+                            continue;
+                        }
+                        if !is_lake_battle(&cur) {
+                            return Err("Unexpected opponent at the Lake of Rage".into());
+                        }
+                        confirmed = true;
                         cur = fight_with_plan(
                             drv,
                             BATTLE_BUDGET,
@@ -572,14 +590,17 @@ pub fn clear_lake_of_rage<D: SearchDriver>(
                 Ok(cur)
             },
             |after| {
-                if after.scene != Scene::Overworld {
+                if after.scene != Scene::Overworld || walk::map_key(after) != Some(lake) {
                     return None;
                 }
-                after.area.as_deref().map(|a| cell(a, 18, 22) != b'o')
+                after.area.as_deref().map(|a| cell(a, 18, 22) == AREA_WATER)
             },
         )?;
-        gyarados_report = Some(report);
-    }
+        if report.outcome != crate::care::EncounterOutcome::Defeated {
+            return Err("Fixed Gyarados defeat was not confirmed".into());
+        }
+        Some(report)
+    };
 
     // Surf back to shore beside Lance (obj 1 at (21, 28)); (21, 27) is a sign.
     surf_leg_auto(
@@ -603,6 +624,24 @@ pub fn clear_lake_of_rage<D: SearchDriver>(
         frames: 16,
     }])?;
     Ok((obs, gyarados_report, rules))
+}
+
+fn is_lake_battle(obs: &Observation) -> bool {
+    obs.battle.as_ref().is_some_and(|b| {
+        b.kind == BattleKind::Wild
+            && b.opponent.level == 30
+            && b.opponent.shiny == Some(true)
+            && crate::game::crystal_care::is_shiny_gyarados(&b.opponent)
+    })
+}
+
+// The second guard walks along this row to challenge the player. Its
+// position after battle depends on where the trainer saw the party.
+fn password_guard_x(obs: &Observation) -> Option<u8> {
+    let area = obs.area.as_deref()?;
+    let mut guards = (5..=7).filter(|&x| cell(area, x, 14) == b'o');
+    let x = guards.next()?;
+    guards.next().is_none().then_some(x as u8)
 }
 
 /// Clear `C14`: enter Mahogany Mart secret stairs into Team Rocket Base, gather
@@ -651,7 +690,7 @@ pub fn clear_rocket_hideout(
         let here = walk::map_key(&obs);
         let pos = at(&obs);
         let pw1 = flag(&obs, "rocket_password_1") == Some(true);
-        let pw2 = flag(&obs, "rocket_password_2") == Some(true);
+        let pw2 = flag(&obs, "rocket_password_2").ok_or("Unread second password flag")?;
         let office_open = flag(&obs, "rocket_b3f_office_open") == Some(true);
         let murkrow = flag(&obs, "rocket_murkrow_password") == Some(true);
         let b2f_door = flag(&obs, "rocket_b2f_door_open") == Some(true);
@@ -770,14 +809,35 @@ pub fn clear_rocket_hideout(
                 if west_wing {
                     let _ = leg(driver, maps.b3f.to_walk_key(), Goal::Tile(3, 2), &[]);
                 } else {
-                    let (_, rules) = talk_adjacent_with_prompts(
-                        driver,
-                        maps.b3f.to_walk_key(),
-                        &[((5, 15), UP), ((6, 14), LEFT), ((4, 14), RIGHT)],
-                        &b3f_stairs,
-                        "C14",
-                        settings.battle_plan,
-                    )?;
+                    let map = maps.b3f.to_walk_key();
+                    let near = leg(driver, map, Goal::Tile(5, 15), &b3f_stairs)?;
+                    if walk::map_key(&near) != Some(map) || at(&near) != Some((5, 15)) {
+                        continue;
+                    }
+                    let x =
+                        password_guard_x(&near).ok_or("Cannot locate the second password guard")?;
+                    if x != 5 {
+                        let beside = leg(driver, map, Goal::Tile(x, 15), &b3f_stairs)?;
+                        if walk::map_key(&beside) != Some(map)
+                            || at(&beside) != Some((x.into(), 15))
+                            || password_guard_x(&beside) != Some(x)
+                        {
+                            continue;
+                        }
+                    }
+                    let facing = walk::tap(driver, UP)?;
+                    if walk::map_key(&facing) != Some(map)
+                        || at(&facing) != Some((x.into(), 15))
+                        || facing.facing != Some(Facing::Up)
+                        || facing.scene != Scene::Overworld
+                        || flag(&facing, "rocket_password_2") != Some(false)
+                        || password_guard_x(&facing) != Some(x)
+                    {
+                        continue;
+                    }
+                    driver.run(&press(A))?;
+                    let (_, rules) =
+                        clear_with_prompts(driver, "C14", settings.battle_plan, PROMPT_BUDGET)?;
                     rules_seen.extend(rules);
                 }
             } else if !office_open {
@@ -951,19 +1011,30 @@ pub fn earn_glacier_badge<D: SearchDriver>(
     Ok((obs, attempts, checkpoint_id, max_slides))
 }
 
-/// Run Episode 5 (`C13` Lake of Rage Red Gyarados & Lance -> `C14` Team Rocket
-/// Hideout & `HM06 Whirlpool` -> `C15` Mahogany Gym ice puzzle & Pryce Glacier
-/// Badge) starting after `olivine::run_episode4` (`C1..C12`, 6 badges).
-pub fn run_episode5<D: SearchDriver>(
-    driver: &mut D,
-    graph: &WorldGraph,
-    settings: &MahoganySettings,
-) -> Result<(Observation, Episode5Report)> {
-    let first = driver.run(&[Segment { keys: 0, frames: 2 }])?;
-    if first.game_id != Game::Crystal.id() {
-        return Err("Episode 5 Mahogany/Lake of Rage play is English Crystal 1.1 only".into());
+/// Only the verified endpoints of this guided route can seed the next leg.
+/// A completed goal must be at its own endpoint, not the preceding one.
+pub(crate) fn supported_start(obs: &Observation, goal: &str, done: bool) -> bool {
+    if obs.game_id != Game::Crystal.id() {
+        return false;
     }
-    let mut report = Episode5Report {
+    let name = match (goal, done) {
+        ("C13", false) => "OLIVINE_GYM",
+        ("C13", true) => "LAKE_OF_RAGE",
+        ("C14", false)
+            if has_cleared_rocket_hideout(obs) == Some(false)
+                && has_hm06_whirlpool(obs) == Some(false) =>
+        {
+            "LAKE_OF_RAGE"
+        }
+        ("C14", true) | ("C15", false) => "TEAM_ROCKET_BASE_B2F",
+        ("C15", true) => "MAHOGANY_GYM",
+        _ => return false,
+    };
+    key(name).is_ok_and(|expected| walk::map_key(obs) == Some(expected))
+}
+
+pub(crate) fn new_report() -> Episode5Report {
+    Episode5Report {
         final_map: None,
         lead_level: None,
         lance_agreed_to_help: false,
@@ -985,46 +1056,78 @@ pub fn run_episode5<D: SearchDriver>(
         pryce_attempts: 0,
         pryce_checkpoint_id: None,
         blocker_note: None,
-    };
+    }
+}
 
-    // C13: Route 42 -> Mahogany -> Lake of Rage Red Gyarados -> Lance.
-    let (mut obs, gyarados_report, c13_rules) = clear_lake_of_rage(driver, graph, settings)?;
-    report.gyarados_report = gyarados_report;
-    report.c13_prompt_rules = c13_rules;
-    report.lance_agreed_to_help = has_lance_agreed(&obs) == Some(true);
+/// Keep activity local to this invocation. Reconstruct progress on restore.
+fn update_report(report: &mut Episode5Report, obs: &Observation) {
+    report.lance_agreed_to_help = has_lance_agreed(obs) == Some(true);
+    report.rocket_password_1 = flag(obs, "rocket_password_1") == Some(true);
+    report.rocket_password_2 = flag(obs, "rocket_password_2") == Some(true);
+    report.rocket_b3f_office_open = flag(obs, "rocket_b3f_office_open") == Some(true);
+    report.rocket_murkrow_password = flag(obs, "rocket_murkrow_password") == Some(true);
+    report.rocket_b2f_door_open = flag(obs, "rocket_b2f_door_open") == Some(true);
+    report.cleared_rocket_hideout = has_cleared_rocket_hideout(obs) == Some(true);
+    report.got_hm06_whirlpool = has_hm06_whirlpool(obs) == Some(true);
+    report.glacier_badge = has_glacier_badge(obs) == Some(true);
+    [report.c13_status, report.c14_status, report.c15_status] =
+        evaluate_episode5(obs).unwrap_or([MilestoneStatus::Unknown; 3]);
+    report.final_map = obs.location.as_ref().and_then(|l| l.map.clone());
+    report.lead_level = lead_level(obs);
+}
 
-    if !settings.stop_after_c13 && report.lance_agreed_to_help {
-        // C14: Team Rocket Hideout + HM06 Whirlpool.
-        let (after_c14, c14_rules) = clear_rocket_hideout(driver, graph, settings)?;
-        obs = after_c14;
-        report.c14_prompt_rules = c14_rules;
-        report.rocket_password_1 = flag(&obs, "rocket_password_1") == Some(true);
-        report.rocket_password_2 = flag(&obs, "rocket_password_2") == Some(true);
-        report.rocket_b3f_office_open = flag(&obs, "rocket_b3f_office_open") == Some(true);
-        report.rocket_murkrow_password = flag(&obs, "rocket_murkrow_password") == Some(true);
-        report.rocket_b2f_door_open = flag(&obs, "rocket_b2f_door_open") == Some(true);
-        report.cleared_rocket_hideout = has_cleared_rocket_hideout(&obs) == Some(true);
-        report.got_hm06_whirlpool = has_hm06_whirlpool(&obs) == Some(true);
-
-        if !settings.stop_after_c14 && report.cleared_rocket_hideout && report.got_hm06_whirlpool {
-            // C15: Mahogany Gym ice puzzle + Pryce Glacier Badge.
-            let (after_c15, tries, cp, slides) = earn_glacier_badge(driver, graph, settings)?;
-            obs = after_c15;
+pub(crate) fn step<D: SearchDriver>(
+    driver: &mut D,
+    graph: &WorldGraph,
+    settings: &MahoganySettings,
+    id: &str,
+    report: &mut Episode5Report,
+) -> Result<Observation> {
+    let obs = match id {
+        "C13" => {
+            let (obs, encounter, rules) = clear_lake_of_rage(driver, graph, settings)?;
+            report.gyarados_report = encounter;
+            report.c13_prompt_rules = rules;
+            obs
+        }
+        "C14" => {
+            let (obs, rules) = clear_rocket_hideout(driver, graph, settings)?;
+            report.c14_prompt_rules = rules;
+            obs
+        }
+        "C15" => {
+            let (obs, tries, cp, slides) = earn_glacier_badge(driver, graph, settings)?;
             report.pryce_attempts = tries;
             report.pryce_checkpoint_id = cp;
             report.ice_slides = slides;
-            report.glacier_badge = has_glacier_badge(&obs) == Some(true);
+            obs
+        }
+        _ => return Err("Unsupported Mahogany milestone".into()),
+    };
+    update_report(report, &obs);
+    Ok(obs)
+}
+
+/// Run Episode 5 (`C13` Lake of Rage Red Gyarados & Lance -> `C14` Team Rocket
+/// Hideout & `HM06 Whirlpool` -> `C15` Mahogany Gym ice puzzle & Pryce Glacier
+/// Badge) starting after `olivine::run_episode4` (`C1..C12`, 6 badges).
+pub fn run_episode5<D: SearchDriver>(
+    driver: &mut D,
+    graph: &WorldGraph,
+    settings: &MahoganySettings,
+) -> Result<(Observation, Episode5Report)> {
+    let first = driver.run(&[Segment { keys: 0, frames: 2 }])?;
+    if first.game_id != Game::Crystal.id() {
+        return Err("Episode 5 Mahogany/Lake of Rage play is English Crystal 1.1 only".into());
+    }
+    let mut report = new_report();
+    let mut obs = step(driver, graph, settings, "C13", &mut report)?;
+    if !settings.stop_after_c13 && report.lance_agreed_to_help {
+        obs = step(driver, graph, settings, "C14", &mut report)?;
+        if !settings.stop_after_c14 && report.cleared_rocket_hideout && report.got_hm06_whirlpool {
+            obs = step(driver, graph, settings, "C15", &mut report)?;
         }
     }
-
-    if let Some(statuses) = evaluate_episode5(&obs) {
-        report.c13_status = statuses[0];
-        report.c14_status = statuses[1];
-        report.c15_status = statuses[2];
-    }
-    report.final_map = obs.location.as_ref().and_then(|l| l.map.clone());
-    report.lead_level = lead_level(&obs);
-    let _ = SCENE_BUDGET;
     Ok((obs, report))
 }
 
@@ -1037,6 +1140,77 @@ mod tests {
         testkit::{mon, overworld},
     };
     use std::collections::BTreeMap;
+
+    #[test]
+    fn fixed_shiny_exception_requires_a_matching_wild_opponent() {
+        use crate::observation::Battle;
+        let mut obs = overworld(vec![], 0);
+        obs.scene = Scene::Battle;
+        assert!(!is_lake_battle(&obs));
+        let mut opponent = mon(130, [0xaa, 0xaa], 60);
+        opponent.level = 30;
+        opponent.shiny = Some(true);
+        obs.battle = Some(Battle {
+            kind: BattleKind::Wild,
+            player: mon(160, [0, 0], 80),
+            opponent,
+            modifiers: None,
+        });
+        assert!(is_lake_battle(&obs));
+        for change in [
+            |b: &mut Battle| b.kind = BattleKind::Trainer,
+            |b: &mut Battle| b.opponent.level = 29,
+            |b: &mut Battle| b.opponent.species_index = 129,
+            |b: &mut Battle| b.opponent.shiny = None,
+            |b: &mut Battle| b.opponent.dvs = crate::game::Dvs::from_packed([0, 0]),
+        ] {
+            let mut other = obs.clone();
+            change(other.battle.as_mut().unwrap());
+            assert!(!is_lake_battle(&other));
+        }
+    }
+
+    #[test]
+    fn second_password_guard_must_be_visible_and_unique_in_its_lane() {
+        let mut obs = overworld(vec![], 0);
+        assert_eq!(password_guard_x(&obs), None);
+        let border = AREA_BORDER as usize;
+        for guard in 5..=7 {
+            let mut rows = vec![".".repeat(border + 12); border + 15];
+            let row = &mut rows[border + 14];
+            let x = border + usize::from(guard);
+            row.replace_range(x..=x, "o");
+            rows[border + 12].replace_range(border + 3..=border + 3, "o");
+            obs.area = Some(rows);
+            assert_eq!(password_guard_x(&obs), Some(guard));
+        }
+        obs.area.as_mut().unwrap()[border + 14].replace_range(border + 5..=border + 5, "o");
+        assert_eq!(password_guard_x(&obs), None);
+        obs.area = Some(vec![]);
+        assert_eq!(password_guard_x(&obs), None);
+    }
+
+    #[test]
+    fn resume_requires_the_right_endpoint_and_known_hideout_state() {
+        let mut obs = overworld(vec![], 0);
+        obs.game_id = Game::Crystal.id().into();
+        let loc = obs.location.as_mut().unwrap();
+        (loc.map_group, loc.map_id) = key("LAKE_OF_RAGE").unwrap();
+        assert!(supported_start(&obs, "C13", true));
+        assert!(!supported_start(&obs, "C13", false));
+        assert!(!supported_start(&obs, "C14", false));
+        let mut facts = StoryFacts::default();
+        for (cleared, hm) in [(true, false), (false, true), (false, false)] {
+            facts.flags.insert("cleared_rocket_hideout".into(), cleared);
+            facts.flags.insert("got_hm06_whirlpool".into(), hm);
+            obs.story_facts = Some(facts.clone());
+            assert_eq!(supported_start(&obs, "C14", false), !cleared && !hm);
+        }
+        assert!(!supported_start(&obs, "C14", true));
+        assert!(!supported_start(&obs, "C15", false));
+        obs.game_id = Game::Yellow.id().into();
+        assert!(!supported_start(&obs, "C13", true));
+    }
 
     #[test]
     fn episode5_helpers_evaluate_c13_through_c15_from_story_facts() {
