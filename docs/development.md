@@ -1669,6 +1669,8 @@ All three passed on Linux with English Crystal 1.1. See the
 
 ### Offline name and collection previews
 
+The default catalogs use mixed-case pet names. For example, Emerald's Rayquaza is `RayRay`. The preview preserves exact spelling, including custom capitalization.
+
 The [skill guide](../agent/skills/pokebrute/references/nicknames.md) describes
 the two editable JSON formats. For example, try the same species in two builds.
 

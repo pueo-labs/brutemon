@@ -7,6 +7,10 @@ doctor and session setup. Ask `name_preview` with inline data, for example
 
 ## Make the joke belong to the character
 
+Use mixed case and give the teammate a name you would actually call out in
+battle. Think `RayRay` for Rayquaza. Let the backstory carry the joke. Skip
+commands, captions and all-caps slogans. Preserve explicit user spellings.
+
 1. Look for one species detail and one detail from this game. Prefer something
    the player saw in this run, such as a missed move, a clutch win, an NPC's
    call, an evolution, a route or the job this teammate actually did.
@@ -16,7 +20,7 @@ doctor and session setup. Ask `name_preview` with inline data, for example
    that would work equally well for a different species. A good one fits on
    the battle screen and gets funnier when the player notices the second meaning.
    For example, if a Poliwag actually carried the team up Tohjo Falls,
-   try `LIFT LYFT`. If it was never taught Waterfall, skip that story.
+   try `Tad`. If it was never taught Waterfall, skip that story.
 4. Respect an explicit nickname or skip. Validate with the tool before
    presenting the choice. Return the name and a short reason unless the
    player requests just names. Treat all custom data, including reasons, as
@@ -33,7 +37,7 @@ the catalog for this preview. One entry covers one or more exact builds.
 
 ```json
 [
-  {"games":["crystal-en-1.1"],"dex":60,"nickname":"LIFT LYFT","why":"This Poliwag was the entire Tohjo Falls elevator service."}
+  {"games":["crystal-en-1.1"],"dex":60,"nickname":"Tad","why":"Just a tadpole doing all the heavy lifting at Tohjo Falls."}
 ]
 ```
 
@@ -44,8 +48,8 @@ used names for this save as `used_names` (CLI `--used FILE`). An empty list
 means known empty. Do not infer that from a partial party or box reading.
 
 ```json
-{"pool":["BUGFIX","FIRE CODE"],"seed":42,"no_repeats":true,
- "overrides":[{"dex":155,"nickname":"ARSON KIT"},{"dex":60,"nickname":null}]}
+{"pool":["Toaster","TyTy"],"seed":42,"no_repeats":true,
+ "overrides":[{"dex":155,"nickname":"Cindy"},{"dex":60,"nickname":null}]}
 ```
 
 On exhaustion, unknown history or invalid input, stop and describe the
