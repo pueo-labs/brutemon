@@ -183,6 +183,7 @@ fn campaign_restores_every_mahogany_boundary() {
     let session = session::prepare(&path, None, &scratch.0).unwrap();
     let exe = Path::new(env!("CARGO_BIN_EXE_pokebrute"));
     let mut checkpoint = None;
+    let mut ice_start = None;
     for (goal, expected) in [
         (
             "C12",
@@ -202,6 +203,8 @@ fn campaign_restores_every_mahogany_boundary() {
         ("C18", &[][..]),
         ("C19", &["C19"][..]),
         ("C19", &[][..]),
+        ("C20", &["C20"][..]),
+        ("C20", &[][..]),
     ] {
         let mut client = Client::spawn_headless(exe, &session, &native_backend()).unwrap();
         let mut driver = WorkerDriver::start(&mut client).unwrap();
@@ -260,7 +263,17 @@ fn campaign_restores_every_mahogany_boundary() {
                 obs.location.as_ref().unwrap().map.as_deref(),
                 Some("RADIO_TOWER_5F")
             );
+        } else if goal == "C20" {
+            assert_eq!(
+                obs.location.as_ref().unwrap().map.as_deref(),
+                Some("BLACKTHORN_CITY")
+            );
+            assert_eq!(obs.pockets.as_ref().unwrap().tm_hm_count(57), Some(1));
+            let facts = obs.story_facts.as_ref().unwrap();
+            assert_eq!(facts.flag("visited_blackthorn"), Some(true));
+            assert_eq!(facts.flag("ice_path_boulder_2"), Some(true));
         } else if goal == "C19" {
+            ice_start = checkpoint.clone();
             assert_eq!(obs.pockets.as_ref().unwrap().tm_hm_count(57), Some(1));
             assert_eq!(
                 obs.location.as_ref().unwrap().map.as_deref(),
@@ -295,6 +308,45 @@ fn campaign_restores_every_mahogany_boundary() {
                 );
             }
         }
+        client.stop().unwrap();
+    }
+
+    // The undelayed crossing above and 19 staggered starts exercise the
+    // same C19 checkpoint under different encounter timings.
+    use pokebrute::{protocol::Segment, routine::Driver};
+    let ice_start = ice_start.unwrap();
+    for wait in 2..=20u16 {
+        let mut client = Client::spawn_headless(exe, &session, &native_backend()).unwrap();
+        let mut driver = WorkerDriver::start(&mut client).unwrap();
+        driver.restore(&ice_start).unwrap();
+        driver
+            .run(&[Segment {
+                keys: 0,
+                frames: wait,
+            }])
+            .unwrap();
+        let (obs, report) = run_campaign(
+            &mut driver,
+            &planner,
+            "C20",
+            BUDGET - u64::from(wait),
+            |_, _| Ok(()),
+        )
+        .unwrap_or_else(|e| panic!("Ice Path delay {wait}: {e}"));
+        assert_eq!(report.completed, ["C20"]);
+        assert_eq!(
+            obs.location.as_ref().unwrap().map.as_deref(),
+            Some("BLACKTHORN_CITY")
+        );
+        assert_eq!(
+            obs.story_facts.as_ref().unwrap().flag("visited_blackthorn"),
+            Some(true)
+        );
+        assert_eq!(obs.pockets.as_ref().unwrap().tm_hm_count(57), Some(1));
+        eprintln!(
+            "Ice Path delay {wait}, total frames {}",
+            report.frames + u64::from(wait)
+        );
         client.stop().unwrap();
     }
 }

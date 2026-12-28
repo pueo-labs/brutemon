@@ -1249,7 +1249,7 @@ inspect PC boxes, catch, rename, train or alter the campaign.
 ## Crystal campaign checkpoints
 
 After v0.6.0, the headless `campaign` command can play from a blank
-cartridge through HM07 Waterfall on Ice Path 1F. Use an English Crystal 1.1 session and the
+cartridge through Ice Path to Blackthorn City. Use an English Crystal 1.1 session and the
 native bridge. The example starts a separate game from the session ROM.
 
 ```sh
@@ -1334,7 +1334,7 @@ The campaign reads the Goldenrod medicine clerk's inventory and prices
 from the verified ROM. After shopping, the planned purchase quantities,
 money spent and remaining reserve must agree with the observed pockets
 and balance. Legacy Episode 2 callers without a catalog keep their existing
-pricing policy. Desktop Watch and milestones after C19
+pricing policy. Desktop Watch and milestones after C20
 remain separate from this command. No model server is required.
 
 Run the private worker restart check with the Crystal fixture and bridge.
@@ -1484,3 +1484,30 @@ On Linux with English Crystal 1.1, a Cyndaquil checkpoint from C18 on
 frames. A separate worker restored C19 and completed in two frames
 without replaying a milestone. The private `native_episode5` suite
 checks the receipt, pocket and map on both arrival and restore.
+
+### Crossing Ice Path
+
+```sh
+pokebrute campaign --session "$BRANCH" --checkpoint "$C19_ID" --until C20
+```
+
+Use the branch containing the Waterfall checkpoint and a party member
+that knows Strength. On B1F the controller checks the position of the
+central boulders before each push. It drops boulder 2, deliberately
+falls through hole 3 and uses the dropped rock as a stop on B2F. Each
+slide needs two fresh readings at the same location before the next move.
+
+The old `crossed_ice_path` observation key tracked only event 1802.
+It is now named `ice_path_boulder_2`. The campaign also checks
+`visited_blackthorn` and requires the city map before accepting C20.
+The command stops before the gym and leaves the parent save alone.
+
+The private `native_episode5` test runs the crossing from C19 and
+repeats it with 2 through 20 neutral frames before dispatch. Each
+trial opens a fresh worker on the same checkpoint. These trials vary
+timing while keeping the party and inventory fixed.
+
+On Linux with English Crystal 1.1, all 20 staggered starts from one
+Cyndaquil checkpoint reached Blackthorn City. Including the initial
+delay, the crossings took 13,558 to 25,553 frames. Reopening the
+undelayed result in another worker took two frames and no new milestone.

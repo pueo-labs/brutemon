@@ -162,6 +162,14 @@ and one HM07 in the machine pocket before checkpointing. A repeat at
 the completed boundary must send no buttons. During prompt handling,
 wait for a readable wild opponent and stop on a shiny before combat.
 
+C20 requires a Strength user, the applicable badge and a verified C19
+start. Check the boulder before and after each push. Require a confirmed
+drop and a landing on the intended lower floor. Record the checkpoint
+only on the Blackthorn City map with both the boulder event and the
+Blackthorn visit flag set and HM07 still in the pocket. Reject partial
+cave starts and unread or contradictory facts. A repeat must send no
+buttons.
+
 ### TEAM-01 Crystal roster advice
 
 On a disposable overworld checkpoint copy, match one to six requests to

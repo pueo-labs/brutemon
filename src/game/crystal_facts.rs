@@ -120,7 +120,14 @@ pub const CRYSTAL_FLAGS: &[FlagSpec] = &[
     ev("beat_champion_lance", 1468, FlagGroup::EliteFour),
     ev("got_hm07_waterfall", 1672, FlagGroup::FieldMove),
     ev("kurt_left_for_well", 0x6fa, FlagGroup::MainStory),
-    ev("crossed_ice_path", 1802, FlagGroup::MainStory),
+    ev("ice_path_boulder_2", 1802, FlagGroup::MainStory),
+    FlagSpec::new(
+        "visited_blackthorn",
+        25,
+        VISITED_SPAWNS_ADDR + 3,
+        1,
+        FlagGroup::VisitedSpawn,
+    ),
     // Post-game Kanto and Red.
     ev("mt_silver_open", 1871, FlagGroup::Kanto),
     ev("snorlax_gone", 1872, FlagGroup::Kanto),
@@ -306,7 +313,12 @@ mod tests {
             assert!(names.insert(spec.name), "duplicate name {}", spec.name);
             assert!(ids.insert(spec.id), "duplicate id {}", spec.id);
             assert!(spec.bit < 8);
-            assert_eq!(spec.address, EVENT_FLAGS_BASE + spec.id / 8);
+            let base = if spec.group == FlagGroup::VisitedSpawn {
+                VISITED_SPAWNS_ADDR
+            } else {
+                EVENT_FLAGS_BASE
+            };
+            assert_eq!(spec.address, base + spec.id / 8);
             assert_eq!(spec.bit, (spec.id % 8) as u8);
         }
         // Spot-check key addresses against docs/roads.md.
