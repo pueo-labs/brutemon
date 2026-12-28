@@ -34,6 +34,16 @@ alone cannot prove identity. Keep the recording and its session together.
 Use the returned campaign branch for later checkpoints. The roster file
 describes the comparison and does not direct the campaign.
 
+## A named export through the first badge
+
+The [private export checks](development.md#named-starter-export-check)
+follow the save published by Keep through two fresh boots. An English
+Crystal 1.1 run on Linux kept a Cyndaquil named EMBER, defeated Falkner
+on a copy and verified the Zephyr Badge and Old Rod after a second boot.
+Changing only the expected trainer ID failed the identity check. The
+original export stayed byte-identical. These were four attempts, with
+no requirement for perfect DVs.
+
 ## Design lessons
 
 - [Pokémon Showdown's team format](https://github.com/smogon/pokemon-showdown/blob/master/sim/teams.ts)
@@ -53,11 +63,10 @@ describes the comparison and does not direct the campaign.
 
 ## Next experiments, in dependency order
 
-1. **Carry a kept starter into the story.** The current campaign opens a
-   blank game or restores a supported checkpoint. Extend the export smoke check above. On a copy of a kept
-   starter result, verify trainer, species, nickname and DVs after boot,
-   then after the first badge and an independent restart. Include a
-   wrong-trainer control. The original result must remain recoverable.
+1. **Carry a named starter further.** Extend the first-badge checks
+   to later badges and the League. Track the trainer, nickname and DVs
+   through evolution, then confirm them after a fresh boot from a
+   published in-game save.
 2. **Plan the sources for the entire roster.** Extend the current
    direct encounters and starter evolutions with gifts, fixed encounters,
    breeding, trades and other evolution paths. Separate an unverified

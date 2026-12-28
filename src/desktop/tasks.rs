@@ -2319,11 +2319,56 @@ mod tests {
         std::fs::remove_dir_all(scratch).unwrap();
     }
 
-    /// Real Crystal 1.1 smoke test for nickname typing and verifiable proof
-    /// creation during `keep`. Uses the fixture strictly read-only.
+    fn matches_named_lead(
+        obs: &Observation,
+        trainer: &pokebrute::observation::Player,
+        species: u8,
+        nickname: &str,
+        dvs: Dvs,
+    ) -> bool {
+        obs.game_id == Game::Crystal.id()
+            && obs.player.as_ref().is_some_and(|player| {
+                player.trainer_id == trainer.trainer_id && player.name == trainer.name
+            })
+            && obs
+                .party
+                .as_ref()
+                .and_then(|p| p.first())
+                .is_some_and(|lead| {
+                    !lead.egg
+                        && lead.species_index == species
+                        && lead.nickname.as_deref() == Some(nickname)
+                        && lead.dvs == dvs
+                })
+    }
+
     #[test]
     #[ignore = "Requires the private Crystal fixture, native bridge, and built pokebrute"]
     fn crystal_nickname_and_proof_round_trip() {
+        named_crystal_export(search::CrystalStarter::Cyndaquil, "EMBER");
+    }
+
+    #[test]
+    #[ignore = "Requires the private Crystal fixture, native bridge, and built pokebrute"]
+    fn crystal_nickname_and_proof_round_trip_chikorita() {
+        named_crystal_export(search::CrystalStarter::Chikorita, "CLOVER");
+    }
+
+    #[test]
+    #[ignore = "Requires the private Crystal fixture, native bridge, and built pokebrute"]
+    fn crystal_nickname_and_proof_round_trip_totodile() {
+        named_crystal_export(search::CrystalStarter::Totodile, "CHOMPER");
+    }
+
+    /// Keep a named starter, then play a copy of its export through
+    /// Falkner. Both boots use in-game saves with no engine checkpoint.
+    fn named_crystal_export(starter: search::CrystalStarter, nickname: &str) {
+        use pokebrute::{
+            game::crystal_facts::JOHTO_BADGE_ZEPHYR,
+            rod,
+            routine::{WorkerDriver, continue_saved_game},
+            session::prepare,
+        };
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         let fixtures = std::env::var_os("POKEBRUTE_CRYSTAL_FIXTURE")
             .map(std::path::PathBuf::from)
@@ -2333,8 +2378,12 @@ mod tests {
         };
         let backend = built("POKEBRUTE_BACKEND", "build/native/libpokebrute_runtime.so");
         let program = built("POKEBRUTE_PROGRAM", "target/release/pokebrute");
-        let scratch = std::env::temp_dir().join(format!("pokebrute-nick-{}", std::process::id()));
-        let session = pokebrute::session::prepare(
+        let scratch = std::env::temp_dir().join(format!(
+            "pokebrute-nick-{}-{}",
+            std::process::id(),
+            starter.species()
+        ));
+        let session = prepare(
             &fixtures.join("crystal.gbc"),
             Some(&fixtures.join("progress.sav")),
             &scratch,
@@ -2353,11 +2402,11 @@ mod tests {
         let (mut pad, _pad_keys) = TestPad::new();
         let request = HuntRequest {
             target: None,
-            starter: search::CrystalStarter::Cyndaquil,
+            starter,
             kanto: search::KantoStarter::Charmander,
             attempts: 4,
             workers: 2,
-            nickname: "EMBER".into(),
+            nickname: nickname.into(),
             generation: state.lock().unwrap().intent_generation,
         };
         let answer = {
@@ -2389,7 +2438,7 @@ mod tests {
                 .as_ref()
                 .and_then(|party| party.first())
                 .and_then(|member| member.nickname.as_deref()),
-            Some("EMBER"),
+            Some(nickname),
             "activity: {} - {}",
             activity.title,
             activity.text
@@ -2397,9 +2446,98 @@ mod tests {
         client.stop().unwrap();
         let proofs: Vec<_> = std::fs::read_dir(session.join("proofs"))
             .unwrap()
-            .filter_map(|e| e.ok())
-            .collect();
+            .collect::<std::io::Result<_>>()
+            .unwrap();
         assert_eq!(proofs.len(), 1, "expected one published proof directory");
+        let (proof, _) = evidence::load_proof(&proofs[0].path()).unwrap();
+        let kept = starter_result::load(&session).unwrap().unwrap();
+        assert!(kept.kept);
+        let trainer = obs.player.as_ref().expect("trainer after keeping");
+        assert!(matches_named_lead(
+            &obs,
+            trainer,
+            starter.species(),
+            nickname,
+            kept.dvs
+        ));
+        assert_eq!(proof.found.species_index, starter.species());
+        assert_eq!(proof.found.dvs, Some(kept.dvs));
+
+        // Read the file published by Keep itself. A second export could
+        // mask a mismatch between the save handed to the player and the proof.
+        let exports: Vec<_> = std::fs::read_dir(session.join("exports"))
+            .unwrap()
+            .collect::<std::io::Result<_>>()
+            .unwrap();
+        assert_eq!(exports.len(), 1, "expected a single kept export");
+        let export = exports[0].path().join("save.sav");
+        let original = std::fs::read(&export).unwrap();
+        assert_eq!(proof.saved.unwrap().sram_sha256, game::sha256(&original));
+
+        let copy = prepare(&fixtures.join("crystal.gbc"), Some(&export), &scratch).unwrap();
+        let mut client = Client::spawn_headless(&program, &copy, &backend).unwrap();
+        let mut driver = WorkerDriver::start(&mut client).unwrap();
+        let boot = continue_saved_game(&mut driver, 8000).unwrap();
+        assert!(matches_named_lead(
+            &boot,
+            trainer,
+            starter.species(),
+            nickname,
+            kept.dvs
+        ));
+        assert_eq!(boot.story_facts.as_ref().unwrap().johto_badges, Some(0));
+
+        // Change only the expected identity, leaving the observed game untouched.
+        let mut wrong = trainer.clone();
+        wrong.trainer_id ^= 1;
+        assert!(!matches_named_lead(
+            &boot,
+            &wrong,
+            starter.species(),
+            nickname,
+            kept.dvs
+        ));
+
+        let road = rod::reach_route_32_with_rod(&mut driver, starter).unwrap();
+        // Falkner can be beaten before the first evolution, especially
+        // for Chikorita and Totodile. Check the exact species again on boot.
+        let lead = &road.party.as_ref().unwrap()[0];
+        let (evolution, minimum_level) = match starter {
+            search::CrystalStarter::Chikorita => (153, 16),
+            search::CrystalStarter::Cyndaquil => (156, 14),
+            search::CrystalStarter::Totodile => (159, 18),
+        };
+        let species = lead.species_index;
+        if species != starter.species() {
+            assert_eq!(species, evolution);
+            assert!(lead.level >= minimum_level);
+        }
+        assert!(matches_named_lead(
+            &road, trainer, species, nickname, kept.dvs
+        ));
+        assert_eq!(
+            road.story_facts.as_ref().unwrap().johto_badges,
+            Some(JOHTO_BADGE_ZEPHYR)
+        );
+        driver.save_and_confirm().unwrap();
+        client.stop().unwrap();
+
+        let mut client = Client::spawn_headless(&program, &copy, &backend).unwrap();
+        let mut driver = WorkerDriver::start(&mut client).unwrap();
+        let reboot = continue_saved_game(&mut driver, 8000).unwrap();
+        assert!(matches_named_lead(
+            &reboot, trainer, species, nickname, kept.dvs
+        ));
+        assert_eq!(
+            reboot.story_facts.as_ref().unwrap().johto_badges,
+            Some(JOHTO_BADGE_ZEPHYR)
+        );
+        assert_eq!(rod::has_rod(&reboot), Some(true));
+        client.stop().unwrap();
+        assert!(
+            std::fs::read(&export).unwrap() == original,
+            "kept export changed"
+        );
         std::fs::remove_dir_all(scratch).unwrap();
     }
 
