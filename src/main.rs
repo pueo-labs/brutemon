@@ -347,7 +347,7 @@ Search:
   reach           Walk Crystal to Route 29 grass and save there
   plan-prep       Check a Crystal roster, supplies or HM candidates
   episode         Play Crystal Episode 1 and write a RunProof v3 artifact
-  campaign        Play Crystal through the Rising Badge on a separate copy
+  campaign        Play Crystal through the Hall of Fame on a separate copy
   verify          Play a find or run proof again from power-on and check it
   model-eval      Score a loopback local model on a DecisionTable sealed split
 
@@ -640,7 +640,10 @@ via eval::compare_on_sealed with validator veto on illegal outputs.",
       C13 Lance, C14 hideout and Whirlpool, C15 Glacier Badge,
       C16 Goldenrod basement door, C17 Card Key, C18 Radio Tower,
       C19 HM07 Waterfall, C20 Ice Path crossed, C21 Clair beaten,
-      C22 Rising Badge, or C23 Indigo Plateau.
+      C22 Rising Badge, C23 Indigo Plateau, C24 Elite Four and Lance,
+      or C25 Hall of Fame.
+      C24 stops after beating Lance, before the Hall of Fame and its autosave.
+      C25 continues into the Hall of Fame. The game saves on the campaign copy.
       C6 onward includes Surf. C12 onward includes Chuck and skips optional Fly.
       C13 onward defeats the red Gyarados on the campaign copy.
   --budget N  Total frames, 1 to 10000000. Default: 1600000.
@@ -3382,7 +3385,7 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
     use pokebrute::{client::Client, preparation::Planner, routine::WorkerDriver, runner};
 
     if !runner::CRYSTAL_GOALS.contains(&until) {
-        return Err("--until must be C1 through C23".into());
+        return Err("--until must be C1 through C25".into());
     }
     let budget = campaign_budget(options.get("--budget").map(String::as_str))?;
     let start = options.get("--checkpoint");
@@ -3430,12 +3433,26 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
                 );
                 frames
             };
-            let (_, report) = runner::run_campaign(
+            let mut initial_revision = if until == "C25" {
+                Some(driver.flush()?)
+            } else {
+                None
+            };
+            let (endpoint, report) = runner::run_campaign(
                 &mut driver,
                 &planner,
                 until,
                 budget - opening_frames,
                 |driver, step| {
+                    if step == "C24" && until == "C25" {
+                        initial_revision = Some(driver.flush()?);
+                    }
+                    if step == "C25" {
+                        let before = initial_revision.ok_or("Missing initial save revision")?;
+                        if driver.flush()? <= before {
+                            return Err("Hall of Fame reached without a new save revision".into());
+                        }
+                    }
                     checkpoints.insert(
                         step.to_owned(),
                         driver.checkpoint(&format!("campaign-{step}"))?,
@@ -3443,9 +3460,9 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
                     Ok(())
                 },
             )?;
-            Ok((opening_frames, report))
+            Ok((opening_frames, report, endpoint))
         })();
-        let (opening_frames, report) = play.map_err(|error| {
+        let (opening_frames, report, endpoint) = play.map_err(|error| {
             // A diagnostic snapshot is never proof of a completed goal.
             match driver.checkpoint("campaign-stopped") {
                 Ok(id) => {
@@ -3457,9 +3474,14 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
         })?;
         let checkpoint = match checkpoints.get(until) {
             Some(id) => id.clone(),
+            None if until == "C25" => copy.clone().ok_or("Missing Hall checkpoint")?,
             None => driver.checkpoint(&format!("campaign-{until}"))?,
         };
         client.stop()?;
+        if until == "C25" {
+            let saved = session::Session::open(&branch)?;
+            runner::verify_hall_save(&endpoint, saved.newest_save())?;
+        }
         let output = serde_json::json!({
             "branch": branch.to_str().ok_or("The branch path is not UTF-8")?,
             "checkpoint": checkpoint,
@@ -5253,7 +5275,9 @@ mod tests {
         assert_eq!(error(&[]), "Missing --until");
         assert!(error(&["--until", "C2", "--new"]).contains("either"));
         assert!(error(&["--until", "C2", "--starter", "totodile"]).contains("leave out"));
-        assert!(error(&["--until", "C24"]).contains("C1 through C23"));
+        assert!(error(&["--until", "C24", "--budget", "0"]).contains("--budget"));
+        assert!(error(&["--until", "C25", "--budget", "0"]).contains("--budget"));
+        assert!(error(&["--until", "K1"]).contains("C1 through C25"));
         for budget in ["0", "10000001", "-1", "NaN", "18446744073709551616"] {
             assert!(error(&["--until", "C1", "--budget", budget]).contains("--budget"));
         }

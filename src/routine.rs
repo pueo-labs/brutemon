@@ -1060,10 +1060,13 @@ fn choose_heal_item(
     if hp == 0 || hp >= max_hp {
         return None;
     }
+    // Lance can change the weather. The neutral damage estimate alone
+    // cannot justify declining medicine when the lead is in danger.
+    let champion = crate::walk::map_key(observation) == Some((Some(16), 7));
     let threat = if state.max_observed_hit_on_us > 0 {
         state.max_observed_hit_on_us
-    } else if hp * 3 <= max_hp {
-        (max_hp / 3).max(1)
+    } else if hp * 3 <= max_hp || (champion && hp * 2 <= max_hp) {
+        (max_hp / if champion { 2 } else { 3 }).max(1)
     } else {
         return None;
     };
@@ -1071,7 +1074,7 @@ fn choose_heal_item(
         return None;
     }
     let faster = battle.player.stats.speed > battle.opponent.stats.speed;
-    if faster && has_guaranteed_ko(game, &battle.player, &battle.opponent) {
+    if faster && !champion && has_guaranteed_ko(game, &battle.player, &battle.opponent) {
         return None;
     }
     let missing = max_hp - hp;
@@ -1265,6 +1268,38 @@ fn default_protected_moves(game: crate::game::Game) -> &'static [u8] {
         crate::game::Game::Crystal => crate::game::crystal_care::PROTECTED_HM_MOVES,
         _ => &[],
     }
+}
+
+// A second Pack visit can reopen below the requested medicine. Recover
+// the direction from two identified stacks, keeping the same row bound.
+fn medicine_above(observation: &Observation, cursor: &str, target: u8) -> bool {
+    use crate::game::crystal_care::{CRYSTAL_CURE_ITEMS, CRYSTAL_HEAL_ITEMS};
+    let Some(items) = observation
+        .pockets
+        .as_ref()
+        .and_then(|p| p.items.as_deref())
+    else {
+        return false;
+    };
+    let name = cursor.trim();
+    let current = CRYSTAL_CURE_ITEMS
+        .iter()
+        .map(|i| (i.item, i.name))
+        .chain(CRYSTAL_HEAL_ITEMS.iter().map(|i| (i.item, i.name)))
+        .find(|(_, label)| *label == name)
+        .map(|(id, _)| id);
+    let Some(current) = current else {
+        return false;
+    };
+    let position = |id| {
+        let mut found = items
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.item == id && s.count > 0);
+        let (index, _) = found.next()?;
+        found.next().is_none().then_some(index)
+    };
+    matches!((position(target),position(current)), (Some(want),Some(here)) if want < here)
 }
 
 fn pack_row_matches(cursor_line: &str, name: &str) -> bool {
@@ -1586,7 +1621,15 @@ fn battle_input_with_plan_and_protected(
         }
         pending.rows_seen = pending.rows_seen.saturating_add(1);
         state.pending_item = Some(pending);
-        return press(DOWN, 4, 10);
+        return press(
+            if medicine_above(observation, marked, pending.item) {
+                UP
+            } else {
+                DOWN
+            },
+            4,
+            10,
+        );
     }
     // Top-level 2x2 battle menu: choose cure/heal/switch, or navigate back to FIGHT.
     if let Some(which) = main_cursor {
@@ -2328,6 +2371,56 @@ mod tests {
         assert_eq!(outcome, BattleOutcome::Ended);
         // Third menu frame chooses Ember (slot 1), so cursor moves UP from slot 3 (index 2).
         assert_eq!(script.presses[4], UP);
+    }
+
+    #[test]
+    fn pack_reopens_on_full_heal_below_hyper_potion() {
+        use crate::game::crystal_care::{ITEM_FULL_HEAL, ITEM_HYPER_POTION};
+        use crate::observation::{ItemCount, Menu};
+        let mut obs = crate::testkit::overworld(vec![], 0);
+        obs.game_id = crate::game::Game::Crystal.id().into();
+        obs.scene = Scene::Battle;
+        obs.menu = Some(Menu {
+            cursor_line: "\u{25b6}FULL HEAL".into(),
+            current_item: 3,
+            max_item: 4,
+        });
+        obs.pockets = Some(crate::story::Pockets {
+            items: Some(vec![
+                ItemCount {
+                    item: ITEM_HYPER_POTION,
+                    count: 5,
+                },
+                ItemCount {
+                    item: ITEM_FULL_HEAL,
+                    count: 4,
+                },
+            ]),
+            ..Default::default()
+        });
+        let mut state = BattleState {
+            pending_item: Some(PendingItem {
+                item: ITEM_HYPER_POTION,
+                name: "HYPER POTION",
+                count_before: 5,
+                is_cure: false,
+                pocket_switches: 0,
+                rows_seen: 0,
+                selected: false,
+                left_main_menu: true,
+            }),
+            ..Default::default()
+        };
+        let next = |o: &Observation, s: &mut BattleState| {
+            battle_input_with_plan_and_protected(o, &BattlePlan::TACTICAL, s, &[])[0].keys
+        };
+        assert_eq!(next(&obs, &mut state), u16::from(UP));
+        assert!(!state.pending_item.unwrap().selected);
+        assert!(!medicine_above(&obs, "FULL HEALER", ITEM_HYPER_POTION));
+        obs.menu.as_mut().unwrap().cursor_line = "\u{25b6}HYPER POTION".into();
+        assert_eq!(next(&obs, &mut state), u16::from(A));
+        obs.pockets = None;
+        assert!(!medicine_above(&obs, "FULL HEAL", ITEM_HYPER_POTION));
     }
 
     #[test]

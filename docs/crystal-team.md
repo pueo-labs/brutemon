@@ -37,12 +37,14 @@ describes the comparison and does not direct the campaign.
 ## A named export through the first badge
 
 The [private export checks](development.md#named-starter-export-check)
-follow the save published by Keep through two fresh boots. An English
-Crystal 1.1 run on Linux kept a Cyndaquil named EMBER, defeated Falkner
-on a copy and verified the Zephyr Badge and Old Rod after a second boot.
-Changing only the expected trainer ID failed the identity check. The
-original export stayed byte-identical. These were four attempts, with
-no requirement for perfect DVs.
+follow the save published by Keep through two fresh boots. All three
+English Crystal 1.1 checks passed on Linux. The tests kept Cyndaquil
+(EMBER), Chikorita (CLOVER) and Totodile (CHOMPER) on separate saves.
+Each copy defeated Falkner and retained the Zephyr Badge and Old Rod
+on the second boot. Each wrong trainer ID failed the identity check.
+All original exports stayed byte-identical. The tests used four attempts
+per family, with no requirement for perfect DVs. The League run used
+a different campaign.
 
 ## Design lessons
 

@@ -398,6 +398,39 @@ mod tests {
     }
 
     #[test]
+    fn league_wins_share_one_byte_but_stabilize_individually() {
+        let wins = [
+            "beat_elite_4_will",
+            "beat_elite_4_koga",
+            "beat_elite_4_bruno",
+            "beat_elite_4_karen",
+            "beat_champion_lance",
+        ];
+        let mut before = snapshot(|_| {});
+        for (bit, &winner) in wins.iter().enumerate() {
+            let after = snapshot(|set| set(0xdb29, &[(1 << (bit + 1)) - 1]));
+            let transition = read_story_facts(&before, &after);
+            let stable = read_story_facts(&after, &after);
+            for (index, &name) in wins.iter().enumerate() {
+                assert_eq!(
+                    transition.flag(name),
+                    (name != winner).then_some(index < bit)
+                );
+                assert_eq!(stable.flag(name), Some(index <= bit));
+            }
+            assert_eq!(stable.flag("entered_hall_of_fame"), Some(false));
+            before = after;
+        }
+        let hall = snapshot(|set| {
+            set(0xdb29, &[0x1f]);
+            set(0xda7a, &[1 << 4]);
+        });
+        let transition = read_story_facts(&before, &hall);
+        assert_eq!(transition.flag("entered_hall_of_fame"), None);
+        assert_eq!(transition.all_known(&wins), Some(true));
+    }
+
+    #[test]
     fn reads_all_four_pockets_badges_weekday_and_disagreeing_frames() {
         let a = snapshot(|set| {
             set(JOHTO_BADGES_ADDR, &[JOHTO_BADGE_ZEPHYR | JOHTO_BADGE_HIVE]);
