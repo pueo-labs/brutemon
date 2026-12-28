@@ -5,6 +5,35 @@ story result. A successful hunt and a separate trip to the credits do
 not establish that result. Start with the [team report](development.md#crystal-team-planning).
 It only compares a request against a checkpoint copy.
 
+## From an exported starter to a team report
+
+Use the saved result named by the starter search's `export` field. The
+parent search session can still contain a blank save. Keep the export
+unchanged and prepare a separate session from it. A fresh campaign with
+`--new` would also start a blank game.
+
+This example uses a Totodile export. Set `ROM` to the same English
+Crystal 1.1 build, `STARTER_SAVE` to the kept save file and `WORK` to
+a private working directory. Use the matching starter for another export.
+The shell example uses jq to read checkpoint IDs.
+
+```sh
+set -e
+SESSION=$(pokebrute prepare --rom "$ROM" --save "$STARTER_SAVE" --sessions "$WORK")
+pokebrute reach --session "$SESSION" --starter totodile --until day-care > "$WORK/reach.json"
+ID=$(jq -er '.recording.checkpoint' "$WORK/reach.json")
+pokebrute campaign --session "$SESSION" --checkpoint "$ID" --until C2 > "$WORK/run.json"
+BRANCH=$(jq -er '.branch' "$WORK/run.json")
+C2=$(jq -er '.checkpoints.C2' "$WORK/run.json")
+pokebrute plan-prep --session "$BRANCH" --checkpoint "$C2" --team team.json
+```
+
+Check that the starting save matches the hunt result. Compare the
+reported starter family and DVs after each handoff. A matching spread
+alone cannot prove identity. Keep the recording and its session together.
+Use the returned campaign branch for later checkpoints. The roster file
+describes the comparison and does not direct the campaign.
+
 ## Design lessons
 
 - [Pokémon Showdown's team format](https://github.com/smogon/pokemon-showdown/blob/master/sim/teams.ts)
@@ -25,7 +54,7 @@ It only compares a request against a checkpoint copy.
 ## Next experiments, in dependency order
 
 1. **Carry a kept starter into the story.** The current campaign opens a
-   blank game or restores a supported checkpoint. On a copy of a kept
+   blank game or restores a supported checkpoint. Extend the export smoke check above. On a copy of a kept
    starter result, verify trainer, species, nickname and DVs after boot,
    then after the first badge and an independent restart. Include a
    wrong-trainer control. The original result must remain recoverable.

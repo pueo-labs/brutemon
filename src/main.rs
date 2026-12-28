@@ -412,7 +412,7 @@ const COMMANDS: &[CommandSpec] = &[
   --checkpoint ID  Overworld checkpoint to inspect on a copy. Required.
   --backend LIBRARY  Native bridge. Default: beside the program or build/native.
   --team FILE  Compare a JSON roster with this party and find wild candidates.
-      Example: [{\"species\":\"Feraligatr\",\"nickname\":\"CHOMPER\",\"level\":100,\"target\":\"perfect-shiny\"}]
+      Example: [{\"species\":\"Feraligatr\",\"level\":100,\"target\":\"perfect-shiny\"}]
       Targets: any, shiny, perfect-dvs, perfect-shiny or four DV minima.
       One to six members. Nicknames optional. Party only, no PC boxes.
   --move NAME  Find a party user or a wild candidate for an HM move.
