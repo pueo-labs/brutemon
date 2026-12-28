@@ -186,6 +186,15 @@ all eight Johto badges, a clear wrong-answer flag, Surf and Whirlpool
 on the party and a Dragon Shrine overworld observation before accepting
 C22. Reopening a completed checkpoint must send no buttons.
 
+C23 starts at the completed shrine with HM07 and no Indigo visit.
+Verify an existing Waterfall user or teach a compatible member with
+a free move slot. If fishing is necessary, require space, a registered
+Old Rod, ordinary supplies and a confirmed catch before teaching.
+Require live passage through Tohjo Falls, the badge gate and Victory
+Road. Stop on an unexpected return to Blackthorn. At the Indigo center
+require the visit flag, the nurse counter position, a fully healed
+party, Surf and Waterfall. A repeat must send no buttons.
+
 ### TEAM-01 Crystal roster advice
 
 On a disposable overworld checkpoint copy, match one to six requests to

@@ -21,6 +21,7 @@ pub mod episode;
 pub mod errand;
 pub mod eval;
 pub mod fanout;
+mod field_prompt;
 pub mod flash;
 pub mod game;
 pub mod goldenrod;
@@ -31,6 +32,7 @@ pub mod hunt;
 mod ice_boulders;
 mod ice_path;
 pub mod journey;
+mod league;
 pub mod ledger;
 pub mod local_model;
 pub mod mahogany;
@@ -62,9 +64,12 @@ pub mod stuck;
 pub mod takeover;
 #[cfg(test)]
 mod testkit;
+mod tohjo;
 pub mod tree;
+mod victory;
 pub mod walk;
 pub mod wall;
+mod waterfall_user;
 pub mod wild;
 pub mod world;
 

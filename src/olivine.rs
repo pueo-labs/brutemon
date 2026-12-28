@@ -1245,7 +1245,52 @@ pub(crate) fn teach_hm_to_slot(
     hm_slot: u8,
     allowed_species: &[u8],
 ) -> Result<Observation> {
-    let mut obs = clear_with_prompts(driver, "C9", BattlePlan::SMOKESCREEN, SCENE_BUDGET)?.0;
+    teach_hm(
+        driver,
+        party_slot,
+        item,
+        move_id,
+        hm_slot,
+        allowed_species,
+        None,
+    )
+}
+
+/// Supplying a prior observation restricts teaching to the same party and
+/// an empty move slot. Refresh without advancing dialogue or opening menus.
+pub(crate) fn teach_hm(
+    driver: &mut impl Driver,
+    party_slot: usize,
+    item: &str,
+    move_id: u8,
+    hm_slot: u8,
+    allowed_species: &[u8],
+    open_slot: Option<&Observation>,
+) -> Result<Observation> {
+    let mut obs = if let Some(expected) = open_slot {
+        let fresh = driver.run(&[Segment {
+            keys: 0,
+            frames: 14,
+        }])?;
+        if fresh.frame <= expected.frame
+            || fresh.game_id != Game::Crystal.id()
+            || fresh.schema_version != crate::observation::SCHEMA_VERSION
+            || fresh.scene != Scene::Overworld
+            || fresh.menu.is_some()
+            || fresh.battle.is_some()
+            || fresh.unknown.contains_key("battle")
+            || fresh.location.is_none()
+            || fresh.location != expected.location
+            || fresh.party != expected.party
+            || fresh.story_facts != expected.story_facts
+            || fresh.travel != expected.travel
+        {
+            return Err("Lost HM recipient or overworld state before teaching".into());
+        }
+        fresh
+    } else {
+        clear_with_prompts(driver, "C9", BattlePlan::SMOKESCREEN, SCENE_BUDGET)?.0
+    };
     let party = obs.party.as_deref().ok_or("Party unread before HM teach")?;
     if party
         .get(party_slot)
@@ -1254,7 +1299,11 @@ pub(crate) fn teach_hm_to_slot(
         return Ok(obs);
     }
     let count = obs.pockets.as_ref().and_then(|p| p.tm_hm_count(hm_slot));
-    let replace = replaceable_move_slot(&obs, party_slot);
+    let replace = if open_slot.is_some() {
+        None
+    } else {
+        replaceable_move_slot(&obs, party_slot)
+    };
     check_teach_tm_hm(
         party,
         party_slot,
@@ -1271,6 +1320,27 @@ pub(crate) fn teach_hm_to_slot(
     let mut selected = false;
     for _ in 0..450 {
         let action = teach_move_for_slot(&obs, party_slot, item, move_id, risen < RISE, selected);
+        if let Some(expected) = open_slot
+            && action != TeachAction::Done
+        {
+            if obs.party != expected.party {
+                return Err("HM party changed before teaching".into());
+            }
+            if obs.menu.is_some() {
+                let text = obs
+                    .screen_text
+                    .as_deref()
+                    .ok_or("Unread HM menu")?
+                    .iter()
+                    .flat_map(|line| line.split_whitespace())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .to_ascii_lowercase();
+                if text.contains("make room") || text.contains("which move") {
+                    return Err("Refusing to replace a move for an open-slot HM".into());
+                }
+            }
+        }
         if action == TeachAction::Open || action == TeachAction::Press(RIGHT) {
             selected = false;
         } else if action == TeachAction::Press(A)

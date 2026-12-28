@@ -194,6 +194,12 @@ Whirlpool. Confirm passage on the far side of the obstacle. At the
 shrine, use the question number, visible cursor and menu position
 together. A clean quiz and all eight badges end this leg.
 
+On the road to Indigo Plateau, reserve a free move slot for Waterfall.
+Check the recipient again before teaching. The field prompt must match
+the obstacle and the crossing must finish on the expected tile. Confirm
+the Indigo visit flag together with a healed party at the center before
+handing off to League preparation.
+
 A Crystal team request describes a desired party separately from the
 current observation. Compare the whole roster at once so two requests
 cannot claim the same member. Treat DV requirements as fixed and level
