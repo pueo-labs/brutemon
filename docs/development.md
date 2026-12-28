@@ -1663,3 +1663,5 @@ and DVs, rejects a changed trainer ID and plays through Falkner to the
 Old Rod. After an in-game save, a new worker checks the evolved or original
 species, trainer, nickname, DVs, badge and rod. The original export must
 remain byte-identical. The tests use no engine checkpoint for either boot.
+All three passed on Linux with English Crystal 1.1. See the
+[named export results](crystal-team.md#a-named-export-through-the-first-badge).

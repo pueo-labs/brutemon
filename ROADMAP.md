@@ -28,7 +28,7 @@ The headless [campaign runner](docs/development.md#crystal-campaign-checkpoints)
 
 **What the team experiment proves.** In the [Linux Crystal 1.1 experiment](https://github.com/pueo-labs/pokebrute/pull/260), a copy of a kept Totodile export reached C18. The team report matched the starter family and DVs at all 17 guided checkpoints, skipping optional C11. The final party included a level 50 Feraligatr. The export stayed unchanged. This used a default name and the best of 32 attempts. Matching DVs alone cannot prove identity, and this run did not establish a perfect starter or a completed custom roster.
 
-The [named export check](docs/crystal-team.md#a-named-export-through-the-first-badge) followed a kept Cyndaquil through the first badge and a second fresh boot. It also rejected a mismatched trainer ID.
+The [named export check](docs/crystal-team.md#a-named-export-through-the-first-badge) followed each of the three Crystal starter families through the first badge and a second fresh boot. It also rejected a mismatched trainer ID.
 
 ## Foundations
 
@@ -97,7 +97,7 @@ The [Let's Play plan](docs/lets-play.md) holds the design, the tests that could 
 | --- | --- | --- |
 | Episode 1: Crystal to badge 2 | [138 to 150](https://github.com/pueo-labs/pokebrute/issues/138) | One run found by brute force replays from power-on and verifies |
 | The Let's Play screen | [151 to 159](https://github.com/pueo-labs/pokebrute/issues/151) | The app opens on the show, and Episode 1 can be watched in it |
-| Crystal to the credits | [160 to 167](https://github.com/pueo-labs/pokebrute/issues/160) | One verified recording to the Hall of Fame, then to Red |
+| Crystal to the credits | [160 to 167](https://github.com/pueo-labs/pokebrute/issues/160) | Benchmark the League and verify a power-on recording through the credits, then continue to Red |
 | A local model that plans | [168 to 171](https://github.com/pueo-labs/pokebrute/issues/168) | A model's plans beat random ones in play, or the model is dropped |
 | LeafGreen and Emerald | [172 to 174](https://github.com/pueo-labs/pokebrute/issues/172) | One verified recording to the credits in each |
 
@@ -105,7 +105,7 @@ It draws on milestones 3, 5, 7, and 8 below, whose rules and acceptance checks s
 
 ## What's next and why
 
-1. **Preserve a [chosen team on one save](docs/crystal-team.md).** Extend the named export checks to later badges and all three starter families. Then catch one requested teammate, confirm its identity after saving and restarting, and handle a full party or unread storage safely. [Team care](https://github.com/pueo-labs/pokebrute/issues/164) still needs party rotation, PC storage checks and separate evidence for level, DVs and stat experience. Level 100 alone cannot prove maximum stats. The roster report cannot perform these actions.
+1. **Preserve a [chosen team on one save](docs/crystal-team.md).** Extend the named export checks to later badges and the League. Then catch one requested teammate, confirm its identity after saving and restarting, and handle a full party or unread storage safely. [Team care](https://github.com/pueo-labs/pokebrute/issues/164) still needs party rotation, PC storage checks and separate evidence for level, DVs and stat experience. Level 100 alone cannot prove maximum stats. The roster report cannot perform these actions.
 2. **Continue the [Crystal story](https://github.com/pueo-labs/pokebrute/issues/166).** Measure League reliability from one level 50 checkpoint. Issue 166 requires 20 wins in 100 copies and one verified power-on to credits replay. [Issue 165](https://github.com/pueo-labs/pokebrute/issues/165) requires 20 live crossings and ten successes for each puzzle. Continue through Kanto to [Red](https://github.com/pueo-labs/pokebrute/issues/167) separately. Reopen a published game save in a fresh worker and compare the party to the request. Keep failed attempts in frame and intervention totals. Turn stalls and losses into repeatable checkpoint tests.
 3. **Connect later milestones to [Desktop Watch](https://github.com/pueo-labs/pokebrute/issues/155).** Show the current decision, preserve takeovers and make failed branches recoverable. The Library already shows published revisions. Remaining checks include windowed playback, physical gamepad input, screen-reader names, 200% scale, [recording and flash limits](https://github.com/pueo-labs/pokebrute/issues/159) and [system appearance](https://github.com/pueo-labs/pokebrute/issues/242).
 4. **Measure battle and planning changes.** [Issue 163](https://github.com/pueo-labs/pokebrute/issues/163) is closed. The [level 28 Morty comparison](https://github.com/pueo-labs/pokebrute/pull/254) is complete (14/200 wins for the default and 51/200 for search). Keep `SMOKESCREEN` as the default pending broader paired evidence. Expand the [decision table](https://github.com/pueo-labs/pokebrute/issues/168) to 300 real decisions with common horizons before promoting a local chooser. The scripted path must work without a model.
