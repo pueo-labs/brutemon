@@ -840,6 +840,16 @@ pub fn reach_route_32_with_rod_with<D: Driver>(
     Ok(Went::Arrived(observation))
 }
 
+pub(crate) fn fully_healed(obs: &Observation) -> bool {
+    obs.party.as_ref().is_some_and(|party| {
+        party.iter().any(|m| !m.egg)
+            && party
+                .iter()
+                .filter(|m| !m.egg)
+                .all(|m| m.hp > 0 && m.hp == m.max_hp && m.status == 0)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1265,14 +1275,4 @@ mod tests {
         let error = fetch_old_rod(&mut script).unwrap_err();
         assert!(error.to_string().contains("does not know this map"));
     }
-}
-
-pub(crate) fn fully_healed(obs: &Observation) -> bool {
-    obs.party.as_ref().is_some_and(|party| {
-        party.iter().any(|m| !m.egg)
-            && party
-                .iter()
-                .filter(|m| !m.egg)
-                .all(|m| m.hp > 0 && m.hp == m.max_hp && m.status == 0)
-    })
 }
