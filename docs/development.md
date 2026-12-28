@@ -1194,6 +1194,54 @@ Ecruteak Mart. The lead could learn Cut at the first checkpoint and knew
 it at the other two. All original session file hashes matched after the
 queries. This verifies advice only.
 
+## Crystal team planning
+
+On the development branch, put a roster in a local JSON file such as
+`team.json`. This example asks for a named starter evolution and a wild
+teammate.
+
+```json
+[
+  {"species":"Feraligatr","nickname":"CHOMPER","level":100,"target":"any"},
+  {"species":"Pidgey","nickname":"SKY","level":50,"target":"perfect-shiny"}
+]
+```
+
+```sh
+pokebrute plan-prep --session "$SESSION" --checkpoint "$ID" --team team.json
+```
+
+Use one to six requests in a file of at most 16 KiB. Give the English
+Crystal species name, minimum level (1 to 100) and target. Names match
+species without regard to case. Optional nicknames match case exactly
+after trimming the request. Use up to ten letters, spaces, hyphens,
+exclamation marks or question marks from the starter naming keyboard.
+
+- `any` has no DV requirement. `perfect-dvs` means 15/15/15/15.
+  `shiny` accepts every Crystal shiny. `perfect-shiny` means 15/10/10/10.
+  Use four comma-separated minima in Attack, Defense, Speed, Special
+  order, optionally prefixed with `shiny:`, for a custom requirement.
+  `matching_dv_spreads` counts qualifying combinations out of 65536.
+  Encounter methods can restrict which combinations occur.
+- `targets_met` requires a different non-egg party member for each request.
+  Extra members are allowed. The planner maximizes matches, favors
+  stricter DV targets, then finished requests, matching nicknames, less
+  training and stronger DVs. The three Johto starter families support
+  forward evolution. `evolution_levels` assumes each next evolution is
+  allowed. `levels_needed` includes these steps. Check held items and
+  rename eligibility in game. Level 100 alone does not prove max stat
+  experience.
+- For an unmatched request, check storage first. `direct_wild_periods`
+  lists times with a normal encounter table entry anywhere. The
+  `wild_search` route considers only the requested species at the current
+  time. An empty list or missing route leaves other sources open,
+  including gifts, eggs, trades, special encounters and other evolution
+  paths. HM compatibility does not establish ownership or move knowledge.
+
+The report reads one party on a checkpoint copy. It cannot combine saves,
+inspect PC boxes, catch, rename, train or alter the campaign.
+
+
 ## Crystal campaign checkpoints
 
 After v0.6.0, the headless `campaign` command can play from a blank

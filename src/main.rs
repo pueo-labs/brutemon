@@ -345,7 +345,7 @@ Search:
   hunt-charts     Charts and a table comparing starter-search reports
   hunt            Walk Crystal grass on one map and print the trial log
   reach           Walk Crystal to Route 29 grass and save there
-  plan-prep       Inspect Crystal supplies or HM candidates on a checkpoint copy
+  plan-prep       Inspect a Crystal team, supplies or HM candidates on a checkpoint copy
   episode         Play Crystal Episode 1 and write a RunProof v3 artifact
   campaign        Play Crystal through the Mineral Badge on a separate copy
   verify          Play a find or run proof again from power-on and check it
@@ -411,16 +411,21 @@ const COMMANDS: &[CommandSpec] = &[
   --session DIRECTORY  English Crystal 1.1 session. Required.
   --checkpoint ID  Overworld checkpoint to inspect on a copy. Required.
   --backend LIBRARY  Native bridge. Default: beside the program or build/native.
+  --team FILE  Compare a JSON roster with this party and find wild candidates.
+      Example: [{\"species\":\"Feraligatr\",\"nickname\":\"CHOMPER\",\"level\":100,\"target\":\"perfect-shiny\"}]
+      Targets: any, shiny, perfect-dvs, perfect-shiny or four DV minima.
+      One to six members. Nicknames optional. Party only, no PC boxes.
   --move NAME  Find a party user or a wild candidate for an HM move.
   --item NAME  Find medicine or Poke Balls instead of an HM user.
   --count N  Desired total stock, 1 to 99. Default: 1.
   --money-floor N  Money to keep when planning a purchase. Default: 0.
-Choose either --move or --item. Stock options require --item.
+Choose one of --team, --move or --item. Stock options require --item.
 Print static route advice as JSON. No travel, teaching or purchases.",
         options: &[
             value("--session"),
             value("--checkpoint"),
             value("--backend"),
+            value("--team"),
             value("--move"),
             value("--item"),
             value("--count"),
@@ -3479,39 +3484,55 @@ fn plan_prep(parent: &Path, id: &str, options: &BTreeMap<String, String>) -> Res
     };
     enum Goal {
         Move(u8),
+        Team(pokebrute::preparation::team::Roster),
         Stock(u8, u8, u32),
     }
-    let goal = match (options.get("--move"), options.get("--item")) {
-        (Some(name), None)
-            if !options.contains_key("--count") && !options.contains_key("--money-floor") =>
+    let goal = if let Some(path) = options.get("--team") {
+        if ["--move", "--item", "--count", "--money-floor"]
+            .iter()
+            .any(|k| options.contains_key(*k))
         {
-            Goal::Move(
-                game::find_move_id(game::Game::Crystal, name)
-                    .filter(|id| game::crystal_care::PROTECTED_HM_MOVES.contains(id))
-                    .ok_or("Expected an HM move")?,
-            )
-        }
-        (None, Some(name)) => {
-            let count = options
-                .get("--count")
-                .map_or("1", String::as_str)
-                .parse::<u8>()?;
-            if !(1..=99).contains(&count) {
-                return Err("Expected --count from 1 to 99".into());
-            }
-            Goal::Stock(
-                supply_id(name).ok_or("Unknown supply")?,
-                count,
-                options
-                    .get("--money-floor")
-                    .map_or("0", String::as_str)
-                    .parse()?,
-            )
-        }
-        _ => {
             return Err(
-                "Choose --move or --item. Only --item accepts --count and --money-floor.".into(),
+                "--team cannot be combined with --move, --item, --count or --money-floor".into(),
             );
+        }
+        Goal::Team(pokebrute::preparation::team::Roster::parse(
+            &game::read_bounded(Path::new(path), 16384, "team")?,
+        )?)
+    } else {
+        match (options.get("--move"), options.get("--item")) {
+            (Some(name), None)
+                if !options.contains_key("--count") && !options.contains_key("--money-floor") =>
+            {
+                Goal::Move(
+                    game::find_move_id(game::Game::Crystal, name)
+                        .filter(|id| game::crystal_care::PROTECTED_HM_MOVES.contains(id))
+                        .ok_or("Expected an HM move")?,
+                )
+            }
+            (None, Some(name)) => {
+                let count = options
+                    .get("--count")
+                    .map_or("1", String::as_str)
+                    .parse::<u8>()?;
+                if !(1..=99).contains(&count) {
+                    return Err("Expected --count from 1 to 99".into());
+                }
+                Goal::Stock(
+                    supply_id(name).ok_or("Unknown supply")?,
+                    count,
+                    options
+                        .get("--money-floor")
+                        .map_or("0", String::as_str)
+                        .parse()?,
+                )
+            }
+            _ => {
+                return Err(
+                    "Choose --team, --move or --item. Only --item accepts --count and --money-floor."
+                        .into(),
+                );
+            }
         }
     };
     let backend = backend(options)?;
@@ -3529,6 +3550,7 @@ fn plan_prep(parent: &Path, id: &str, options: &BTreeMap<String, String>) -> Res
         let obs = driver.run(&[pokebrute::protocol::Segment { keys: 0, frames: 2 }])?;
         let limits = Capabilities::none();
         match goal {
+            Goal::Team(roster) => planner.team(&obs, &limits, roster),
             Goal::Move(m) => planner.field_move(&obs, &limits, m),
             Goal::Stock(item, count, floor) => planner.restock(&obs, &limits, item, count, floor),
         }
@@ -5305,6 +5327,8 @@ mod tests {
     #[test]
     fn preparation_goals_do_not_mix() {
         for args in [
+            vec!["--team", "team.json", "--move", "Surf"],
+            vec!["--team", "team.json", "--count", "1"],
             vec!["--move", "Surf", "--count", "2"],
             vec!["--move", "Surf", "--item", "Potion"],
             vec!["--item", "Potion", "--count", "0"],

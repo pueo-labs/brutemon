@@ -155,6 +155,15 @@ approaching the first switch or climbing the unlocked tower. Require a
 fully healed party, the Goldenrod center return tile and matching quest
 flags before each trip.
 
+### TEAM-01 Crystal roster advice
+
+On a disposable overworld checkpoint copy, match one to six requests to
+distinct non-egg party members. Refuse invalid levels, names, shiny DV
+constraints and unread required evidence. Report pending training and
+starter evolutions separately from completed requests. An unknown name
+cannot satisfy a requested nickname. A missing party match does not prove
+absence from storage. No gameplay actions or source save changes.
+
 ### START-01 Correct starter search
 
 Targets must follow the selected game's rules and distinguish a proven ceiling, a known impossible combination, an unproven reachable target, and the best observed candidate. Gen 1 uses four 0-15 DVs and derived HP; screen-only evaluation must preserve ambiguity. Gen 2 shiny constraints and Gen 3 IV/nature rules require separate validators.
