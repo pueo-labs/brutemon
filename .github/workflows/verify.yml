@@ -89,7 +89,9 @@ jobs:
   portable:
     name: Rust and native bridge (${{ matrix.os }})
     needs: lint
-    if: needs.lint.outputs.code_changed != 'false'
+    # Keep all four results visible on code changes. A failed supply chain
+    # check still fails Verify even if every platform passes.
+    if: ${{ !cancelled() && needs.lint.outputs.code_changed != 'false' }}
     strategy:
       fail-fast: false
       matrix:
