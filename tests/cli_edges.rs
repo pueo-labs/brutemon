@@ -486,6 +486,7 @@ fn story_names_are_game_specific_and_offline() {
         ("crystal-en-1.1", "155"),
         ("leafgreen-en-1.0", "4"),
         ("emerald-en", "258"),
+        ("emerald-en", "384"),
     ] {
         let result = bin()
             .args(["name-preview", "--game", game, "--dex", dex])
@@ -501,10 +502,15 @@ fn story_names_are_game_specific_and_offline() {
                 .is_some_and(|s| !s.is_empty())
         );
         assert!(report["choices"][0]["nickname"].is_string());
+        let name = report["choices"][0]["nickname"].as_str().unwrap();
+        assert!(name.chars().any(|c| c.is_ascii_lowercase()));
+        if dex == "384" {
+            assert_eq!(name, "RayRay");
+        }
     }
     let directory = scratch();
     let file = directory.join("names.json");
-    let input = r#"[{"games":["red-en"],"dex":1,"nickname":"BROCKOLI","why":"Pewter salad."}]"#;
+    let input = r#"[{"games":["red-en"],"dex":1,"nickname":"Brockoli","why":"Pewter salad."}]"#;
     fs::write(&file, input).unwrap();
     let result = bin()
         .args(["name-preview", "--game", "blue-en", "--dex", "1", "--names"])
@@ -545,7 +551,7 @@ fn crystal_collection_preview_distinguishes_choices_from_evidence() {
     assert_eq!(report["targets"][2]["path"], "trade_with_metal_coat");
     assert_eq!(report["targets"][3]["path"], "external_source_required");
     assert_eq!(report["targets"][0]["minimum"]["defense"], 10);
-    assert_eq!(report["targets"][0]["nickname"], "HARD CHARD");
+    assert_eq!(report["targets"][0]["nickname"], "Chicky");
     for input in [
         r#"{"game":"crystal-en-1.1","targets":[]}"#,
         r#"{"game":"crystal-en-1.1","targets":[[1,"any"]]}"#,

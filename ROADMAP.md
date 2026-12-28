@@ -9,7 +9,7 @@ The [pre-release](https://github.com/pueo-labs/pokebrute/releases/tag/v0.6.0) pu
 
 ### Unreleased source
 
-The [game matrix](docs/capabilities.md) tracks [autopilot](https://github.com/pueo-labs/pokebrute/issues/267) by build. [Collection planning](https://github.com/pueo-labs/pokebrute/issues/266) starts with [offline nickname and Crystal goal previews](docs/development.md#offline-name-and-collection-previews). Acquisition, verified PC history and automatic naming remain open. MCP can resume a bounded Crystal checkpoint on a branch. The [League benchmark](docs/development.md#level-50-league-qualification) still needs a qualifying level 50 checkpoint.
+The [game matrix](docs/capabilities.md) tracks [autopilot](https://github.com/pueo-labs/pokebrute/issues/267) by build. [Collection planning](https://github.com/pueo-labs/pokebrute/issues/266) uses mixed-case story names by default in [offline nickname and Crystal goal previews](docs/development.md#offline-name-and-collection-previews). Acquisition, verified PC history and automatic naming remain open. MCP can resume a bounded Crystal checkpoint on a branch. The [League benchmark](docs/development.md#level-50-league-qualification) still needs a qualifying level 50 checkpoint.
 
 The headless [campaign runner](docs/development.md#crystal-campaign-checkpoints) accepts goals C1 through C25. Each step needs a supported start and readable story facts. Restoring a checkpoint copies the session. It does not publish a game save to the parent or merge teams across branches.
 
