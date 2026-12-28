@@ -1249,7 +1249,7 @@ inspect PC boxes, catch, rename, train or alter the campaign.
 ## Crystal campaign checkpoints
 
 After v0.6.0, the headless `campaign` command can play from a blank
-cartridge to the Indigo Plateau Pokémon Center. Use an English Crystal 1.1 session and the
+cartridge toward the Hall of Fame. Use an English Crystal 1.1 session and the
 native bridge. The example starts a separate game from the session ROM.
 
 ```sh
@@ -1334,7 +1334,7 @@ The campaign reads the Goldenrod medicine clerk's inventory and prices
 from the verified ROM. After shopping, the planned purchase quantities,
 money spent and remaining reserve must agree with the observed pockets
 and balance. Legacy Episode 2 callers without a catalog keep their existing
-pricing policy. Desktop Watch and milestones after C23
+pricing policy. Desktop Watch and milestones after C25
 remain separate from this command. No model server is required.
 
 Run the private worker restart check with the Crystal fixture and bridge.
@@ -1589,6 +1589,63 @@ kept Surf, Strength and Whirlpool, and a level 10 Poliwag knew
 Waterfall. Reopening C23 took two observation frames and no tasks.
 A separate probe from the badge gate lost once and reached the center
 on a second timing. This is one route, with no League win rate yet.
+
+### Elite Four and Hall of Fame
+
+When the player asks for C24, the campaign can spend money on medicine
+and use it in the five League battles. On C25 the game also saves on
+the campaign branch. The original session keeps its own save.
+
+Use the branch and C23 ID from a completed Indigo Plateau run. The
+first command attempts all five fights. The second continues from Lance
+through the Hall of Fame. You can also request C25 directly from C23.
+
+```sh
+pokebrute campaign --session "$BRANCH" --checkpoint "$C23_ID" --until C24 > league.json
+pokebrute campaign --session "$(jq -er .branch league.json)" \
+  --checkpoint "$(jq -er .checkpoints.C24 league.json)" --until C25
+```
+
+The runner checks the Indigo clerk's prices and tops up to ten Hyper
+Potions and five Full Heals with a 5,000 reserve. It refuses partial
+orders. It checks the receipt, uses the tactical battle policy, and
+treats the lead between fights. Each use needs the observed item, the
+lead's name and HP, then the expected party and inventory changes.
+A faint stops the attempt. The previous C23 checkpoint remains available.
+
+The lobby resets the five wins, so the runner checks the exact sequence
+inside the rooms. C24 ends during Lance's dialogue. Only C25 can advance
+from there. The Hall event precedes the automatic save. The CLI waits
+through the animation without input and requires a new save revision
+on the copy when it completes C25. The story checkpoint, the published
+save and a recording of the credits are separate evidence.
+
+For the private restart test, point `POKEBRUTE_C23_SESSION` and
+`POKEBRUTE_C23_CHECKPOINT` at a known Indigo branch and checkpoint.
+Use the built bridge and a private copy of English Crystal 1.1.
+
+```sh
+cargo test --locked --test native_episode5 league_from_indigo_publishes_a_bootable_hall_of_fame_save -- --ignored
+```
+
+The test plays separate copies of the same start. It checks the trainer
+and ordered party on a fresh boot in New Bark Town, without restoring
+an engine checkpoint. These repeats are a regression check. They cannot
+measure the win rate over different timings.
+
+A private Linux Crystal 1.1 run started at Indigo with a level 57
+Typhlosion. C24 took 110,688 frames and C25 took 10,032 more. Including
+the initial observations, the total was 120,722. Reopening either
+endpoint took two frames and no tasks. A fresh boot from the resulting
+save found the same trainer and party in New Bark Town with Typhlosion
+at level 61. These measurements start at Indigo. A verified recording
+from power-on through the credits and the level 50 benchmark remain open.
+
+In a separate interruption check the Hall event was already visible
+5,234 frames after restoring C24, before the new save revision. The
+CLI checks the save checksum, badges, Hall and Red flags, trainer ID
+and party records on completion and on repeat. A diagnostic checkpoint
+from that interruption could not pass C25 on a two-frame retry.
 
 ### Named starter export check
 

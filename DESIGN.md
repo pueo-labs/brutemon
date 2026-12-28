@@ -200,6 +200,13 @@ the obstacle and the crossing must finish on the expected tile. Confirm
 the Indigo visit flag together with a healed party at the center before
 handing off to League preparation.
 
+The League has no healing center between opponents. Shop before entry,
+treat the lead between battles and verify each new victory against the
+previous ones. Only the Champion dialogue and the Hall of Fame allow
+scripted campaign checkpoints. Keep general preparation and other
+campaign goals restricted to the overworld. A Hall event can arrive
+before the save, so require a new revision when the CLI plays this leg.
+
 A Crystal team request describes a desired party separately from the
 current observation. Compare the whole roster at once so two requests
 cannot claim the same member. Treat DV requirements as fixed and level

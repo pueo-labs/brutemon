@@ -41,7 +41,7 @@ A milestone counts only when two samples agree. An unread field is "not yet", ne
 | C22 | Rising Badge | `d857` bit 7 | Dragons Den, Dragon Shrine | Surf, face down at (10,19) toward Whirlpool at (10,20), five-question quiz. The badge is given here, not by Clair (DragonShrine.asm:161) | Cooltrainer Darin | W F S Q |
 | C23 | League road open | Indigo visit flag and healed party at the Indigo Center counter | Route 27, Tohjo Falls, Route 26, gate, Victory Road | Surf and Waterfall in Tohjo Falls; gate asks for 8 or more badges (VictoryRoadGate.asm:29). Victory Road itself needs no field move | Megan, Joyce, Beth; rival: Sneasel 34, Golbat 36, Magneton 35, Haunter 35, Kadabra 35, starter 38 | W F S B I |
 | C24 | Elite Four and Lance | events 1464 to 1468, `db29.0` to `db29.4` | Indigo Plateau rooms | Five battles with no Center between; the lobby clears the flags again after a loss | Will 40 to 42, Koga 40 to 44, Bruno 42 to 46, Karen 42 to 47, Lance 44 to 50 | W F B I P |
-| C25 | Hall of Fame | event 68, `da7a.4` | Hall of Fame | First credits. The game saves by itself | none | F |
+| C25 | Hall of Fame | event 68, `da7a.4` | Hall of Fame | Automatic save on the branch. Verify the save revision separately from the event | none | F |
 
 Whirl Islands is optional and left out. So are Lugia, Ho-Oh, the Bug Contest, the Bicycle (event 91) and Rock Smash (event 75).
 

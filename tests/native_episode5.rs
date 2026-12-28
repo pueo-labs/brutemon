@@ -402,3 +402,106 @@ fn campaign_restores_every_mahogany_boundary() {
         client.stop().unwrap();
     }
 }
+
+#[test]
+#[ignore = "Requires a private C23 session and checkpoint and the native bridge"]
+fn league_from_indigo_publishes_a_bootable_hall_of_fame_save() {
+    use pokebrute::{
+        game::{crystal_facts::read_story_facts_snapshot, observe::Snapshot},
+        observation::{Observation, Scene},
+        preparation::Planner,
+        routine::continue_saved_game,
+        runner::run_campaign,
+    };
+
+    const WINS: [&str; 5] = [
+        "beat_elite_4_will",
+        "beat_elite_4_koga",
+        "beat_elite_4_bruno",
+        "beat_elite_4_karen",
+        "beat_champion_lance",
+    ];
+    const BUDGET: u64 = 600_000;
+
+    let scratch = Scratch::new("league");
+    let parent = PathBuf::from(std::env::var_os("POKEBRUTE_C23_SESSION").expect("C23 session"));
+    let checkpoint = std::env::var("POKEBRUTE_C23_CHECKPOINT").expect("C23 checkpoint");
+    let exe = Path::new(env!("CARGO_BIN_EXE_pokebrute"));
+    let backend = native_backend();
+
+    // Repeat from separate checkpoint copies. Neither run opens the parent for play.
+    for _ in 0..2 {
+        let (branch, copy) = session::branch(&parent, &checkpoint, &scratch.0).unwrap();
+        let planner = Planner::from_rom(&fs::read(branch.join("game.gb")).unwrap()).unwrap();
+        let mut client = Client::spawn_headless(exe, &branch, &backend).unwrap();
+        let mut driver = WorkerDriver::start(&mut client).unwrap();
+        driver.restore(&copy).unwrap();
+        let mut before_hall = None;
+        let (hall, report) = run_campaign(&mut driver, &planner, "C25", BUDGET, |d, id| {
+            // Read the last sample without advancing the Champion dialogue.
+            let facts = read_story_facts_snapshot(&Snapshot::new(d.memory().to_vec())?);
+            assert_eq!(facts.all_known(&WINS), Some(true));
+            assert_eq!(facts.flag("entered_hall_of_fame"), Some(id == "C25"));
+            if id == "C24" {
+                before_hall = Some(session::newest_revision(&branch)?);
+            }
+            Ok(())
+        })
+        .expect("win the League and enter the Hall of Fame");
+        assert_eq!(report.completed, ["C24", "C25"]);
+        assert_eq!(report.frames, driver.frames);
+        assert!(report.frames <= BUDGET);
+        for id in ["C24", "C25"] {
+            assert!(report.milestone_frames[id] > 0);
+        }
+        assert_eq!(hall.scene, Scene::Scripted);
+        assert_eq!(
+            hall.location.as_ref().unwrap().map.as_deref(),
+            Some("HALL_OF_FAME")
+        );
+        assert_eq!(
+            hall.story_facts.as_ref().unwrap().all_known(&WINS),
+            Some(true)
+        );
+        let revision = driver.flush().expect("publish the Hall of Fame save");
+        assert!(revision > before_hall.expect("C24 callback"));
+        client.stop().unwrap();
+        assert_eq!(session::newest_revision(&branch).unwrap(), revision);
+
+        // A new process must boot from SRAM. Do not restore an engine checkpoint.
+        let mut client = Client::spawn_headless(exe, &branch, &backend).unwrap();
+        let mut driver = WorkerDriver::start(&mut client).unwrap();
+        let home = continue_saved_game(&mut driver, 30_000).expect("continue the published save");
+        assert_eq!(home.scene, Scene::Overworld);
+        assert_eq!(
+            home.location.as_ref().unwrap().map.as_deref(),
+            Some("NEW_BARK_TOWN")
+        );
+        for obs in [&hall, &home] {
+            let facts = obs.story_facts.as_ref().unwrap();
+            assert_eq!(facts.johto_badges, Some(255));
+            assert_eq!(facts.flag("entered_hall_of_fame"), Some(true));
+            assert_eq!(facts.flag("beat_red"), Some(false));
+            let eval = evaluate_campaign(CRYSTAL_CAMPAIGN, facts);
+            for id in ["C24", "C25"] {
+                assert_eq!(eval.statuses[id], MilestoneStatus::Done);
+            }
+        }
+        let original = hall.player.as_ref().unwrap();
+        let loaded = home.player.as_ref().unwrap();
+        assert!(original.name == loaded.name && original.trainer_id == loaded.trainer_id);
+        let identities = |obs: &Observation| {
+            let party = obs.party.as_ref().unwrap();
+            assert!(!party.is_empty());
+            party
+                .iter()
+                .map(|m| (m.species_index, m.nickname.clone(), m.dvs, m.level, m.egg))
+                .collect::<Vec<_>>()
+        };
+        assert!(
+            identities(&hall) == identities(&home),
+            "party changed after restart"
+        );
+        client.stop().unwrap();
+    }
+}

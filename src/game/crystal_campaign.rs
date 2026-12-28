@@ -982,6 +982,47 @@ mod tests {
     }
 
     #[test]
+    fn all_five_wins_unlock_but_do_not_complete_the_hall_of_fame() {
+        let mut facts = StoryFacts {
+            indigo_fly_unlocked: Some(true),
+            johto_badges: Some(0xff),
+            ..Default::default()
+        };
+        let hall = "entered_hall_of_fame";
+        facts.flags.insert(hall.into(), false);
+        let wins = CRYSTAL_FLAGS
+            .iter()
+            .filter(|f| (1464..=1468).contains(&f.id));
+        for win in wins.clone() {
+            facts.flags.insert(win.name.into(), true);
+        }
+        for win in wins {
+            facts.flags.insert(win.name.into(), false);
+            let partial = evaluate_campaign(CRYSTAL_CAMPAIGN, &facts);
+            assert_eq!(partial.statuses["C24"], MilestoneStatus::Pending);
+            assert!(!partial.unlocked_next.iter().any(|id| id == "C25"));
+            facts.flags.remove(win.name);
+            let unread = evaluate_campaign(CRYSTAL_CAMPAIGN, &facts);
+            assert_eq!(unread.statuses["C24"], MilestoneStatus::Unknown);
+            assert!(!unread.unlocked_next.iter().any(|id| id == "C25"));
+            facts.flags.insert(win.name.into(), true);
+        }
+
+        let champion = evaluate_campaign(CRYSTAL_CAMPAIGN, &facts);
+        assert_eq!(champion.statuses["C24"], MilestoneStatus::Done);
+        assert_eq!(champion.statuses["C25"], MilestoneStatus::Pending);
+        assert!(champion.unlocked_next.iter().any(|id| id == "C25"));
+
+        facts.flags.remove(hall);
+        let transition = evaluate_campaign(CRYSTAL_CAMPAIGN, &facts);
+        assert_eq!(transition.statuses["C24"], MilestoneStatus::Done);
+        assert_eq!(transition.statuses["C25"], MilestoneStatus::Unknown);
+        facts.flags.insert(hall.into(), true);
+        let entered = evaluate_campaign(CRYSTAL_CAMPAIGN, &facts);
+        assert_eq!(entered.statuses["C25"], MilestoneStatus::Done);
+    }
+
+    #[test]
     fn crystal_flag_lifecycle_handles_new_game_red_and_league_lobby_reset() {
         let mut flags = BTreeMap::new();
         for spec in CRYSTAL_FLAGS {

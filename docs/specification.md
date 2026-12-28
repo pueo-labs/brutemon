@@ -195,6 +195,20 @@ Road. Stop on an unexpected return to Blackthorn. At the Indigo center
 require the visit flag, the nurse counter position, a fully healed
 party, Surf and Waterfall. A repeat must send no buttons.
 
+C24 starts with a healed party at the Indigo counter. Verify supplies
+against the ROM, stock and available money. Preserve a 5,000 reserve.
+Require exact medicine recipient and stock changes between battles.
+Stop on a faint or a missing victory. Require the five consecutive
+victories and no Hall event in Lance's room before accepting C24.
+
+Only C25 may continue that script. Confirm the Hall map, all five
+victories, first Hall entry and the cleared Red flag. When the CLI
+plays C25, require a newer save revision on the campaign copy. Reopen
+that save without an engine checkpoint and compare the trainer and
+party in the private test. Reject a restored Hall scene with a missing,
+invalid or mismatched save. Completed C24 and C25 requests send no
+buttons. A Hall event alone cannot certify a credits recording.
+
 ### TEAM-01 Crystal roster advice
 
 On a disposable overworld checkpoint copy, match one to six requests to

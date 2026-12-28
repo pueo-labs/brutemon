@@ -1,6 +1,7 @@
 //! Reconcile a campaign goal against observed proofs after every milestone.
 //! Only a game adapter owns movement, dialogue and battle choices.
 mod budget;
+pub use crate::hall::verify_hall_save;
 use crate::{
     Result,
     campaign::{MilestoneSpec, MilestoneStatus, evaluate_campaign, validate_campaign},
@@ -172,14 +173,14 @@ pub fn enter_day_care(
 
 pub const CRYSTAL_GOALS: &[&str] = &[
     "C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "C10", "C11", "C12", "C13", "C14", "C15",
-    "C16", "C17", "C18", "C19", "C20", "C21", "C22", "C23",
+    "C16", "C17", "C18", "C19", "C20", "C21", "C22", "C23", "C24", "C25",
 ];
 
 /// C5 is an independent branch after C3. The guided route through Morty
 /// includes Surf for the next leg without changing the cartridge's badge gates.
 fn route(goal: &str) -> Result<CampaignRunner<'static>> {
     if !CRYSTAL_GOALS.contains(&goal) {
-        return Err("Expected C1 through C23".into());
+        return Err("Expected C1 through C25".into());
     }
     let mut runner = CampaignRunner::new(CRYSTAL_CAMPAIGN, goal)?;
     if matches!(goal, "C6" | "C7" | "C8") {
@@ -205,7 +206,7 @@ fn route(goal: &str) -> Result<CampaignRunner<'static>> {
     }
     if matches!(
         goal,
-        "C16" | "C17" | "C18" | "C19" | "C20" | "C21" | "C22" | "C23"
+        "C16" | "C17" | "C18" | "C19" | "C20" | "C21" | "C22" | "C23" | "C24" | "C25"
     ) {
         runner.required.extend(route("C15")?.required);
     }
@@ -344,15 +345,28 @@ pub fn run_campaign<D: SearchDriver>(
             "C21" => crate::clair::defeat(d, graph, current),
             "C22" => crate::den::earn(d, graph, current, planner.habitats()),
             "C23" => crate::league::approach(d, graph, current, planner.habitats()),
+            "C24" => crate::champion::challenge(d, planner, current),
+            "C25" => crate::hall::enter(d, current),
             _ => Err("Unsupported Crystal milestone".into()),
         },
     )
 }
 
-fn validate_overworld(obs: &Observation) -> Result<()> {
+fn validate_checkpoint(obs: &Observation, goal: Option<&str>) -> Result<()> {
+    // Lance's post-battle dialogue leads directly into the Hall of Fame.
+    // Only the requested League endpoints may accept a running script.
+    let scripted = obs.scene == Scene::Scripted
+        && match goal {
+            Some("C24") => crate::champion::supported_start(obs, true),
+            Some("C25") => {
+                crate::champion::supported_start(obs, true)
+                    || crate::hall::supported_start(obs, true)
+            }
+            _ => false,
+        };
     if obs.schema_version != SCHEMA_VERSION
         || obs.game_id != crate::game::Game::Crystal.id()
-        || obs.scene != Scene::Overworld
+        || (obs.scene != Scene::Overworld && !scripted)
         || obs.battle.is_some()
         || obs.unknown.contains_key("battle")
     {
@@ -365,15 +379,19 @@ fn validate_overworld(obs: &Observation) -> Result<()> {
 /// lighthouse exit can briefly report Overworld without a map. Wait once,
 /// charge the same driver and validate the new observation from scratch.
 pub fn observe_checkpoint(driver: &mut impl Driver) -> Result<Observation> {
+    observe_for_goal(driver, None)
+}
+
+fn observe_for_goal(driver: &mut impl Driver, goal: Option<&str>) -> Result<Observation> {
     let mut obs = driver.run(&[Segment { keys: 0, frames: 2 }])?;
-    validate_overworld(&obs)?;
+    validate_checkpoint(&obs, goal)?;
     if obs.location.is_none() {
         let before = obs.frame;
         obs = driver.run(&[Segment { keys: 0, frames: 4 }])?;
         if obs.frame <= before {
             return Err("Stale campaign observation".into());
         }
-        validate_overworld(&obs)?;
+        validate_checkpoint(&obs, goal)?;
         if obs.location.is_none() {
             return Err("Unread checkpoint location".into());
         }
@@ -409,14 +427,22 @@ fn execute<D: Driver>(
         inner: driver,
         remaining: budget,
     };
-    let mut obs = observe_checkpoint(&mut driver)?;
+    let mut obs = observe_for_goal(&mut driver, Some(goal))?;
     loop {
-        validate_overworld(&obs)?;
+        validate_checkpoint(&obs, Some(goal))?;
         let facts = obs.story_facts.as_ref().ok_or("Missing campaign facts")?;
         if report.completed.is_empty() {
             report.observation_frames = budget - driver.remaining;
         }
         let next = runner.advance(facts)?;
+        if obs.scene == Scene::Scripted
+            && next.is_some()
+            && !(goal == "C25"
+                && next == Some("C25")
+                && crate::champion::supported_start(&obs, true))
+        {
+            return Err("Only the Hall of Fame may follow Lance's dialogue".into());
+        }
         let supported = match next.unwrap_or(goal) {
             id @ ("C16" | "C17" | "C18") => crate::radio::supported_start(&obs, id, next.is_none()),
             "C19" => crate::ice_path::supported_start(&obs, next.is_none()),
@@ -424,6 +450,10 @@ fn execute<D: Driver>(
             "C21" => crate::clair::supported_start(&obs, next.is_none()),
             "C22" => crate::den::supported_start(&obs, next.is_none()),
             "C23" => crate::league::supported_start(&obs, next.is_none()),
+            "C24" => crate::champion::supported_start(&obs, next.is_none()),
+            "C25" => {
+                obs.scene == Scene::Scripted && crate::hall::supported_start(&obs, next.is_none())
+            }
             "C1" | "C2" => goldenrod::supported_start(&obs),
             id @ ("C13" | "C14" | "C15") => {
                 crate::mahogany::supported_start(&obs, id, next.is_none())
@@ -559,7 +589,183 @@ mod tests {
         assert_eq!(route("C23").unwrap().advance(&facts).unwrap(), None);
         facts.flags.remove("got_hm06_whirlpool");
         assert!(route("C15").unwrap().advance(&facts).is_err());
-        assert!(route("C24").is_err());
+        assert!(route("K1").is_err());
+    }
+
+    fn lance_dialogue() -> Observation {
+        use crate::game::crystal_facts::CRYSTAL_FLAGS;
+        let mut obs = overworld(vec![crate::testkit::mon(157, [0; 2], 20)], 0);
+        obs.game_id = crate::game::Game::Crystal.id().into();
+        obs.scene = Scene::Scripted;
+        obs.travel = Some(crate::observation::Travel::OnFoot);
+        obs.location = Some(crate::observation::Location {
+            map_group: Some(16),
+            map_id: 7,
+            map: Some("LANCES_ROOM".into()),
+            x: 5,
+            y: 5,
+        });
+        obs.story_facts = Some(StoryFacts {
+            flags: CRYSTAL_FLAGS
+                .iter()
+                .map(|f| {
+                    let set = !matches!(
+                        f.name,
+                        "entered_hall_of_fame" | "dragon_quiz_wrong" | "got_hm02_fly"
+                    );
+                    (f.name.to_owned(), set)
+                })
+                .collect(),
+            johto_badges: Some(0xff),
+            kanto_badges: Some(0),
+            indigo_fly_unlocked: Some(true),
+            ..Default::default()
+        });
+        obs
+    }
+
+    #[test]
+    fn lance_dialogue_resumes_a_finished_c24_but_not_earlier_goals() {
+        let resume = |goal: &str, obs: Observation| {
+            let mut driver = Script::new([], obs);
+            let result = execute(&mut driver, goal, 2, |_, _| panic!(), |_, _, _, _| panic!());
+            assert_eq!(driver.frames, 2);
+            assert!(driver.presses.is_empty());
+            result
+        };
+        let (_, report) = resume("C24", lance_dialogue()).unwrap();
+        assert!(report.completed.is_empty());
+        assert_eq!(report.observation_frames, 2);
+        assert!(resume("C23", lance_dialogue()).is_err());
+        assert!(observe_checkpoint(&mut Script::new([], lance_dialogue())).is_err());
+
+        for change in [
+            |o: &mut Observation| o.location.as_mut().unwrap().map_group = Some(3),
+            |o: &mut Observation| o.scene = Scene::Battle,
+            |o: &mut Observation| {
+                o.story_facts
+                    .as_mut()
+                    .unwrap()
+                    .flags
+                    .remove("beat_champion_lance");
+            },
+            |o: &mut Observation| {
+                o.story_facts
+                    .as_mut()
+                    .unwrap()
+                    .flags
+                    .insert("entered_hall_of_fame".into(), true);
+            },
+        ] {
+            let mut obs = lance_dialogue();
+            change(&mut obs);
+            assert!(resume("C24", obs).is_err());
+        }
+    }
+
+    #[test]
+    fn champion_requires_the_guided_route_and_a_fresh_win() {
+        let mut runner = route("C24").unwrap();
+        assert!(route("C23").unwrap().required.is_subset(&runner.required));
+        assert!(!runner.required.contains("C11"));
+        let mut facts = lance_dialogue().story_facts.unwrap();
+        facts.flags.insert("beat_champion_lance".into(), false);
+        assert_eq!(runner.advance(&facts).unwrap(), Some("C24"));
+        assert!(runner.advance(&facts).is_err());
+    }
+
+    fn hall_of_fame() -> Observation {
+        let mut hall = lance_dialogue();
+        hall.frame = 6;
+        let loc = hall.location.as_mut().unwrap();
+        loc.map_id = 8;
+        loc.map = Some("HALL_OF_FAME".into());
+        let facts = hall.story_facts.as_mut().unwrap();
+        facts.flags.insert("entered_hall_of_fame".into(), true);
+        facts.flags.insert("beat_red".into(), false);
+        hall
+    }
+
+    #[test]
+    fn hall_dispatches_only_missing_steps_from_indigo_or_lance() {
+        use crate::{
+            game::crystal_care::{MOVE_SURF, MOVE_WATERFALL},
+            observation::ItemCount,
+            story::Pockets,
+        };
+        let mut lance = lance_dialogue();
+        lance.frame = 4;
+        let mut center = lance.clone();
+        center.frame = 2;
+        center.scene = Scene::Overworld;
+        let loc = center.location.as_mut().unwrap();
+        loc.map_id = 2;
+        loc.map = Some("INDIGO_PLATEAU_POKECENTER_1F".into());
+        (loc.x, loc.y) = (3, 9);
+        center.pockets = Some(Pockets {
+            tm_hms: Some(vec![
+                ItemCount { item: 56, count: 1 },
+                ItemCount { item: 57, count: 1 },
+            ]),
+            ..Default::default()
+        });
+        let mut helper = crate::testkit::mon(60, [0; 2], 20);
+        helper.moves.ids = [MOVE_SURF, MOVE_WATERFALL, 0, 0];
+        center.party.as_mut().unwrap().push(helper);
+        for (name, flag) in &mut center.story_facts.as_mut().unwrap().flags {
+            if name.starts_with("beat_elite_4_") || name == "beat_champion_lance" {
+                *flag = false;
+            }
+        }
+        for (samples, expected) in [
+            (vec![center, lance.clone()], vec!["C24", "C25"]),
+            (vec![lance], vec!["C25"]),
+            (vec![], vec![]),
+        ] {
+            let mut driver = Script::new(samples, hall_of_fame());
+            let mut saved = Vec::new();
+            let (_, report) = execute(
+                &mut driver,
+                "C25",
+                6,
+                |_, id| {
+                    saved.push(id.to_owned());
+                    Ok(())
+                },
+                |d, _, _, _| d.run(&[Segment { keys: 0, frames: 2 }]),
+            )
+            .unwrap();
+            assert_eq!(report.completed, expected);
+            assert_eq!(saved, expected);
+            assert_eq!(driver.frames, 2 + 2 * expected.len() as u64);
+            assert!(driver.presses.is_empty());
+        }
+    }
+
+    #[test]
+    fn hall_checkpoints_require_the_exact_script_and_goal() {
+        let mut incomplete = lance_dialogue();
+        incomplete
+            .story_facts
+            .as_mut()
+            .unwrap()
+            .flags
+            .insert("beat_champion_lance".into(), false);
+        let mut outside = lance_dialogue();
+        outside.scene = Scene::Overworld;
+        let mut wrong_room = hall_of_fame();
+        wrong_room.location.as_mut().unwrap().map_id = 7;
+        for (goal, obs) in [
+            ("C24", hall_of_fame()),
+            ("C25", incomplete),
+            ("C25", outside),
+            ("C25", wrong_room),
+        ] {
+            let mut driver = Script::new([], obs);
+            assert!(execute(&mut driver, goal, 2, |_, _| panic!(), |_, _, _, _| panic!()).is_err());
+            assert!(driver.presses.is_empty());
+        }
+        assert!(observe_checkpoint(&mut Script::new([], hall_of_fame())).is_err());
     }
 
     fn facts(plain: bool, bottle: bool) -> StoryFacts {
