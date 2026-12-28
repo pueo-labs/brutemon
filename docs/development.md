@@ -704,7 +704,7 @@ An agent reaches the application three ways, all over the same code and none add
 
 `pokebrute mcp` is a Model Context Protocol server over standard input and output, one JSON-RPC message a line. It is built for protocol revision 2026-07-28, which has no handshake: every request names its revision in `_meta`, and `server/discover` describes the server. A client that opens with the `initialize` handshake of 2025-11-25 or 2025-06-18 is answered in that revision, and one that asks to initialize with any other revision, the current one included, is offered 2025-11-25. Any other revision on a request is refused with code -32022 and the supported list. A request with no revision and no handshake is refused with the revisions named. The server adds no crate, opens no socket, makes no network call, starts no model, and collects nothing. It writes only protocol messages to standard output, and it exits when its input closes, stopping whatever was running.
 
-The tools are `doctor`, `library`, `session`, `inspect`, `prepare`, `reach`, `hunt`, `finds`, `grind`, `travel`, `starter_search`, and `export`. `library` and `session` read files in the server process and take no lock; `session` adds the keep records and export receipts to the library's view of one session. Every other tool runs the command of the same name (`finds` runs `hunt --finds`, or `hunt --set-aside`) as a child process with an argument list, never a shell, and returns the JSON that command printed as `structuredContent` and as text. A played tool therefore takes the writer lock and the agent owner exactly as its command does, and a session a window or another worker owns is refused by that lock. `export` is also a new command, `pokebrute export --session DIRECTORY`: it opens the session under the writer lock and writes the newest saved revision with the same receipt the window's export writes. It refuses a session with no saved revision, and it refuses when the newest revision could not be read and the store recovered an older one, because that older save is not the newest. A refused export still leaves `writer.lock` behind, as every opening of a session does. `doctor` is not marked read only: it changes no session, but it creates the sessions directory when missing, writes and removes a probe file there, and starts a worker.
+The tools are `doctor`, `library`, `session`, `inspect`, `prepare`, `reach`, `name_preview`, `campaign`, `hunt`, `finds`, `grind`, `travel`, `starter_search`, and `export`. `library` and `session` read files in the server process and take no lock; `session` adds the keep records and export receipts to the library's view of one session. The inline `name_preview` tool needs no session or worker. Every other tool runs the command of the same name (`finds` runs `hunt --finds`, or `hunt --set-aside`) as a child process with an argument list, never a shell, and returns the JSON that command printed as `structuredContent` and as text. Campaign locks only its new branch. Other played tools take the writer lock and agent ownership in their session, and a session a window or another worker owns is refused by that lock. `export` is also a new command, `pokebrute export --session DIRECTORY`: it opens the session under the writer lock and writes the newest saved revision with the same receipt the window's export writes. It refuses a session with no saved revision, and it refuses when the newest revision could not be read and the store recovered an older one, because that older save is not the newest. A refused export still leaves `writer.lock` behind, as every opening of a session does. `doctor` is not marked read only: it changes no session, but it creates the sessions directory when missing, writes and removes a probe file there, and starts a worker.
 
 Arguments are checked before anything starts. An unknown argument, a value that starts with a dash, a value outside its list, and a played tool without its budget (`frames`, `max_battles`, `attempts`, or `max_seconds`) are refused as a tool result the agent can read. The catch is its own argument on `hunt` and is off without it. The server cannot see whether the user agreed: "never without the user's word" in the tool descriptions and the skill is an instruction to the agent and not a guard. No tool takes buttons, an address, bytes, DVs, or the bridge path; the bridge is named only by `pokebrute mcp --backend`. Budgets are the commands' own: `frames` up to 2,000,000, and `attempts` up to 20,000 because a search lists every attempt in its result. At most four command tools run at once, and a call under the id of one still running is refused.
 
@@ -719,7 +719,8 @@ Evidence on 2026-12-18 (Windows):
 - A release build was driven the same way against copies of sessions written by the commercial ROMs. `doctor` reported ready. `hunt` on Crystal's Route 29 with 6,000 frames returned four trials and no match, with no process left behind. `travel` walked Yellow from Route 1 to Viridian City and reported arrival. A `grind` to level 40 was cancelled after six seconds: while it ran, two child processes existed and `export` on that session was refused as already owned; after the cancel there was no reply for the request, no child process, and `export` wrote revision 4 with its receipt. A `grind` with `max_seconds` 5 came back after 5.1 seconds as an error naming the time budget, again with no process left. The server then exited with code 0 at end of input.
 - The first such run let one progress line through after the cancel. Progress now checks the cancel first, a unit test holds that, and the run above is the repeat after the change, with no line after the cancel.
 - The same pipe run was repeated on a release build after the review hardening and the `method` argument were added, with the same results: four hunt trials, the walk arrived, the cancelled and the timed out grind left no process, and the server exited with status 0.
-- Not done: a run from an actual agent client, any run on Linux or macOS, `reach` and `starter_search` through the server, and `hunt` with `catch` through the server. The plugin manifest has not been installed in a client.
+- Later Linux pipe check (2026-12-28, d93e3a4). A local client called `name_preview` and resumed a private Crystal 1.1 Day Care recording through `campaign`. The first branch earned the Plain Badge and SquirtBottle in 155318 frames. A second call restored C2 in two frames. Hashes of the source files outside the new branch directory matched before and after the restore. The Day Care recording came from CLI reach. This exercised the server over stdio without installing a plugin.
+- Not done: installed client integration, a macOS gameplay run, `reach` and `starter_search` through the server, and `hunt` with `catch` through the server. The plugin manifest has not been installed in a client.
 
 ### Desktop co-play and takeover
 
@@ -1665,3 +1666,72 @@ species, trainer, nickname, DVs, badge and rod. The original export must
 remain byte-identical. The tests use no engine checkpoint for either boot.
 All three passed on Linux with English Crystal 1.1. See the
 [named export results](crystal-team.md#a-named-export-through-the-first-badge).
+
+### Offline name and collection previews
+
+The [skill guide](../agent/skills/pokebrute/references/nicknames.md) describes
+the two editable JSON formats. For example, try the same species in two builds.
+
+```sh
+pokebrute name-preview --game red-en --dex 1,4,6
+pokebrute name-preview --game yellow-en-canonical --dex 1,4,6
+pokebrute name-preview --game crystal-en-1.1 --dex 155,175,98,60
+pokebrute name-preview --game emerald-en --dex 258,384
+```
+
+The default lookup uses exact build ID and national Dex number. It never
+assigns a random fallback or infers whether a species is obtainable. Some
+jokes mention future story events. The portable input subset is 1 to 10
+ASCII letters, internal spaces, hyphen, question mark or exclamation mark.
+Custom pool order is sequential unless a seed is supplied. Seeded order
+sorts by SHA-256 of the unsigned 64-bit big-endian seed followed by the
+name bytes. A no-repeat pool reserves manual names first and skips exact,
+case-sensitive matches in the supplied history. It cannot verify that
+history. Reset or edit the private input to change the selection.
+
+For Crystal, save the following example as a private goals file and run
+`pokebrute collection-preview --preset goals.json`. Add `names` for either
+nickname format and `used_names` for a private history list.
+
+```json
+{"game":"crystal-en-1.1","targets":[
+  {"dex":155,"target":"perfect-shiny"},
+  {"dex":60,"target":"any"},
+  {"dex":208,"target":"perfect-dvs"}
+]}
+```
+
+Choose 1 to 251 distinct species. Stat minima use the [team report](#crystal-team-planning)
+rules. Trade evolution warnings use the [Crystal evolution table](https://github.com/pret/pokecrystal/blob/master/data/pokemon/evos_attacks.asm).
+The report also flags competing Johto starter families, event species
+and [missing species](https://bulbapedia.bulbagarden.net/wiki/Pokemon_Crystal#Missing_Pok%C3%A9mon)
+that need another game. Other paths stay unknown. No file supplies evidence
+of a catch or a complete Dex. These previews never start an emulator.
+
+### Bounded campaign calls
+
+The local server exposes 14 tools. `name_preview` takes inline JSON and
+returns the CLI name report without needing a sessions directory.
+`campaign` requires session, checkpoint, until (C1 through C25), frames
+(1 to 10000000) and max_seconds (1 to 86400). It passes frames to the
+CLI as `--budget`. It only resumes on a branch. Supply the returned branch
+with its own checkpoint IDs for subsequent calls. C3 defeats Sudowoodo and C13 defeats
+the fixed red Gyarados on that copy. The skill uses [progressive disclosure](https://agentskills.io/specification)
+and the server checks arguments before dispatch per the [MCP tools guidance](https://modelcontextprotocol.io/specification/2025-11-25/server/tools).
+
+### Level 50 League qualification
+
+Set `POKEBRUTE_C23_SESSION`, `POKEBRUTE_C23_CHECKPOINT` and
+`POKEBRUTE_BACKEND` to a private Indigo session, its level 50 checkpoint
+and the native bridge. Run:
+
+```sh
+cargo test --locked --release --test native_league_benchmark -- --ignored --nocapture
+```
+
+The test requires a level 50 lead and no higher party member. Each copy
+waits 2 through 101 frames respectively within a 600000 frame budget.
+It checks 100 copies, counts failed attempts, and requires at least 20
+new, verified Hall saves. Different timings do not prove independent
+outcomes. The previous level 57 result cannot qualify. The continuous
+recording and replay remain separate requirements.

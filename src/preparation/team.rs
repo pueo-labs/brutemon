@@ -48,6 +48,15 @@ struct Goal {
 
 pub struct Roster(Vec<Goal>);
 
+pub(crate) fn crystal_target(text: &str) -> Result<Target> {
+    Ok(match text {
+        "any" => Target::parse("0,0,0,0")?,
+        "perfect-shiny" => Target::perfect(Game::Crystal),
+        "perfect-dvs" => Target::parse("15,15,15,15")?,
+        other => Target::parse(other)?,
+    })
+}
+
 impl Roster {
     pub fn parse(bytes: &[u8]) -> Result<Self> {
         let requests: Vec<Request> = serde_json::from_slice(bytes)?;
@@ -70,12 +79,7 @@ impl Roster {
             if nickname.as_deref() == Some("") {
                 return Err("Omit the nickname or provide a name".into());
             }
-            let minimum = match request.target.as_str() {
-                "any" => Target::parse("0,0,0,0")?,
-                "perfect-shiny" => Target::perfect(Game::Crystal),
-                "perfect-dvs" => Target::parse("15,15,15,15")?,
-                other => Target::parse(other)?,
-            };
+            let minimum = crystal_target(&request.target)?;
             goals.push(Goal {
                 species: species_name(dex),
                 dex,

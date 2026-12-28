@@ -1,6 +1,6 @@
 ---
 name: pokebrute
-description: Drive PokeBrute, a local co-player for the user's own Pokemon Red, Blue, Yellow, or Crystal 1.1 ROM (English). Use when the user asks to check a PokeBrute install, list sessions or what a save holds, walk to a route, hunt wild Pokemon, grind a level, search starter DVs, or export a save file for a cartridge.
+description: Use PokeBrute to preview and customize story nicknames for Red, Blue, Yellow, Crystal, LeafGreen or Emerald, inspect local sessions, resume a Crystal campaign, play bounded hunts, search starters or export a save. Use for requests involving the player's own games or offline nickname planning.
 ---
 
 # PokeBrute
@@ -12,7 +12,7 @@ There are two ways in, and they run the same code:
 
 - The `pokebrute mcp` server, when its tools are listed (`doctor`, `library`,
   `session`, `inspect`, `prepare`, `reach`, `hunt`, `finds`, `grind`, `travel`,
-  `starter_search`, `export`).
+  `name_preview`, `campaign`, `starter_search`, `export`).
 - The `pokebrute` command line. The played commands and `library`,
   `inspect`, and `export` print JSON on standard output and messages on
   standard error. `doctor` prints JSON only with `--json`, and `prepare`
@@ -20,12 +20,19 @@ There are two ways in, and they run the same code:
   options.
 
 The names below are the server's tool arguments. On the command line most
-are the same word with dashes (`max_battles` is `--max-battles`), with
-three differences: the tool `starter_search` is the command
+are the same word with dashes (`max_battles` is `--max-battles`). The tool `starter_search` is the command
 `starter-search`, `keep_best: true` is `--save best`, and `max_seconds`
 exists only on the server.
 
-## Order of work
+## Nicknames and collection planning
+
+For story names and private presets, read [the nickname guide](references/nicknames.md).
+Use `name_preview` or CLI `name-preview` offline. A preview cannot change
+a session. For a Crystal stat and prerequisite check use the CLI
+`collection-preview --preset FILE` with game, targets and optional names.
+
+## Order of work for play
+
 
 1. `doctor`. If `ok` is false, report the failed check and stop. Do not
    try to play.
@@ -41,6 +48,18 @@ exists only on the server.
 
 ## What each step does
 
+- `campaign` (Crystal 1.1) requires session, checkpoint, until (C1 through
+  C25), frames and max_seconds. Use a checkpoint ID from a recording or
+  the last campaign response and its owning session. To start from
+  Episode 1, use reach until day-care and read recording.checkpoint. On the CLI use
+  `--budget` for frames. Play on a new branch. C3 defeats Sudowoodo and C13 defeats
+  the fixed red Gyarados on that copy. Stop before either if the player
+  wants to keep that encounter. Read the report and returned branch before
+  continuing. Use that branch with its checkpoint IDs. C24 ends after
+  Lance. C25 checks Hall of Fame publication. Never call a branch resume
+  a continuous playthrough. After a timeout check the reported branch
+  and use library under the parent campaign-branches directory. Never
+  assume the parent contains the result or retry an unidentified branch.
 - `reach` (Crystal): plays from a new game or the current save to Route 29
   and saves in the game. `until: "poke-balls"` first runs the errand that
   gives the first five Poke Balls. `until: "old-rod"` plays on through

@@ -11,8 +11,8 @@
 //! collects nothing. It offers no tool that writes a save, a DV, an item,
 //! or memory, no button stream, and no cartridge write. A played tool runs
 //! the command of the same name in a child process, so it takes the session
-//! writer lock and the agent owner the way that command does, and a session
-//! a window or another worker owns is refused by that lock. A cancelled or
+//! writer lock and the agent owner the way that command does. Campaign
+//! locks its new copy and reads only from the parent. A cancelled or
 //! timed out tool stops its child. The game worker then sees its input
 //! close and exits the way it does when its command ends. Results carry the
 //! command's own JSON, hashes, and paths. ROM and save bytes never appear.
@@ -20,6 +20,7 @@
 use crate::doctor;
 use pokebrute::{
     Result, game,
+    runner::CRYSTAL_GOALS,
     session::{
         keep::{self, KeepRecord},
         library,
@@ -59,12 +60,15 @@ const MAX_RUNNING: usize = 4;
 /// A tool that names no time budget gets this one, in seconds.
 const DEFAULT_SECONDS: u64 = 3600;
 const MAX_SECONDS: u64 = 86_400;
+const MAX_CAMPAIGN_FRAMES: u64 = 10_000_000;
+const CHECKPOINT_PREFIX: &str = "checkpoint-";
+const MAX_CHECKPOINT_LENGTH: usize = CHECKPOINT_PREFIX.len() + 64;
 /// The most command output kept for a result.
 const OUTPUT_LIMIT: u64 = 8 * 1024 * 1024;
 const LINE_LIMIT: usize = 4 * 1024 * 1024;
 const RECORD_LIMIT: usize = 65_536;
 
-const INSTRUCTIONS: &str = "PokeBrute plays the user's own Pokemon Red, Blue, Yellow, or Crystal 1.1 ROM in a local emulator, and searches LeafGreen 1.0's starter. Start with doctor, then library to see the sessions. A played tool (reach, hunt, grind, travel, starter_search) needs an explicit budget, takes the session's writer lock, and is refused while a window or another worker owns the session. Every result is the JSON the command of the same name prints. Read its stop reason before the next call: a stop is a handback, not a failure to retry blindly. A find of a hunt is the user's to decide: ask before catching it or setting it aside. There is no tool that edits a save, a DV, an item, or memory, no savestate frame search, no button stream, and no cartridge upload. A kept Pokemon is a record of what was preserved, not a claim that it is legitimate or tournament legal. An unread value is unknown, never a negative.";
+const INSTRUCTIONS: &str = "PokeBrute plays the user's own Pokemon Red, Blue, Yellow, or Crystal 1.1 ROM in a local emulator, and searches LeafGreen 1.0's starter. Use name_preview offline for story nicknames across all six builds. For play start with doctor, then library to see the sessions. A played tool (reach, hunt, grind, travel, starter_search) needs an explicit budget, takes the session's writer lock, and is refused while a window or another worker owns the session. Campaign requires an engine checkpoint and explicit frame and time budgets. It plays and locks a new copy, leaving the parent untouched. Every result is the JSON the command of the same name prints. Read its stop reason before the next call: a stop is a handback, not a failure to retry blindly. A find of a hunt is the user's to decide: ask before catching it or setting it aside. There is no tool that edits a save, a DV, an item, or memory, no savestate frame search, no button stream, and no cartridge upload. A kept Pokemon is a record of what was preserved, not a claim that it is legitimate or tournament legal. An unread value is unknown, never a negative.";
 
 type Output = Arc<Mutex<Box<dyn Write + Send>>>;
 
@@ -417,6 +421,91 @@ pub fn tools() -> Vec<Value> {
                     &STARTERS,
                 );
                 choices(p, "until", "Where to stop. Default: grass.", &REACH_STOPS);
+                integer(p, "max_seconds", SECONDS, 1, MAX_SECONDS);
+            },
+        ),
+        tool(
+            "name_preview",
+            "Preview nicknames",
+            "Offline suggestions only. Supply national Dex numbers in order. Omit names for game-specific story names. No ROM, save or filesystem access. Null choice keeps the species name.",
+            true,
+            &["game", "dex"],
+            |p| {
+                choices(
+                    p,
+                    "game",
+                    "Exact build ID",
+                    &crate::game::Game::ALL.map(|g| g.id()),
+                );
+                let dex = json!({"type":"integer","minimum":1,"maximum":386});
+                let nick = json!({
+                    "type":"string", "minLength":1, "maxLength":10,
+                    "pattern":"^[A-Za-z!?-]([A-Za-z!? -]*[A-Za-z!?-])?$"
+                });
+                p.insert(
+                    "dex".into(),
+                    json!({
+                        "type":"array","items":dex,"minItems":1,"maxItems":386
+                    }),
+                );
+                p.insert("used_names".into(),json!({
+                    "type":"array","items":{"type":"string"},
+                    "description":"Complete local history required for no_repeats. Omit when unknown."
+                }));
+                let story = json!({
+                    "type":"object","additionalProperties":false,
+                    "required":["games","dex","nickname","why"],
+                    "properties":{
+                        "games":{"type":"array","minItems":1,"uniqueItems":true,
+                            "items":{"type":"string","enum":crate::game::Game::ALL.map(|g|g.id())}},
+                        "dex":dex, "nickname":nick,
+                        "why":{"type":"string","minLength":1,"maxLength":256,
+                            "description":"One line of plain text, up to 256 UTF-8 bytes."}
+                    }
+                });
+                let manual = json!({
+                    "type":"object","additionalProperties":false,
+                    "required":["dex","nickname"],
+                    "properties":{"dex":dex,"nickname":{"anyOf":[nick,{"type":"null"}]}}
+                });
+                let pool = json!({
+                    "type":"object","additionalProperties":false,
+                    "properties":{
+                        "pool":{"type":"array","items":nick},
+                        "seed":{"type":"integer","minimum":0,"maximum":u64::MAX,
+                            "description":"Shuffle reproducibly. Omit for sequential order."},
+                        "no_repeats":{"type":"boolean"},
+                        "overrides":{"type":"array","items":manual}
+                    }
+                });
+                p.insert(
+                    "names".into(),
+                    json!({"oneOf":[{"type":"array","items":story},pool]}),
+                );
+            },
+        ),
+        tool(
+            "campaign",
+            "Resume a Crystal campaign on a copy",
+            "English Crystal 1.1 only. Play a supported engine checkpoint toward a Johto milestone on a new copy under campaign-branches. The parent stays unchanged. C3 defeats Sudowoodo and C13 defeats the red Gyarados on the copy. C24 stops after Lance, C25 includes the Hall of Fame save. Return the branch path, checkpoint IDs and report. Use that branch as the session for its checkpoints. Inspect any stop before continuing.",
+            false,
+            &["session", "checkpoint", "until", "frames", "max_seconds"],
+            |p| {
+                string(p, "session", SESSION);
+                p.insert("checkpoint".into(), json!({
+                    "type": "string",
+                    "description": "Engine checkpoint ID in this session, distinct from a save revision.",
+                    "pattern": "^checkpoint-[0-9]+(-[0-9]+)*$",
+                    "maxLength": MAX_CHECKPOINT_LENGTH,
+                }));
+                choices(p, "until", "Goal to verify on the copy.", CRYSTAL_GOALS);
+                integer(
+                    p,
+                    "frames",
+                    "Total emulated frame budget.",
+                    1,
+                    MAX_CAMPAIGN_FRAMES,
+                );
                 integer(p, "max_seconds", SECONDS, 1, MAX_SECONDS);
             },
         ),
@@ -901,6 +990,50 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
             }
             (arguments.budget("max_seconds", 1, MAX_SECONDS)?, None)
         }
+        "name_preview" => {
+            arguments.only(&["game", "dex", "names", "used_names"])?;
+            for key in ["names", "used_names"] {
+                if given.get(key).is_some_and(Value::is_null) {
+                    return Err(format!("Omit {key} instead of passing null"));
+                }
+            }
+            let request: pokebrute::names::NameRequest =
+                serde_json::from_value(Value::Object(given.clone())).map_err(|e| e.to_string())?;
+            let report = request.report().map_err(|e| e.to_string())?;
+            return serde_json::to_value(report)
+                .map(Plan::Read)
+                .map_err(|e| e.to_string());
+        }
+        "campaign" => {
+            arguments.only(&["session", "checkpoint", "until", "frames", "max_seconds"])?;
+            let session = arguments.required("session")?;
+            let id = arguments.required("checkpoint")?;
+            if id.len() > MAX_CHECKPOINT_LENGTH
+                || !id.strip_prefix(CHECKPOINT_PREFIX).is_some_and(|rest| {
+                    rest.split('-').all(|part| {
+                        !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit())
+                    })
+                })
+            {
+                return Err("'checkpoint' must be an engine checkpoint ID".into());
+            }
+            let until = arguments
+                .choice("until", CRYSTAL_GOALS)?
+                .ok_or("'until' is required")?;
+            let frames = arguments.budget("frames", 1, MAX_CAMPAIGN_FRAMES)?;
+            push(&[
+                "campaign",
+                "--session",
+                session,
+                "--checkpoint",
+                id,
+                "--until",
+                until,
+                "--budget",
+                &frames.to_string(),
+            ]);
+            (arguments.budget("max_seconds", 1, MAX_SECONDS)?, None)
+        }
         "hunt" => {
             arguments.only(&[
                 "session",
@@ -1297,7 +1430,10 @@ impl Server {
         // A played tool's arguments are checked first, so a missing budget or
         // a wrong argument is named, and then its folders are confined.
         let root = doctor::session_root();
-        let checked = if matches!(name, "library" | "session") {
+        let checked = if name == "name_preview" {
+            // Inline data only, even before the first session exists.
+            plan(name, given)
+        } else if matches!(name, "library" | "session") {
             confine(given, &root).and_then(|()| plan(name, given))
         } else {
             plan(name, given).and_then(|planned| confine(given, &root).map(|()| planned))
@@ -1874,6 +2010,8 @@ mod tests {
                 "inspect",
                 "prepare",
                 "reach",
+                "name_preview",
+                "campaign",
                 "hunt",
                 "finds",
                 "grind",
@@ -1912,6 +2050,10 @@ mod tests {
                 .collect()
         };
         assert!(required("reach").contains(&"max_seconds".to_owned()));
+        assert_eq!(
+            required("campaign"),
+            ["session", "checkpoint", "until", "frames", "max_seconds"]
+        );
         assert!(required("travel").contains(&"max_seconds".to_owned()));
         assert!(required("hunt").contains(&"frames".to_owned()));
         assert!(required("grind").contains(&"max_battles".to_owned()));
@@ -2025,6 +2167,69 @@ mod tests {
         match plan(name, arguments.as_object().unwrap())? {
             Plan::Command { arguments, .. } => Ok(arguments),
             Plan::Read(_) => Err("read".into()),
+        }
+    }
+
+    #[test]
+    fn campaign_only_branches_a_named_checkpoint_with_two_explicit_budgets() {
+        let valid = json!({
+            "session": "s", "checkpoint": "checkpoint-1-2-0", "until": "C25",
+            "frames": 10_000_000, "max_seconds": 1800
+        });
+        let Plan::Command {
+            arguments,
+            seconds,
+            line_as,
+        } = plan("campaign", valid.as_object().unwrap()).unwrap()
+        else {
+            panic!("campaign must run in a child process")
+        };
+        assert_eq!(seconds, 1800);
+        assert_eq!(line_as, None);
+        assert!(takes_backend(&arguments[0]));
+        assert_eq!(
+            arguments,
+            [
+                "campaign",
+                "--session",
+                "s",
+                "--checkpoint",
+                "checkpoint-1-2-0",
+                "--until",
+                "C25",
+                "--budget",
+                "10000000"
+            ]
+        );
+        for key in valid.as_object().unwrap().keys() {
+            let mut missing = valid.clone();
+            missing.as_object_mut().unwrap().remove(key);
+            assert!(planned("campaign", missing).is_err(), "{key}");
+        }
+        for (key, value) in [
+            ("new", json!(true)),
+            ("starter", json!("cyndaquil")),
+            ("backend", json!("other")),
+            ("until", json!("C26")),
+            ("until", json!("K1")),
+            ("checkpoint", json!("--new")),
+            ("checkpoint", json!("checkpoint-1/../2")),
+            ("checkpoint", json!("checkpoint-1\\2")),
+            ("checkpoint", json!("checkpoint-")),
+            ("checkpoint", json!("checkpoint-1--2")),
+            (
+                "checkpoint",
+                json!(format!("checkpoint-{}", "1".repeat(65))),
+            ),
+            ("frames", json!(0)),
+            ("frames", json!(10_000_001)),
+            ("frames", json!(1.5)),
+            ("max_seconds", json!(0)),
+            ("max_seconds", json!(86_401)),
+        ] {
+            let mut invalid = valid.clone();
+            invalid[key] = value;
+            assert!(planned("campaign", invalid).is_err(), "{key}");
         }
     }
 

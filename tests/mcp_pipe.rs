@@ -211,11 +211,44 @@ fn an_agent_discovers_lists_reads_and_is_refused_over_pipes() {
 
     let listed = agent.ask(2, "tools/list", json!({}));
     let tools = listed["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 12);
+    assert_eq!(tools.len(), 14);
     assert!(tools.iter().any(|tool| tool["name"] == "finds"));
     assert!(listed["result"]["ttlMs"].as_u64().is_some());
     assert_eq!(listed["result"]["cacheScope"], "public");
 
+    let names = agent.call(
+        100,
+        "name_preview",
+        json!({
+            "game":"emerald-en","dex":[252,258],
+            "names":{"pool":["SOUP DAD"],"overrides":[{"dex":258,"nickname":null}]}
+        }),
+    );
+    assert_eq!(names["isError"], false);
+    assert_eq!(
+        names["structuredContent"]["choices"],
+        json!([{"dex":252,"nickname":"SOUP DAD"},{"dex":258,"nickname":null}])
+    );
+    let bad = agent.call(
+        104,
+        "name_preview",
+        json!({"game":"red-en","dex":[1],"names":[["WRONG"]]}),
+    );
+    assert_eq!(bad["isError"], true);
+    let refused = agent.call(101, "name_preview", json!({"game":"red-en","dex":[252]}));
+    assert_eq!(refused["isError"], true);
+    let refused = agent.call(
+        102,
+        "name_preview",
+        json!({"game":"red-en","dex":[1],"names":"names.json"}),
+    );
+    assert_eq!(refused["isError"], true);
+    let refused = agent.call(
+        103,
+        "campaign",
+        json!({"session":session,"until":"C25","frames":3000,"max_seconds":60}),
+    );
+    assert_eq!(refused["isError"], true);
     // A read tool answers from the files, with the same JSON the command
     // prints, and counts nothing for a ROM that is not identified.
     let library = agent.call(3, "library", json!({ "sessions": root.to_str().unwrap() }));
@@ -354,7 +387,7 @@ fn an_earlier_client_still_gets_through_its_handshake() {
     agent.send(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }));
     let listed = agent.next();
     assert_eq!(listed["id"], 1, "the notification got no reply");
-    assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 12);
+    assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 14);
     agent.send(&json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call",
         "params": { "name": "reach", "arguments": { "session": "s" } } }));
     let refused = agent.next();
