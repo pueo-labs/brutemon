@@ -428,11 +428,20 @@ pub const CRYSTAL_CAMPAIGN: &[MilestoneSpec] = &[
         name: "Ice Path crossed",
         arc: MilestoneArc::Johto,
         episode: 7,
-        proof: ProofPredicate::EventFlag("crossed_ice_path"),
+        proof: ProofPredicate::All(&[
+            ProofPredicate::EventFlag("ice_path_boulder_2"),
+            ProofPredicate::EventFlag("visited_blackthorn"),
+        ]),
         requires: &["C19"],
         min_badges: None,
         target_level: None,
-        key_maps: &["ICE_PATH_B1F", "ICE_PATH_B2F_MAHOGANY_SIDE", "ICE_PATH_B3F"],
+        key_maps: &[
+            "ICE_PATH_B1F",
+            "ICE_PATH_B2F_MAHOGANY_SIDE",
+            "ICE_PATH_B3F",
+            "ICE_PATH_B2F_BLACKTHORN_SIDE",
+            "BLACKTHORN_CITY",
+        ],
         skills: &[
             SkillTag::World,
             SkillTag::Facts,

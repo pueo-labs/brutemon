@@ -157,7 +157,10 @@ fn counters(
             }
             [0x31, lo, hi, op @ (0x08 | 0x09), a, b, rest @ ..] => {
                 let id = u16::from_le_bytes([*lo, *hi]);
-                let Some(flag) = CRYSTAL_FLAGS.iter().find(|f| f.id == id) else {
+                let Some(flag) = CRYSTAL_FLAGS
+                    .iter()
+                    .find(|f| f.id == id && f.group != crate::story::FlagGroup::VisitedSpawn)
+                else {
                     continue;
                 };
                 let target = at(rom, bank, u16::from_le_bytes([*a, *b]))?;

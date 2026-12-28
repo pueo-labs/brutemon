@@ -345,9 +345,9 @@ Search:
   hunt-charts     Charts and a table comparing starter-search reports
   hunt            Walk Crystal grass on one map and print the trial log
   reach           Walk Crystal to Route 29 grass and save there
-  plan-prep       Inspect Crystal supplies or HM candidates on a checkpoint copy
+  plan-prep       Check a Crystal roster, supplies or HM candidates
   episode         Play Crystal Episode 1 and write a RunProof v3 artifact
-  campaign        Play Crystal through the Mineral Badge on a separate copy
+  campaign        Play Crystal through Ice Path to Blackthorn on a separate copy
   verify          Play a find or run proof again from power-on and check it
   model-eval      Score a loopback local model on a DecisionTable sealed split
 
@@ -411,16 +411,21 @@ const COMMANDS: &[CommandSpec] = &[
   --session DIRECTORY  English Crystal 1.1 session. Required.
   --checkpoint ID  Overworld checkpoint to inspect on a copy. Required.
   --backend LIBRARY  Native bridge. Default: beside the program or build/native.
+  --team FILE  Compare a JSON roster with this party and find wild candidates.
+      Example: [{\"species\":\"Feraligatr\",\"level\":100,\"target\":\"perfect-shiny\"}]
+      Targets: any, shiny, perfect-dvs, perfect-shiny or four DV minima.
+      One to six members. Nicknames optional. Party only, no PC boxes.
   --move NAME  Find a party user or a wild candidate for an HM move.
   --item NAME  Find medicine or Poke Balls instead of an HM user.
   --count N  Desired total stock, 1 to 99. Default: 1.
   --money-floor N  Money to keep when planning a purchase. Default: 0.
-Choose either --move or --item. Stock options require --item.
+Choose one of --team, --move or --item. Stock options require --item.
 Print static route advice as JSON. No travel, teaching or purchases.",
         options: &[
             value("--session"),
             value("--checkpoint"),
             value("--backend"),
+            value("--team"),
             value("--move"),
             value("--item"),
             value("--count"),
@@ -633,7 +638,8 @@ via eval::compare_on_sealed with validator veto on illegal outputs.",
       C5 Surf, C6 Fog Badge, C7 Strength, C8 lighthouse request,
       C9 SecretPotion, C10 Storm Badge, C11 Fly, C12 Mineral Badge,
       C13 Lance, C14 hideout and Whirlpool, C15 Glacier Badge,
-      C16 Goldenrod basement door, C17 Card Key, or C18 Radio Tower.
+      C16 Goldenrod basement door, C17 Card Key, C18 Radio Tower,
+      C19 HM07 Waterfall, or C20 Ice Path crossed.
       C6 onward includes Surf. C12 onward includes Chuck and skips optional Fly.
       C13 onward defeats the red Gyarados on the campaign copy.
   --budget N  Total frames, 1 to 10000000. Default: 1600000.
@@ -3375,7 +3381,7 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
     use pokebrute::{client::Client, preparation::Planner, routine::WorkerDriver, runner};
 
     if !runner::CRYSTAL_GOALS.contains(&until) {
-        return Err("--until must be C1 through C18".into());
+        return Err("--until must be C1 through C20".into());
     }
     let budget = campaign_budget(options.get("--budget").map(String::as_str))?;
     let start = options.get("--checkpoint");
@@ -3474,44 +3480,60 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
 fn plan_prep(parent: &Path, id: &str, options: &BTreeMap<String, String>) -> Result<()> {
     use pokebrute::{
         preparation::{Planner, supply_id},
-        routine::{Driver, WorkerDriver},
+        routine::WorkerDriver,
         world::Capabilities,
     };
     enum Goal {
         Move(u8),
+        Team(pokebrute::preparation::team::Roster),
         Stock(u8, u8, u32),
     }
-    let goal = match (options.get("--move"), options.get("--item")) {
-        (Some(name), None)
-            if !options.contains_key("--count") && !options.contains_key("--money-floor") =>
+    let goal = if let Some(path) = options.get("--team") {
+        if ["--move", "--item", "--count", "--money-floor"]
+            .iter()
+            .any(|k| options.contains_key(*k))
         {
-            Goal::Move(
-                game::find_move_id(game::Game::Crystal, name)
-                    .filter(|id| game::crystal_care::PROTECTED_HM_MOVES.contains(id))
-                    .ok_or("Expected an HM move")?,
-            )
-        }
-        (None, Some(name)) => {
-            let count = options
-                .get("--count")
-                .map_or("1", String::as_str)
-                .parse::<u8>()?;
-            if !(1..=99).contains(&count) {
-                return Err("Expected --count from 1 to 99".into());
-            }
-            Goal::Stock(
-                supply_id(name).ok_or("Unknown supply")?,
-                count,
-                options
-                    .get("--money-floor")
-                    .map_or("0", String::as_str)
-                    .parse()?,
-            )
-        }
-        _ => {
             return Err(
-                "Choose --move or --item. Only --item accepts --count and --money-floor.".into(),
+                "--team cannot be combined with --move, --item, --count or --money-floor".into(),
             );
+        }
+        Goal::Team(pokebrute::preparation::team::Roster::parse(
+            &game::read_bounded(Path::new(path), 16384, "team")?,
+        )?)
+    } else {
+        match (options.get("--move"), options.get("--item")) {
+            (Some(name), None)
+                if !options.contains_key("--count") && !options.contains_key("--money-floor") =>
+            {
+                Goal::Move(
+                    game::find_move_id(game::Game::Crystal, name)
+                        .filter(|id| game::crystal_care::PROTECTED_HM_MOVES.contains(id))
+                        .ok_or("Expected an HM move")?,
+                )
+            }
+            (None, Some(name)) => {
+                let count = options
+                    .get("--count")
+                    .map_or("1", String::as_str)
+                    .parse::<u8>()?;
+                if !(1..=99).contains(&count) {
+                    return Err("Expected --count from 1 to 99".into());
+                }
+                Goal::Stock(
+                    supply_id(name).ok_or("Unknown supply")?,
+                    count,
+                    options
+                        .get("--money-floor")
+                        .map_or("0", String::as_str)
+                        .parse()?,
+                )
+            }
+            _ => {
+                return Err(
+                    "Choose --team, --move or --item. Only --item accepts --count and --money-floor."
+                        .into(),
+                );
+            }
         }
     };
     let backend = backend(options)?;
@@ -3526,9 +3548,10 @@ fn plan_prep(parent: &Path, id: &str, options: &BTreeMap<String, String>) -> Res
         )?;
         let mut driver = WorkerDriver::start(&mut client)?;
         driver.restore(&copy)?;
-        let obs = driver.run(&[pokebrute::protocol::Segment { keys: 0, frames: 2 }])?;
+        let obs = pokebrute::runner::observe_checkpoint(&mut driver)?;
         let limits = Capabilities::none();
         match goal {
+            Goal::Team(roster) => planner.team(&obs, &limits, roster),
             Goal::Move(m) => planner.field_move(&obs, &limits, m),
             Goal::Stock(item, count, floor) => planner.restock(&obs, &limits, item, count, floor),
         }
@@ -5229,7 +5252,7 @@ mod tests {
         assert_eq!(error(&[]), "Missing --until");
         assert!(error(&["--until", "C2", "--new"]).contains("either"));
         assert!(error(&["--until", "C2", "--starter", "totodile"]).contains("leave out"));
-        assert!(error(&["--until", "C19"]).contains("C1 through C18"));
+        assert!(error(&["--until", "C21"]).contains("C1 through C20"));
         for budget in ["0", "10000001", "-1", "NaN", "18446744073709551616"] {
             assert!(error(&["--until", "C1", "--budget", budget]).contains("--budget"));
         }
@@ -5305,6 +5328,8 @@ mod tests {
     #[test]
     fn preparation_goals_do_not_mix() {
         for args in [
+            vec!["--team", "team.json", "--move", "Surf"],
+            vec!["--team", "team.json", "--count", "1"],
             vec!["--move", "Surf", "--count", "2"],
             vec!["--move", "Surf", "--item", "Potion"],
             vec!["--item", "Potion", "--count", "0"],

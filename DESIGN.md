@@ -175,3 +175,17 @@ controller may remember the label for this interaction only, while the
 location, facing and story facts still identify the same switch.
 After a defeat the controller can walk back from the Goldenrod healing
 center only when the party, return tile and quest stage agree.
+
+On Ice Path the controller plans from the observed tile after each slide.
+Keep the item and exits out of the route to Waterfall. Treat collecting
+the machine, teaching the move and crossing the cave as separate goals.
+
+Crossing Ice Path requires live evidence of both the boulder drop and
+arrival in Blackthorn. Replan from actual positions after each push.
+The cave event alone changes well before the player reaches the exit.
+
+A Crystal team request describes a desired party separately from the
+current observation. Compare the whole roster at once so two requests
+cannot claim the same member. Treat DV requirements as fixed and level
+and supported evolutions as goals. A proposed acquisition or name change
+requires separate live checks before any future controller can act.

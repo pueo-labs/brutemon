@@ -5,6 +5,7 @@
 
 use super::{audio, theme::ThemeKind, thousands};
 use crate::runtime::Runtime;
+pub use pokebrute::preparation::team::sanitize_nickname;
 use pokebrute::{
     Result,
     client::Client,
@@ -48,8 +49,6 @@ const HOVER_ROWS: usize = (DOT_HEIGHT / HOVER_SCALE) as usize;
 /// Wall spacing and border width in pixels.
 const WALL_GAP: u32 = 4;
 const WALL_BORDER: u32 = 2;
-/// Maximum nickname length supported by Gen 1 and Gen 2 games.
-pub const MAX_NICKNAME_LEN: usize = 10;
 
 /// Active view inside the hunt show stage. Dot map comes first.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -352,29 +351,6 @@ pub fn near_miss_reason(dvs: &Dvs, target: Option<search::Target>, game: Game) -
     } else {
         None
     }
-}
-
-/// Format a nickname input for Gen 1/2 starter naming. Empty returns empty
-/// (meaning keep the game's default species name).
-pub fn sanitize_nickname(raw: &str) -> Result<String> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return Ok(String::new());
-    }
-    if trimmed.chars().count() > MAX_NICKNAME_LEN {
-        return Err(format!("Nickname must be at most {MAX_NICKNAME_LEN} characters").into());
-    }
-    for ch in trimmed.chars() {
-        let supported =
-            ch.is_ascii_alphabetic() || ch == ' ' || ch == '-' || ch == '!' || ch == '?';
-        if !supported {
-            return Err(format!(
-                "Nickname character '{ch}' is not supported (use letters, spaces, -, !, or ?)"
-            )
-            .into());
-        }
-    }
-    Ok(trimmed.to_owned())
 }
 
 /// Crystal's uppercase and lowercase naming keyboard pages (3 rows of 9 letters

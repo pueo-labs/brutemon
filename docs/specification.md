@@ -155,6 +155,30 @@ approaching the first switch or climbing the unlocked tower. Require a
 fully healed party, the Goldenrod center return tile and matching quest
 flags before each trip.
 
+C19 starts on Radio Tower 5F after clearance with a Surf user and no
+Waterfall machine. On Ice Path 1F, confirm the approach tile and facing
+before interacting. Require a fresh observation with the receipt event
+and one HM07 in the machine pocket before checkpointing. A repeat at
+the completed boundary must send no buttons. During prompt handling,
+wait for a readable wild opponent and stop on a shiny before combat.
+
+C20 requires a Strength user, the applicable badge and a verified C19
+start. Check the boulder before and after each push. Require a confirmed
+drop and a landing on the intended lower floor. Record the checkpoint
+only on the Blackthorn City map with both the boulder event and the
+Blackthorn visit flag set and HM07 still in the pocket. Reject partial
+cave starts and unread or contradictory facts. A repeat must send no
+buttons.
+
+### TEAM-01 Crystal roster advice
+
+On a disposable overworld checkpoint copy, match one to six requests to
+distinct non-egg party members. Refuse invalid levels, names, shiny DV
+constraints and unread required evidence. Report pending training and
+starter evolutions separately from completed requests. An unknown name
+cannot satisfy a requested nickname. A missing party match does not prove
+absence from storage. No gameplay actions or source save changes.
+
 ### START-01 Correct starter search
 
 Targets must follow the selected game's rules and distinguish a proven ceiling, a known impossible combination, an unproven reachable target, and the best observed candidate. Gen 1 uses four 0-15 DVs and derived HP; screen-only evaluation must preserve ambiguity. Gen 2 shiny constraints and Gen 3 IV/nature rules require separate validators.

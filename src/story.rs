@@ -19,6 +19,7 @@ pub enum FlagGroup {
     EliteFour,
     Kanto,
     Optional,
+    VisitedSpawn,
 }
 
 /// Factual address and bit descriptor for one boolean event flag.

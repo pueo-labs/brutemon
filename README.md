@@ -91,27 +91,20 @@ pokebrute export --session sessions/<session>
 
 With a GB Operator, `pokebrute cart-dump` reads your cartridge and `cart-write` puts the result back. Run `pokebrute --help` for every command, and see the [cartridge reader guide](docs/development.md#gb-operator-cartridge-reader).
 
-## 0.6.0 source-only development preview
+## Which Crystal features can I use?
 
-PokéBrute `0.6.0` builds from source only and ships no binaries, ROMs, or saves. Highlights since `0.5.0` (verified on Linux `--release` with user-supplied ROMs unless noted as synthetic or CI-only):
+The [v0.6.0 pre-release](https://github.com/pueo-labs/pokebrute/releases/tag/v0.6.0) from 2026-12-26 (`b185e79`) includes Desktop Watch for Episode 1. Separate headless episode tests reached the Glacier Badge (seven badges).
 
-- **Public repo, pure Rust, and GBA shoulder buttons:** public GitHub-hosted CI (`ubuntu-latest`, `windows-2025`, `macos-latest`) with CYA docs; legacy Python scripts removed; native bridge ABI `7` and worker protocol `8` carrying 10-bit GBA `L`/`R` button masks (verified live on LeafGreen 1.0 and Emerald 1.0).
-- **Desktop show, proof badge, and Library history:** starter-hunt show with dot map, screen wall (`src/wall.rs`), replay window (`src/replay.rs`), live desktop Episode 1 watch with sibling takeover-branch isolation, Library published save history, read-only `run-proof.json` v3 summary badge polled outside the UI mutex, Episode 1-4 (`C1`-`C12`) 2x4 timeline markers, keyboard-only walkthrough tests, and a synthetic 36,000-frame flash stress test (not live OBS capture).
-- **Live Crystal 1.1 campaign through Episode 5 (`C1..C15`, 7 badges):** blank-cartridge runs through `HM02`/`HM03`/`HM04`/`HM06`, Krabby catch, Cianwood boulders, Red Gyarados, Team Rocket Base, and the Mahogany Gym ice puzzle (`1,093,062` frames, Glacier Badge, `lead_level=44`); multi-starter Episode 2 (`Cyndaquil`, `Totodile`, `Chikorita`); live 12-copy fan-out with crash resume (`12/12` passed, `kept=7`); and live Odd Egg shiny hunt.
-- **Verification CLI, local model benchmark, and battle arenas:** `pokebrute episode`, schema-3 `pokebrute verify` (tamper-tested), loopback-only `pokebrute model-eval` plus real local Ollama `qwen3.6:27b`/`35b` benchmarking (`think: false`, `BetweenBatchesOnly` / `ShowOnly`, illegal-output veto); Morty 200-copy arena at Lv `32` (`166/200 -> 200/200`, `+17.0 pp`, `BattlePlan::DEFAULT` unchanged pending Lv `28` check); all-starter Ilex `90/90` clean; and Falkner `96/96` divergence.
-- **Gen 3 live loops:** LeafGreen 1.0 and Emerald 1.0 safe-Rust overworld plus 5-battle consecutive wild loops (low-HP and 0-PP flee paths unit-tested) and 16-wait RNG divergence checks (LeafGreen `16/16` PIDs; Emerald `14/16` PIDs with boot seed `0` confirmed identical).
+**Unreleased source** adds campaign play and read-only planning for English Crystal 1.1.
+
+- The headless [campaign](docs/development.md#crystal-campaign-checkpoints) can start a new game or resume a supported checkpoint. The route goes through the Goldenrod Radio Tower (C18) to [HM07 Waterfall](docs/development.md#hm07-waterfall) on Ice Path 1F (C19). From there it can [cross Ice Path](docs/development.md#crossing-ice-path) and stop in Blackthorn City (C20). Engine checkpoints stay on a session copy and do not publish a new in-game save to your original session.
+- Use `plan-prep` to [check supplies or HM candidates](docs/development.md#crystal-preparation-advice). With `--team team.json`, the [team report](docs/development.md#crystal-team-planning) compares one to six requests against the checkpoint party. It checks nicknames, levels and DV targets, lists direct wild candidates and accounts for Johto starter evolutions.
+
+**Keeping a hunted starter?** Start with the search's exported save and follow the [handoff guide](docs/crystal-team.md). `campaign --new` starts a blank game. The roster report is read-only. It cannot inspect PC boxes, catch or rename teammates, train the party or verify maximum stat experience.
 
 ## What's next and why
 
-1. **Evaluate two-turn battle search.** The opt-in `BattlePlan::SEARCH` weighs attacks, setup, sleep and permitted item or switch choices in trainer battles. Check its results against the current default across bosses and extend the [battle model](docs/development.md#two-turn-battle-search) where it misses important effects.
-2. **Use preparation advice during play.** [`pokebrute plan-prep`](docs/development.md#crystal-preparation-advice) reads Crystal shop inventories, encounters and machine compatibility from the ROM. The campaign now checks the Goldenrod medicine counter, prices, stock and spending. It also checks Olivine ball purchases and ROM compatibility for Surf and Strength. Next, generalize fishing locations and party recovery.
-3. **Extend the [campaign runner](docs/development.md#crystal-campaign-checkpoints).** The headless Crystal route clears the Radio Tower after the Glacier Badge. Next, connect Desktop Watch and continue through Ice Path to Blackthorn.
-4. **Crystal Episodes 6-8, Hall of Fame, Red, and Gen 3 campaigns:** push from 7 badges through Indigo Plateau and Kanto, and extend LeafGreen and Emerald beyond wild-battle loops.
-5. **Automatic failure-to-checkpoint post-mortems:** capture stalls and wipes as replayable checkpoints that turn directly into fast regression tests.
-
-Separate gated or manual tracks remain: owner-gated Gen1Recomp (`#187`-`#192`, GPLv3 + Section 7), optional Link-Cable trading, manual windowed/OBS/200% DPI/physical-gamepad QA, and the `BattlePlan::DEFAULT` promotion bar (Lv `28` Morty `200`-copy check plus multi-boss regressions). Fan games and ROM hacks remain research candidates; see [compatibility](docs/compatibility.md).
-
-The [roadmap](ROADMAP.md) has the order, evidence, and completion criteria.
+The next goal is to keep a chosen, named team on one save through the story. That requires checking the trainer and starter after a fresh boot, preserving each requested catch and verifying progress as the party trains. The [roadmap](ROADMAP.md#whats-next-and-why) tracks those checks, later badges and Desktop Watch.
 
 ## Documentation
 

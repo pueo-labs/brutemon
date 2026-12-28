@@ -492,7 +492,7 @@ fn flee_wild(driver: &mut impl Driver, budget: u64) -> Result<Observation> {
     Ok(obs)
 }
 
-fn answer_field_move_prompt(
+pub(crate) fn answer_field_move_prompt(
     driver: &mut impl Driver,
     token: &str,
     budget: u64,

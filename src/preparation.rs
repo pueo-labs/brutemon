@@ -16,6 +16,8 @@ use crate::{
 use serde::Serialize;
 use std::collections::BTreeMap;
 
+pub mod team;
+
 pub struct Planner {
     graph: WorldGraph,
     shops: Vec<Shop>,
@@ -34,6 +36,11 @@ pub struct Destination {
 #[derive(Debug, Serialize)]
 #[serde(tag = "result", rename_all = "snake_case")]
 pub enum Advice {
+    Team {
+        requested: Vec<team::MemberAdvice>,
+        party_full: bool,
+        targets_met: bool,
+    },
     Stocked {
         count: u8,
     },
@@ -277,6 +284,20 @@ impl Planner {
                 free_slot: m.moves.ids.contains(&0),
             });
         }
+        self.habitat(obs, &start, machine_owned, |species| {
+            self.habitats.can_learn(species, id) == Some(true)
+        })
+    }
+
+    fn habitat(
+        &self,
+        obs: &Observation,
+        start: &Start<'_>,
+        machine_owned: Option<bool>,
+        accepts: impl Fn(u8) -> bool,
+    ) -> Result<Advice> {
+        let party = obs.party.as_ref().ok_or("Unread party")?;
+        let bag = obs.pockets.as_ref();
         let time = obs.time_of_day.ok_or("Unread time of day")?;
         let has_rod = |rod| {
             bag.and_then(|b| b.key_items.as_ref())
@@ -291,7 +312,7 @@ impl Planner {
                 Method::GoodRod => has_rod(Rod::Good),
                 Method::SuperRod => has_rod(Rod::Super),
             };
-            if usable && self.habitats.can_learn(e.species, id) == Some(true) {
+            if usable && accepts(e.species) {
                 targets.entry(e.map).or_insert_with(Vec::new).push(e);
             }
         }
@@ -310,7 +331,7 @@ impl Planner {
                 .max_by_key(|e| e.weight)
                 .copied()
         };
-        let Some(destination) = self.nearest(&start, |n, x, y| candidate(n, x, y).is_some()) else {
+        let Some(destination) = self.nearest(start, |n, x, y| candidate(n, x, y).is_some()) else {
             return Ok(Advice::Unreachable);
         };
         let (x, y) = destination.tile;
@@ -350,6 +371,33 @@ mod tests {
         testkit::{mon, overworld},
     };
     const MAP: MapKey = MapKey::new(1, 1);
+    #[test]
+    fn roster_search_uses_party_evidence_and_the_current_habitat() {
+        let (p, mut o) = sample(Method::Grass);
+        let plan = |o: &Observation| {
+            p.team(o,&Capabilities::none(),team::Roster::parse(br#"[{"species":"Pidgey","level":10,"target":"any","nickname":"SKY"},{"species":"Krabby","level":10,"target":"any"}]"#).unwrap()).map(|r|serde_json::to_value(r).unwrap())
+        };
+        let r = plan(&o).unwrap();
+        assert_eq!(r["targets_met"], false);
+        assert_eq!(
+            r["requested"][0]["needs"],
+            serde_json::json!(["check_nickname", "train"])
+        );
+        assert_eq!(r["requested"][0]["levels_needed"], 7);
+        assert_eq!(r["requested"][1]["wild_search"]["species"], 98);
+        assert_eq!(r["requested"][1]["wild_search"]["result"], "habitat");
+        o.time_of_day = None;
+        assert!(plan(&o).is_err());
+        let party = o.party.as_mut().unwrap();
+        party[0].level = 10;
+        party[0].nickname = Some("SKY".into());
+        party.push(mon(98, [0; 2], 10));
+        party[1].level = 15;
+        assert_eq!(plan(&o).unwrap()["targets_met"], true);
+        o.party.as_mut().unwrap()[0].dvs.hp = 14;
+        assert!(plan(&o).is_err());
+    }
+
     fn sample(method: Method) -> (Planner, Observation) {
         let mut obs = overworld(vec![mon(16, [0; 2], 10)], 0);
         obs.game_id = Game::Crystal.id().into();

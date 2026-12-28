@@ -1,10 +1,8 @@
 # The roads to the credits
 
-What stands between today's co-player and the end of each game, for the [Let's Play plan](lets-play.md). Written 2026-12-24.
+This [Let's Play](lets-play.md) route study dates to 2026-12-24. Its tables describe planned paths and proof conditions. For later gameplay results, see [progress by revision](../ROADMAP.md#crystal-progress-by-revision) and [campaign checkpoints](development.md#crystal-campaign-checkpoints).
 
-**Read on paper, not played.** Every address, party, puzzle answer, and level here comes from reading the pret disassemblies and from searches over their map data. Nothing below was tried in a game. The searches ignore wandering people. The facts are used; no code or text of those projects is, because no license was found in them.
-
-Crystal is English 1.1, from pokecrystal at the commit the project pins. LeafGreen is English 1.0. The co-player today reaches the Day Care on Crystal's Route 34 and has no road in LeafGreen or Emerald.
+The original study used factual map and event data from the pret disassemblies and static searches that ignore wandering people. It used English Crystal 1.1 and LeafGreen 1.0. A route in these tables alone does not prove that a worker can play it. The original starting point was the Day Care on Route 34. LeafGreen and Emerald now have limited wild battle tests.
 
 ## Reading the Crystal tables
 
@@ -37,8 +35,8 @@ A milestone counts only when two samples agree. An unread field is "not yet", ne
 | C16 | Basement door open | event 73, `da7b.1` | Goldenrod Radio Tower 1F to 5F, Underground | Starts when the seventh Johto badge is counted, whichever it is (`ifequal 7`, GoldenrodGym.asm:82-91) | False director: Koffing 30 x5, Weezing 32; up to eight grunts and scientists on the shortest road | W F Q B |
 | C17 | Card Key | event 74, `da7b.2` | Underground switch rooms, Warehouse | Three switches, order 3, 2, 1 (see puzzles) | Rival: Golbat 30, Magnemite 28, Haunter 30, Sneasel 32, starter 32; three grunts | W F Q B |
 | C18 | Radio Tower cleared | event 33, `da76.1` | Radio Tower 3F to 5F | Card Key slot on 3F (event 37, `da76.5`) | Executives: Golbat 36; Arbok, Vileplume, Murkrow 32; Houndour 33, Koffing 33, Houndoom 35 | W F Q B |
-| C19 | HM07 Waterfall | event 1672, `db43.0` | Route 44, Ice Path 1F | Surf on Route 44, ice floor, item ball at (31,7) | none forced | W F S G |
-| C20 | Ice Path crossed | event 1802, `db53.2`, then map Blackthorn | Ice Path B1F, B2F, B3F | One boulder and one jump (see puzzles), ice floors | none forced | W F R G |
+| C19 | HM07 Waterfall | event 1672, `db43.0` | Route 44, Ice Path 1F | Surf on the return through Route 42, Route 44 by land, ice floor, item ball at (31,7) | none forced | W F S G |
+| C20 | Ice Path crossed | boulder 2 dropped (event 1802, `db53.2`), Blackthorn visit (`dca8.1`) and city map | Ice Path B1F, B2F, B3F | One boulder and one jump (see puzzles), ice floors | none forced | W F R G |
 | C21 | Clair beaten | event 1220, `db0a.4` | Blackthorn Gym 1F, 2F | Boulders 1 and 3 dropped (see puzzles) | Clair: Dragonair 37 x3, Kingdra 40; at least one gym trainer | W F R B |
 | C22 | Rising Badge | `d857` bit 7 | Dragons Den, Dragon Shrine | Surf, Whirlpool at (10,19), five-question quiz. The badge is given here, not by Clair (DragonShrine.asm:161) | Cooltrainer Darin | W F S Q |
 | C23 | League road open | fly point Indigo (engine flag) or map Indigo Center | Route 27, Tohjo Falls, Route 26, gate, Victory Road | Surf and Waterfall in Tohjo Falls; gate asks for 8 or more badges (VictoryRoadGate.asm:29). Victory Road itself needs no field move | Megan, Joyce, Beth; rival: Sneasel 34, Golbat 36, Magneton 35, Haunter 35, Kadabra 35, starter 38 | W F S B I |
@@ -90,7 +88,7 @@ Four scripts will trap a naive player. Whitney's badge needs a second talk. The 
 
 ## Crystal: missing skills
 
-"Needed by" counts milestones that cannot be done without it, out of 40. "First wall" is where the road stops without it.
+This is the initial dependency analysis. See the [remaining acceptance tests](lets-play.md#current-acceptance-gaps-2026-12-27) for current gaps. "Needed by" counts milestones that cannot be done without it, out of 40. "First wall" is where the road stops without it.
 
 | Rank | Skill | Needed by | To the Hall of Fame (25) | First wall | Size |
 |---|---|---|---|---|---|

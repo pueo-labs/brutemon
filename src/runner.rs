@@ -172,14 +172,14 @@ pub fn enter_day_care(
 
 pub const CRYSTAL_GOALS: &[&str] = &[
     "C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "C10", "C11", "C12", "C13", "C14", "C15",
-    "C16", "C17", "C18",
+    "C16", "C17", "C18", "C19", "C20",
 ];
 
 /// C5 is an independent branch after C3. The guided route through Morty
 /// includes Surf for the next leg without changing the cartridge's badge gates.
 fn route(goal: &str) -> Result<CampaignRunner<'static>> {
     if !CRYSTAL_GOALS.contains(&goal) {
-        return Err("Expected C1 through C18".into());
+        return Err("Expected C1 through C20".into());
     }
     let mut runner = CampaignRunner::new(CRYSTAL_CAMPAIGN, goal)?;
     if matches!(goal, "C6" | "C7" | "C8") {
@@ -203,7 +203,7 @@ fn route(goal: &str) -> Result<CampaignRunner<'static>> {
     if matches!(goal, "C13" | "C14" | "C15") {
         runner.required.extend(route("C12")?.required);
     }
-    if matches!(goal, "C16" | "C17" | "C18") {
+    if matches!(goal, "C16" | "C17" | "C18" | "C19" | "C20") {
         runner.required.extend(route("C15")?.required);
     }
     Ok(runner)
@@ -336,9 +336,43 @@ pub fn run_campaign<D: SearchDriver>(
             "C16" => crate::radio::open_basement(d, graph, current),
             "C17" => crate::radio::card_key(d, graph, current),
             "C18" => crate::radio::clear_tower(d, graph, current),
+            "C19" => crate::ice_path::waterfall(d, graph, current),
+            "C20" => crate::ice_path::cross(d, graph, current),
             _ => Err("Unsupported Crystal milestone".into()),
         },
     )
+}
+
+fn validate_overworld(obs: &Observation) -> Result<()> {
+    if obs.schema_version != SCHEMA_VERSION
+        || obs.game_id != crate::game::Game::Crystal.id()
+        || obs.scene != Scene::Overworld
+        || obs.battle.is_some()
+        || obs.unknown.contains_key("battle")
+    {
+        return Err("Expected a stable Crystal overworld checkpoint".into());
+    }
+    Ok(())
+}
+
+/// Campaign and preparation share one neutral observation policy. A restored
+/// lighthouse exit can briefly report Overworld without a map. Wait once,
+/// charge the same driver and validate the new observation from scratch.
+pub fn observe_checkpoint(driver: &mut impl Driver) -> Result<Observation> {
+    let mut obs = driver.run(&[Segment { keys: 0, frames: 2 }])?;
+    validate_overworld(&obs)?;
+    if obs.location.is_none() {
+        let before = obs.frame;
+        obs = driver.run(&[Segment { keys: 0, frames: 4 }])?;
+        if obs.frame <= before {
+            return Err("Stale campaign observation".into());
+        }
+        validate_overworld(&obs)?;
+        if obs.location.is_none() {
+            return Err("Unread checkpoint location".into());
+        }
+    }
+    Ok(obs)
 }
 
 fn execute<D: Driver>(
@@ -369,32 +403,9 @@ fn execute<D: Driver>(
         inner: driver,
         remaining: budget,
     };
-    let mut obs = driver.run(&[Segment { keys: 0, frames: 2 }])?;
-    let mut waited_for_map = false;
+    let mut obs = observe_checkpoint(&mut driver)?;
     loop {
-        if obs.schema_version != SCHEMA_VERSION
-            || obs.scene != Scene::Overworld
-            || obs.battle.is_some()
-            || obs.unknown.contains_key("battle")
-        {
-            return Err("Expected a stable Crystal overworld checkpoint".into());
-        }
-        // A restored lighthouse exit can briefly report Overworld without
-        // a map. Wait once on neutral input and validate the new frame from
-        // scratch before letting any milestone act.
-        if !waited_for_map
-            && report.completed.is_empty()
-            && obs.location.is_none()
-            && obs.game_id == crate::game::Game::Crystal.id()
-        {
-            waited_for_map = true;
-            let before = obs.frame;
-            obs = driver.run(&[Segment { keys: 0, frames: 4 }])?;
-            if obs.frame <= before {
-                return Err("Stale campaign observation".into());
-            }
-            continue;
-        }
+        validate_overworld(&obs)?;
         let facts = obs.story_facts.as_ref().ok_or("Missing campaign facts")?;
         if report.completed.is_empty() {
             report.observation_frames = budget - driver.remaining;
@@ -402,6 +413,8 @@ fn execute<D: Driver>(
         let next = runner.advance(facts)?;
         let supported = match next.unwrap_or(goal) {
             id @ ("C16" | "C17" | "C18") => crate::radio::supported_start(&obs, id, next.is_none()),
+            "C19" => crate::ice_path::supported_start(&obs, next.is_none()),
+            "C20" => crate::ice_path::supported_cross(&obs, next.is_none()),
             "C1" | "C2" => goldenrod::supported_start(&obs),
             id @ ("C13" | "C14" | "C15") => {
                 crate::mahogany::supported_start(&obs, id, next.is_none())
@@ -508,9 +521,22 @@ mod tests {
         assert!(tower.advance(&facts).is_err());
         facts.flags.insert("radio_tower_takeover".into(), true);
         assert_eq!(route("C16").unwrap().advance(&facts).unwrap(), None);
+        facts.flags.insert("got_card_key".into(), true);
+        facts.flags.insert("cleared_radio_tower".into(), true);
+        assert!(route("C19").unwrap().advance(&facts).is_err());
+        facts.flags.insert("got_hm07_waterfall".into(), false);
+        let mut ice = route("C19").unwrap();
+        assert_eq!(ice.advance(&facts).unwrap(), Some("C19"));
+        facts.flags.insert("got_hm07_waterfall".into(), true);
+        assert_eq!(ice.advance(&facts).unwrap(), None);
+        facts.flags.insert("ice_path_boulder_2".into(), true);
+        facts.flags.insert("visited_blackthorn".into(), false);
+        assert_eq!(route("C20").unwrap().advance(&facts).unwrap(), Some("C20"));
+        facts.flags.insert("visited_blackthorn".into(), true);
+        assert_eq!(route("C20").unwrap().advance(&facts).unwrap(), None);
         facts.flags.remove("got_hm06_whirlpool");
         assert!(route("C15").unwrap().advance(&facts).is_err());
-        assert!(route("C19").is_err());
+        assert!(route("C21").is_err());
     }
 
     fn facts(plain: bool, bottle: bool) -> StoryFacts {

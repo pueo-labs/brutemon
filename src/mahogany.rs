@@ -438,12 +438,13 @@ pub(crate) fn surf_leg_auto(
     .into())
 }
 
-fn route_to_mahogany(
+pub(crate) fn route_to_mahogany(
     driver: &mut impl Driver,
     graph: &WorldGraph,
-    maps: &Maps,
+    milestone: &str,
     settings: &MahoganySettings,
 ) -> Result<Observation> {
+    let maps = Maps::new()?;
     let mut obs = graph.follow_route(driver, maps.route_42, &Capabilities::none(), &[], 24)?;
     for _ in 0..8 {
         if walk::map_key(&obs) == Some(maps.mahogany.to_walk_key()) {
@@ -456,7 +457,7 @@ fn route_to_mahogany(
                 maps.route_42.to_walk_key(),
                 Goal::Edge(RIGHT),
                 &[(0, 8), (0, 9), (10, 5), (28, 9), (46, 7)],
-                "C13",
+                milestone,
                 settings.battle_plan,
             )?;
         } else {
@@ -508,7 +509,7 @@ pub fn clear_lake_of_rage<D: SearchDriver>(
     settings: &MahoganySettings,
 ) -> Result<(Observation, Option<EncounterReport>, Vec<String>)> {
     let maps = Maps::new()?;
-    let mut obs = route_to_mahogany(driver, graph, &maps, settings)?;
+    let mut obs = route_to_mahogany(driver, graph, "C13", settings)?;
     if has_lance_agreed(&obs) == Some(true) {
         return Ok((obs, None, Vec::new()));
     }

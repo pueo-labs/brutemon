@@ -887,6 +887,8 @@ Reproduce counts with `cargo tree --target x86_64-pc-windows-msvc --features des
 - `src/skill.rs`, `src/world.rs`, `src/story.rs`, `src/prompt.rs`, and `src/care.rs`: typed skills and deterministic chooser, Crystal 1.1 ROM world graph and cross-map planner, game-neutral story/pocket and fail-closed prompt contracts, and shopping/readiness/care/fixed-encounter contracts.
 - `src/game/crystal_facts.rs`, `src/game/crystal_prompts.rs`, and `src/game/crystal_care.rs`: English Crystal 1.1 factual tables kept separate from the game-neutral contracts above.
 
+The wave notes below are historical. Issue states and next steps refer to each recorded revision. For current work, see the [roadmap](../ROADMAP.md) and [acceptance gaps](lets-play.md#current-acceptance-gaps-2026-12-27).
+
 ### Wave 1 and 2 additions (2026-12-25)
 
 All items below are merged on `main` (`2e98124`), built from source with no new crate dependencies, no Python scripts, and no binary releases. Evidence distinguishes unit/synthetic tests from ignored real-ROM checks run on Linux.
@@ -1158,7 +1160,9 @@ pokebrute plan-prep --session "$SESSION" --checkpoint "$ID" \
 ```
 
 The command restores a disposable branch inside the session, advances two
-frames with no keys held, removes the branch and prints JSON. The original
+frames with no keys held, removes the branch and prints JSON. If a stable
+overworld reading lacks a map, allow one more four-frame neutral sample
+and recheck the frame, game, scene and location. The original
 checkpoint and save stay in place. The native bridge can be selected with
 `--backend`. A battle, inconsistent location or unread required field fails
 the request. Slots are numbered from one. Coordinates are zero-based.
@@ -1194,10 +1198,58 @@ Ecruteak Mart. The lead could learn Cut at the first checkpoint and knew
 it at the other two. All original session file hashes matched after the
 queries. This verifies advice only.
 
+## Crystal team planning
+
+On the development branch, put a roster in a local JSON file such as
+`team.json`. This example asks for a named starter evolution and a wild
+teammate.
+
+```json
+[
+  {"species":"Feraligatr","nickname":"CHOMPER","level":100,"target":"any"},
+  {"species":"Pidgey","nickname":"SKY","level":50,"target":"perfect-shiny"}
+]
+```
+
+```sh
+pokebrute plan-prep --session "$SESSION" --checkpoint "$ID" --team team.json
+```
+
+Use one to six requests in a file of at most 16 KiB. Give the English
+Crystal species name, minimum level (1 to 100) and target. Names match
+species without regard to case. Optional nicknames match case exactly
+after trimming the request. Use up to ten letters, spaces, hyphens,
+exclamation marks or question marks from the starter naming keyboard.
+
+- `any` has no DV requirement. `perfect-dvs` means 15/15/15/15.
+  `shiny` accepts every Crystal shiny. `perfect-shiny` means 15/10/10/10.
+  Use four comma-separated minima in Attack, Defense, Speed, Special
+  order, optionally prefixed with `shiny:`, for a custom requirement.
+  `matching_dv_spreads` counts qualifying combinations out of 65536.
+  Encounter methods can restrict which combinations occur.
+- `targets_met` requires a different non-egg party member for each request.
+  Extra members are allowed. The planner maximizes matches, favors
+  stricter DV targets, then finished requests, matching nicknames, less
+  training and stronger DVs. The three Johto starter families support
+  forward evolution. `evolution_levels` assumes each next evolution is
+  allowed. `levels_needed` includes these steps. Check held items and
+  rename eligibility in game. Level 100 alone does not prove max stat
+  experience.
+- For an unmatched request, check storage first. `direct_wild_periods`
+  lists times with a normal encounter table entry anywhere. The
+  `wild_search` route considers only the requested species at the current
+  time. An empty list or missing route leaves other sources open,
+  including gifts, eggs, trades, special encounters and other evolution
+  paths. HM compatibility does not establish ownership or move knowledge.
+
+The report reads one party on a checkpoint copy. It cannot combine saves,
+inspect PC boxes, catch, rename, train or alter the campaign.
+
+
 ## Crystal campaign checkpoints
 
 After v0.6.0, the headless `campaign` command can play from a blank
-cartridge through the Goldenrod Radio Tower. Use an English Crystal 1.1 session and the
+cartridge through Ice Path to Blackthorn City. Use an English Crystal 1.1 session and the
 native bridge. The example starts a separate game from the session ROM.
 
 ```sh
@@ -1282,7 +1334,7 @@ The campaign reads the Goldenrod medicine clerk's inventory and prices
 from the verified ROM. After shopping, the planned purchase quantities,
 money spent and remaining reserve must agree with the observed pockets
 and balance. Legacy Episode 2 callers without a catalog keep their existing
-pricing policy. Desktop Watch and milestones after C18
+pricing policy. Desktop Watch and milestones after C20
 remain separate from this command. No model server is required.
 
 Run the private worker restart check with the Crystal fixture and bridge.
@@ -1408,3 +1460,54 @@ reach the switches from the center.
 The private `native_episode5` suite above also checks C16 through C18,
 including a repeat at each completed boundary and per-milestone frame
 totals. Keep the session and its checkpoints local.
+
+### HM07 Waterfall
+
+```sh
+pokebrute campaign --session "$BRANCH" --checkpoint "$C18_ID" --until C19
+```
+
+Start at the cleared Radio Tower on 5F with a party member that knows
+Surf. The runner heals in Goldenrod, crosses Route 42, heals in Mahogany
+and heads east on Route 44. On Ice Path 1F it plans again after each stop,
+avoiding warps and the item itself. It checks for position (30,7) facing
+right before taking the machine at (31,7). The receipt event and TM/HM
+pocket slot 57 must agree before and after pickup. C19 ends on this floor.
+It does not teach Waterfall, cross the cave or publish a game save.
+
+Each invocation gets a separate frame budget. For a long run from a blank
+game, consider `--budget 2400000`. In one Linux Crystal 1.1 run Chikorita
+needed 1,731,390 frames just to reach C18, exceeding the 1,600,000 default.
+
+On Linux with English Crystal 1.1, a Cyndaquil checkpoint from C18 on
+`08f210b` took 40,638 frames to reach C19, including two observation
+frames. A separate worker restored C19 and completed in two frames
+without replaying a milestone. The private `native_episode5` suite
+checks the receipt, pocket and map on both arrival and restore.
+
+### Crossing Ice Path
+
+```sh
+pokebrute campaign --session "$BRANCH" --checkpoint "$C19_ID" --until C20
+```
+
+Use the branch containing the Waterfall checkpoint and a party member
+that knows Strength. On B1F the controller checks the position of the
+central boulders before each push. It drops boulder 2, deliberately
+falls through hole 3 and uses the dropped rock as a stop on B2F. Each
+slide needs two fresh readings at the same location before the next move.
+
+The old `crossed_ice_path` observation key tracked only event 1802.
+It is now named `ice_path_boulder_2`. The campaign also checks
+`visited_blackthorn` and requires the city map before accepting C20.
+The command stops before the gym and leaves the parent save alone.
+
+The private `native_episode5` test runs the crossing from C19 and
+repeats it with 2 through 20 neutral frames before dispatch. Each
+trial opens a fresh worker on the same checkpoint. These trials vary
+timing while keeping the party and inventory fixed.
+
+On Linux with English Crystal 1.1, all 20 staggered starts from one
+Cyndaquil checkpoint reached Blackthorn City. Including the initial
+delay, the crossings took 13,558 to 25,553 frames. Reopening the
+undelayed result in another worker took two frames and no new milestone.
