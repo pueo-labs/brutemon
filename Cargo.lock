@@ -205,7 +205,7 @@ dependencies = [
  "ndk-context",
  "ndk-sys",
  "num_enum",
- "thiserror 2.0.25",
+ "thiserror 2.0.26",
 ]
 
 [[package]]
@@ -1632,7 +1632,7 @@ dependencies = [
  "hashbrown 0.16.1",
  "log",
  "presser",
- "thiserror 2.0.25",
+ "thiserror 2.0.26",
  "windows",
 ]
 
@@ -2334,7 +2334,7 @@ dependencies = [
  "jni-sys 0.4.1",
  "log",
  "simd_cesu8",
- "thiserror 2.0.25",
+ "thiserror 2.0.26",
  "windows-link 0.100.0",
 ]
 
@@ -2571,7 +2571,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7755f08423275157ad1680aaecc9ccb7e0cc633da3240fea2d1522935cc15c72"
 dependencies = [
  "lyon_path",
- "thiserror 2.0.25",
+ "thiserror 2.0.26",
 ]
 
 [[package]]
@@ -2675,7 +2675,7 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-foundation 0.3.2",
  "png",
- "thiserror 2.0.25",
+ "thiserror 2.0.26",
  "windows-sys 0.61.2",
 ]
 
@@ -2701,7 +2701,7 @@ dependencies = [
  "once_cell",
  "rustc-hash 1.1.0",
  "spirv",
- "thiserror 2.0.25",
+ "thiserror 2.0.26",
  "unicode-ident",
 ]
 
@@ -2714,7 +2714,7 @@ dependencies = [
  "hashbrown 0.17.2",
  "indexmap",
  "rustc-hash 1.1.0",
- "thiserror 2.0.25",
+ "thiserror 2.0.26",
 ]
 
 [[package]]
@@ -3537,9 +3537,9 @@ checksum = "e8cf8e6a8aa66ce33f63993ffc4ea4271eb5b0530a9002db8455ea6050c77bfa"
 
 [[package]]
 name = "prettyplease"
-version = "0.3.1"
+version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8028fe432c062400a200c8de24e184a5ef286b7430d4405f5bbf99d03bb1d642"
+checksum = "34578cb2432d558ff01ef44f21674a72cdce9992b1ee50048d0f27c8f7ffdf40"
 dependencies = [
  "proc-macro2",
  "syn 3.0.12",
@@ -4144,7 +4144,7 @@ dependencies = [
  "log",
  "memmap2",
  "rustix 1.1.7",
- "thiserror 2.0.25",
+ "thiserror 2.0.26",
  "wayland-backend",
  "wayland-client",
  "wayland-csd-frame",
@@ -4395,11 +4395,11 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
-version = "2.0.25"
+version = "2.0.26"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "42bb9719759669f24337b13e09da6726d9cf6c1528d801f7a751f62760f25107"
+checksum = "eed097e7ea265c0cc610729d5a2542355ca5767d9611d32047dd348bb81eb622"
 dependencies = [
- "thiserror-impl 2.0.25",
+ "thiserror-impl 2.0.26",
 ]
 
 [[package]]
@@ -4415,9 +4415,9 @@ dependencies = [
 
 [[package]]
 name = "thiserror-impl"
-version = "2.0.25"
+version = "2.0.26"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ed5b08946cafb02db38585bb7ef0bc58b735a1ae0eff9a12e13e67ed3f10fe98"
+checksum = "9123361536d497a5b4cf8fec9ff0206aeeb0279cf109811f238a64a956fa8e16"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -5080,7 +5080,7 @@ dependencies = [
  "raw-window-handle",
  "rustc-hash 1.1.0",
  "smallvec",
- "thiserror 2.0.25",
+ "thiserror 2.0.26",
  "wgpu-core-deps-apple",
  "wgpu-core-deps-windows-linux-android",
  "wgpu-hal",
@@ -5146,7 +5146,7 @@ dependencies = [
  "renderdoc-sys",
  "smallvec",
  "static_assertions",
- "thiserror 2.0.25",
+ "thiserror 2.0.26",
  "wgpu-naga-bridge",
  "wgpu-types",
  "windows",
