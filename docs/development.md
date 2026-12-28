@@ -1589,3 +1589,20 @@ kept Surf, Strength and Whirlpool, and a level 10 Poliwag knew
 Waterfall. Reopening C23 took two observation frames and no tasks.
 A separate probe from the badge gate lost once and reached the center
 on a second timing. This is one route, with no League win rate yet.
+
+### Named starter export check
+
+With the private Crystal 1.1 fixture directory, native bridge and built
+worker configured, run the ignored desktop tests without opening a window.
+
+```sh
+cargo test --locked --features desktop --bin pokebrute crystal_nickname_and_proof_round_trip -- --ignored
+```
+
+Each test hunts four attempts, types a nickname and keeps the selected
+starter. It verifies the published export against the saved proof, then
+boots a copy of that exact export. It checks the trainer, starter, nickname
+and DVs, rejects a changed trainer ID and plays through Falkner to the
+Old Rod. After an in-game save, a new worker checks the evolved or original
+species, trainer, nickname, DVs, badge and rod. The original export must
+remain byte-identical. The tests use no engine checkpoint for either boot.
