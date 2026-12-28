@@ -1398,6 +1398,13 @@ The controller checks the Card Key slot on 3F and the tower clearance
 event on 5F. The C17 and C18 checkpoints can each seed a fresh worker.
 Intermediate switch positions and mid-battle snapshots are unsupported.
 
+The runner can walk back after a defeat on the way to the Basement Key,
+before reaching the first switch or after unlocking the tower. Each stage
+allows three return trips within the original frame budget. The runner
+checks for a fully healed party at the Goldenrod healing center entrance
+and matching quest flags. It uses the northern underground entrance to
+reach the switches from the center.
+
 The private `native_episode5` suite above also checks C16 through C18,
 including a repeat at each completed boundary and per-milestone frame
 totals. Keep the session and its checkpoints local.

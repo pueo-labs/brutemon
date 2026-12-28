@@ -67,12 +67,19 @@ pub(crate) fn open_basement(
     }
     travel(driver, graph, "GOLDENROD_POKECENTER_1F")?;
     heal(driver, key("GOLDENROD_POKECENTER_1F")?)?;
-    travel(driver, graph, "RADIO_TOWER_5F")?;
     let office = key("RADIO_TOWER_5F")?;
-    leg(driver, office, Goal::Tile(0, 3), &[(0, 0), (12, 0)])?;
-    let (after, _) = clear_with_prompts(driver, "C16", plan, 80000)?;
-    if walk::map_key(&after) != Some(office) || has_key(&after) != Some(true) {
-        return Err(format!("Basement Key not confirmed at {:?}", after.location).into());
+    let mut visits = ReturnTrip::new(Phase::BasementKey);
+    let mut arrival =
+        graph.follow_until_detour(driver, visits.destination()?, &Capabilities::none(), 24)?;
+    loop {
+        if walk::map_key(&arrival) == Some(office) {
+            leg(driver, office, Goal::Tile(0, 3), &[(0, 0), (12, 0)])?;
+            arrival = clear_with_prompts(driver, "C16", plan, 80000)?.0;
+            if walk::map_key(&arrival) == Some(office) && has_key(&arrival) == Some(true) {
+                break;
+            }
+        }
+        arrival = visits.resume(driver, graph, arrival)?;
     }
     travel(driver, graph, "GOLDENROD_UNDERGROUND")?;
     let underground = key("GOLDENROD_UNDERGROUND")?;
@@ -194,7 +201,92 @@ fn face_up(
     Ok(faced)
 }
 
-pub(crate) fn card_key(driver: &mut impl Driver, current: &Observation) -> Result<Observation> {
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Phase {
+    BasementKey,
+    FirstSwitch,
+    Tower,
+}
+
+struct ReturnTrip {
+    phase: Phase,
+    remaining: u8,
+}
+
+impl ReturnTrip {
+    fn new(phase: Phase) -> Self {
+        Self {
+            phase,
+            remaining: 3,
+        }
+    }
+
+    fn destination(&self) -> Result<crate::world::MapKey> {
+        let name = match self.phase {
+            Phase::BasementKey => "RADIO_TOWER_5F",
+            Phase::FirstSwitch => "GOLDENROD_UNDERGROUND",
+            Phase::Tower => "RADIO_TOWER_3F",
+        };
+        crate::world::MapKey::from_walk_key(key(name)?).ok_or_else(|| "Expected grouped map".into())
+    }
+
+    fn charge(&mut self, o: &Observation) -> Result<()> {
+        if self.remaining == 0 || !goldenrod_return(o, self.phase) {
+            return Err(format!("Cannot retry {:?} at {:?}", self.phase, o.location).into());
+        }
+        self.remaining -= 1;
+        Ok(())
+    }
+
+    fn resume(
+        &mut self,
+        driver: &mut impl Driver,
+        graph: &WorldGraph,
+        mut o: Observation,
+    ) -> Result<Observation> {
+        let dest = self.destination()?;
+        let mut caps = Capabilities::none();
+        if self.phase == Phase::FirstSwitch {
+            // The southern entrance is cut off from the healing center.
+            // Approach the underground from the north, as in C16.
+            let city = graph
+                .map_by_name("GOLDENROD_CITY")
+                .ok_or("Missing Goldenrod")?;
+            caps.blocked_warps.insert((city.key, (11, 29)));
+        }
+        loop {
+            self.charge(&o)?;
+            o = graph.follow_until_detour(driver, dest, &caps, 24)?;
+            if walk::map_key(&o) == Some(dest.to_walk_key()) {
+                return Ok(o);
+            }
+        }
+    }
+}
+
+// Crystal returns a defeated party to the door of the last healing center.
+fn goldenrod_return(o: &Observation, phase: Phase) -> bool {
+    let opened = phase == Phase::Tower;
+    o.game_id == Game::Crystal.id()
+        && o.scene == Scene::Overworld
+        && key("GOLDENROD_CITY").is_ok_and(|m| walk::map_key(o) == Some(m))
+        && at(o) == Some((15, 28))
+        && flag(o, "radio_tower_takeover") == Some(phase != Phase::BasementKey)
+        && (phase != Phase::BasementKey || has_key(o) == Some(false))
+        && flag(o, "got_card_key") == Some(opened)
+        && flag(o, "used_card_key") == Some(opened)
+        && flag(o, "cleared_radio_tower") == Some(false)
+        && (opened || switches_at(o, 0))
+        && o.party.as_ref().is_some_and(|party| {
+            !party.is_empty() && party.iter().all(|m| m.hp > 0 && m.hp == m.max_hp)
+        })
+}
+
+pub(crate) fn card_key(
+    driver: &mut impl Driver,
+    graph: &WorldGraph,
+    current: &Observation,
+) -> Result<Observation> {
     let plan = MahoganySettings::default().battle_plan;
     let underground = key("GOLDENROD_UNDERGROUND")?;
     let switches = key(SWITCHES)?;
@@ -211,24 +303,62 @@ pub(crate) fn card_key(driver: &mut impl Driver, current: &Observation) -> Resul
         return Err("Expected a known empty Card Key slot".into());
     }
     let warehouse = key(WAREHOUSE)?;
-    if at(current) == Some((18, 7)) {
-        walk::tap(driver, UP)?;
-        let (entered, _) = clear_with_prompts(driver, "C17", plan, 2000)?;
-        if walk::map_key(&entered) != Some(underground)
-            || !matches!(at(&entered), Some((21 | 22, 31)))
-        {
-            return Err(format!("Door did not open at {:?}", entered.location).into());
+    let mut start = current.clone();
+    let mut visits = ReturnTrip::new(Phase::FirstSwitch);
+    loop {
+        if at(&start) == Some((18, 7)) {
+            walk::tap(driver, UP)?;
+            let (mut entered, _) = clear_with_prompts(driver, "C17", plan, 2000)?;
+            // A sideways approach can spend the first press turning.
+            if walk::map_key(&entered) == Some(underground)
+                && at(&entered) == Some((18, 7))
+                && entered.scene == Scene::Overworld
+                && entered.facing == Some(Facing::Up)
+                && flag(&entered, "radio_tower_takeover") == Some(true)
+                && switches_at(&entered, 0)
+            {
+                walk::tap(driver, UP)?;
+                entered = clear_with_prompts(driver, "C17", plan, 2000)?.0;
+            }
+            if walk::map_key(&entered) != Some(underground)
+                || !matches!(at(&entered), Some((21 | 22, 31)))
+            {
+                return Err(format!("Door did not open at {:?}", entered.location).into());
+            }
+        } else if !matches!(at(&start), Some((21 | 22, 31))) {
+            return Err(format!("Not at the basement door: {:?}", start.location).into());
         }
-    } else if !matches!(at(current), Some((21 | 22, 31))) {
-        return Err(format!("Not at the basement door: {:?}", current.location).into());
+        leg(
+            driver,
+            underground,
+            Goal::Tile(22, 27),
+            &[(21, 31), (22, 31)],
+        )?;
+        let first = leg(
+            driver,
+            switches,
+            Goal::Tile(2, 2),
+            &[(23, 3), (22, 10), (23, 10)],
+        )?;
+        if walk::map_key(&first) == Some(switches) && at(&first) == Some((2, 2)) {
+            break;
+        }
+        visits.resume(driver, graph, first)?;
+        start = leg(
+            driver,
+            underground,
+            Goal::Tile(18, 7),
+            &[(18, 6), (3, 2), (3, 34)],
+        )?;
+        if walk::map_key(&start) != Some(underground)
+            || !switches_at(&start, 0)
+            || at(&start) != Some((18, 7))
+        {
+            return Err("Cannot confirm return to basement door".into());
+        }
     }
-    leg(
-        driver,
-        underground,
-        Goal::Tile(22, 27),
-        &[(21, 31), (22, 31)],
-    )?;
     let stairs = [(23, 3), (22, 10), (23, 10)];
+
     for (i, (x, name)) in ORDER.into_iter().enumerate() {
         let faced = face_up(driver, switches, x, 2, &stairs)?;
         if !switches_at(&faced, i) {
@@ -316,20 +446,33 @@ pub(crate) fn clear_tower(
     if flag(&after, "used_card_key") != Some(true) {
         return Err("Card Key not used".into());
     }
-    leg(driver, third, Goal::Tile(17, 0), &[(0, 0), (7, 0)])?;
-    leg(
-        driver,
-        key("RADIO_TOWER_4F")?,
-        Goal::Tile(12, 0),
-        &[(0, 0), (9, 0), (17, 0)],
-    )?;
-    leg(
-        driver,
-        key("RADIO_TOWER_5F")?,
-        Goal::Tile(16, 5),
-        &[(0, 0), (12, 0)],
-    )?;
-    Ok(clear_with_prompts(driver, "C18", plan, 80000)?.0)
+    let fourth = key("RADIO_TOWER_4F")?;
+    let fifth = key("RADIO_TOWER_5F")?;
+    let mut visits = ReturnTrip::new(Phase::Tower);
+    loop {
+        let mut result = leg(driver, third, Goal::Tile(17, 0), &[(0, 0), (7, 0)])?;
+        if walk::map_key(&result) == Some(fourth) {
+            result = leg(
+                driver,
+                fourth,
+                Goal::Tile(12, 0),
+                &[(0, 0), (9, 0), (17, 0)],
+            )?;
+            if walk::map_key(&result) == Some(fifth) {
+                leg(driver, fifth, Goal::Tile(16, 5), &[(0, 0), (12, 0)])?;
+                result = clear_with_prompts(driver, "C18", plan, 80000)?.0;
+            }
+        }
+        if walk::map_key(&result) == Some(fifth) {
+            return Ok(result);
+        }
+        let back = visits.resume(driver, graph, result)?;
+        if flag(&back, "used_card_key") != Some(true)
+            || flag(&back, "cleared_radio_tower") != Some(false)
+        {
+            return Err("Cannot confirm open tower route".into());
+        }
+    }
 }
 #[cfg(test)]
 mod tests {
@@ -338,6 +481,61 @@ mod tests {
         story::Pockets,
         testkit::{Script, mon, overworld},
     };
+    #[test]
+    fn return_requires_a_healed_party_and_the_correct_quest_phase() {
+        let mut o = overworld(vec![mon(1, [0, 0], 20)], 0);
+        o.game_id = Game::Crystal.id().into();
+        let loc = o.location.as_mut().unwrap();
+        (loc.map_group, loc.map_id) = key("GOLDENROD_CITY").unwrap();
+        (loc.x, loc.y) = (15, 28);
+        let mut facts = crate::story::StoryFacts::default();
+        for (_, name) in ORDER {
+            facts.flags.insert(name.into(), false);
+        }
+        facts.flags.insert("emergency_switch".into(), false);
+        facts.flags.insert("radio_tower_takeover".into(), true);
+        facts.flags.insert("cleared_radio_tower".into(), false);
+        for opened in [false, true] {
+            facts.flags.insert("got_card_key".into(), opened);
+            facts.flags.insert("used_card_key".into(), opened);
+            o.story_facts = Some(facts.clone());
+            let (phase, wrong) = if opened {
+                (Phase::Tower, Phase::FirstSwitch)
+            } else {
+                (Phase::FirstSwitch, Phase::Tower)
+            };
+            let mut trips = ReturnTrip::new(phase);
+            for _ in 0..3 {
+                trips.charge(&o).unwrap();
+            }
+            assert!(trips.charge(&o).is_err());
+            assert!(!goldenrod_return(&o, wrong));
+            for change in [
+                |o: &mut Observation| o.party = None,
+                |o: &mut Observation| o.party.as_mut().unwrap()[0].hp -= 1,
+                |o: &mut Observation| o.location.as_mut().unwrap().x += 1,
+                |o: &mut Observation| o.scene = Scene::Battle,
+                |o: &mut Observation| {
+                    o.story_facts
+                        .as_mut()
+                        .unwrap()
+                        .flags
+                        .remove("used_card_key");
+                },
+                |o: &mut Observation| {
+                    o.story_facts
+                        .as_mut()
+                        .unwrap()
+                        .flags
+                        .insert("cleared_radio_tower".into(), true);
+                },
+            ] {
+                let mut bad = o.clone();
+                change(&mut bad);
+                assert!(!goldenrod_return(&bad, phase));
+            }
+        }
+    }
 
     #[test]
     fn switch_label_only_authorizes_the_same_interaction() {
@@ -401,7 +599,14 @@ mod tests {
             }
             assert!(!switches_at(&partial, 0));
             let mut driver = Script::new([], done.clone());
-            assert!(card_key(&mut driver, &partial).is_err());
+            assert!(
+                card_key(
+                    &mut driver,
+                    &WorldGraph::from_nodes(vec![]).unwrap(),
+                    &partial
+                )
+                .is_err()
+            );
             assert_eq!(driver.frames, 0);
         }
         for change in [

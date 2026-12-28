@@ -334,7 +334,7 @@ pub fn run_campaign<D: SearchDriver>(
                 )
             }
             "C16" => crate::radio::open_basement(d, graph, current),
-            "C17" => crate::radio::card_key(d, current),
+            "C17" => crate::radio::card_key(d, graph, current),
             "C18" => crate::radio::clear_tower(d, graph, current),
             _ => Err("Unsupported Crystal milestone".into()),
         },

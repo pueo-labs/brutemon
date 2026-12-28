@@ -528,6 +528,30 @@ impl WorldGraph {
         avoid: &[(MapKey, (u8, u8))],
         max_hops: usize,
     ) -> Result<crate::observation::Observation> {
+        self.follow_route_inner(driver, to, capabilities, avoid, max_hops, false)
+    }
+
+    /// Yield control on a detour so the caller can validate a blackout
+    /// and charge each return trip to its own retry limit.
+    pub(crate) fn follow_until_detour(
+        &self,
+        driver: &mut impl crate::routine::Driver,
+        to: MapKey,
+        capabilities: &Capabilities,
+        max_hops: usize,
+    ) -> Result<crate::observation::Observation> {
+        self.follow_route_inner(driver, to, capabilities, &[], max_hops, true)
+    }
+
+    fn follow_route_inner(
+        &self,
+        driver: &mut impl crate::routine::Driver,
+        to: MapKey,
+        capabilities: &Capabilities,
+        avoid: &[(MapKey, (u8, u8))],
+        max_hops: usize,
+        stop_on_detour: bool,
+    ) -> Result<crate::observation::Observation> {
         let mut observation = crate::errand::clear(driver, crate::errand::SCENE_BUDGET)?;
         for hop in 0..=max_hops {
             let loc = observation
@@ -567,6 +591,9 @@ impl WorldGraph {
                 )
             })?;
 
+            let expected = match first {
+                WorldStep::CrossEdge { to, .. } | WorldStep::UseWarp { to, .. } => to,
+            };
             observation = match first {
                 WorldStep::CrossEdge {
                     from, direction, ..
@@ -681,6 +708,10 @@ impl WorldGraph {
 
             if observation.scene != crate::observation::Scene::Overworld {
                 observation = crate::errand::clear(driver, crate::errand::SCENE_BUDGET)?;
+            }
+            if stop_on_detour && crate::walk::map_key(&observation) != Some(expected.to_walk_key())
+            {
+                return Ok(observation);
             }
         }
         Err(format!(
@@ -2012,6 +2043,21 @@ mod tests {
             .follow_route(&mut one_hop, b, &Capabilities::none(), &[], 1)
             .unwrap();
         assert_eq!(crate::walk::map_key(&arrived), Some(b.to_walk_key()));
+
+        // A return trip must yield a detour before planning another hop.
+        let unexpected = MapKey::new(24, 3);
+        let mut diverted = EdgeDriver {
+            obs: make_obs(a, 1, 0),
+            at_b: make_obs(unexpected, 0, 0),
+            frames: 0,
+        };
+        let stopped = graph
+            .follow_until_detour(&mut diverted, b, &Capabilities::none(), 24)
+            .unwrap();
+        assert_eq!(
+            crate::walk::map_key(&stopped),
+            Some(unexpected.to_walk_key())
+        );
 
         // Exceeding max_hops = 0 when not at `to` still returns an error.
         let mut no_budget = EdgeDriver {

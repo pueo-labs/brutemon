@@ -173,3 +173,5 @@ The guided return to Goldenrod continues through the warehouse and the
 Radio Tower. A switch label can precede its confirmation menu. The
 controller may remember the label for this interaction only, while the
 location, facing and story facts still identify the same switch.
+After a defeat the controller can walk back from the Goldenrod healing
+center only when the party, return tile and quest stage agree.

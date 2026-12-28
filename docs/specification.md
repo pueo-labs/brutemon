@@ -150,6 +150,10 @@ key item pocket and the receipt event at the warehouse. C18 requires
 the Card Key, confirmation of its use and the tower clearance event.
 Do not accept switch confirmations after a context change. A repeat
 at either completed boundary must not replay the interaction.
+Allow up to three return trips per stage while seeking the Basement Key,
+approaching the first switch or climbing the unlocked tower. Require a
+fully healed party, the Goldenrod center return tile and matching quest
+flags before each trip.
 
 ### START-01 Correct starter search
 
