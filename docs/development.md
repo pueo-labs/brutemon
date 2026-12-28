@@ -1158,7 +1158,9 @@ pokebrute plan-prep --session "$SESSION" --checkpoint "$ID" \
 ```
 
 The command restores a disposable branch inside the session, advances two
-frames with no keys held, removes the branch and prints JSON. The original
+frames with no keys held, removes the branch and prints JSON. If a stable
+overworld reading lacks a map, allow one more four-frame neutral sample
+and recheck the frame, game, scene and location. The original
 checkpoint and save stay in place. The native bridge can be selected with
 `--backend`. A battle, inconsistent location or unread required field fails
 the request. Slots are numbered from one. Coordinates are zero-based.

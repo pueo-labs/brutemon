@@ -341,6 +341,38 @@ pub fn run_campaign<D: SearchDriver>(
     )
 }
 
+fn validate_overworld(obs: &Observation) -> Result<()> {
+    if obs.schema_version != SCHEMA_VERSION
+        || obs.game_id != crate::game::Game::Crystal.id()
+        || obs.scene != Scene::Overworld
+        || obs.battle.is_some()
+        || obs.unknown.contains_key("battle")
+    {
+        return Err("Expected a stable Crystal overworld checkpoint".into());
+    }
+    Ok(())
+}
+
+/// Campaign and preparation share one neutral observation policy. A restored
+/// lighthouse exit can briefly report Overworld without a map. Wait once,
+/// charge the same driver and validate the new observation from scratch.
+pub fn observe_checkpoint(driver: &mut impl Driver) -> Result<Observation> {
+    let mut obs = driver.run(&[Segment { keys: 0, frames: 2 }])?;
+    validate_overworld(&obs)?;
+    if obs.location.is_none() {
+        let before = obs.frame;
+        obs = driver.run(&[Segment { keys: 0, frames: 4 }])?;
+        if obs.frame <= before {
+            return Err("Stale campaign observation".into());
+        }
+        validate_overworld(&obs)?;
+        if obs.location.is_none() {
+            return Err("Unread checkpoint location".into());
+        }
+    }
+    Ok(obs)
+}
+
 fn execute<D: Driver>(
     driver: &mut D,
     goal: &str,
@@ -369,32 +401,9 @@ fn execute<D: Driver>(
         inner: driver,
         remaining: budget,
     };
-    let mut obs = driver.run(&[Segment { keys: 0, frames: 2 }])?;
-    let mut waited_for_map = false;
+    let mut obs = observe_checkpoint(&mut driver)?;
     loop {
-        if obs.schema_version != SCHEMA_VERSION
-            || obs.scene != Scene::Overworld
-            || obs.battle.is_some()
-            || obs.unknown.contains_key("battle")
-        {
-            return Err("Expected a stable Crystal overworld checkpoint".into());
-        }
-        // A restored lighthouse exit can briefly report Overworld without
-        // a map. Wait once on neutral input and validate the new frame from
-        // scratch before letting any milestone act.
-        if !waited_for_map
-            && report.completed.is_empty()
-            && obs.location.is_none()
-            && obs.game_id == crate::game::Game::Crystal.id()
-        {
-            waited_for_map = true;
-            let before = obs.frame;
-            obs = driver.run(&[Segment { keys: 0, frames: 4 }])?;
-            if obs.frame <= before {
-                return Err("Stale campaign observation".into());
-            }
-            continue;
-        }
+        validate_overworld(&obs)?;
         let facts = obs.story_facts.as_ref().ok_or("Missing campaign facts")?;
         if report.completed.is_empty() {
             report.observation_frames = budget - driver.remaining;

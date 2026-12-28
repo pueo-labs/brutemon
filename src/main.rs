@@ -345,9 +345,9 @@ Search:
   hunt-charts     Charts and a table comparing starter-search reports
   hunt            Walk Crystal grass on one map and print the trial log
   reach           Walk Crystal to Route 29 grass and save there
-  plan-prep       Inspect a Crystal team, supplies or HM candidates on a checkpoint copy
+  plan-prep       Check a Crystal roster, supplies or HM candidates
   episode         Play Crystal Episode 1 and write a RunProof v3 artifact
-  campaign        Play Crystal through the Mineral Badge on a separate copy
+  campaign        Play Crystal through the Radio Tower on a separate copy
   verify          Play a find or run proof again from power-on and check it
   model-eval      Score a loopback local model on a DecisionTable sealed split
 
@@ -3479,7 +3479,7 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
 fn plan_prep(parent: &Path, id: &str, options: &BTreeMap<String, String>) -> Result<()> {
     use pokebrute::{
         preparation::{Planner, supply_id},
-        routine::{Driver, WorkerDriver},
+        routine::WorkerDriver,
         world::Capabilities,
     };
     enum Goal {
@@ -3547,7 +3547,7 @@ fn plan_prep(parent: &Path, id: &str, options: &BTreeMap<String, String>) -> Res
         )?;
         let mut driver = WorkerDriver::start(&mut client)?;
         driver.restore(&copy)?;
-        let obs = driver.run(&[pokebrute::protocol::Segment { keys: 0, frames: 2 }])?;
+        let obs = pokebrute::runner::observe_checkpoint(&mut driver)?;
         let limits = Capabilities::none();
         match goal {
             Goal::Team(roster) => planner.team(&obs, &limits, roster),
