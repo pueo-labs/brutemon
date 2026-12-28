@@ -298,7 +298,6 @@ impl NameRequest {
 }
 
 #[cfg(test)]
-
 mod tests {
     use super::*;
 
