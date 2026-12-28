@@ -207,6 +207,8 @@ fn campaign_restores_every_mahogany_boundary() {
         ("C20", &[][..]),
         ("C21", &["C21"][..]),
         ("C21", &[][..]),
+        ("C22", &["C22"][..]),
+        ("C22", &[][..]),
     ] {
         let mut client = Client::spawn_headless(exe, &session, &native_backend()).unwrap();
         let mut driver = WorkerDriver::start(&mut client).unwrap();
@@ -265,6 +267,24 @@ fn campaign_restores_every_mahogany_boundary() {
                 obs.location.as_ref().unwrap().map.as_deref(),
                 Some("RADIO_TOWER_5F")
             );
+        } else if goal == "C22" {
+            use pokebrute::game::crystal_care::{MOVE_SURF, MOVE_WHIRLPOOL};
+            assert_eq!(
+                obs.location.as_ref().unwrap().map.as_deref(),
+                Some("DRAGON_SHRINE")
+            );
+            let facts = obs.story_facts.as_ref().unwrap();
+            assert_eq!(facts.johto_badges, Some(0xff));
+            assert_eq!(facts.flag("dragon_quiz_wrong"), Some(false));
+            for id in [MOVE_SURF, MOVE_WHIRLPOOL] {
+                assert!(
+                    obs.party
+                        .as_ref()
+                        .unwrap()
+                        .iter()
+                        .any(|m| !m.egg && m.moves.ids.contains(&id))
+                );
+            }
         } else if goal == "C21" {
             assert_eq!(
                 obs.location.as_ref().unwrap().map.as_deref(),

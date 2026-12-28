@@ -96,6 +96,7 @@ pub const CRYSTAL_FLAGS: &[FlagSpec] = &[
     ev("got_tm02_headbutt", 0x5f, FlagGroup::Optional),
     ev("lance_agreed_to_help", 96, FlagGroup::RocketAndRadio),
     ev("released_beasts", 123, FlagGroup::MainStory),
+    ev("dragon_quiz_wrong", 193, FlagGroup::MainStory),
     // Kanto power plant chain.
     ev("returned_machine_part", 201, FlagGroup::Kanto),
     ev("power_plant_manager", 202, FlagGroup::Kanto),
