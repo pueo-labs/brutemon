@@ -476,3 +476,86 @@ fn a_worker_that_cannot_open_its_session_says_why() {
     drop(client);
     let _ = fs::remove_dir_all(nowhere);
 }
+
+#[test]
+fn story_names_are_game_specific_and_offline() {
+    for (game, dex) in [
+        ("yellow-en-canonical", "25"),
+        ("red-en", "1"),
+        ("blue-en", "7"),
+        ("crystal-en-1.1", "155"),
+        ("leafgreen-en-1.0", "4"),
+        ("emerald-en", "258"),
+    ] {
+        let result = bin()
+            .args(["name-preview", "--game", game, "--dex", dex])
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{}", text(&result.stderr));
+        let report: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+        assert_eq!(report["game"], game);
+        assert_eq!(report["preview_only"], true);
+        assert!(
+            report["choices"][0]["why"]
+                .as_str()
+                .is_some_and(|s| !s.is_empty())
+        );
+        assert!(report["choices"][0]["nickname"].is_string());
+    }
+    let directory = scratch();
+    let file = directory.join("names.json");
+    let input = r#"[{"games":["red-en"],"dex":1,"nickname":"BROCKOLI","why":"Pewter salad."}]"#;
+    fs::write(&file, input).unwrap();
+    let result = bin()
+        .args(["name-preview", "--game", "blue-en", "--dex", "1", "--names"])
+        .arg(&file)
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{}", text(&result.stderr));
+    let report: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(
+        report["choices"],
+        serde_json::json!([{"dex":1,"nickname":null}])
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), input);
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn crystal_collection_preview_distinguishes_choices_from_evidence() {
+    let directory = scratch();
+    let file = directory.join("goals.json");
+    let save = directory.join("save.sav");
+    fs::write(&save, b"untouched").unwrap();
+    let preview = |data: &str| {
+        fs::write(&file, data).unwrap();
+        bin()
+            .args(["collection-preview", "--preset"])
+            .arg(&file)
+            .output()
+            .unwrap()
+    };
+    let result = preview(
+        r#"{"game":"crystal-en-1.1","targets":[{"dex":152,"target":"perfect-shiny"},{"dex":155,"target":"any"},{"dex":208,"target":"perfect-dvs"}]}"#,
+    );
+    assert!(result.status.success(), "{}", text(&result.stderr));
+    let report: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(report["save_verified"], false);
+    assert_eq!(report["competing_starter_families"], true);
+    assert_eq!(report["targets"][2]["path"], "trade_with_metal_coat");
+    assert_eq!(report["targets"][0]["minimum"]["defense"], 10);
+    assert_eq!(report["targets"][0]["nickname"], "HARD CHARD");
+    for input in [
+        r#"{"game":"crystal-en-1.1","targets":[]}"#,
+        r#"{"game":"crystal-en-1.1","targets":[{"dex":1,"target":"shiny:15,15,15,15"}]}"#,
+        r#"{"game":"crystal-en-1.1","targets":[{"dex":1,"target":"any"}],"names":{"no_repeats":true,"pool":["ONCE"]}}"#,
+        r#"{"game":"red-en","targets":[{"dex":1,"target":"any"}]}"#,
+        r#"{"game":"crystal-en-1.1","targets":[{"dex":152,"target":"any"},{"dex":152,"target":"any"}]}"#,
+    ] {
+        let result = preview(input);
+        assert!(!result.status.success(), "{input}");
+        assert!(result.stdout.is_empty());
+    }
+    assert_eq!(fs::read(&save).unwrap(), b"untouched");
+    fs::remove_dir_all(directory).unwrap();
+}

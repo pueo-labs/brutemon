@@ -261,3 +261,15 @@ Parallel wild hunts vary only how long each worker waits before its first step. 
 Use a pinned, current stable toolchain, dependency lockfile, versioned data/protocols, and reviewed native boundaries. PokéBrute is distributed as open source: every advertised target must build from source with documented steps. Optional release archives are unsigned, include the required native libraries, and preserve applicable legal notices. Document migrations and rollback behavior. Optional capabilities must report their actual backend and prerequisite versions.
 
 Release evidence must combine rules/parser fixtures, real runtime transitions, save reloads, interruption/handoff tests, per-platform source build checks, and measured resource use. Hardware transfers and model acceleration need their own evidence. Documentation must state tested versions and limits; passing static or unit checks alone cannot establish runtime support.
+
+### NAME-01 Offline planning and campaign control
+
+- Match story suggestions by exact game ID and national Dex number.
+  Unsupported builds and invalid numbers fail. Uncovered pairs return
+  null. Do not truncate invalid names or invent history for no-repeat mode.
+- Keep the Crystal objective preview distinct from observed membership,
+  stats, saved progress and actual keyboard input. Reject impossible shiny
+  minima and duplicate targets. Treat unreviewed acquisition paths as unknown.
+- MCP name suggestions accept inline data only. Campaign play requires a
+  confined session, engine checkpoint, supported goal, frame and time limits.
+  Keep the original session's save intact and return branch identity.

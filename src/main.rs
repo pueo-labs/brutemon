@@ -60,7 +60,8 @@ fn main() {
         "inspect" | "prepare" | "worker" | "smoke" | "starter-search" | "episode" | "grind"
         | "hunt" | "reach" | "travel" | "doctor" | "library" | "export" | "recover" | "verify"
         | "model-eval" | "mcp" | "hunt-stats" | "hunt-charts" | "cart-info" | "cart-dump"
-        | "cart-verify" | "cart-write" | "plan-prep" | "campaign" => {}
+        | "cart-verify" | "cart-write" | "plan-prep" | "name-preview" | "collection-preview"
+        | "campaign" => {}
         #[cfg(feature = "desktop")]
         "play" | "replay" => {}
         #[cfg(not(feature = "desktop"))]
@@ -173,6 +174,36 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
             &options,
         )?,
         "starter-search" => starter_search(&options)?,
+        "name-preview" => {
+            let load = |key: &str| {
+                options
+                    .get(key)
+                    .map(|path| game::read_bounded(Path::new(path), 65536, "nickname JSON"))
+                    .transpose()
+            };
+            let request = pokebrute::names::NameRequest {
+                game: option("--game")?.to_string(),
+                dex: option("--dex")?
+                    .split(',')
+                    .map(str::parse)
+                    .collect::<std::result::Result<_, _>>()?,
+                names: load("--names")?
+                    .as_deref()
+                    .map(serde_json::from_slice)
+                    .transpose()?,
+                used_names: load("--used")?
+                    .as_deref()
+                    .map(serde_json::from_slice)
+                    .transpose()?,
+            };
+            println!("{}", serde_json::to_string_pretty(&request.report()?)?);
+        }
+        "collection-preview" => {
+            let bytes =
+                game::read_bounded(Path::new(option("--preset")?), 65536, "collection preset")?;
+            let report = pokebrute::collection::preview(&bytes)?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
+        }
         "plan-prep" => plan_prep(
             Path::new(option("--session")?),
             option("--checkpoint")?,
@@ -345,6 +376,8 @@ Search:
   hunt-charts     Charts and a table comparing starter-search reports
   hunt            Walk Crystal grass on one map and print the trial log
   reach           Walk Crystal to Route 29 grass and save there
+  name-preview    Plan nicknames for any supported game
+  collection-preview  Preview Crystal species, stat targets and nicknames offline
   plan-prep       Check a Crystal roster, supplies or HM candidates
   episode         Play Crystal Episode 1 and write a RunProof v3 artifact
   campaign        Play Crystal through the Hall of Fame on a separate copy
@@ -405,6 +438,30 @@ const fn value(name: &'static str) -> OptionSpec {
 /// Accepted options for each command. `--help` reads `usage`; the parser
 /// rejects any key that is not in `options`.
 const COMMANDS: &[CommandSpec] = &[
+    CommandSpec {
+        name: "name-preview",
+        usage: "Usage: pokebrute name-preview --game ID --dex NUMBERS [options]
+  --game ID     Exact game ID from inspect or library
+  --dex NUMBERS Comma-separated national Dex numbers in request order
+  --names FILE  Private names JSON, defaults to story names for this game
+  --used FILE   JSON list of names used on this save for no-repeats mode
+Each file is limited to 64 KiB. Preview only. No save or ROM access.",
+        options: &[
+            value("--game"),
+            value("--dex"),
+            value("--names"),
+            value("--used"),
+            flag("--help"),
+            flag("-h"),
+        ],
+    },
+    CommandSpec {
+        name: "collection-preview",
+        usage: "Usage: pokebrute collection-preview --preset FILE
+  --preset FILE  Private Crystal 1.1 collection JSON, up to 64 KiB.
+Print proposed names and known prerequisites. Reads no game or save.",
+        options: &[value("--preset"), flag("--help"), flag("-h")],
+    },
     CommandSpec {
         name: "plan-prep",
         usage: "Usage: pokebrute plan-prep --session DIRECTORY --checkpoint ID [options]

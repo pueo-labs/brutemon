@@ -212,3 +212,13 @@ current observation. Compare the whole roster at once so two requests
 cannot claim the same member. Treat DV requirements as fixed and level
 and supported evolutions as goals. A proposed acquisition or name change
 requires separate live checks before any future controller can act.
+
+## Character names and collection plans
+
+The [editable catalogs](agent/skills/pokebrute/references/nicknames.md)
+pair a species with its game and a reason for the joke. A story reference
+is flavor, never an assertion about the player's progress. Private presets
+can replace the catalog, skip a species, or use a repeatable pool. Planning
+has no controller authority. The same separation applies to a campaign
+request through MCP. Only a bounded checkpoint branch may play. The
+result identifies the new branch for continuation.
