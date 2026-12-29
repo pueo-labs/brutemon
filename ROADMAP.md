@@ -29,9 +29,11 @@ comparison with optional specialist assistance. Keep all hints inert.
 The [0.7.0 comparison](docs/development.md#comparing-league-starts)
 reached Lance on six starts but recorded zero wins in 22 attempts.
 From two earlier shrine saves, the [Victory Road comparison](docs/development.md#victory-road-escape-comparison)
-produced two reopened Hall saves in eight opt-in attempts, including
-one with the named team. The default earned zero in eight. Repeat on
-more starts and measure failed escapes before changing the default.
+produced four reopened Hall saves in 22 opt-in attempts, including
+one with the named team. The default earned one in 22. A separate
+[Route 45 recheck](docs/development.md#additional-delays-and-route-45-recovery)
+recovered both blocked descents but neither rerun won the League.
+Repeat on more starts and measure failed escapes before changing the default.
 Keep the [level 50 qualification](docs/development.md#level-50-league-qualification)
 separate. Next test the [existing Water teammate](docs/crystal-team.md#one-free-move-slot)
 with training alone and training plus Ice coverage, then measure

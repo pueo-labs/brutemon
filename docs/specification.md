@@ -239,6 +239,9 @@ and count Continue frames against the limit. Reject other starts for
 this option. Only the C23 CLI may opt into the higher escape threshold.
 It applies to identified wild Victory Road battles below full HP.
 Keep the shiny stop, bounded escape attempts and fallback fight.
+On descent, retire inferred blocks at most once per map and only after
+a fresh stationary party and map check. Keep the step and frame limits.
+Reject a changed trainer, position, party or unread obstacles.
 Verify an existing Waterfall user or teach a compatible member with
 a free move slot. If fishing is necessary, require space, a registered
 Old Rod, ordinary supplies and a confirmed catch before teaching.

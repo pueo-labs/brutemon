@@ -164,6 +164,9 @@ A separate opt-in changes the wild escape threshold only when the
 current battle and map identify Victory Road. The campaign uses the
 same milestone proofs on both routes. Keep timing, PP and losses for
 comparisons, including attempts that never reach the rival.
+Separate inferred movement blocks from live obstacles. When a descent
+has no path, a single fresh stationary observation can retire the
+inferred blocks without opening a warp or ignoring an occupied tile.
 
 ## Planning at Indigo Plateau
 
