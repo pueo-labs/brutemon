@@ -102,6 +102,12 @@ weaknesses among Karen and Lance's teams. Icy Wind adds Vileplume,
 Murkrow and Dragonite. Krabby could also use that one TM16, but already
 has four moves. The report does not spend it.
 
+On main after v0.7.0, the reserve report ranks Poliwag first with six
+potential matchups and Krabby second with three. Without spending a TM,
+both cover Houndoom, Aerodactyl and Charizard by type. Neither level 10
+reserve is ready to face them. [Try the slot-six swap](development.md#crystal-lead-rotation)
+on a copy to check the party before planning a training route.
+
 Compare training the existing Water teammate with the same training
 plus Icy Wind. Preserve Waterfall, respect evolution rules and keep a
 copy before teaching. Check actual Speed and Special Attack before

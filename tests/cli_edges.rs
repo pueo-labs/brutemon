@@ -307,6 +307,7 @@ fn short_help_matches_long_help_and_names_defaults() {
         "recover",
         "mcp",
         "inspect",
+        "rotate-lead",
         "smoke",
         "worker",
     ] {

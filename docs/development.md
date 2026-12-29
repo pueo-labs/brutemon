@@ -1726,6 +1726,56 @@ apart from source metadata. A local stdio client called `league_readiness`
 on a second checkpoint, matched the CLI result and rejected an outside
 session. The original files retained their hashes.
 
+### Crystal lead rotation
+
+Available on main after v0.7.0. Compare the current moves and PP of
+each healthy reserve at the level 40 screening threshold. Check
+`reserve_training.machine_stock_known` before interpreting machine
+choices. The ranking counts distinct new Karen and Lance matchups
+with a type advantage, then prefers fewer levels to train and cheaper
+options (no machine, reusable HM, single-use TM). It considers only
+one free slot. Raising a level can change moves and species. Read the
+report again after training.
+
+```sh
+jq '.reserve_training' readiness.json
+# Only if this team has Poliwag in slot six and the player wants it leading.
+pokebrute rotate-lead --session "$BRANCH" --checkpoint "$C23_ID" \
+  --slot 6 --species Poliwag > rotated.json
+pokebrute plan-prep --session "$(jq -r .session rotated.json)" \
+  --checkpoint "$(jq -r .checkpoint rotated.json)" --league
+```
+
+Start on foot at the Crystal Indigo Center with all eight Johto badges,
+the Indigo visit, full party HP, no status and readable pockets. Use
+the one-based reserve slot and its species, even for a nicknamed member.
+The command makes a sibling branch and prints its path on stderr.
+The game remembers the last party cursor. The controller follows it
+back to slot one, locates SWITCH among the current field moves, checks
+each destination and reopens the new checkpoint in a fresh worker.
+Use the returned session and checkpoint together. To reverse the swap
+on another copy, repeat with that pair, the same slot and the original
+lead's species. To return to the same frame, use the original checkpoint.
+
+This CLI command makes no in-game save. Use [milestone-save](#crystal-milestone-saves)
+separately for a bootable result. No training, teaching or League entry
+is implied by a successful rotation. An unexpected screen stops the
+command. Discard an incomplete branch after inspection.
+
+For the private regression, set `POKEBRUTE_C23_SESSION`,
+`POKEBRUTE_C23_CHECKPOINT` and `POKEBRUTE_BACKEND` to a healed start
+without eggs and the matching bridge. Run
+`cargo test --locked --test native_rotation -- --ignored`.
+
+On Linux, two starts with the named team and one with the Fire starter
+passed the wrong-species check and every occupied reserve swap in both
+directions. A separate slot-six Poliwag rotation also passed the in-game
+save and fresh Continue check. The Fire starter's existing five-frame
+delay still reached a reopened Hall save in 124,425 frames from C23.
+That replay starts with its original lead. Voluntary battle switch
+checks have synthetic coverage. These runs do not establish a win rate
+or a safe switch into an attack.
+
 ### Comparing League starts
 
 The [named team baseline](#crystal-milestone-saves) and the updated

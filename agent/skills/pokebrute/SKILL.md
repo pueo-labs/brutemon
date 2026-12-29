@@ -56,6 +56,11 @@ a session. For a Crystal stat and prerequisite check use the CLI
   equivalent is `plan-prep --league` with that checkpoint or `--saved`.
   Check backup levels, PP pressure, new coverage and spending. An unread
   pocket is unknown. Machine options can compete for a move slot or TM.
+  Compare reserve_training.ranked against the player's level and evolution
+  limits. Check machine_stock_known and training_alone before suggesting
+  a TM. Recheck after leveling. For an approved Indigo lead change,
+  explain the separate rotate-lead CLI with the exact slot and species.
+  The local server cannot rotate. Keep the original checkpoint.
   The report never buys or teaches. After a loss, compare the reported
   opponent and depleted moves before retrying. Count every loss.
 
