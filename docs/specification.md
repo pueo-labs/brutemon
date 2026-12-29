@@ -273,3 +273,15 @@ Release evidence must combine rules/parser fixtures, real runtime transitions, s
 - MCP name suggestions accept inline data only. Campaign play requires a
   confined session, engine checkpoint, supported goal, frame and time limits.
   Keep the original session's save intact and return branch identity.
+
+### TEAM-02 Named Crystal catch
+
+- Require explicit catch, one species and either a valid nickname or a
+  resolved story choice. Use a separate copy of the current revision.
+  Refuse incompatible modes and preserve the source and encounter.
+- Protect unexpected shinies, the last ball and selected Master Balls.
+  Do not confirm an ambiguous prompt or send a new member to storage.
+- Require exactly one matching addition to the trainer's ordered party,
+  including exact nickname and DVs. Save through ordinary game input.
+  Report the branch, verify the published team on fresh boot and retain
+  the inputs for separate replay. A failed verification stays visible.

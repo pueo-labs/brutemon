@@ -1737,3 +1737,62 @@ It checks 100 copies, counts failed attempts, and requires at least 20
 new, verified Hall saves. Different timings do not prove independent
 outcomes. The previous level 57 result cannot qualify. The continuous
 recording and replay remain separate requirements.
+
+### Named Crystal catches
+
+On English Crystal 1.1, a new `hunt --catch` for `species:N` can use
+`--nickname NAME` or `--story-name`. The latter resolves one bundled
+name before play. A missing catalog entry stops the request. Use
+[name-preview](#offline-name-and-collection-previews) to see the exact
+spelling or choose a private override. See the [team walkthrough](crystal-team.md#catch-a-named-teammate).
+
+The command checks for recovery and undecided finds on the source. It
+copies the current revision into a new sibling session and plays from
+power-on. Each copy starts a separate ledger. Without an explicit
+`--wait`, the first timing is zero even when another copy tried zero.
+Retain the reported wait and branch when comparing attempts. Repeating
+a timing on the same start does not demonstrate new randomness.
+
+Only single-worker grass, fish and headbutt species hunts accept names.
+The search frame budget and the 40000-frame catch limit are separate.
+A durable encounter checkpoint precedes any throw. An unexpected shiny,
+including a shiny of the requested species, stays for review. An unread
+or full party, a changed opponent, a selected Master Ball or a last ball
+stops the attempt. No PC deposit or fallback to an ordinary catch occurs.
+The game debits the successful ball after the nickname question. The
+driver checks ball confirmation, capture text, the question naming the
+species and the selected YES before using the shared Crystal keyboard.
+
+Only an exact append to the ordered party authorizes the in-game save.
+Identity checks cover player trainer ID, species, nickname, level, DVs,
+egg state and held item. These checks do not prove the original trainer
+of each member. A fresh worker loads the published save and repeats the
+comparison. Check `nickname_verified`, `team_slot` (one-based) and
+`branch`. A keep seal alone cannot verify the nickname. The proof
+directory is a separate replay check. A nonzero exit can still leave a
+find or a save in the branch. Inspect it before doing anything else.
+
+Private Linux tests with the local bridge and Crystal fixture:
+
+```sh
+cargo test --locked --test native_hunt named_pidgey -- --ignored
+```
+
+The Route 29 test started with five balls and used wait 1. A level 3
+Pidgey joined on the first throw. The exact mixed-case name, original
+starter and trainer survived reboot, and replay verified the save.
+Wait 0 spent four balls and kept the checkpoint without publishing a
+new revision. Both runs compared the source session files and ROM
+before and after. Synthetic cases cover unexpected shinies, full
+parties, stale reads, unrelated YES prompts and Master Ball protection.
+
+A separate local MCP run took the bundled Pidgey choice from
+`name_preview` and sent it to `hunt` on a copy of an exported shiny
+Chikorita. Wait 1 caught Pidgey in three throws. After Falkner and
+the Old Rod, a Route 32 fishing hunt for Magikarp used `--story-name`.
+Waits 2, 1, 3 and 4 each stopped with a ball in reserve. Wait 0 caught
+the fish on its first throw. Both winning proofs replayed with matching
+saves (6329 and 4626 frames). The second save held a level 17 Bayleef
+with the starter's 15/10/10/10 DVs, Pidgey, Togepi and Magikarp. This
+is one sequence of exported and resumed saves. Each proof starts from
+its own save. No uninterrupted replay or fully trained team is claimed.

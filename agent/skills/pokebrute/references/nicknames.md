@@ -56,6 +56,31 @@ On exhaustion, unknown history or invalid input, stop and describe the
 conflict. Repeating a preview consumes nothing. An uncovered species gets
 null in story mode. Never fill it with a random joke.
 
-Neither command enters names in a game. Crystal's desktop starter Keep
-can type a chosen name. Check the actual saved name after a fresh boot
-before calling it kept. No MCP tool can rename a party member.
+## Catch a named Crystal teammate
+
+The preview never sends input. For an authorized new wild species hunt
+on English Crystal 1.1, use the exact preview spelling as the MCP hunt
+argument `nickname`. For example, with a session on Route 29 that already
+has balls, the following arguments request a new copy.
+
+```json
+{"session":"SESSION","map":"ROUTE_29","target":"species:16","catch":true,
+ "frames":12000,"wait":1,"nickname":"Nepo Baby","max_seconds":180}
+```
+
+Replace SESSION with the actual session path. The CLI equivalent uses
+`--catch --nickname "Nepo Baby"`. For bundled choices the CLI can use
+`--catch --story-name` instead. If preview returns null, stop before
+catching unless the player requested the default species name.
+
+Use a single grass, fishing or Headbutt hunt. Do not add worker, checkpoint,
+revision or pass-shinies options. Each new branch has its own ledger.
+Omitting wait repeats timing zero on the same start. A failed result
+can leave an encounter checkpoint. Inspect it before any retry. Do not
+use the ordinary catch fallback, which would skip naming and might use
+the last ball. Avoid retries after an unexpected shiny.
+
+Read `nickname_verified`, `nickname`, `team_slot` and `branch`. Continue
+or export from the verified branch. A proof directory is available for
+a separate replay. Desktop starter Keep can also type a name. No MCP
+tool renames an existing party member.

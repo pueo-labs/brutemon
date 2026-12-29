@@ -100,6 +100,9 @@ struct Limited<'a, D> {
     inner: &'a mut D,
     remaining: u64,
 }
+pub(crate) fn bounded<D: Driver>(inner: &mut D, remaining: u64) -> impl Driver {
+    Limited { inner, remaining }
+}
 impl<D: Driver> Driver for Limited<'_, D> {
     fn run(&mut self, segments: &[Segment]) -> Result<Observation> {
         let cost = segments.iter().map(|s| u64::from(s.frames)).sum::<u64>();

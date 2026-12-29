@@ -24,7 +24,7 @@ The [starter tests](../tests/native_starter.rs) and [Gen 3 results](development.
 | `red-en` | Saved party, boxes, owned flags | Other version and trade paths unresolved | Route 1 supported, window unverified | Local layout only |
 | `blue-en` | Saved party, boxes, owned flags | Other version and trade paths unresolved | Route 1 supported, window unverified | Local layout only |
 | `yellow-en-canonical` | Saved party, boxes, owned flags | Other version and trade paths unresolved | [Route 1 keyboard takeover](development.md#desktop-co-play-and-takeover) | Local layout only |
-| `crystal-en-1.1` | Saved party, boxes, owned flags and shiny status | Starter choice, trades, version and event paths unresolved | [Starter replay forks](../tests/native_takeover.rs) and Episode 1 Watch | Local layout and sampled hunt views |
+| `crystal-en-1.1` | Saved party, boxes, owned flags, shiny status and [named wild catches](development.md#named-crystal-catches) | Starter choice, trades, version and event paths unresolved | [Starter replay forks](../tests/native_takeover.rs) and Episode 1 Watch | Local layout and sampled hunt views |
 | `leafgreen-en-1.0` | Saved party only | External paths unverified | Manual play only | Local layout only |
 | `emerald-en` | Saved party only | External paths unverified | Manual play only | Local layout only |
 
@@ -35,7 +35,7 @@ The [starter tests](../tests/native_starter.rs) and [Gen 3 results](development.
 ## What to prove next
 
 1. **Crystal campaign.** Use the existing branch tree (#146), divergence checks (#143), comparator (#145), legal actions (#140, #141) and recovery (#150). Preserve unexpected shinies (#148). [League qualification](https://github.com/pueo-labs/pokebrute/issues/166) needs 20 wins in 100 copies from one level 50 start and a verified power-on recording through credits. Track Kanto and Red (#167) separately.
-2. **One collection.** Follow [the team plan](crystal-team.md) and [collection objective](https://github.com/pueo-labs/pokebrute/issues/266). Extend hunts (#83) and team care (#164) to a named teammate on one save. Verify after reboot before expanding to PC storage, evolution or external prerequisites.
+2. **One collection.** Follow [the team plan](crystal-team.md) and [collection objective](https://github.com/pueo-labs/pokebrute/issues/266). Extend the verified named catches (#83) and team care (#164) to PC storage, evolution and external prerequisites.
 3. **Other builds.** Qualify LeafGreen (#172, #173) and Emerald (#174) independently. Gen1Recomp (#187 through #192) remains on hold with no qualified adapter. A separate engine would need its own build identity, randomness, saves, input replay and display tests.
 4. **Watching and taking over.** Connect the campaign to Desktop Watch (#155), branch selection (#157), [takeover](https://github.com/pueo-labs/pokebrute/issues/156) and [recording checks](https://github.com/pueo-labs/pokebrute/issues/159). Measure latency and playback on the selected run.
 

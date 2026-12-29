@@ -27,7 +27,9 @@ exists only on the server.
 ## Nicknames and collection planning
 
 For story names and private presets, read [the nickname guide](references/nicknames.md).
-Use `name_preview` or CLI `name-preview` offline. A preview cannot change
+Use `name_preview` or CLI `name-preview` offline. For a requested named
+Crystal wild catch, follow the guide before calling `hunt`. Pass the
+nickname and check `nickname_verified` on the returned branch. A preview cannot change
 a session. For a Crystal stat and prerequisite check use the CLI
 `collection-preview --preset FILE` with game, targets and optional names.
 
