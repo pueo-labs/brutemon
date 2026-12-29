@@ -1794,6 +1794,65 @@ Waterfall. Reopening C23 took two observation frames and no tasks.
 A separate probe from the badge gate lost once and reached the center
 on a second timing. This is one route, with no League win rate yet.
 
+### Victory Road escape comparison
+
+On main after v0.7.0, start from a completed C22 Dragon Shrine save
+with HM07 before visiting Indigo. The latest session revision boots
+on a sibling. A recovery warning, unsupported save or missing proof
+stops the run. The Continue sequence counts against the frame budget.
+Use the returned branch and checkpoint together for the League.
+
+```sh
+pokebrute campaign --session "$SESSION" --saved --until C23 \
+  --conserve-road --budget 350000 > indigo.json
+pokebrute campaign --session "$(jq -r .branch indigo.json)" \
+  --checkpoint "$(jq -r .checkpoint indigo.json)" \
+  --until C25 --budget 600000 > hall.json
+```
+
+Both new options are CLI-only for C23. Select exactly one start from
+`--saved`, `--new` and `--checkpoint`. Omit `--starter` with a save.
+The sibling from `--saved` is beside the source. Check `source_revision`,
+`conserve_road` and `total_frames` in the report. `--conserve-road`
+also works with the other starts. It changes the wild escape threshold
+from below 40 percent HP to below full HP only on an identified Crystal
+Victory Road battle. Full HP still favors fighting. The ordinary shiny
+stop, wait for unread encounters and fallback after up to three RUN
+confirmations still apply. Do not use this option in a no-escape run.
+There is no automatic restart after a blackout.
+
+A Linux comparison used two C22 saves. After Continue, a private driver
+waited 0, 2, 4 or 6 neutral frames before the C23 request, once per
+threshold. Each C23 success required a reopened checkpoint. Each then
+got one standard C25 attempt with no extra delay. Count losses before
+Indigo in the original denominator.
+
+| Lead | Threshold | Reopened Indigo | Reopened Hall |
+| --- | --- | ---: | ---: |
+| Meganium | 40 percent | 2/4 | 0/4 |
+| Meganium | Full HP | 3/4 | 1/4 |
+| Typhlosion | 40 percent | 1/4 | 0/4 |
+| Typhlosion | Full HP | 2/4 | 1/4 |
+
+Both Hall results came from delay zero. The CLI reproduced both from
+fresh imports. Meganium arrived at the rival at level 57 with 168/190
+HP and 22 Razor Leaf PP, versus level 58 with 169/193 HP and 6 PP on
+the default route. Typhlosion arrived with 85/180 HP and 21 Flame
+Wheel PP, versus 54/183 HP and 11 PP. The winning routes took 184,974
+and 196,152 frames to Indigo respectively, then 127,136 and 125,748
+to C25. Both saves booted in New Bark Town with the Hall flag and
+matching team, including after export and reimport. The named party
+kept Nepo Baby and Sushi. The related trials changed levels, timing
+and PP together. They do not establish general odds or a level 50
+qualification. The default remains unchanged.
+
+For a private CLI regression, set `POKEBRUTE_CRYSTAL_ROM`,
+`POKEBRUTE_C22_SAVE` (one known-winning save) and `POKEBRUTE_BACKEND`.
+
+```sh
+cargo test --locked --test native_training shrine_save_to_indigo -- --ignored
+```
+
 ### Crystal League readiness
 
 Use an Indigo Center checkpoint or an independently booted C23 save.
@@ -1941,7 +2000,7 @@ For the private regression, use the same environment as the rotation
 test with a known winning start and level 10 Poliwag in slot six.
 
 ```sh
-cargo test --locked --test native_training -- --ignored
+cargo test --locked --test native_training train_reserve_preserves -- --ignored
 ```
 
 On Linux, two named-team checkpoints with level 58 Meganium produced

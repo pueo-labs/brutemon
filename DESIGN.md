@@ -157,6 +157,14 @@ shortfall, missing machine or need to replace a move. Prefer the current
 party before suggesting a catch. Keep the original session intact and
 leave live travel, spending and moveset changes to a separate decision.
 
+## Approaching Indigo
+
+The C23 CLI may boot a completed shrine save on a revision branch.
+A separate opt-in changes the wild escape threshold only when the
+current battle and map identify Victory Road. The campaign uses the
+same milestone proofs on both routes. Keep timing, PP and losses for
+comparisons, including attempts that never reach the rival.
+
 ## Planning at Indigo Plateau
 
 The CLI and agent inspect the same observation on a temporary copy.

@@ -842,6 +842,9 @@ a fresh boot and export the new revision there. Keep the original untouched.",
   --session DIRECTORY  English Crystal 1.1 session. Required.
   --checkpoint ID  Resume an engine checkpoint in that session.
   --new  Start a blank cartridge with a copy of the session ROM.
+  --saved  Continue a completed shrine save on a sibling. C23 only.
+  --conserve-road  Try RUN in Victory Road wild fights below full HP.
+                   C23 only. Keep the normal fallback after failed escapes.
   --starter NAME  With --new only. Cyndaquil (default), Chikorita or Totodile.
   --until GOAL  C1 Plain Badge, C2 Squirtbottle, C3 Sudowoodo, C4 beasts,
       C5 Surf, C6 Fog Badge, C7 Strength, C8 lighthouse request,
@@ -857,7 +860,7 @@ a fresh boot and export the new revision there. Keep the original untouched.",
       C13 onward defeats the red Gyarados on the campaign copy.
   --budget N  Total frames, 1 to 10000000. Default: 1600000.
   --backend LIBRARY  Native bridge. Default: beside the program or build/native.
-Choose --new or --checkpoint. Keep the new game under campaign-branches.
+Choose --new, --checkpoint or --saved. New games use campaign-branches.
 Resume at a supported checkpoint. Keep each verified milestone.
 Print JSON with the branch path, final engine checkpoint and run report.
 The parent save stays unchanged. If play fails, keep the branch for recovery.",
@@ -865,6 +868,8 @@ The parent save stays unchanged. If play fails, keep the branch for recovery.",
             value("--session"),
             value("--checkpoint"),
             flag("--new"),
+            flag("--saved"),
+            flag("--conserve-road"),
             value("--starter"),
             value("--until"),
             value("--budget"),
@@ -3604,8 +3609,21 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
     }
     let budget = campaign_budget(options.get("--budget").map(String::as_str))?;
     let start = options.get("--checkpoint");
-    if options.contains_key("--new") == start.is_some() {
-        return Err("Choose either --new or --checkpoint".into());
+    let saved = options.contains_key("--saved");
+    let conserve = options.contains_key("--conserve-road");
+    if [options.contains_key("--new"), start.is_some(), saved]
+        .into_iter()
+        .filter(|x| *x)
+        .count()
+        != 1
+    {
+        return Err("Choose either --new, --saved or --checkpoint, one only".into());
+    }
+    if (saved || conserve) && until != "C23" {
+        return Err("--saved and --conserve-road are supported only for --until C23".into());
+    }
+    if saved && options.contains_key("--starter") {
+        return Err("A save already has its starter, leave out --starter".into());
     }
     let starter = reach_starter(options)?;
     if session_game(parent)? != game::Game::Crystal {
@@ -3618,12 +3636,21 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
     if root.try_exists()? && std::fs::canonicalize(&root)? != root {
         return Err("Refusing a redirected campaign-branches directory".into());
     }
-    let (branch, copy) = if let Some(id) = start {
+    let (branch, copy, revision) = if let Some(id) = start {
         let (branch, copy) = session::branch(&parent, id, &root)?;
-        (branch, Some(copy))
+        (branch, Some(copy), None)
+    } else if saved {
+        let source = session::Session::open(&parent)?;
+        if source.recovery().is_some() {
+            return Err("Review the recovered save before continuing".into());
+        }
+        let rev = source.revision();
+        let branch = session::branch_revision(&source, &session::branch_name(source.game)?, rev)?;
+        (branch, None, Some(rev))
     } else {
         (
             session::prepare(&parent.join("game.gb"), None, &root)?,
+            None,
             None,
         )
     };
@@ -3642,8 +3669,15 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
             driver.restore(copy)?;
         }
         let play = (|| -> Result<_> {
+            if conserve {
+                driver.conserve_victory_road()?;
+            }
             let opening_frames = if copy.is_some() {
                 0
+            } else if saved {
+                let frames = runner::continue_shrine(&mut driver, budget)?;
+                checkpoints.insert("start".to_owned(), driver.checkpoint("campaign-shrine")?);
+                frames
             } else {
                 let frames = runner::enter_day_care(&mut driver, starter, budget)?;
                 checkpoints.insert(
@@ -3706,6 +3740,8 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
             "checkpoint": checkpoint,
             "checkpoints":checkpoints,
             "total_frames":opening_frames+report.frames,
+            "source_revision":revision,
+            "conserve_road":conserve,
             "report": serde_json::to_value(report)?,
         });
         write_out(format_args!("{output}"))
@@ -5703,6 +5739,8 @@ mod tests {
         };
         assert_eq!(error(&[]), "Missing --until");
         assert!(error(&["--until", "C2", "--new"]).contains("either"));
+        assert!(error(&["--until", "C23", "--saved"]).contains("either"));
+        assert!(error(&["--until", "C24", "--conserve-road"]).contains("C23"));
         assert!(error(&["--until", "C2", "--starter", "totodile"]).contains("leave out"));
         assert!(error(&["--until", "C24", "--budget", "0"]).contains("--budget"));
         assert!(error(&["--until", "C25", "--budget", "0"]).contains("--budget"));

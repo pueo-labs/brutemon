@@ -37,6 +37,11 @@ pub trait Driver {
     fn flee_below_percent(&self) -> u8 {
         crate::errand::FLEE_BELOW_PERCENT
     }
+
+    /// Scope a policy change to the current observation, never a prior map.
+    fn wild_flee_threshold(&self, _obs: &Observation) -> u8 {
+        self.flee_below_percent()
+    }
 }
 
 /// Drives an owned worker as the agent under the current control epoch.
@@ -54,6 +59,7 @@ pub struct WorkerDriver<'a> {
     /// The session's newest revision, when the player asked to go back past
     /// it. See `Command::Restore`.
     pub instead_of: Option<u64>,
+    conserve_road: bool,
 }
 
 impl<'a> WorkerDriver<'a> {
@@ -82,12 +88,22 @@ impl<'a> WorkerDriver<'a> {
             rom,
             samples: Vec::new(),
             instead_of: None,
+            conserve_road: false,
         })
     }
 
     /// Memory at the last frame played, or empty when it was not read there.
     pub fn memory(&self) -> &[u8] {
         &self.samples[self.samples.len() / 2..]
+    }
+
+    /// Opt in for this owned campaign only.
+    pub fn conserve_victory_road(&mut self) -> Result<()> {
+        if self.game != crate::game::Game::Crystal {
+            return Err("Victory Road policy requires Crystal".into());
+        }
+        self.conserve_road = true;
+        Ok(())
     }
 
     pub(crate) fn check_training_pair(&self, start: &Observation, reserve: usize) -> Result<()> {
@@ -298,6 +314,14 @@ impl Driver for WorkerDriver<'_> {
 
     fn sampled(&self) -> &[u8] {
         self.memory()
+    }
+
+    fn wild_flee_threshold(&self, obs: &Observation) -> u8 {
+        if self.conserve_road && crate::victory::wild_on_road(obs) {
+            100
+        } else {
+            self.flee_below_percent()
+        }
     }
 }
 
