@@ -611,7 +611,15 @@ via eval::compare_on_sealed with validator veto on illegal outputs.",
   --species NAME  Expected species in that slot.
   --backend LIBRARY  Native bridge. Default: beside the program or build/native.
 Create and reopen a swapped checkpoint on a sibling branch. No in-game save.",
-        options: &[value("--session"), value("--checkpoint"), value("--slot"), value("--species"), value("--backend"), flag("--help"), flag("-h")],
+        options: &[
+            value("--session"),
+            value("--checkpoint"),
+            value("--slot"),
+            value("--species"),
+            value("--backend"),
+            flag("--help"),
+            flag("-h"),
+        ],
     },
     CommandSpec {
         name: "milestone-save",
