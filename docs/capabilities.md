@@ -14,7 +14,9 @@ teaching and switching decisions to a separate play step.
 Use [guide](development.md#check-a-game-and-goal) on main after v0.7.0
 to distinguish catalog support from an identified ROM. The Crystal
 habitat and Odd Egg reports are read-only. The [reserve estimates](development.md#reserve-training-checks)
-show XP and upcoming decisions without training anyone.
+show XP and upcoming decisions without training anyone. A separate
+[CLI training trip](development.md#one-shared-training-win) can earn
+shared XP once from the Indigo nurse on a sibling checkpoint.
 
 ## Play and search
 

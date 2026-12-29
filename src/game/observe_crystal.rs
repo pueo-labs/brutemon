@@ -206,6 +206,59 @@ fn moves(ids: &[u8], pp: &[u8]) -> Moves {
     result
 }
 
+// The nurse refills every party slot, including bystanders. Check the
+// packed values before departure so a refill cannot mask prior PP loss.
+fn full_pp(id: u8, packed: u8) -> bool {
+    if id == 0 {
+        return packed == 0;
+    }
+    let Some(mv) = super::move_data(super::Game::Crystal, id) else {
+        return false;
+    };
+    let ups = packed >> 6;
+    // In Crystal a 40 PP move gains seven per PP Up.
+    let bonus = (mv.pp / 5).min(7);
+    (ups == 0 || bonus > 0) && packed & 0x3f == mv.pp + bonus * ups
+}
+
+/// Only ordinary domestic XP is supported for this training trip.
+pub(crate) fn check_participants(
+    memory: &Snapshot,
+    expected: &Observation,
+    reserve: usize,
+) -> Result<()> {
+    // wPlayerWrapCount and the trapping bit of wEnemySubStatus5.
+    if expected.scene == Scene::Battle
+        && (memory.byte(0xc730) != 0 || memory.byte(0xc671) & 0x80 != 0)
+    {
+        return Err("Training participant is trapped".into());
+    }
+    let team = party(memory)?;
+    let trainer = expected.player.as_ref().ok_or("Unread trainer")?.trainer_id;
+    if expected.party.as_ref() != Some(&team)
+        || reserve == 0
+        || reserve >= team.len()
+        || word(memory.slice(PLAYER_ID, 2), 0) != trainer
+    {
+        return Err("Training sample disagrees with the party or trainer".into());
+    }
+    for slot in 0..team.len() {
+        let record = memory.slice(PARTY_MONS + (slot * PARTY_MON) as u16, PARTY_MON);
+        if record[2] == 0
+            || record[2..6]
+                .iter()
+                .zip(&record[23..27])
+                .any(|(&id, &pp)| !full_pp(id, pp))
+        {
+            return Err(format!("Heal all moves before training (party slot {})", slot + 1).into());
+        }
+        if (slot == 0 || slot == reserve) && word(record, 6) != trainer {
+            return Err("Traded participants have different XP rules".into());
+        }
+    }
+    Ok(())
+}
+
 /// Party records: species, item, moves, ID, experience, stat experience,
 /// DVs (21), PP (23), happiness, Pokerus, caught data, level (31), status,
 /// HP (34), max HP (36), Attack, Defense, Speed, Special Attack, Special Defense.
@@ -1397,5 +1450,52 @@ mod tests {
             set(PARTY_MONS + PARTY_MON as u16, &record(175, 20));
         });
         assert!(observe(None, &torn, &torn, 1).party.is_none());
+    }
+
+    #[test]
+    fn full_pp_checks_packed_bonuses_and_empty_moves() {
+        assert!(full_pp(0, 0));
+        assert!(!full_pp(0, 1));
+        assert!(full_pp(33, 35));
+        assert!(!full_pp(33, 34));
+        assert!(!full_pp(33, 35 | 64));
+        assert!(full_pp(33, 42 | 64));
+        assert!(full_pp(150, 61 | 192));
+        assert!(!full_pp(150, 60 | 192));
+    }
+
+    #[test]
+    fn both_participants_need_matching_trainers_and_a_free_switch() {
+        let read = |first, second, wrap, trap| {
+            snapshot(|set| {
+                set(PLAYER_ID, &[1, 2]);
+                set(PARTY_COUNT, &[2, 155, 175, 0xff]);
+                for (offset, species, ot) in [(0, 155, first), (PARTY_MON as u16, 175, second)] {
+                    let mut record = [0u8; PARTY_MON];
+                    record[0] = species;
+                    record[2] = 33;
+                    record[23] = 35;
+                    record[6..8].copy_from_slice(&[1, ot]);
+                    record[31] = 5;
+                    record[35] = 20;
+                    record[37] = 20;
+                    set(PARTY_MONS + offset, &record);
+                }
+                set(0xc730, &[wrap]);
+                set(0xc671, &[trap]);
+            })
+        };
+        let good = read(2, 2, 0, 0);
+        let mut o = observe(None, &good, &good, 1);
+        o.scene = Scene::Battle;
+        check_participants(&good, &o, 1).unwrap();
+        for bad in [
+            read(1, 2, 0, 0),
+            read(2, 1, 0, 0),
+            read(2, 2, 1, 0),
+            read(2, 2, 0, 128),
+        ] {
+            assert!(check_participants(&bad, &o, 1).is_err());
+        }
     }
 }

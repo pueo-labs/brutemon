@@ -43,7 +43,7 @@ fn every_listed_task_has_three_equivalent_help_paths() {
         ("Start and library:", "doctor guide prepare library inspect"),
         (
             "Play and autopilot:",
-            "play replay reach episode campaign rotate-lead grind travel",
+            "play replay reach episode campaign rotate-lead train-reserve grind travel",
         ),
         ("Hunt:", "starter-search hunt hunt-stats hunt-charts"),
         (

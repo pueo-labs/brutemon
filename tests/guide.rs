@@ -33,13 +33,13 @@ fn goals_follow_adapter_and_build_limits() {
         assert_eq!(report["game_id"], game.id());
         assert!(report["evidence"].is_null());
         let goals = report["goals"].as_array().unwrap();
-        assert_eq!(goals.len(), 8);
+        assert_eq!(goals.len(), 9);
         for goal in goals {
             let expected = match goal["name"].as_str().unwrap() {
                 "play" => cfg!(feature = "desktop"),
                 "starter-search" => game != Game::Emerald,
                 "export" => true,
-                "hunt" | "odd-egg" | "habitat" | "campaign" | "rotate-lead" => {
+                "hunt" | "odd-egg" | "habitat" | "campaign" | "rotate-lead" | "train-reserve" => {
                     game == Game::Crystal
                 }
                 other => panic!("Unknown {other}"),

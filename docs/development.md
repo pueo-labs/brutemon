@@ -1891,6 +1891,87 @@ That replay starts with its original lead. Voluntary battle switch
 checks have synthetic coverage. These runs do not establish a win rate
 or a safe switch into an attack.
 
+### One shared training win
+
+On main after v0.7.0, use a healed English Crystal 1.1 checkpoint at
+the Indigo nurse, facing the counter at (3, 9). Choose a reserve by
+one-based slot and species, even if it has a nickname.
+
+```sh
+pokebrute train-reserve --session "$BRANCH" --checkpoint "$C23_ID" \
+  --slot 6 --species Poliwag --level-cap 12 --budget 30000 > trip.json
+jq '.training, .session, .checkpoint' trip.json
+```
+
+Use an original-trainer lead at level 40 or higher and an original-trainer
+reserve below your cap. Restore HP, status and PP across the entire
+party, including moves boosted with PP Ups. Remove all held items
+and leave eggs behind.
+The command needs a full read of the party and pockets. It does not
+enforce custom challenge rules. Skip this trip if your rules forbid
+switching, shared XP or nurse healing.
+
+The command works on a sibling. It rotates the reserve to the front,
+walks through Route 23 and searches up to sixteen short passes on
+Victory Road. The budget covers the trip after initial observation,
+including any extra neutral frames from `--delay N` (0 to 600, default
+0). Use the same source and delay for comparisons. Record every stop.
+A changed delay can change both the encounter and the battle.
+
+At the first wild command menu it checks both trainer IDs again,
+rejects a trapped lead, and screens the veteran against the highest
+supported opening hit including critical and multi-hit damage. It
+refuses shiny encounters, unsupported effects such as Bind and known
+lethal entries. The estimate covers the switch turn only. The game
+can still win a later turn. Both participants must have known XP.
+The projected award must keep the veteran at its current level and
+the reserve within the cap, without a possible evolution or new move.
+
+A success requires one verified switch, a win, the exact XP award on
+both participants, healing, original party order and a fresh worker
+reopening the result. Check `training` for XP per participant, levels,
+frames, veteran PP spent and HP before healing. The command makes no
+in-game save. Use [milestone-save](#crystal-milestone-saves) separately
+to get a bootable result. A controller stop exits nonzero and prints
+the sibling and stop checkpoint as JSON on stderr when checkpointing
+succeeds. Inspect it before further play. It may be in battle or may
+already have earned XP. The original checkpoint remains available.
+
+For the private regression, use the same environment as the rotation
+test with a known winning start and level 10 Poliwag in slot six.
+
+```sh
+cargo test --locked --test native_training -- --ignored
+```
+
+On Linux, two named-team checkpoints with level 58 Meganium produced
+these results at delay zero, cap 12 and budget 30,000. Each cell shows
+XP per participant and trip frames, or the stop reason.
+
+| Reserve | First start | Second start |
+| --- | --- | --- |
+| Pidgey | Bind | No encounter in 16 passes |
+| Togepi | Possible evolution | Possible evolution |
+| Magikarp | 325 in 10,476 | 412 in 11,418 |
+| Krabby | 344 in 11,349 | 363 in 11,503 |
+| Poliwag | 412 in 11,422 | 325 in 11,524 |
+
+Magikarp stayed at level 10. Krabby and Poliwag reached 11. All six
+wins passed separate milestone saves, fresh boots and reimport checks
+for party order, species, nicknames, DVs, levels, HP and move PP.
+A one-frame budget on each original start produced a reopened stop
+with the original party.
+
+For the next Poliwag trip, try each delay from 0 through 5 on separate
+copies of each level 11 result. The first start stopped five times on
+the cap and once without an encounter. The second stopped twice on
+Bind and once on the cap. Delays 1, 3 and 4 on that start reached
+level 12 in 12,287, 12,683 and 11,984 frames respectively. All three
+passed the same save and reimport checks. From each of those three
+results, delay zero with the cap raised to 14 stopped before the
+level 13 move. These checks do not measure League wins or validate
+the route from other maps.
+
 ### Comparing League starts
 
 The [named team baseline](#crystal-milestone-saves) and the updated
@@ -1923,6 +2004,30 @@ cargo test --locked --test native_league_benchmark league_timing_reaches_a_reope
 On success the test requires a new Hall revision and checks New Bark
 Town, the Hall flag and the ordered team after a reboot. The separate
 100-start level 50 test still needs its own qualifying start.
+
+### League after shared XP
+
+The same timing test above ran 55 more times with Meganium back in
+front. The original level 10 Poliwag results reproduced the updated
+column above. One shared win produced each level 11 start. A second
+win with delay 1 on the second start supplied the level 12 follow-up.
+Use the same eleven League waits for each checkpoint. The last row
+covers only one start.
+
+| Poliwag | Trials | Koga | Bruno | Karen | Lance | Medicine short | Hall saves | Headbutt empty at stop |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Level 10 | 22 | 5 | 0 | 11 | 6 | 0 | 0 | 21 |
+| Level 11 | 22 | 4 | 0 | 10 | 8 | 0 | 0 | 14 |
+| Level 12 | 11 | 3 | 2 | 4 | 1 | 1 | 0 | 10 |
+
+Campaign frames summed to 1,712,458, 1,833,324 and 759,850 respectively,
+excluding prior training. Reaching the three trained starts cost
+11,422, 11,524 and 23,811 trip frames respectively. Each trained start
+was reused across waits. No teaching or new battle policy was applied.
+Both the veteran's XP and the timing changed. The runs cannot isolate
+the effect of a reserve level, and fewer reports of empty PP do not
+prove better conservation. Keep the default policy until a comparison
+earns more verified saves.
 
 ### Elite Four and Hall of Fame
 

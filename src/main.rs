@@ -131,12 +131,25 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
     };
     match command {
         "guide" => guide::run(&options)?,
-        "rotate-lead" => rotate_lead::run(
+        "rotate-lead" | "train-reserve" => rotate_lead::run(
             Path::new(option("--session")?),
             option("--checkpoint")?,
             &backend(&options)?,
             option("--slot")?.parse()?,
             option("--species")?,
+            if command == "train-reserve" {
+                Some(pokebrute::training::Limits {
+                    delay: options
+                        .get("--delay")
+                        .map(|s| s.parse())
+                        .transpose()?
+                        .unwrap_or(0),
+                    level_cap: option("--level-cap")?.parse()?,
+                    budget: option("--budget")?.parse()?,
+                })
+            } else {
+                None
+            },
         )?,
         "milestone-save" => milestone_save::run(
             Path::new(option("--session")?),
@@ -408,6 +421,7 @@ Play and autopilot:
   episode         Play Crystal Episode 1 and record a run proof
   campaign        Continue Crystal on a copy through a selected milestone
   rotate-lead     Change the Crystal lead on a healed Indigo copy
+  train-reserve   Train a Crystal reserve for one shared win on a copy
   grind           Train the lead on Route 1
   travel          Walk between Route 1, Viridian City and its Center
 
@@ -486,7 +500,7 @@ const COMMANDS: &[CommandSpec] = &[
   --goal NAME  Check one goal. Default: show all goals for the game.
   --json       Print structured results, including unsupported goals.
 Goals: play, starter-search, hunt, odd-egg, habitat, campaign,
-       rotate-lead, export.
+       rotate-lead, train-reserve, export.
   --dex N      Habitat only. Required species number from 1 through 251.
   --map NAME   Habitat only. Optional exact Crystal map such as ROUTE_46.
 Example: pokebrute guide --game crystal-en-1.1 --goal odd-egg --json
@@ -657,6 +671,35 @@ Create and reopen a swapped checkpoint on a sibling branch. No in-game save.",
             value("--session"),
             value("--checkpoint"),
             value("--slot"),
+            value("--species"),
+            value("--backend"),
+            flag("--help"),
+            flag("-h"),
+        ],
+    },
+    CommandSpec {
+        name: "train-reserve",
+        usage: "Usage: pokebrute train-reserve --session DIR --checkpoint ID
+           --slot N --species NAME --level-cap N --budget FRAMES [options]
+  --session DIR  English Crystal 1.1 source session.
+  --checkpoint ID  Healed Indigo Center overworld checkpoint.
+  --slot N  Reserve party slot 2 to 6.
+  --species NAME  Expected species in that slot.
+  --level-cap N  Highest allowed reserve level, up to 100.
+  --delay N  Extra neutral frames after rotating, 0 to 600. Default: 0.
+  --budget FRAMES  Trip limit after restore, 1 to 60000.
+  --backend LIBRARY  Native bridge. Default: beside the program or build/native.
+Start at the Indigo nurse with full HP and PP, no eggs or held items,
+and a level 40+ lead.
+One Victory Road encounter on a sibling. Stops before move or evolution levels.
+Success heals, restores order and reopens the checkpoint. No in-game save.",
+        options: &[
+            value("--session"),
+            value("--checkpoint"),
+            value("--slot"),
+            value("--level-cap"),
+            value("--delay"),
+            value("--budget"),
             value("--species"),
             value("--backend"),
             flag("--help"),

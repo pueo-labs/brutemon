@@ -106,7 +106,10 @@ On main after v0.7.0, the reserve report ranks Poliwag first with six
 potential matchups and Krabby second with three. Without spending a TM,
 both cover Houndoom, Aerodactyl and Charizard by type. Neither level 10
 reserve is ready to face them. [Try the slot-six swap](development.md#crystal-lead-rotation)
-on a copy to check the party before planning a training route.
+on a copy to check the party. For [one shared win](development.md#one-shared-training-win),
+start in the original order with Meganium first, Poliwag sixth and
+a cap of 12. Both measured trips reached level 11 and left the free
+slot open. Check the next award before trying again.
 
 Compare training the existing Water teammate with the same training
 plus Icy Wind. Preserve Waterfall, respect evolution rules and keep a
