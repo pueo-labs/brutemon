@@ -70,23 +70,26 @@ target/release/pokebrute doctor
 target/release/pokebrute play
 ```
 
-The same from the command line:
+On main after v0.7.0, [check a goal and diagnose failures](docs/development.md#first-run-and-recovery) before importing anything. Try `pokebrute help campaign` or `pokebrute guide --game crystal-en-1.1 --goal odd-egg`. Use `pokebrute guide --rom crystal.gbc` to check your own build.
+
+For command-line play, choose one path. Import a save for manual play, start from a blank session for the starter search, or use an existing session already prepared for a grass hunt.
 
 ```sh
 # Copy your game and save into a new session. The originals are never changed.
-pokebrute prepare --rom crystal.gbc --save crystal.sav --sessions sessions
+session=$(pokebrute prepare --rom crystal.gbc --save crystal.sav --sessions sessions)
 
 # Play it in the desktop window. Without --session, choose from your games.
-pokebrute play --session sessions/<session>
+pokebrute play --session "$session"
 
 # Or hunt a perfect shiny starter with 12 workers, and save it in the game.
-pokebrute starter-search --session sessions/<session> --starter cyndaquil --workers 12 --save best
+fresh=$(pokebrute prepare --rom crystal.gbc --sessions sessions)
+pokebrute starter-search --session "$fresh" --starter cyndaquil --workers 12 --save best
 
 # Or hunt a shiny in the grass with 8 workers, and catch the best one found.
-pokebrute hunt --session sessions/<session> --map ROUTE_29 --target shiny --frames 2000000 --workers 8 --catch
+pokebrute hunt --session "$session" --map ROUTE_29 --target shiny --frames 2000000 --workers 8 --catch
 
-# Write the newest save to a file for an emulator or a cartridge.
-pokebrute export --session sessions/<session>
+# Export after an in-game save. Use "$fresh" for the starter search.
+pokebrute export --session "$session"
 ```
 
 With a GB Operator, `pokebrute cart-dump` reads your cartridge and `cart-write` puts the result back. Run `pokebrute --help` for every command, and see the [cartridge reader guide](docs/development.md#gb-operator-cartridge-reader).

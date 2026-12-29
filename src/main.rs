@@ -18,6 +18,7 @@ mod say;
 pub(crate) mod desktop;
 mod doctor;
 mod find;
+mod guide;
 mod hostmem;
 mod interrupt;
 mod mcp;
@@ -46,40 +47,48 @@ fn main() {
             std::process::exit(2);
         }
     };
-    let command = args.next().unwrap_or_else(|| "help".into());
-    if command == "--help" || command == "help" || command == "-h" {
-        println!("{}", top_help());
-        return;
+    let mut command = args.next().unwrap_or_else(|| "help".into());
+    if matches!(command.as_str(), "help" | "--help" | "-h") {
+        let Some(target) = args.next() else {
+            println!("{}", top_help());
+            return;
+        };
+        if command != "help" || args.next().is_some() {
+            eprintln!("Usage: pokebrute help [command]");
+            std::process::exit(2);
+        }
+        command = target;
+        args = vec!["--help".to_owned()].into_iter();
     }
-    if command == "--version" || command == "version" {
+    if matches!(command.as_str(), "--version" | "version") {
+        if args.next().is_some() {
+            eprintln!("Usage: pokebrute --version");
+            std::process::exit(2);
+        }
         if let Err(error) = print_version(&BTreeMap::new()) {
             eprintln!("PokéBrute: {}", printable(&error.to_string()));
             std::process::exit(1);
         }
         return;
     }
-    match command.as_str() {
-        "inspect" | "prepare" | "worker" | "smoke" | "starter-search" | "episode" | "grind"
-        | "hunt" | "reach" | "travel" | "doctor" | "library" | "export" | "recover" | "verify"
-        | "model-eval" | "mcp" | "hunt-stats" | "hunt-charts" | "cart-info" | "cart-dump"
-        | "cart-verify" | "cart-write" | "plan-prep" | "name-preview" | "collection-preview"
-        | "rotate-lead" | "milestone-save" | "campaign" => {}
-        #[cfg(feature = "desktop")]
-        "play" | "replay" => {}
-        #[cfg(not(feature = "desktop"))]
-        "play" | "replay" => {
-            eprintln!(
-                "This build has no desktop window. Rebuild with `cargo build --features desktop`."
-            );
-            std::process::exit(2);
-        }
-        unknown => {
-            eprintln!(
-                "Unknown command '{}'. Run pokebrute --help.",
-                printable(unknown)
-            );
-            std::process::exit(2);
-        }
+    if command_spec(&command).is_none() {
+        eprintln!(
+            "Unknown command '{}'. Run pokebrute --help.",
+            printable(&command)
+                .replace('\n', "\\n")
+                .replace('\t', "\\t")
+        );
+        std::process::exit(2);
+    }
+    if !cfg!(feature = "desktop") && matches!(command.as_str(), "play" | "replay") {
+        eprintln!(
+            "This build has no desktop window. Rebuild with `cargo build --features desktop`."
+        );
+        std::process::exit(2);
+    }
+    if args.len() > 1 && args.clone().any(|a| matches!(a.as_str(), "--help" | "-h")) {
+        eprintln!("Usage: pokebrute {command} --help");
+        std::process::exit(2);
     }
     if let Err(error) = run(&command, args) {
         eprintln!("PokéBrute: {}", printable(&error.to_string()));
@@ -121,6 +130,7 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
             .ok_or_else(|| format!("Missing {key}").into())
     };
     match command {
+        "guide" => guide::run(&options)?,
         "rotate-lead" => rotate_lead::run(
             Path::new(option("--session")?),
             option("--checkpoint")?,
@@ -366,7 +376,7 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
                 std::process::exit(code);
             }
         }
-        _ => unreachable!(),
+        _ => return Err("Command has no handler".into()),
     }
     Ok(())
 }
@@ -385,52 +395,60 @@ fn top_help() -> String {
 PokéBrute {version}
 Native Pokémon sessions, observation, and controller handoff
 
-Start here:
-  doctor          Check native bridge, worker, and session environment
-  prepare         Create a session workspace from a ROM and optional save
+Start and library:
+  doctor          Check the bridge, worker and session storage
+  guide           Check a goal against a game ID or local ROM without playing
+  prepare         Copy a ROM and optional save into a new session
+  library         List sessions and their contents as JSON
+  inspect         Identify a ROM and check a save without importing it
+
+Play and autopilot:
 {play}
+  reach           Reach a supported Crystal starting point
+  episode         Play Crystal Episode 1 and record a run proof
+  campaign        Continue Crystal on a copy through a selected milestone
+  rotate-lead     Change the Crystal lead on a healed Indigo copy
+  grind           Train the lead on Route 1
+  travel          Walk between Route 1, Viridian City and its Center
 
-Search:
-  starter-search  Search starter DVs or IVs across parallel worker sessions
-  hunt-stats      Speed, luck, and DV fairness of a starter-search report
-  hunt-charts     Charts and a table comparing starter-search reports
-  hunt            Walk Crystal grass on one map and print the trial log
-  reach           Walk Crystal to Route 29 grass and save there
-  name-preview    Plan nicknames for any supported game
+Hunt:
+  starter-search  Search starter DVs or IVs across worker sessions
+  hunt            Crystal grass, fishing, Headbutt and the Odd Egg gift
+  hunt-stats      Speed, luck and DV fairness of a starter search
+  hunt-charts     Compare starter search reports
+
+Collection and names:
   collection-preview  Preview Crystal collection goals offline
-  plan-prep       Check a Crystal roster, supplies or HM candidates
-  episode         Play Crystal Episode 1 and write a RunProof v3 artifact
-  campaign        Play Crystal through the Hall of Fame on a separate copy
-  verify          Play a find or run proof again from power-on and check it
-  model-eval      Score a loopback local model on a DecisionTable sealed split
+  name-preview    Plan nicknames for a supported game
+  plan-prep       Check a Crystal roster, supplies, League or HM candidates
 
-Co-play:
-  grind           Local scripted co-player raising the party lead on Route 1
-  travel          Walk Yellow between Route 1, Viridian City, and its Center
-
-Tools:
-  library         List sessions and what each holds, as JSON (reads only)
-  inspect         Read ROM and save files, emitting JSON summary
-  rotate-lead     Swap a healed Crystal reserve into the lead on an Indigo copy
-  milestone-save  Save a Crystal overworld checkpoint on a copy and reboot it
-  export          Write the newest saved revision as a labeled save file
-  recover         Show what an interrupted save left, and accept the recovery
-  smoke           Exercise basic title, menu, and save cycles in a worker
+Proof and saves:
+  verify          Replay a find or run proof from power-on
+  milestone-save  Save a Crystal checkpoint on a copy and verify a reboot
+  export          Write the newest saved revision to a new file
+  recover         Inspect an interrupted save before accepting recovery
 
 Cartridge reader (GB Operator):
-  cart-info       Show the reader firmware and the inserted cartridge
-  cart-dump       Read a cartridge's ROM, save, and clock into new files
-  cart-verify     Check that the cartridge holds a given save, byte for byte
-  cart-write      Replace a cartridge's save after a backup, and read it back
+  cart-info       Show firmware and the inserted cartridge
+  cart-dump       Read ROM, save and clock into new files
+  cart-verify     Compare a cartridge save to a file
+  cart-write      Replace a cartridge save after backup and verify it
 
-Agents:
-  mcp             Serve these commands to a local agent over stdin and stdout
+Diagnostics:
+  smoke           Exercise title, menu and save cycles on a test session
+  worker          Internal isolated game process
 
-Options:
-  --version       Print version, git commit, and engine revision
-  --help          Print this help summary
+Expert and agent:
+  model-eval      Score a loopback local model on a sealed split
+  mcp             Serve bounded tools over standard input and output
 
-Run 'pokebrute <command> --help' for command-specific options.",
+Safe examples:
+  pokebrute doctor --json
+  pokebrute guide --game crystal-en-1.1 --goal campaign
+  pokebrute help prepare
+
+Sessions default to POKEBRUTE_SESSIONS or the application data folder.
+Use --version for the build. Run 'pokebrute <command> --help' for options.",
         version = env!("CARGO_PKG_VERSION"),
         play = PLAY_SUMMARY,
     )
@@ -460,6 +478,30 @@ const fn value(name: &'static str) -> OptionSpec {
 /// Accepted options for each command. `--help` reads `usage`; the parser
 /// rejects any key that is not in `options`.
 const COMMANDS: &[CommandSpec] = &[
+    CommandSpec {
+        name: "guide",
+        usage: "Usage: pokebrute guide (--game ID | --rom FILE) [--goal NAME] [--json]
+  --game ID    Look up an exact adapter ID without opening any files.
+  --rom FILE   Identify a local ROM by its exact hash. Never import it.
+  --goal NAME  Check one goal. Default: show all goals for the game.
+  --json       Print structured results, including unsupported goals.
+Goals: play, starter-search, hunt, odd-egg, habitat, campaign,
+       rotate-lead, export.
+  --dex N      Habitat only. Required species number from 1 through 251.
+  --map NAME   Habitat only. Optional exact Crystal map such as ROUTE_46.
+Example: pokebrute guide --game crystal-en-1.1 --goal odd-egg --json
+Check command support only. Run doctor separately for this installation.",
+        options: &[
+            value("--game"),
+            value("--rom"),
+            value("--goal"),
+            value("--dex"),
+            value("--map"),
+            flag("--json"),
+            flag("--help"),
+            flag("-h"),
+        ],
+    },
     CommandSpec {
         name: "name-preview",
         usage: "Usage: pokebrute name-preview --game ID --dex NUMBERS [options]
@@ -587,7 +629,7 @@ via eval::compare_on_sealed with validator veto on illegal outputs.",
     },
     CommandSpec {
         name: "doctor",
-        usage: "Usage: pokebrute doctor [--json] [--verbose] [--backend LIBRARY]\nCheck native bridge, worker, and session environment.",
+        usage: "Usage: pokebrute doctor [--json] [--verbose] [--backend LIBRARY]\nCheck native bridge, worker, and session environment.\nCreates the session folder if needed and probes it with a temporary file.\nNo game required. Use guide for game and goal support.",
         options: &[
             flag("--json"),
             flag("--verbose"),
@@ -639,7 +681,7 @@ a fresh boot and export the new revision there. Keep the original untouched.",
     },
     CommandSpec {
         name: "export",
-        usage: "Usage: pokebrute export --session DIRECTORY [--revision N]\n  --session DIRECTORY  Session to export. Required.\n  --revision N  An older saved revision instead. Default: the newest.\nWrite a saved revision as exports/NAME/save.sav with a receipt\nthat names the game, its length (32768 bytes, or 131072 for a Game Boy\nAdvance game), and the clock handling, and print both as JSON. Earlier\nexports are kept. Refused while a window or a worker owns the session,\nwhen no revision has been saved yet, and when the newest revision could\nnot be read and an older one was recovered. This does not write a cartridge.",
+        usage: "Usage: pokebrute export --session DIRECTORY [--revision N]\n  --session DIRECTORY  Session to export. Required.\n  --revision N  An older saved revision instead. Default: the newest.\nAn import alone has no revision. Save in the game before exporting.\nWrite a saved revision as exports/NAME/save.sav with a receipt\nthat names the game, its length (32768 bytes, or 131072 for a Game Boy\nAdvance game), and the clock handling, and print both as JSON. Earlier\nexports are kept. Refused while a window or a worker owns the session,\nwhen no revision has been saved yet, and when the newest revision could\nnot be read and an older one was recovered. This does not write a cartridge.",
         options: &[
             value("--session"),
             value("--revision"),
@@ -659,7 +701,7 @@ a fresh boot and export the new revision there. Keep the original untouched.",
     },
     CommandSpec {
         name: "mcp",
-        usage: "Usage: pokebrute mcp [--backend LIBRARY]\n  --backend LIBRARY  Native bridge for every tool. Default: as each command.\nServe the bounded commands to a local agent as Model Context Protocol\ntools, one JSON message a line on standard input and output.\nProtocol 2026-07-28, and the initialize handshake of 2025-11-25 and\n2025-06-18. No socket, no network call, no model, nothing collected.\nTools: doctor, library, session, inspect, prepare, reach, name_preview,\nleague_readiness, campaign, hunt, finds, grind, travel, starter_search,\nexport. Played tools require explicit budgets. League readiness uses\nplan-prep on a temporary copy of a checkpoint.\nThere is no tool that edits a save, a DV, an item, or memory, no button\nstream, and no cartridge write. A tool call cannot choose the bridge.\nA cancelled or timed out tool stops its command and worker.",
+        usage: "Usage: pokebrute mcp [--backend LIBRARY]\n  --backend LIBRARY  Native bridge for every tool. Default: as each command.\nServe the bounded commands to a local agent as Model Context Protocol\ntools, one JSON message a line on standard input and output.\nProtocol 2026-07-28, and the initialize handshake of 2025-11-25 and\n2025-06-18. No socket, no network call, no model, nothing collected.\nTools: doctor, library, session, inspect, prepare, reach, guide, name_preview,\nleague_readiness, campaign, hunt, finds, grind, travel, starter_search,\nexport. Played tools require explicit budgets. League readiness uses\nplan-prep on a temporary copy of a checkpoint.\nThere is no tool that edits a save, a DV, an item, or memory, no button\nstream, and no cartridge write. A tool call cannot choose the bridge.\nA cancelled or timed out tool stops its command and worker.",
         options: &[value("--backend"), flag("--help"), flag("-h")],
     },
     CommandSpec {
@@ -5626,6 +5668,21 @@ mod tests {
             assert!(error(&["--until", "C1", "--budget", budget]).contains("--budget"));
         }
         assert!(error(&["--until", "C2", "--save"]).contains("Unknown option"));
+    }
+
+    #[test]
+    fn help_lists_every_dispatched_command_once() {
+        let text = top_help();
+        let (tasks, _) = text.split_once("Safe examples:").unwrap();
+        let mut names: Vec<_> = tasks
+            .lines()
+            .filter_map(|line| line.strip_prefix("  ")?.split_whitespace().next())
+            .collect();
+        let mut expected: Vec<_> = COMMANDS.iter().map(|c| c.name).collect();
+        names.sort_unstable();
+        expected.sort_unstable();
+        assert_eq!(names, expected);
+        assert!(expected.windows(2).all(|pair| pair[0] != pair[1]));
     }
 
     #[test]

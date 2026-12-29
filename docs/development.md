@@ -1,6 +1,6 @@
 # Development and current integration
 
-Updated 2026-12-28. Version 0.7.0 is a source-only development preview. <!-- current:version --> Review the [release notes](releases/0.7.0.md) and build it from this guide. There are no binary packages and no supported release. Source is hosted in the [public repository](https://github.com/pueo-labs/pokebrute).
+Updated 2026-12-29. Version 0.7.0 is a source-only development preview. <!-- current:version --> Review the [release notes](releases/0.7.0.md) and build it from this guide. There are no binary packages and no supported release. Source is hosted in the [public repository](https://github.com/pueo-labs/pokebrute).
 
 ## What works now
 
@@ -15,6 +15,107 @@ Each session has an OS-level exclusive writer lock. The controller rejects stale
 Save inspection covers the main checksum and party records, including exact DVs and derived HP. It does not validate all box records, flags, or game progress. The store publishes immutable revisions and separate export directories after flushing and reading back their contents. Reopen selects the latest valid revision. Recovery from damaged or unfinished newer publications starts paused and requires acknowledgment. Graceful close flushes current SRAM; failed preservation keeps the window open. Save inside the game first. See [save preservation](save-safety.md) for the storage contract and limits.
 
 Starter search works headlessly for Red, Blue, Yellow, Crystal, and [LeafGreen](#leafgreen-starter-search), in parallel across isolated workers, and for the Game Boy games also from the desktop window, with a result the player keeps or sets aside. A Crystal shiny starter hunt has produced a verified shiny (see below). A local scripted co-player grinds and travels in Red, Blue, and Yellow, and plays a new Crystal game to the Day Care. A generated-ROM test, not a commercial session, checks that takeover does not wait on a delayed or late fake policy, that a shadow recommendation never becomes buttons, and that a higher progress score does not earn default control when handback is slower. Measured worker admission is shared by the command line and the desktop search. A Crystal wild grass hunt catches a match, saves, and seals a keep on the commercial ROM (see [sealed wild keep](#sealed-wild-keep)). Fishing, headbutt, and Odd Egg hunts run on the commercial ROM from saves the co-player played to itself (see [fishing, headbutt, and the Odd Egg](#fishing-headbutt-and-the-odd-egg)). Full progress equivalence, a local model that steers the game, other gifts, breeding, and the hunt scheduler are not implemented. Gamepad input has not been exercised with a physical controller, including input while the window is unfocused. The current UI owns one session. The planned hunt interface targets 1-16 simultaneous sessions, with higher counts subject to measured resource limits.
+
+## First run and recovery
+
+Source after v0.7.0. Start with a trusted local build. A successful
+`doctor` command covers the core probe. A game's capabilities and the
+player's current progress are separate questions.
+
+```sh
+pokebrute doctor --json
+pokebrute help prepare
+pokebrute guide --game crystal-en-1.1 --goal campaign
+pokebrute guide --rom "$ROM" --goal hunt --json
+```
+
+Use `help COMMAND`, `COMMAND --help` or `COMMAND -h` alone. Extra words
+on top-level help, version or a help request exit with code 2. The
+command catalog checks all 32 entries in headless and desktop builds.
+Headless play and replay help explains how to build the window.
+
+### What doctor checked
+
+`doctor` creates the session folder if needed and checks a temporary
+file there. Its native test runs a generated ROM. It never imports a
+commercial game, downloads a bridge or repairs a save. Use only a
+trusted library for `--backend`. The original `ok` and `checks` remain.
+Use `checks[].reason` and `next_step` for recovery. The `readiness`
+entries cover core, desktop, cartridge and game. An untested window,
+reader or title stays untested even when the process exits successfully.
+
+| Symptom | Next check |
+| --- | --- |
+| Missing bridge | Follow the [build steps](#build-on-windows-macos-and-linux) or supply the local library. |
+| Bridge exists but cannot load | Use `doctor --verbose` and check permissions, dependencies and architecture. |
+| ABI mismatch | Rebuild the program and bridge from the same source. |
+| Worker failed | Verify execution permissions and the matching trusted library. |
+| Unwritable session storage | Set `POKEBRUTE_SESSIONS` to a writable private directory. |
+| No gamepad or audio | Try the keyboard or continue without sound. |
+| Unsupported game or goal | Check the [game matrix](capabilities.md) before preparing a session. |
+
+### Check a game and goal
+
+`guide` reads no save. Supply exactly one of `--game ID` for the adapter
+catalog or `--rom FILE` to identify an actual ROM. Without a goal, read
+the supported flag on **each** row. With a goal, a valid but unsupported
+request prints a report and exits 1. Check `reason`, `known_ids`, the
+matrix and the row's `next_step`. Malformed arguments are CLI errors.
+An unknown build gets no game-specific suggestions.
+
+MCP `guide` accepts only an exact catalog `game` and optional `goal`.
+Check the returned `supported` flag even on a successful tool call.
+The tool accepts no paths, input commands or backend. It can describe
+habitat support. Only the CLI can read a ROM for encounter evidence.
+
+```sh
+pokebrute guide --game crystal-en-1.1 --goal odd-egg --json
+pokebrute guide --rom "$ROM" --goal habitat --dex 231 --map ROUTE_46
+```
+
+The [international Odd Egg weights](https://github.com/pret/pokecrystal/blob/96e5274b540c3b7f82be6622c18b6c419ea81f72/data/events/odd_eggs.asm#L5-L35)
+give nominal rates of 14 in 100 for any shiny, 1 in 100 for a shiny
+Pichu and 1 in 9 for shiny given Pichu. The [selector](https://github.com/pret/pokecrystal/blob/96e5274b540c3b7f82be6622c18b6c419ea81f72/engine/events/odd_egg.asm#L1-L41)
+uses integer thresholds. `selector_words` counts possible input words,
+without assuming uniformly distributed trials. The [gift script](https://github.com/pret/pokecrystal/blob/96e5274b540c3b7f82be6622c18b6c419ea81f72/maps/DayCare.asm#L8-L53)
+shares the same source origin. These are three locators in one reference.
+The evidence is inert and includes neither live eligibility nor a receipt.
+Keep the unclaimed gift and a free party slot. Separate copies cannot
+combine mutually exclusive gifts.
+
+On the identified English Crystal 1.1 ROM, Route 46 has a level 2
+Phanpy grass slot with weight 5 in 100 in the morning only. Compare the
+[grass table](https://github.com/pret/pokecrystal/blob/cd787f948bdf0d9b3ecf63912e98511fe5c96d66/data/wild/johto_grass.asm#L1657-L1683).
+Habitat rows describe base slots conditioned on an encounter or bite.
+Check access, time, Repel and swarms before playing. Empty rows say
+nothing about gifts, trades or other encounter methods.
+
+### First-run evidence
+
+On Linux, ten local debug-build trials per version measured time to
+the correct campaign usage text, including process startup. At cb63678
+`help campaign` returned the top page, requiring a second invocation
+with `campaign --help` (median 18.2 ms total). The new desktop build
+returned it on the first invocation (median 11.5 ms). These timings
+exclude human reading time. Import alone correctly refused export.
+The fresh route below produces an in-game save.
+
+```sh
+session=$(pokebrute prepare --rom "$ROM" --sessions "$SESSIONS")
+pokebrute reach --session "$session" --until grass
+pokebrute export --session "$session" > export.json
+copy=$(pokebrute prepare --rom "$ROM" --save "$(jq -r .export export.json)" --sessions "$SESSIONS")
+pokebrute plan-prep --session "$copy" --saved --item POTION
+```
+
+With `POKEBRUTE_CRYSTAL_ROM` and `POKEBRUTE_BACKEND` set locally,
+`cargo test --locked --test guide -- --ignored` checked the habitat,
+a fresh Route 29 start, export, separate import and equivalent supply
+reports after boot. The original ROM and exported save retained their
+bytes. A separate `cargo test --locked --test native_odd_egg -- --ignored`
+run reached Day Care at frame 363847 and observed a shiny Smoochum on
+attempt five. One run cannot estimate a probability or prove other
+games, revisions or routes. No model was involved.
 
 ## Build on Windows, macOS, and Linux
 
@@ -49,6 +150,7 @@ pokebrute inspect --rom FILE --save FILE
 pokebrute library [--sessions DIRECTORY]
 pokebrute prepare --rom FILE [--save FILE] --sessions DIRECTORY
 pokebrute doctor [--json] [--verbose] [--backend LIBRARY]
+pokebrute guide (--game ID | --rom FILE) [--goal NAME] [--dex N] [--map NAME] [--json]
 pokebrute smoke --session DIRECTORY [--backend LIBRARY]
 pokebrute starter-search --session DIRECTORY [--backend LIBRARY] [--attempts N] [--target perfect|shiny|best|ATK,DEF,SPD,SPC|shiny:ATK,DEF,SPD,SPC|LeafGreen: shiny,NATURE,total:N] [--starter cyndaquil|totodile|chikorita|charmander|squirtle|bulbasaur] [--checkpoint ID [--delay N]] [--from-delay N | --another | --fresh] [--workers N [--admission measured|fixed]] [--save best]
 pokebrute grind --session DIRECTORY [--backend LIBRARY] --target-level N [--heal-below PERCENT] [--heal-at auto|home|center] [--wild fight|flee|catch] [--max-battles N] [--save]
@@ -706,7 +808,7 @@ An agent reaches the application three ways, all over the same code and none add
 
 `pokebrute mcp` is a Model Context Protocol server over standard input and output, one JSON-RPC message a line. It is built for protocol revision 2026-07-28, which has no handshake: every request names its revision in `_meta`, and `server/discover` describes the server. A client that opens with the `initialize` handshake of 2025-11-25 or 2025-06-18 is answered in that revision, and one that asks to initialize with any other revision, the current one included, is offered 2025-11-25. Any other revision on a request is refused with code -32022 and the supported list. A request with no revision and no handshake is refused with the revisions named. The server adds no crate, opens no socket, makes no network call, starts no model, and collects nothing. It writes only protocol messages to standard output, and it exits when its input closes, stopping whatever was running.
 
-The tools are `doctor`, `library`, `session`, `inspect`, `prepare`, `reach`, `name_preview`, `league_readiness`, `campaign`, `hunt`, `finds`, `grind`, `travel`, `starter_search`, and `export`. `library` and `session` read files in the server process and take no lock; `session` adds the keep records and export receipts to the library's view of one session. The inline `name_preview` tool needs no session or worker. Every other tool runs the command of the same name (`league_readiness` runs `plan-prep --league`, `finds` runs `hunt --finds`, or `hunt --set-aside`) as a child process with an argument list, never a shell, and returns the JSON that command printed as `structuredContent` and as text. Campaign locks only its new branch. Other played tools take the writer lock and agent ownership in their session, and a session a window or another worker owns is refused by that lock. `export` is also a new command, `pokebrute export --session DIRECTORY`: it opens the session under the writer lock and writes the newest saved revision with the same receipt the window's export writes. It refuses a session with no saved revision, and it refuses when the newest revision could not be read and the store recovered an older one, because that older save is not the newest. A refused export still leaves `writer.lock` behind, as every opening of a session does. `doctor` is not marked read only: it changes no session, but it creates the sessions directory when missing, writes and removes a probe file there, and starts a worker.
+The tools are `doctor`, `library`, `session`, `inspect`, `prepare`, `reach`, `guide`, `name_preview`, `league_readiness`, `campaign`, `hunt`, `finds`, `grind`, `travel`, `starter_search`, and `export`. `library` and `session` read files in the server process and take no lock; `session` adds the keep records and export receipts to the library's view of one session. The inline `name_preview` tool needs no session or worker. Every other tool runs the command of the same name (`league_readiness` runs `plan-prep --league`, `finds` runs `hunt --finds`, or `hunt --set-aside`) as a child process with an argument list, never a shell, and returns the JSON that command printed as `structuredContent` and as text. Campaign locks only its new branch. Other played tools take the writer lock and agent ownership in their session, and a session a window or another worker owns is refused by that lock. `export` is also a new command, `pokebrute export --session DIRECTORY`: it opens the session under the writer lock and writes the newest saved revision with the same receipt the window's export writes. It refuses a session with no saved revision, and it refuses when the newest revision could not be read and the store recovered an older one, because that older save is not the newest. A refused export still leaves `writer.lock` behind, as every opening of a session does. `doctor` is not marked read only: it changes no session, but it creates the sessions directory when missing, writes and removes a probe file there, and starts a worker.
 
 Arguments are checked before anything starts. An unknown argument, a value that starts with a dash, a value outside its list, and a played tool without its budget (`frames`, `max_battles`, `attempts`, or `max_seconds`) are refused as a tool result the agent can read. The catch is its own argument on `hunt` and is off without it. The server cannot see whether the user agreed: "never without the user's word" in the tool descriptions and the skill is an instruction to the agent and not a guard. No tool takes buttons, an address, bytes, DVs, or the bridge path; the bridge is named only by `pokebrute mcp --backend`. Budgets are the commands' own: `frames` up to 2,000,000, and `attempts` up to 20,000 because a search lists every attempt in its result. At most four command tools run at once, and a call under the id of one still running is refused.
 
@@ -1726,6 +1828,19 @@ apart from source metadata. A local stdio client called `league_readiness`
 on a second checkpoint, matched the CLI result and rejected an outside
 session. The original files retained their hashes.
 
+### Reserve training checks
+
+For each ranked reserve inspect `training_xp.current`, `to_next_level`
+and `to_screen`. Missing or inconsistent experience gives a null estimate.
+The report uses the current species growth curve, learnset and evolution
+data in the verified ROM. `training_checks` covers level-up moves and the
+earliest possible level, stat or friendship evolution through level 40.
+No friendship or stat condition is assumed satisfied. Check
+`xp_to_first_review` before the next battle. One award may cross several
+levels. `last_free_slot_fills_at` assumes the current species and all
+offered moves accepted. Re-read after every change. A player cap takes
+priority over the screening level. No training or teaching is performed.
+
 ### Crystal lead rotation
 
 Available on main after v0.7.0. Compare the current moves and PP of
@@ -1940,7 +2055,7 @@ of a catch or a complete Dex. These previews never start an emulator.
 
 ### Bounded campaign calls
 
-The local server exposes 15 tools. `name_preview` takes inline JSON and
+The local server exposes 16 tools. `guide` checks catalog support offline. `name_preview` takes inline JSON and
 returns the CLI name report without needing a sessions directory.
 `campaign` requires session, checkpoint, until (C1 through C25), frames
 (1 to 10000000) and max_seconds (1 to 86400). It passes frames to the

@@ -45,6 +45,7 @@ pub mod mahogany;
 pub mod names;
 pub mod naming;
 pub mod observation;
+pub mod odd_egg_evidence;
 pub mod olivine;
 pub mod preparation;
 pub mod printable;

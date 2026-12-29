@@ -12,7 +12,7 @@ There are two ways in, and they run the same code:
 
 - The `pokebrute mcp` server, when its tools are listed (`doctor`, `library`,
   `session`, `inspect`, `prepare`, `reach`, `hunt`, `finds`, `grind`, `travel`,
-  `name_preview`, `league_readiness`, `campaign`, `starter_search`, `export`).
+  `guide`, `name_preview`, `league_readiness`, `campaign`, `starter_search`, `export`).
 - The `pokebrute` command line. The played commands and `library`,
   `inspect`, and `export` print JSON on standard output and messages on
   standard error. `doctor` prints JSON only with `--json`, and `prepare`
@@ -23,6 +23,16 @@ The names below are the server's tool arguments. On the command line most
 are the same word with dashes (`max_battles` is `--max-battles`). The tool `starter_search` is the command
 `starter-search`, `keep_best: true` is `--save best`, and `max_seconds`
 exists only on the server.
+
+## Before play
+
+Use `doctor` for the installation and `guide` for command support. Pass
+an exact game ID and optional goal, for example
+`{"game":"crystal-en-1.1","goal":"odd-egg"}`. Check `supported` before
+planning. The guide accepts no paths. A catalog lookup does not identify
+a ROM, confirm a live event or authorize play. Verify the actual session,
+current checkpoint and player constraints separately. Use the CLI for
+ROM-specific habitat rows. Never treat an encounter weight as a catch rate.
 
 ## Nicknames and collection planning
 
@@ -58,7 +68,9 @@ a session. For a Crystal stat and prerequisite check use the CLI
   pocket is unknown. Machine options can compete for a move slot or TM.
   Compare reserve_training.ranked against the player's level and evolution
   limits. Check machine_stock_known and training_alone before suggesting
-  a TM. Recheck after leveling. For an approved Indigo lead change,
+  a TM. Read training_xp and training_checks. Stop before the first move
+  or evolution decision if the next award could cross it. Unknown XP
+  cannot authorize a battle. Recheck after leveling. For an approved Indigo lead change,
   explain the separate rotate-lead CLI with the exact slot and species.
   The local server cannot rotate. Keep the original checkpoint.
   The report never buys or teaches. After a loss, compare the reported

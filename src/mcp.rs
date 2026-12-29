@@ -68,7 +68,7 @@ const OUTPUT_LIMIT: u64 = 8 * 1024 * 1024;
 const LINE_LIMIT: usize = 4 * 1024 * 1024;
 const RECORD_LIMIT: usize = 65_536;
 
-const INSTRUCTIONS: &str = "PokeBrute plays the user's own Pokemon Red, Blue, Yellow, or Crystal 1.1 ROM in a local emulator, and searches LeafGreen 1.0's starter. Use name_preview offline for story nicknames across all six builds. For play start with doctor, then library to see the sessions. A played tool (reach, hunt, grind, travel, starter_search) needs an explicit budget, takes the session's writer lock, and is refused while a window or another worker owns the session. Campaign requires an engine checkpoint and explicit frame and time budgets. It plays and locks a new copy, leaving the parent untouched. Every result is the JSON the command of the same name prints. Read its stop reason before the next call: a stop is a handback, not a failure to retry blindly. A find of a hunt is the user's to decide: ask before catching it or setting it aside. There is no tool that edits a save, a DV, an item, or memory, no savestate frame search, no button stream, and no cartridge upload. A kept Pokemon is a record of what was preserved, not a claim that it is legitimate or tournament legal. An unread value is unknown, never a negative.";
+const INSTRUCTIONS: &str = "PokeBrute plays the user's own Pokemon Red, Blue, Yellow, or Crystal 1.1 ROM in a local emulator, and searches LeafGreen 1.0's starter. Check guide with an exact game ID for offline goal support. Check supported before planning. Use name_preview offline for story nicknames across all six builds. For play start with doctor, then library to see the sessions. A played tool (reach, hunt, grind, travel, starter_search) needs an explicit budget, takes the session's writer lock, and is refused while a window or another worker owns the session. Campaign requires an engine checkpoint and explicit frame and time budgets. It plays and locks a new copy, leaving the parent untouched. Every result is the JSON the command of the same name prints. Read its stop reason before the next call: a stop is a handback, not a failure to retry blindly. A find of a hunt is the user's to decide: ask before catching it or setting it aside. There is no tool that edits a save, a DV, an item, or memory, no savestate frame search, no button stream, and no cartridge upload. A kept Pokemon is a record of what was preserved, not a claim that it is legitimate or tournament legal. An unread value is unknown, never a negative.";
 
 type Output = Arc<Mutex<Box<dyn Write + Send>>>;
 
@@ -422,6 +422,22 @@ pub fn tools() -> Vec<Value> {
                 );
                 choices(p, "until", "Where to stop. Default: grass.", &REACH_STOPS);
                 integer(p, "max_seconds", SECONDS, 1, MAX_SECONDS);
+            },
+        ),
+        tool(
+            "guide",
+            "Check game support",
+            "Offline catalog only. Supply an exact game ID and optionally a goal. Check supported. No local files, gameplay or eligibility check. Omit goal to list all commands for the game.",
+            true,
+            &["game"],
+            |p| {
+                choices(
+                    p,
+                    "game",
+                    "Exact game ID",
+                    &crate::game::Game::ALL.map(|g| g.id()),
+                );
+                choices(p, "goal", "Command or event", &crate::guide::GOALS);
             },
         ),
         tool(
@@ -1030,6 +1046,16 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
             }
             (arguments.budget("max_seconds", 1, MAX_SECONDS)?, None)
         }
+        "guide" => {
+            arguments.only(&["game", "goal"])?;
+            let game =
+                crate::game::Game::from_id(arguments.required("game")?).ok_or("Unknown game ID")?;
+            let requested = arguments.choice("goal", &crate::guide::GOALS)?;
+            let report = crate::guide::catalog(game, requested).map_err(|e| e.to_string())?;
+            return serde_json::to_value(report)
+                .map(Plan::Read)
+                .map_err(|e| e.to_string());
+        }
         "name_preview" => {
             arguments.only(&["game", "dex", "names", "used_names"])?;
             for key in ["names", "used_names"] {
@@ -1517,7 +1543,7 @@ impl Server {
         // A played tool's arguments are checked first, so a missing budget or
         // a wrong argument is named, and then its folders are confined.
         let root = doctor::session_root();
-        let checked = if name == "name_preview" {
+        let checked = if matches!(name, "name_preview" | "guide") {
             // Inline data only, even before the first session exists.
             plan(name, given)
         } else if matches!(name, "library" | "session") {
@@ -2112,6 +2138,7 @@ mod tests {
                 "inspect",
                 "prepare",
                 "reach",
+                "guide",
                 "name_preview",
                 "league_readiness",
                 "campaign",

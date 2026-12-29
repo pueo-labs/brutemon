@@ -211,7 +211,36 @@ fn an_agent_discovers_lists_reads_and_is_refused_over_pipes() {
 
     let listed = agent.ask(2, "tools/list", json!({}));
     let tools = listed["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 15);
+    assert_eq!(tools.len(), 16);
+    assert!(tools.iter().any(|tool| tool["name"] == "guide"));
+    let report = agent.call(
+        201,
+        "guide",
+        json!({"game":"crystal-en-1.1","goal":"odd-egg"}),
+    );
+    assert_eq!(report["isError"], false);
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_pokebrute"))
+        .args([
+            "guide",
+            "--game",
+            "crystal-en-1.1",
+            "--goal",
+            "odd-egg",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert_eq!(
+        report["structuredContent"],
+        serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap()
+    );
+    let denied = agent.call(202, "guide", json!({"game":"red-en","goal":"campaign"}));
+    assert_eq!(denied["structuredContent"]["supported"], false);
+    for extra in ["rom", "session", "path", "backend", "keys", "input"] {
+        let refused = agent.call(203, "guide", json!({"game":"red-en",(extra):"no"}));
+        assert_eq!(refused["isError"], true);
+    }
     assert!(tools.iter().any(|tool| tool["name"] == "league_readiness"));
     let refused = agent.call(
         104,
@@ -394,7 +423,7 @@ fn an_earlier_client_still_gets_through_its_handshake() {
     agent.send(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }));
     let listed = agent.next();
     assert_eq!(listed["id"], 1, "the notification got no reply");
-    assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 15);
+    assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 16);
     agent.send(&json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call",
         "params": { "name": "reach", "arguments": { "session": "s" } } }));
     let refused = agent.next();
