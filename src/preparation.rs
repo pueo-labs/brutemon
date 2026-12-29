@@ -115,6 +115,20 @@ fn fishing_tile(node: &MapNode, x: u8, y: u8) -> bool {
 }
 
 impl Planner {
+    /// Quote the exact Indigo shopping plan without opening a menu.
+    /// A refused quote must preserve the party report and explain why.
+    pub fn league(&self, obs: &Observation) -> Result<serde_json::Value> {
+        let mut report = crate::league_readiness::assess(obs)?;
+        report["owned_machine_options"] = crate::league_readiness::machines(obs, self.habitats())?;
+        report["shopping"] = match crate::league_shop::plan(obs, self.shops()) {
+            Ok((target, plan)) => {
+                serde_json::json!({"available":true,"money_floor":target.money_floor,"plan":plan})
+            }
+            Err(reason) => serde_json::json!({"available":false,"reason":reason.to_string()}),
+        };
+        Ok(report)
+    }
+
     pub fn graph(&self) -> &WorldGraph {
         &self.graph
     }

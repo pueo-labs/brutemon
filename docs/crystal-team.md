@@ -89,8 +89,25 @@ Neither result establishes PC inventory or a maxed team.
 
 For later badges, use [milestone-save](development.md#crystal-milestone-saves)
 on the campaign branch. The C12 save reopened with level 42 Meganium
-and both named catches. Use the [gym guide](crystal-strategy.md) to
+and both named catches. A separate import at C23 matched both names
+with level 58 Meganium in a full party at Indigo Plateau. Use the [gym guide](crystal-strategy.md) to
 weigh the cost of adding another teammate before filling the last slot.
+
+## One free move slot
+
+The [Indigo report](development.md#crystal-league-readiness) found a
+level 10 Poliwag with Bubble, Hypnosis, Waterfall and one free slot.
+Surf improves Water power, but Waterfall already covers the same three
+weaknesses among Karen and Lance's teams. Icy Wind adds Vileplume,
+Murkrow and Dragonite. Krabby could also use that one TM16, but already
+has four moves. The report does not spend it.
+
+Compare training the existing Water teammate with the same training
+plus Icy Wind. Preserve Waterfall, respect evolution rules and keep a
+copy before teaching. Check actual Speed and Special Attack before
+considering a switch into [Houndoom or Dragonite](https://www.serebii.net/crystal/elitefour.shtml).
+The report flags a 30-level gap. Raising that backup, teaching the TM
+and timing a safe switch remain experiments.
 
 ## Design lessons
 

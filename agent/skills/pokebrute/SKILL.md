@@ -12,7 +12,7 @@ There are two ways in, and they run the same code:
 
 - The `pokebrute mcp` server, when its tools are listed (`doctor`, `library`,
   `session`, `inspect`, `prepare`, `reach`, `hunt`, `finds`, `grind`, `travel`,
-  `name_preview`, `campaign`, `starter_search`, `export`).
+  `name_preview`, `league_readiness`, `campaign`, `starter_search`, `export`).
 - The `pokebrute` command line. The played commands and `library`,
   `inspect`, and `export` print JSON on standard output and messages on
   standard error. `doctor` prints JSON only with `--json`, and `prepare`
@@ -49,6 +49,15 @@ a session. For a Crystal stat and prerequisite check use the CLI
 5. `export` when the user wants the save file.
 
 ## What each step does
+
+- A Victory Road blackout ends the attempt. Inspect the stopped branch before resuming. A healed team at the Blackthorn Center door with Surf, Whirlpool and Waterfall can retry C23 on request. Preserve the earlier shrine checkpoint.
+- Before the Crystal League, use `league_readiness` with the C23 branch
+  as `session`, its `checkpoint` and an explicit `max_seconds`. The CLI
+  equivalent is `plan-prep --league` with that checkpoint or `--saved`.
+  Check backup levels, PP pressure, new coverage and spending. An unread
+  pocket is unknown. Machine options can compete for a move slot or TM.
+  The report never buys or teaches. After a loss, compare the reported
+  opponent and depleted moves before retrying. Count every loss.
 
 - `campaign` (Crystal 1.1) requires session, checkpoint, until (C1 through
   C25), frames and max_seconds. Use a checkpoint ID from a recording or

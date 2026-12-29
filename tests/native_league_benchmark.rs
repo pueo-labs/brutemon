@@ -99,3 +99,88 @@ fn twenty_hall_saves_in_one_hundred_level_fifty_starts() {
     eprintln!("Level 50 League wins={wins}/100 frames={frames} including failed attempts");
     assert!(wins >= 20, "only {wins} verified wins in 100 starts");
 }
+
+/// A repeatable, one-start measurement for any C23 team. Run the same
+/// checkpoint and wait before and after a policy change. Failed attempts
+/// fail this test and must stay in the denominator.
+#[test]
+#[ignore = "Requires a private Crystal C23 checkpoint, wait and native bridge"]
+fn league_timing_reaches_a_reopened_hall_save() {
+    use pokebrute::routine::continue_saved_game;
+    let parent = PathBuf::from(env::var_os("POKEBRUTE_C23_SESSION").expect("C23 session"));
+    let checkpoint = env::var("POKEBRUTE_C23_CHECKPOINT").expect("C23 checkpoint");
+    let backend = PathBuf::from(env::var_os("POKEBRUTE_BACKEND").expect("native bridge"));
+    let wait: u16 = env::var("POKEBRUTE_C23_WAIT")
+        .expect("neutral frames")
+        .parse()
+        .unwrap();
+    assert!(wait <= 600);
+    let exe = Path::new(env!("CARGO_BIN_EXE_pokebrute"));
+    let root = env::temp_dir().join(format!("pokebrute-timing-{}", std::process::id()));
+    let mut directory = fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut directory, 0o700);
+    directory.recursive(false).create(&root).unwrap();
+    let root = CopyDir(root);
+    let (path, copy) = session::branch(&parent, &checkpoint, &root.0).unwrap();
+    let planner = Planner::from_rom(&fs::read(path.join("game.gb")).unwrap()).unwrap();
+    let mut client = Client::spawn_headless(exe, &path, &backend).unwrap();
+    let mut driver = WorkerDriver::start(&mut client).unwrap();
+    driver.restore(&copy).unwrap();
+    if wait > 0 {
+        driver
+            .run(&[Segment {
+                keys: 0,
+                frames: wait,
+            }])
+            .unwrap();
+    }
+    let mut before = None;
+    let result = run_campaign(
+        &mut driver,
+        &planner,
+        "C25",
+        600_000 - u64::from(wait),
+        |d, id| {
+            match id {
+                "C24" => before = Some(d.flush()?),
+                "C25" => assert!(d.flush()? > before.expect("C24 revision")),
+                _ => panic!("Unexpected milestone {id} from Indigo"),
+            }
+            Ok(())
+        },
+    );
+    eprintln!("wait={wait} frames={}", driver.frames());
+    assert!(driver.frames() <= 600_000);
+    client.stop().unwrap();
+    let (hall, report) = result.expect("C25 attempt stopped");
+    assert_eq!(report.completed, ["C24", "C25"]);
+    {
+        let saved = session::Session::open(&path).unwrap();
+        assert!(saved.recovery().is_none());
+        verify_hall_save(&hall, saved.newest_save()).unwrap();
+    }
+    let mut fresh = Client::spawn_headless(exe, &path, &backend).unwrap();
+    let mut driver = WorkerDriver::start(&mut fresh).unwrap();
+    let home = continue_saved_game(&mut driver, 8000).unwrap();
+    fresh.stop().unwrap();
+    assert_eq!(
+        home.location.as_ref().and_then(|l| l.map.as_deref()),
+        Some("NEW_BARK_TOWN")
+    );
+    assert_eq!(
+        home.story_facts
+            .as_ref()
+            .unwrap()
+            .flag("entered_hall_of_fame"),
+        Some(true)
+    );
+    assert_eq!(
+        home.player.as_ref().unwrap().trainer_id,
+        hall.player.as_ref().unwrap().trainer_id
+    );
+    assert_eq!(
+        pokebrute::hunt::TeamProof::read(&home).unwrap(),
+        pokebrute::hunt::TeamProof::read(&hall).unwrap()
+    );
+}

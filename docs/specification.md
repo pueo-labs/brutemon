@@ -222,7 +222,11 @@ Verify an existing Waterfall user or teach a compatible member with
 a free move slot. If fishing is necessary, require space, a registered
 Old Rod, ordinary supplies and a confirmed catch before teaching.
 Require live passage through Tohjo Falls, the badge gate and Victory
-Road. Stop on an unexpected return to Blackthorn. At the Indigo center
+Road. Stop on an unexpected return to Blackthorn. A separate C23 request
+may resume at the Blackthorn Center door on foot with the clean shrine
+facts, eight badges, HM06 and HM07, no Indigo visit and a fully healed
+party already carrying Surf, Whirlpool and Waterfall. Refuse a partial
+team read or wrong position before acting. At the Indigo center
 require the visit flag, the nurse counter position, a fully healed
 party, Surf and Waterfall. A repeat must send no buttons.
 
@@ -287,6 +291,19 @@ Measure attempted encounters, observed distinct RNG states/sequences, repeated s
 Parallel wild hunts vary only how long each worker waits before its first step. The waits are published with the starting revision and the budget before any worker plays, and are never chosen or changed because of an outcome. A trial counts once across all workers: a worker stops when the memory a trial starts from was seen before, or when three encounters in a row equal another worker's, and it is not started again with another wait. The report says that the divider register, which also feeds the game's random numbers, was not read. A worker's branch is removed only after everything it found was read back from the player's session, with the branch's writer lock held from the first look to the removal. A session settles only branches that its own plans name and that started from the named save. A planned worker whose branch is gone without being settled is reported, and no hunt starts while a branch that may hold a find is unsettled. A later hunt from the same save takes the lowest free waits in a row, and refuses when none are left, and trials an earlier hunt played are not counted as distinct. An encounter that cannot be written is told of at the first failure, with the command that meets it again.
 
 ## Release evidence
+
+### League planning and recovery
+
+Verify a stable Crystal Indigo Center, all eight badges and the Indigo
+visit before reporting matchups. An unread pocket must stay distinct
+from an empty one. Use the identified ROM's machine compatibility, shop
+and prices. Show competing learners, current coverage, spare move slots
+and costs without issuing a purchase or teaching action. Require the
+same quote logic for play and confirm changes against the actual party,
+stock and cash. Refuse duplicate stacks and incomplete treatment.
+The local agent requires a confined checkpoint and time limit. Verify
+that the CLI and agent reports agree. Count every failed timing in
+campaign comparisons, including failures before a fight.
 
 ### REL-01 Reproducible native releases
 

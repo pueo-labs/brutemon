@@ -1,9 +1,13 @@
 //! Restock at the Indigo Plateau clerk before entering the League.
 use crate::{
     Result,
-    care::{ShopPlan, ShoppingTarget, plan_purchase, shop_at_mart},
+    care::{ItemOrder, PocketKind, ShopPlan, ShoppingTarget, plan_purchase, shop_at_mart},
     crystal_shops::Shop,
-    game::{Game, crystal_care::gym_shopping_target, crystal_facts::MAX_ITEMS},
+    game::{
+        Game,
+        crystal_care::{ITEM_FULL_RESTORE, gym_shopping_target},
+        crystal_facts::MAX_ITEMS,
+    },
     observation::{Facing, ItemCount, Observation, SCHEMA_VERSION, Scene, Travel},
     preparation::Planner,
     routine::{A, B, Driver, UP},
@@ -25,7 +29,16 @@ fn center(obs: &Observation) -> bool {
             Scene::OutsideMap | Scene::Unknown | Scene::Battle
         )
         && obs.battle.is_none()
-        && !obs.unknown.contains_key("battle")
+        && ![
+            "battle",
+            "party",
+            "player",
+            "location",
+            "pockets",
+            "pockets.items",
+        ]
+        .iter()
+        .any(|key| obs.unknown.contains_key(*key))
         && obs.story_facts.as_ref().is_some_and(|facts| {
             facts.johto_badges == Some(0xff) && facts.indigo_fly_unlocked == Some(true)
         })
@@ -44,7 +57,48 @@ fn free(obs: &Observation) -> bool {
         && obs.menu.is_none()
 }
 
-fn plan(current: &Observation, shops: &[Shop]) -> Result<(ShoppingTarget, ShopPlan)> {
+/// The planning and treatment paths must agree on the available stock.
+pub(crate) fn checked_items(current: &Observation) -> Result<&[ItemCount]> {
+    let items = current
+        .pockets
+        .as_ref()
+        .and_then(|p| p.items.as_deref())
+        .ok_or("Unread Items pocket")?;
+    if current.unknown.contains_key("pockets")
+        || current.unknown.contains_key("pockets.items")
+        || items.len() > MAX_ITEMS
+        || items.iter().enumerate().any(|(i, item)| {
+            matches!(item.item, 0 | 255)
+                || !(1..=99).contains(&item.count)
+                || items[..i].iter().any(|other| other.item == item.item)
+        })
+    {
+        return Err("Invalid or duplicate Items stack".into());
+    }
+    Ok(items)
+}
+
+fn price(seller: &Shop, item: u8) -> Result<u32> {
+    let mut listings = seller.items.iter().filter(|entry| entry.0 == item);
+    let &(_, price) = listings.next().ok_or("Missing Indigo Mart price")?;
+    if price == 0 || listings.next().is_some() {
+        return Err("Invalid Indigo Mart price".into());
+    }
+    Ok(u32::from(price))
+}
+
+// A lone trained Grass starter faces both Fire and status threats. Try
+// to cover two emergencies without displacing the mandatory supplies.
+pub(crate) fn needs_restores(o: &Observation) -> bool {
+    let Some((lead, rest)) = o.party.as_deref().and_then(|p| p.split_first()) else {
+        return false;
+    };
+    !lead.egg
+        && matches!(lead.species_index, 152..=154)
+        && !rest.iter().any(|p| !p.egg && p.level >= 40)
+}
+
+pub(crate) fn plan(current: &Observation, shops: &[Shop]) -> Result<(ShoppingTarget, ShopPlan)> {
     if !free(current) {
         return Err("Expected a stable Indigo Center".into());
     }
@@ -57,34 +111,40 @@ fn plan(current: &Observation, shops: &[Shop]) -> Result<(ShoppingTarget, ShopPl
     }
     let mut target = gym_shopping_target(0, 10, 5, 0, FLOOR);
     for order in &mut target.orders {
-        let mut listings = seller.items.iter().filter(|entry| entry.0 == order.item);
-        let &(_, price) = listings.next().ok_or("Missing Indigo Mart price")?;
-        if price == 0 || listings.next().is_some() {
-            return Err("Invalid Indigo Mart price".into());
-        }
-        order.unit_price = u32::from(price);
+        order.unit_price = price(seller, order.item)?;
     }
     let cash = current.player.as_ref().ok_or("Unread balance")?.money;
-    let items = current
-        .pockets
-        .as_ref()
-        .and_then(|p| p.items.as_deref())
-        .ok_or("Unread Items pocket")?;
-    if items.iter().enumerate().any(|(i, item)| {
-        !(1..=99).contains(&item.count) || items[..i].iter().any(|other| other.item == item.item)
-    }) {
-        return Err("Invalid or duplicate Items stack".into());
-    }
-    let expected = plan_purchase(Some(cash), Some(items), None, &target)
+    let items = checked_items(current)?;
+    let mut expected = plan_purchase(Some(cash), Some(items), None, &target)
         .ok_or("Cannot plan League shopping")?;
     if !expected.shortfall.is_empty() || expected.money_after < FLOOR {
         return Err("Insufficient funds for the requested League stock and reserve".into());
     }
 
-    if items.len() + expected.buys.iter().filter(|b| b.current == 0).count() > MAX_ITEMS {
+    let slots = items.len() + expected.buys.iter().filter(|b| b.current == 0).count();
+    if slots > MAX_ITEMS {
         return Err("No room for League medicine".into());
     }
-
+    let held = items
+        .iter()
+        .find(|i| i.item == ITEM_FULL_RESTORE)
+        .map_or(0, |i| i.count);
+    if needs_restores(current) && held < 2 && (slots < MAX_ITEMS || held > 0) {
+        let unit_price = price(seller, ITEM_FULL_RESTORE)?;
+        let affordable = (expected.money_after - FLOOR) / unit_price;
+        let buy = affordable.min(u32::from(2 - held)) as u8;
+        if buy > 0 {
+            target.orders.push(ItemOrder {
+                item: ITEM_FULL_RESTORE,
+                name: "FULL RESTORE",
+                target_count: held + buy,
+                unit_price,
+                pocket: PocketKind::Items,
+            });
+            expected = plan_purchase(Some(cash), Some(items), None, &target)
+                .ok_or("Cannot plan League reserves")?;
+        }
+    }
     Ok((target, expected))
 }
 
@@ -99,8 +159,8 @@ fn verified(before: &Observation, after: &Observation, expected: &ShopPlan) -> R
         return Err("Unexpected Indigo Mart cost".into());
     }
     player.money = expected.money_after;
-    if after.player.as_ref() != Some(&player) {
-        return Err("Unexpected Indigo Mart balance or trainer".into());
+    if after.player.as_ref() != Some(&player) || after.party != before.party {
+        return Err("Unexpected Indigo Mart balance, trainer or party".into());
     }
     let mut pockets = before
         .pockets
@@ -156,13 +216,19 @@ pub(crate) fn stock(
             return Err("Stale Indigo turn".into());
         }
     }
-    if !counter(&obs) || !free(&obs) {
+    let unchanged = |o: &Observation| {
+        counter(o)
+            && o.player == current.player
+            && o.party == current.party
+            && o.pockets == current.pockets
+    };
+    if !unchanged(&obs) || !free(&obs) {
         return Err("Cannot confirm position facing Indigo clerk".into());
     }
     for attempt in 0..32 {
         let before = obs.frame;
         obs = walk::tap(driver, if attempt == 0 { A } else { B })?;
-        if obs.frame <= before || !counter(&obs) {
+        if obs.frame <= before || !unchanged(&obs) {
             return Err("Lost position opening Indigo Mart".into());
         }
         if obs.menu.is_some() {
@@ -176,9 +242,7 @@ pub(crate) fn stock(
         m.cursor_line
             .split_once('\u{25b6}')
             .is_some_and(|(_, label)| label.trim() == "BUY")
-    }) || obs.player != current.player
-        || obs.pockets != current.pockets
-    {
+    }) {
         return Err("Unconfirmed BUY menu, balance or inventory".into());
     }
 
@@ -203,7 +267,7 @@ mod tests {
         game::crystal_care::{ITEM_FULL_HEAL as CURE, ITEM_HYPER_POTION as HYPER},
         observation::Player,
         story::{Pockets, StoryFacts},
-        testkit::overworld,
+        testkit::{mon, overworld},
     };
 
     fn seller() -> Shop {
@@ -237,6 +301,58 @@ mod tests {
             ..Default::default()
         });
         o
+    }
+
+    #[test]
+    fn restores_only_cover_an_exposed_grass_lead_with_disposable_cash() {
+        let mut shop = seller();
+        shop.items.push((ITEM_FULL_RESTORE, 3000));
+        let shopping = |o: &Observation| plan(o, std::slice::from_ref(&shop)).unwrap().1;
+        let mut o = at_center(26_000, vec![]);
+        o.party = Some(vec![mon(154, [1, 2], 20), mon(129, [3, 4], 20)]);
+        let order = shopping(&o);
+        assert_eq!(order.money_after, FLOOR);
+        assert_eq!(order.buys.len(), 3);
+        assert_eq!(
+            (order.buys[2].item, order.buys[2].buy),
+            (ITEM_FULL_RESTORE, 2)
+        );
+        o.player.as_mut().unwrap().money = 25_999;
+        assert_eq!(shopping(&o).buys[2].buy, 1);
+        o.player.as_mut().unwrap().money = 22_999;
+        assert_eq!(shopping(&o).buys.len(), 2);
+        o.player.as_mut().unwrap().money = 26_000;
+        o.party.as_mut().unwrap()[1].level = 40;
+        assert_eq!(shopping(&o).buys.len(), 2);
+        o.party.as_mut().unwrap()[1].egg = true;
+        assert_eq!(shopping(&o).buys.len(), 3);
+        o.party.as_mut().unwrap()[0].species_index = 157;
+        assert_eq!(shopping(&o).buys.len(), 2);
+    }
+
+    #[test]
+    fn restore_top_up_needs_a_slot_or_an_existing_stack() {
+        let mut shop = seller();
+        shop.items.push((ITEM_FULL_RESTORE, 3000));
+        let mut o = at_center(
+            30_000,
+            (50..68).map(|item| ItemCount { item, count: 1 }).collect(),
+        );
+        o.party = Some(vec![mon(154, [1, 2], 20)]);
+        assert_eq!(
+            plan(&o, std::slice::from_ref(&shop)).unwrap().1.buys.len(),
+            2
+        );
+        o.pockets.as_mut().unwrap().items.as_mut().unwrap()[0].item = ITEM_FULL_RESTORE;
+        let buy = plan(&o, std::slice::from_ref(&shop))
+            .unwrap()
+            .1
+            .buys
+            .pop()
+            .unwrap();
+        assert_eq!((buy.item, buy.buy), (ITEM_FULL_RESTORE, 1));
+        shop.items.push((ITEM_FULL_RESTORE, 3000));
+        assert!(plan(&o, &[shop]).is_err());
     }
 
     #[test]
@@ -281,6 +397,20 @@ mod tests {
     }
 
     #[test]
+    fn malformed_stock_or_changed_party_cannot_authorize_a_purchase() {
+        for item in [0, 255] {
+            let o = at_center(25_000, vec![ItemCount { item, count: 1 }]);
+            assert!(plan(&o, &[seller()]).is_err());
+        }
+        let before = at_center(25_000, vec![]);
+        for key in ["party", "player", "location", "pockets", "pockets.items"] {
+            let mut uncertain = before.clone();
+            uncertain.unknown.insert(key.into(), "unstable".into());
+            assert!(plan(&uncertain, &[seller()]).is_err());
+        }
+    }
+
+    #[test]
     fn receipt_requires_exact_stock_cash_and_fresh_position() {
         let before = at_center(
             20_000,
@@ -306,6 +436,9 @@ mod tests {
         assert!(verified(&before, &after, &order).is_err());
         after.frame += 1;
         verified(&before, &after, &order).unwrap();
+        let mut changed = after.clone();
+        changed.party = None;
+        assert!(verified(&before, &changed, &order).is_err());
         after.player.as_mut().unwrap().money += 1;
         assert!(verified(&before, &after, &order).is_err());
         after.player = Some(Player {

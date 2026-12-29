@@ -6,7 +6,7 @@
 
 *The desktop window's side panel during a starter search, and the result it offers. The game view is left out of these images. They are drawn by the app's own rendering test from sample data.*
 
-> **Status: version 0.6.0 is a source-only development preview.** <!-- current:version --> There are no binary packages yet; build it from the [development guide](docs/development.md). Windows and Linux have gameplay evidence; macOS is built and tested in CI only. See [what works today](#what-works-today) and the [roadmap](ROADMAP.md).
+> **Version 0.7.0 is a source-only development preview.** <!-- current:version --> See the [release notes](docs/releases/0.7.0.md) and [build instructions](docs/development.md). There are no binary packages. Windows and Linux have gameplay evidence. macOS has build and test coverage in CI only. See [what works today](#what-works-today) and the [roadmap](ROADMAP.md).
 
 > **Notice:** PokéBrute is an unofficial, non-commercial, open-source passion project (no monetization) and is not affiliated with, endorsed by, or sponsored by Nintendo, The Pokémon Company, Game Freak, or Creatures.
 > It ships no ROMs, BIOSes, keys, sprites, audio, or copyrighted game assets, includes no DRM circumvention or links to ROM sites, and requires your own lawfully obtained files.
@@ -93,9 +93,7 @@ With a GB Operator, `pokebrute cart-dump` reads your cartridge and `cart-write` 
 
 ## Which Crystal features can I use?
 
-The [v0.6.0 pre-release](https://github.com/pueo-labs/pokebrute/releases/tag/v0.6.0) from 2026-12-26 (`b185e79`) includes Desktop Watch for Episode 1. Separate headless episode tests reached the Glacier Badge (seven badges).
-
-**Unreleased source** adds campaign play, named catches and read-only planning for English Crystal 1.1.
+Desktop Watch covers Episode 1. The [0.7.0 preview](docs/releases/0.7.0.md) adds a longer headless campaign, named catches and read-only planning for English Crystal 1.1.
 
 - The headless [campaign](docs/development.md#crystal-campaign-checkpoints) can start a new game or resume a supported checkpoint. The route goes through the Goldenrod Radio Tower (C18) to [HM07 Waterfall](docs/development.md#hm07-waterfall) on Ice Path 1F (C19). From there it can [cross Ice Path](docs/development.md#crossing-ice-path) to Blackthorn City (C20) and [challenge Clair](docs/development.md#blackthorn-gym) (C21). A separate [Dragon’s Den visit](docs/development.md#dragons-den) earns the eighth badge (C22). The next leg crosses Tohjo Falls and Victory Road to [Indigo Plateau](docs/development.md#indigo-plateau) (C23). The [League route](docs/development.md#elite-four-and-hall-of-fame) can buy and use medicine, challenge the Elite Four and Lance (C24) and reach the Hall of Fame (C25). The game saves on the campaign copy. A full credits replay is still open. Engine checkpoints stay on a session copy and do not publish a new in-game save to your original session.
 - Use `plan-prep` to [check supplies or HM candidates](docs/development.md#crystal-preparation-advice). With `--team team.json`, the [team report](docs/development.md#crystal-team-planning) compares one to six requests against a checkpoint party or the latest save (`--saved`). It checks nicknames, levels and DV targets, lists direct wild candidates and accounts for Johto starter evolutions.
@@ -106,11 +104,13 @@ The [v0.6.0 pre-release](https://github.com/pueo-labs/pokebrute/releases/tag/v0.
 
 **Keeping a hunted starter?** Start with the search's exported save and follow the [handoff guide](docs/crystal-team.md). `campaign --new` starts a blank game. The roster report is read-only. It cannot inspect PC boxes, catch or rename teammates, train the party or verify maximum stat experience.
 
-**Want a save before a tough fight?** In current source, [save a Crystal checkpoint](docs/development.md#crystal-milestone-saves) on a copy and verify it after reboot. Use the [gym guide](docs/crystal-strategy.md) to compare counters and costs. For Yellow, [check the party for Surf](docs/development.md#yellow-beach-check) before heading to Route 19.
+**At Indigo Plateau?** Run `pokebrute plan-prep --session "$BRANCH" --checkpoint "$C23_ID" --league` or ask the local agent for `league_readiness`. [Check backup options, move PP and the medicine bill](docs/development.md#crystal-league-readiness) before entering.
+
+**Want a save before a tough fight?** [Save a Crystal checkpoint](docs/development.md#crystal-milestone-saves) on a copy and verify it after reboot. Use the [gym guide](docs/crystal-strategy.md) to compare counters and costs. For Yellow, [check the party for Surf](docs/development.md#yellow-beach-check) before heading to Route 19.
 
 ## What's next and why
 
-The next goal is to keep a chosen, named team on one save through the story. That requires checking the trainer and starter after a fresh boot, preserving each requested catch and verifying progress as the party trains. The [roadmap](ROADMAP.md#whats-next-and-why) tracks those checks, later badges and Desktop Watch.
+A named team reached Indigo Plateau and [reopened from 23 milestone saves](docs/development.md#crystal-milestone-saves). The next goal is to train and rotate teammates so the party can finish the League reliably. The [roadmap](ROADMAP.md#whats-next-and-why) also tracks the credits replay, Kanto and Desktop Watch.
 
 ## Documentation
 

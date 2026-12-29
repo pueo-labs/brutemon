@@ -1,6 +1,6 @@
 # PokéBrute product design
 
-Updated 2026-12-28. The experimental Rust, Slint and mGBA application recognizes six [English game builds](docs/capabilities.md). Crystal has guided campaign checkpoints through the Hall of Fame, named catches and read-only team advice in source. Desktop Watch covers Episode 1. The [development evidence](docs/development.md) separates these results from the published preview.
+Updated 2026-12-28. The experimental Rust, Slint and mGBA application recognizes six [English game builds](docs/capabilities.md). Crystal has guided campaign checkpoints through the Hall of Fame, named catches and read-only team advice in the [0.7.0 preview](docs/releases/0.7.0.md). Desktop Watch covers Episode 1. See the [development evidence](docs/development.md) for tested routes and limits.
 
 PokéBrute lets you hand your own Pokémon game to a co-player, watch it make progress, and take the controller back. Starter selection and shiny hunting use the same session, viewing, control, and save system.
 
@@ -147,6 +147,15 @@ shortfall, missing machine or need to replace a move. Prefer the current
 party before suggesting a catch. Keep the original session intact and
 leave live travel, spending and moveset changes to a separate decision.
 
+## Planning at Indigo Plateau
+
+The CLI and agent inspect the same observation on a temporary copy.
+The CLI also accepts an imported save. The matchups are estimates
+from the current team and machine compatibility. The campaign and
+preview share one shopping calculation. Only an explicit play request
+can spend on the campaign copy. A failed fight reports the observed
+opponent and depleted moves before handing control back.
+
 ## Portable milestones and optional activities
 
 A checkpoint preserves engine state. A portable milestone requires an
@@ -215,7 +224,10 @@ On the road to Indigo Plateau, reserve a free move slot for Waterfall.
 Check the recipient again before teaching. The field prompt must match
 the obstacle and the crossing must finish on the expected tile. Confirm
 the Indigo visit flag together with a healed party at the center before
-handing off to League preparation.
+handing off to League preparation. A blackout ends the current route.
+A new request may reuse a healed, prepared party at the Blackthorn
+Center door after checking the checkpoint facts again. It must not
+repeat the shrine, fishing or teaching.
 
 The League has no healing center between opponents. Shop before entry,
 treat the lead between battles and verify each new victory against the

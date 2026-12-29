@@ -12,18 +12,61 @@ Speedrunning is welcome. Faster routing, fewer unnecessary battles, better resou
 
 Glitch categories, exploit-based sequence breaks and cheat-assisted speedrun formats are deferred. They are outside the current campaign and challenge milestones. Any future proposal needs its own rules and evidence. The [play-only contract](DESIGN.md#the-hunting-principle) still forbids manufacturing outcomes by editing saves, injecting game state or forcing RNG values.
 
+## League experiments
+
+The [0.7.0 comparison](docs/development.md#comparing-league-starts)
+reached Lance on six starts but recorded zero wins in 22 attempts.
+Keep the [level 50 qualification](docs/development.md#level-50-league-qualification)
+separate. Next test the [existing Water teammate](docs/crystal-team.md#one-free-move-slot)
+with training alone and training plus Ice coverage, then measure
+whether a safe switch outperforms the existing lead. Include the cost
+of training, PP consumption and earlier losses. Use the same discipline
+for [Victory Road](https://github.com/pueo-labs/pokebrute/issues/284)
+and [gym preparation](https://github.com/pueo-labs/pokebrute/issues/282).
+
+### Next twenty experiments
+
+These are ordered follow-ups. Keep paired starts, record failed attempts and
+inspect changed game state before another action. Advance a default policy
+only after the corresponding comparison.
+
+| Order | Experiment | Evidence needed |
+| ---: | --- | --- |
+| 1 | Recover the pre-rival route ([284](https://github.com/pueo-labs/pokebrute/issues/284)) | Compare HP, PP and blackouts at the intercept across starters. |
+| 2 | Conserve PP on wild encounters | Compare fighting and escaping, including failed escapes. |
+| 3 | Check healing detours before the gate | Count time, items, losses and arrival HP against the direct route. |
+| 4 | Identify safe party rotations ([164](https://github.com/pueo-labs/pokebrute/issues/164)) | Confirm the new lead and unchanged teammates after every switch. |
+| 5 | Train an existing Water teammate | Measure useful levels per battle and restore the intended lead. |
+| 6 | Protect the chosen roster during evolution | Require explicit evolution rules and verify names, species and DVs. |
+| 7 | Compare Waterfall and Surf | Check actual damage, PP and move-slot cost on the same party. |
+| 8 | Compare Icy Wind with no teaching | Verify the learner, spare slot, one TM spent and preserved HMs. |
+| 9 | Screen switches into Fire moves | Reject lethal entries, trapped leads and unread opponents. |
+| 10 | Revisit Koga | Measure losses to Forretress and whether conserving PP costs turns. |
+| 11 | Revisit Karen | Compare healing, switching and staying in against Houndoom. |
+| 12 | Budget for all three Dragonite | Track Ice PP, accuracy and HP through Lance, including failed attempts. |
+| 13 | Repeat the named-team comparison | Same two starts and delays, cash floor and independently booted saves. |
+| 14 | Qualify the level 50 route ([166](https://github.com/pueo-labs/pokebrute/issues/166)) | Run the separate 100-start test and report the 20-win threshold. |
+| 15 | Record a continuous credits run | Replay from power-on without joining checkpoint recordings. |
+| 16 | Enter Kanto ([167](https://github.com/pueo-labs/pokebrute/issues/167)) | Verify postgame flags and restart from a genuine Hall save. |
+| 17 | Compare gym detours ([282](https://github.com/pueo-labs/pokebrute/issues/282)) | Charge recruitment, shopping and training against each badge. |
+| 18 | Extend solo Magikarp | Prove each permitted action through the next trainer and preserve a stop on a rule violation. |
+| 19 | Validate Yellow beach access ([281](https://github.com/pueo-labs/pokebrute/issues/281)) | Pair a qualifying party with an ineligible one and observe actual entry. |
+| 20 | Compare local decisions ([168](https://github.com/pueo-labs/pokebrute/issues/168)) | Replay held-out positions and measure wins, latency and refusals before enabling any model. |
+
 ## Crystal progress by revision
 
-Version 0.6.0 is a source-only development preview. <!-- current:version -->
-The [pre-release](https://github.com/pueo-labs/pokebrute/releases/tag/v0.6.0) published on 2026-12-26 points to `b185e79`. Desktop Watch covers Episode 1. Separate headless episode tests played through the seventh badge. Those tests predate the resumable `campaign` command.
+Version 0.7.0 is a source-only development preview. <!-- current:version -->
+The earlier [0.6.0 pre-release](https://github.com/pueo-labs/pokebrute/releases/tag/v0.6.0) published on 2026-12-26 points to `b185e79`. Desktop Watch covers Episode 1. Separate headless episode tests played through the seventh badge. Those tests predate the resumable `campaign` command.
 
-### Unreleased source
+### Changes in 0.7.0
+
+The [release notes](docs/releases/0.7.0.md) summarize the campaign, team and battle changes. Desktop Watch still covers Episode 1.
 
 Crystal now scores Flail and Reversal from the user's HP. The [battle planner](docs/development.md#two-turn-battle-search) recalculates their power after an incoming hit. Recovery checks account for Disable, status and accuracy. These are decision tests. A solo badge and a new paired boss benchmark remain open.
 
 Crystal preparation can now read the latest in-game save. The [solo Magikarp check](docs/development.md#solo-magikarp) covers preparation after capture. A private menu and battle probe reached a first win. Automating those decisions, preventing evolution and recording a continuous run are still open.
 
-The [solo report](docs/development.md#solo-magikarp) now chooses a next step from health, status, medicine, party order and usable moves. A named hunt checks the same trainer and species question twice before accepting the prompt. Both features remain outside the published preview.
+The [solo report](docs/development.md#solo-magikarp) now chooses a next step from health, status, medicine, party order and usable moves. A named hunt checks the same trainer and species question twice before accepting the prompt.
 
 The [game matrix](docs/capabilities.md) tracks [autopilot](https://github.com/pueo-labs/pokebrute/issues/267) by build. [Collection planning](https://github.com/pueo-labs/pokebrute/issues/266) uses mixed-case story names by default in [offline nickname and Crystal goal previews](docs/development.md#offline-name-and-collection-previews). New [Crystal species hunts](docs/development.md#named-crystal-catches) can catch and name one teammate per branch. PC history and hands-off collection remain open. MCP can resume a bounded Crystal checkpoint on a branch. The [League benchmark](docs/development.md#level-50-league-qualification) still needs a qualifying level 50 checkpoint.
 
@@ -38,7 +81,7 @@ The headless [campaign runner](docs/development.md#crystal-campaign-checkpoints)
 | C20 | The [Ice Path crossing](docs/development.md#crossing-ice-path) uses Strength, drops the second boulder and jumps through the third hole. The runner checks the Blackthorn visit flag and city map. |
 | C21 | [Blackthorn Gym](docs/development.md#blackthorn-gym) requires the two eastern bridges and Clair’s defeat. A verified return after a loss can lead to another challenge. The party still has seven badges. |
 | C22 | The [Dragon’s Den route](docs/development.md#dragons-den) uses Surf and Whirlpool, answers the five shrine questions and checks all eight Johto badges. |
-| C23 | The [Indigo Plateau route](docs/development.md#indigo-plateau) finds a Waterfall user, crosses Tohjo Falls and Victory Road, then checks the visit flag and party health at the center. |
+| C23 | The [Indigo Plateau route](docs/development.md#indigo-plateau) accepts a prepared restart at the Blackthorn Center door or finds a Waterfall user, crosses Tohjo Falls and Victory Road, then checks the visit flag and party health at the center. |
 | C24 | The [League route](docs/development.md#elite-four-and-hall-of-fame) checks medicine purchases and all five trainer victories. |
 | C25 | The CLI checks Hall of Fame entry and a new save revision on the campaign branch. |
 
@@ -48,7 +91,7 @@ The headless [campaign runner](docs/development.md#crystal-campaign-checkpoints)
 
 The [named export check](docs/crystal-team.md#a-named-export-through-the-first-badge) followed each of the three Crystal starter families through the first badge and a second fresh boot. It also rejected a mismatched trainer ID.
 
-[Milestone saves](docs/development.md#crystal-milestone-saves) now turn eligible Crystal checkpoints into independently booted saves on sibling branches. C1 through C12 passed a named team check after reimport. The [gym strategy guide](docs/crystal-strategy.md) outlines counters for [paired trials](https://github.com/pueo-labs/pokebrute/issues/282). Yellow can [check for a party Pikachu with Surf](docs/development.md#yellow-beach-check). Live entry and scoring remain [open](https://github.com/pueo-labs/pokebrute/issues/281).
+[Milestone saves](docs/development.md#crystal-milestone-saves) now turn eligible Crystal checkpoints into independently booted saves on sibling branches. C1 through C23 passed a named team check after reimport. The [gym strategy guide](docs/crystal-strategy.md) outlines counters for [paired trials](https://github.com/pueo-labs/pokebrute/issues/282). Yellow can [check for a party Pikachu with Surf](docs/development.md#yellow-beach-check). Live entry and scoring remain [open](https://github.com/pueo-labs/pokebrute/issues/281).
 
 ### Challenge runs
 
@@ -139,7 +182,7 @@ It draws on milestones 3, 5, 7, and 8 below, whose rules and acceptance checks s
 
 ## What's next and why
 
-1. **Preserve a [chosen team on one save](docs/crystal-team.md).** Extend the named export checks to later badges and the League. The [two named catches](docs/crystal-team.md#catch-a-named-teammate) matched the Day Care save and the C6 checkpoint after Morty in ordinary team play. Reimported saves now cover C1 through C12. Handle a full party or unread storage safely. [Team care](https://github.com/pueo-labs/pokebrute/issues/164) still needs party rotation, PC storage checks and separate evidence for level, DVs and stat experience. Level 100 alone cannot prove maximum stats. The roster report cannot perform these actions.
+1. **Preserve a [chosen team on one save](docs/crystal-team.md).** The [two named catches](docs/crystal-team.md#catch-a-named-teammate) matched the Day Care save and reimported saves through C23. Extend that check through the League. [Conserve resources before the Victory Road rival](https://github.com/pueo-labs/pokebrute/issues/284) and handle a full party or unread storage safely. [Team care](https://github.com/pueo-labs/pokebrute/issues/164) still needs party rotation, PC storage checks and separate evidence for level, DVs and stat experience. Level 100 alone cannot prove maximum stats. The roster report cannot perform these actions.
 2. **Continue the [Crystal story](https://github.com/pueo-labs/pokebrute/issues/166).** Measure League reliability from one level 50 checkpoint. Issue 166 requires 20 wins in 100 copies and one verified power-on to credits replay. [Issue 165](https://github.com/pueo-labs/pokebrute/issues/165) requires 20 live crossings and ten successes for each puzzle. Continue through Kanto to [Red](https://github.com/pueo-labs/pokebrute/issues/167) separately. Reopen a published game save in a fresh worker and compare the party to the request. Keep failed attempts in frame and intervention totals. Turn stalls and losses into repeatable checkpoint tests.
 3. **Connect later milestones to [Desktop Watch](https://github.com/pueo-labs/pokebrute/issues/155).** Show the current decision, preserve takeovers and make failed branches recoverable. The Library already shows published revisions. Remaining checks include windowed playback, physical gamepad input, screen-reader names, 200% scale, [recording and flash limits](https://github.com/pueo-labs/pokebrute/issues/159) and [system appearance](https://github.com/pueo-labs/pokebrute/issues/242).
 4. **Measure battle and planning changes.** [Issue 163](https://github.com/pueo-labs/pokebrute/issues/163) is closed. The [level 28 Morty comparison](https://github.com/pueo-labs/pokebrute/pull/254) is complete (14/200 wins for the default and 51/200 for search). Keep `SMOKESCREEN` as the default pending broader paired evidence. Expand the [decision table](https://github.com/pueo-labs/pokebrute/issues/168) to 300 real decisions with common horizons before promoting a local chooser. The scripted path must work without a model.

@@ -3,8 +3,12 @@ use crate::{
     Result,
     game::{
         Game,
-        crystal_care::{ITEM_FULL_HEAL, ITEM_HYPER_POTION},
+        crystal_care::{
+            CRYSTAL_CURE_ITEMS, CRYSTAL_HEAL_ITEMS, ITEM_FULL_HEAL, ITEM_FULL_RESTORE,
+            ITEM_HYPER_POTION, ITEM_MAX_POTION, ITEM_POTION, ITEM_SUPER_POTION,
+        },
     },
+    league_shop::{checked_items, needs_restores},
     observation::{Observation, Pokemon, SCHEMA_VERSION, Scene, Travel},
     routine::{A, B, DOWN, Driver, RIGHT, START, UP},
     story::{StatusCondition, decode_gen2_status},
@@ -37,18 +41,71 @@ fn rows(o: &Observation) -> &[String] {
     o.screen_text.as_deref().unwrap_or_default()
 }
 
-fn stock(o: &Observation, id: u8) -> Result<u8> {
-    let items = o
-        .pockets
-        .as_ref()
-        .and_then(|p| p.items.as_deref())
-        .ok_or("Unread medicine pocket")?;
-    let mut found = items.iter().filter(|i| i.item == id);
-    let n = found.next().ok_or("Missing League medicine")?.count;
-    if found.next().is_some() || !(1..=99).contains(&n) {
-        return Err("Ambiguous medicine quantity".into());
+// Keep rarer items for battle when ordinary stock can cover the deficit.
+// Preflight the entire treatment before consuming the first item.
+fn treatment(o: &Observation, lead: &Pokemon) -> Result<Vec<u8>> {
+    let items = checked_items(o)?;
+    let count = |id| items.iter().find(|i| i.item == id).map_or(0, |i| i.count);
+    let missing = lead.max_hp - lead.hp;
+    let mut planned = Vec::new();
+    // Preserve the established timing on other teams when their usual
+    // treatment still suffices. An injured lead can need more than 200 HP.
+    if !needs_restores(o)
+        && (missing == 0 || (missing <= 200 && count(ITEM_HYPER_POTION) > 0))
+        && (lead.status == 0 || count(ITEM_FULL_HEAL) > 0)
+    {
+        if missing > 0 {
+            planned.push(ITEM_HYPER_POTION);
+        }
+        if lead.status != 0 {
+            planned.push(ITEM_FULL_HEAL);
+        }
+        return Ok(planned);
     }
-    Ok(n)
+    let full_restore = || {
+        if count(ITEM_FULL_RESTORE) > 0 {
+            Ok(vec![ITEM_FULL_RESTORE])
+        } else {
+            Err("Insufficient League medicine to fully treat the lead".into())
+        }
+    };
+    if missing > 0 {
+        let options = CRYSTAL_HEAL_ITEMS.iter().filter(|entry| {
+            matches!(
+                entry.item,
+                ITEM_POTION | ITEM_SUPER_POTION | ITEM_HYPER_POTION | ITEM_MAX_POTION
+            ) && count(entry.item) > 0
+        });
+        if let Some(entry) = options
+            .clone()
+            .find(|e| e.amount.is_none_or(|hp| hp >= missing))
+        {
+            planned.push(entry.item);
+        } else {
+            let pair = options
+                .clone()
+                .flat_map(|a| options.clone().map(move |b| (a, b)))
+                .filter(|(a, b)| a.item != b.item || count(a.item) >= 2)
+                .filter_map(|(a, b)| Some((a.amount? + b.amount?, a.item, b.item)))
+                .filter(|&(hp, _, _)| hp >= missing)
+                .min();
+            let Some((_, a, b)) = pair else {
+                return full_restore();
+            };
+            planned.extend([a, b]);
+        }
+    }
+    if lead.status != 0 {
+        let status = decode_gen2_status(lead.status);
+        let Some(cure) = CRYSTAL_CURE_ITEMS
+            .iter()
+            .find(|e| e.item != ITEM_FULL_RESTORE && e.effect.cures(status) && count(e.item) > 0)
+        else {
+            return full_restore();
+        };
+        planned.push(cure.item);
+    }
+    Ok(planned)
 }
 
 fn item_row(label: &str, name: &str, n: u8) -> bool {
@@ -119,16 +176,32 @@ enum Phase {
     Target,
 }
 
-fn use_one(d: &mut impl Driver, base: &Observation, id: u8, name: &str) -> Result<Observation> {
-    let n = stock(base, id)?;
+fn use_one(d: &mut impl Driver, base: &Observation, id: u8) -> Result<Observation> {
+    let n = checked_items(base)?
+        .iter()
+        .find(|i| i.item == id)
+        .ok_or("Missing medicine stack")?
+        .count;
     let mut team = base.party.clone().ok_or("Missing medicine party")?;
     let lead = team.first_mut().ok_or("Empty party")?;
     let before = lead.clone();
-    match id {
-        ITEM_HYPER_POTION => lead.hp = lead.hp.saturating_add(200).min(lead.max_hp),
-        ITEM_FULL_HEAL => lead.status = 0,
-        _ => return Err("Unexpected medicine".into()),
-    }
+    let name = if let Some(medicine) = CRYSTAL_HEAL_ITEMS.iter().find(|e| e.item == id) {
+        lead.hp = lead
+            .hp
+            .saturating_add(medicine.amount.unwrap_or(lead.max_hp))
+            .min(lead.max_hp);
+        if medicine.cures_status {
+            lead.status = 0;
+        }
+        medicine.name
+    } else {
+        let cure = CRYSTAL_CURE_ITEMS
+            .iter()
+            .find(|e| e.item == id && e.effect.cures(decode_gen2_status(lead.status)))
+            .ok_or("Unexpected League cure")?;
+        lead.status = 0;
+        cure.name
+    };
     let mut pockets = base.pockets.clone().ok_or("Unread pockets")?;
     let items = pockets.items.as_mut().ok_or("Unread medicine")?;
     let idx = items
@@ -215,9 +288,13 @@ fn use_one(d: &mut impl Driver, base: &Observation, id: u8, name: &str) -> Resul
     Err(format!("Timed out on {name} during {phase:?}").into())
 }
 
-/// Use at most one of each item. Never retry a failed confirmation.
+/// Use up to two potions and one cure. Never retry a failed confirmation.
 pub(crate) fn heal(d: &mut impl Driver, current: &Observation) -> Result<Observation> {
-    if !free(current) {
+    if !free(current)
+        || ["player", "party", "location", "pockets", "pockets.items"]
+            .iter()
+            .any(|k| current.unknown.contains_key(*k))
+    {
         return Err("Expected a free Crystal League room".into());
     }
     let lead = current
@@ -242,25 +319,19 @@ pub(crate) fn heal(d: &mut impl Driver, current: &Observation) -> Result<Observa
     {
         return Err("Missing League medicine recipient name".into());
     }
-    if afflicted {
-        stock(current, ITEM_FULL_HEAL)?;
+    if !injured && !afflicted {
+        return Ok(current.clone());
     }
-    let o = if injured {
-        use_one(d, current, ITEM_HYPER_POTION, "HYPER POTION")?
-    } else {
-        current.clone()
-    };
-    if afflicted {
-        use_one(d, &o, ITEM_FULL_HEAL, "FULL HEAL")
-    } else {
-        Ok(o)
-    }
+    treatment(current, lead)?
+        .into_iter()
+        .try_fold(current.clone(), |o, id| use_one(d, &o, id))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{
+        game::crystal_care::ITEM_ANTIDOTE,
         observation::{ItemCount, Menu},
         story::{Pockets, StoryFacts},
         testkit::{Script, mon, overworld},
@@ -321,6 +392,100 @@ mod tests {
             menu(o, 3, "\u{25b6}USE", &["GIVE", "TOSS", "CANCEL"]),
             menu(o, 4, "\u{25b6}TEST", &["8/ 20", "Use on which PKMN?"]),
         ]
+    }
+
+    #[test]
+    fn preflight_conserves_wide_cures_and_requires_enough_total_hp() {
+        let mut o = base();
+        let mut lead = o.party.as_ref().unwrap()[0].clone();
+        lead.status = 8;
+        o.pockets.as_mut().unwrap().items.as_mut().unwrap().extend([
+            ItemCount {
+                item: ITEM_POTION,
+                count: 1,
+            },
+            ItemCount {
+                item: ITEM_ANTIDOTE,
+                count: 1,
+            },
+        ]);
+        lead.species_index = 157;
+        o.party.as_mut().unwrap()[0] = lead.clone();
+        assert_eq!(
+            treatment(&o, &lead).unwrap(),
+            [ITEM_HYPER_POTION, ITEM_FULL_HEAL]
+        );
+        lead.species_index = 154;
+        o.party.as_mut().unwrap()[0] = lead.clone();
+        assert_eq!(treatment(&o, &lead).unwrap(), [ITEM_POTION, ITEM_ANTIDOTE]);
+        lead.max_hp = 220;
+        assert_eq!(
+            treatment(&o, &lead).unwrap(),
+            [ITEM_HYPER_POTION, ITEM_POTION, ITEM_ANTIDOTE]
+        );
+        lead.max_hp = 230;
+        o.party.as_mut().unwrap()[0] = lead.clone();
+        let mut script = Script::new([], o.clone());
+        assert!(heal(&mut script, &o).is_err());
+        assert!(script.presses.is_empty());
+        o.pockets.as_mut().unwrap().items.as_mut().unwrap()[0].count = 2;
+        assert_eq!(
+            treatment(&o, &lead).unwrap(),
+            [ITEM_HYPER_POTION, ITEM_HYPER_POTION, ITEM_ANTIDOTE]
+        );
+    }
+
+    #[test]
+    fn single_restore_covers_both_needs_when_cure_is_missing() {
+        let mut o = base();
+        o.party.as_mut().unwrap()[0].status = 8;
+        o.pockets.as_mut().unwrap().items.as_mut().unwrap()[1] = ItemCount {
+            item: ITEM_FULL_RESTORE,
+            count: 1,
+        };
+        let mut sequence = potion(&o);
+        sequence[1] = menu(&o, 2, "\u{25b6}FULL RESTORE × 1", &[]);
+        let mut restored = o.clone();
+        restored.frame = 120;
+        let member = &mut restored.party.as_mut().unwrap()[0];
+        member.hp = member.max_hp;
+        member.status = 0;
+        restored
+            .pockets
+            .as_mut()
+            .unwrap()
+            .items
+            .as_mut()
+            .unwrap()
+            .pop();
+        let mut script = Script::new(sequence.clone(), restored.clone());
+        assert_eq!(heal(&mut script, &o).unwrap(), restored);
+        assert_eq!(script.presses, [START, A, A, A, A]);
+        restored.party.as_mut().unwrap()[0].status = 8;
+        let mut script = Script::new(sequence, restored);
+        assert!(heal(&mut script, &o).is_err());
+        assert_eq!(script.presses, [START, A, A, A, A]);
+    }
+
+    #[test]
+    fn ambiguous_medicine_is_refused_before_opening_the_pack() {
+        let mut o = base();
+        let mut script = Script::new([], o.clone());
+        o.unknown.insert("pockets.items".into(), "changing".into());
+        assert!(heal(&mut script, &o).is_err());
+        o.unknown.clear();
+        o.pockets
+            .as_mut()
+            .unwrap()
+            .items
+            .as_mut()
+            .unwrap()
+            .push(ItemCount {
+                item: ITEM_HYPER_POTION,
+                count: 1,
+            });
+        assert!(heal(&mut script, &o).is_err());
+        assert!(script.presses.is_empty());
     }
 
     #[test]

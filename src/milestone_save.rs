@@ -31,22 +31,25 @@ fn check(obs: &Observation) -> Result<()> {
     Ok(())
 }
 
-fn compare(before: &Observation, after: &Observation) -> Result<()> {
+fn compare(before: &Observation, after: &Observation, step: &str) -> Result<()> {
     check(after)?;
     let a = before
         .story_facts
         .as_ref()
         .ok_or("Missing original badges")?;
     let b = after.story_facts.as_ref().ok_or("Missing current badges")?;
-    if before.player != after.player
-        || before.location != after.location
-        || before.party != after.party
-        || a.johto_badges != b.johto_badges
-        || a.kanto_badges != b.kanto_badges
-    {
-        return Err("Trainer, location, badges or party changed during milestone save".into());
-    }
-    Ok(())
+    let changed = if before.player != after.player {
+        "Trainer or money"
+    } else if before.location != after.location {
+        "Map or position"
+    } else if before.party != after.party {
+        "Ordered party"
+    } else if a.johto_badges != b.johto_badges || a.kanto_badges != b.kanto_badges {
+        "Badges"
+    } else {
+        return Ok(());
+    };
+    Err(format!("{changed} changed {step}. No milestone exported").into())
 }
 
 pub(crate) fn run(parent: &Path, id: &str, backend: &Path) -> Result<()> {
@@ -73,12 +76,12 @@ pub(crate) fn run(parent: &Path, id: &str, backend: &Path) -> Result<()> {
         check(&before)?;
         let initial = driver.flush()?;
         let settled = pokebrute::routine::settle(&mut driver, 2000)?;
-        compare(&before, &settled)?;
+        compare(&before, &settled, "while settling the checkpoint")?;
         if settled.frame <= before.frame {
             return Err("Stale milestone observation".into());
         }
         let saved = pokebrute::search::save_from_overworld(&mut driver, settled)?;
-        compare(&before, &saved)?;
+        compare(&before, &saved, "during the in-game save")?;
         let revision = driver.flush()?;
         if revision <= initial {
             return Err("No new in-game save was published".into());
@@ -90,7 +93,7 @@ pub(crate) fn run(parent: &Path, id: &str, backend: &Path) -> Result<()> {
         let mut client = Client::spawn_headless(&exe, &branch, backend)?;
         let mut driver = WorkerDriver::start(&mut client)?;
         let fresh = continue_saved_game(&mut driver, 8000)?;
-        compare(&before, &fresh)?;
+        compare(&before, &fresh, "after a fresh Continue")?;
         client.stop()?;
     }
     let saved = session::Session::open(&branch)?;
