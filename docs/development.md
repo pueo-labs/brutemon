@@ -1846,6 +1846,34 @@ kept Nepo Baby and Sushi. The related trials changed levels, timing
 and PP together. They do not establish general odds or a level 50
 qualification. The default remains unchanged.
 
+#### Additional delays and Route 45 recovery
+
+A second comparison added delays 8, 11, 12, 14, 16, 18 and 39 to the
+four above. This gives 44 trials in total, including the first 16.
+Every successful C23 checkpoint was reopened. Each Hall save was
+exported, reimported and checked from a cold boot.
+
+| Lead | Threshold | Reopened Indigo | Reopened Hall | Winning delays |
+| --- | --- | ---: | ---: | --- |
+| Meganium | 40 percent | 5/11 | 0/11 | None |
+| Meganium | Full HP | 8/11 | 1/11 | 0 |
+| Typhlosion | 40 percent | 5/11 | 1/11 | 14 |
+| Typhlosion | Full HP | 6/11 | 3/11 | 0, 11, 39 |
+
+Both Typhlosion attempts at delay 16 stopped on Route 45 at (11, 49).
+The planner had ruled out tiles after stalled steps. On restoring a
+copy, the western step was available. The descent now allows one
+32-frame neutral recheck per map when no path remains and there are
+inferred obstacles. A fresh observation must confirm the same location,
+trainer, party and supplies before discarding the earlier stall marks.
+Warps and current occupied tiles still constrain the next search. A
+second failure stops the route.
+
+The two reruns reached reopened Indigo checkpoints in 177,954 frames
+at the default threshold and 174,220 with the opt-in. The subsequent
+League attempts stopped against Lance and Karen respectively. Keep
+these reruns separate from the original 44.
+
 For a private CLI regression, set `POKEBRUTE_CRYSTAL_ROM`,
 `POKEBRUTE_C22_SAVE` (one known-winning save) and `POKEBRUTE_BACKEND`.
 

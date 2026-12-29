@@ -182,6 +182,31 @@ fn return_to_city(driver: &mut impl Driver, current: &Observation) -> Result<Obs
     Ok(outside)
 }
 
+// A failed step can mean a temporary obstruction. Discard inferred
+// blocks only after a neutral sample confirms the same standing player.
+fn recheck_descent(before: &Observation, after: &Observation, map: MapKey) -> Result<()> {
+    check(after, map, before.frame)?;
+    if before.location != after.location
+        || before.player.is_none()
+        || before.player != after.player
+        || before.party.is_none()
+        || before.party != after.party
+        || before.pockets != after.pockets
+        || after.travel != Some(Travel::OnFoot)
+        || after.menu.is_some()
+        || after.area.is_none()
+        || after.unknown.keys().any(|k| {
+            matches!(
+                k.split('.').next(),
+                Some("location" | "area" | "party" | "player" | "pockets" | "menu" | "travel")
+            )
+        })
+    {
+        return Err("Lost the standing party while rechecking descent".into());
+    }
+    Ok(())
+}
+
 // The ordinary walker cannot cross a wall by jumping from a ledge.
 // Replan each hop using ROM ledges and occupied tiles on the live map.
 fn descend(
@@ -192,12 +217,14 @@ fn descend(
     goal: Tile,
 ) -> Result<Observation> {
     let node = graph.map(map).ok_or("Missing mountain route")?;
-    let mut blocked: BTreeSet<_> = node
+    let warps: BTreeSet<_> = node
         .warps
         .iter()
         .map(|w| (w.x, w.y))
         .filter(|&tile| tile != goal)
         .collect();
+    let mut blocked = warps.clone();
+    let mut retried = false;
     let mut stalls = 0;
     for _ in 0..260 {
         if !den::verified(&obs, map, true) {
@@ -227,9 +254,23 @@ fn descend(
                 }
             }
         }
-        let dir = solve_ice_walk(node, pos, &[goal], &Capabilities::none(), &avoid, false)
+        let Some(dir) = solve_ice_walk(node, pos, &[goal], &Capabilities::none(), &avoid, false)
             .and_then(|path| path.first().copied())
-            .ok_or_else(|| format!("No downhill path on {map:?} from {pos:?} to {goal:?}"))?;
+        else {
+            if retried || blocked == warps {
+                return Err(format!("No downhill path on {map:?} from {pos:?} to {goal:?}").into());
+            }
+            let fresh = driver.run(&[crate::protocol::Segment {
+                keys: 0,
+                frames: 32,
+            }])?;
+            recheck_descent(&obs, &fresh, map)?;
+            retried = true;
+            stalls = 0;
+            blocked.clone_from(&warps);
+            obs = fresh;
+            continue;
+        };
         let moved = walk::tap(driver, dir.key())?;
         if moved.frame <= obs.frame {
             return Err("Stale mountain movement".into());
@@ -419,6 +460,33 @@ mod tests {
         facts.flags.insert("dragon_quiz_wrong".into(), false);
         obs.story_facts = Some(facts);
         obs
+    }
+
+    #[test]
+    fn recheck_requires_fresh_stationary_overworld_and_readable_obstacles() {
+        let mut before = shrine();
+        before.player = Some(crate::observation::Player {
+            name: "Test".into(),
+            trainer_id: 12,
+            money: 1000,
+            badges: 255,
+        });
+        let loc = before.location.as_mut().unwrap();
+        (loc.map_group, loc.map_id) = ROUTE_45.to_walk_key();
+        before.area = Some(vec!["o.".into()]);
+        let mut after = before.clone();
+        assert!(recheck_descent(&before, &after, ROUTE_45).is_err());
+        after.frame += 32;
+        after.area = Some(vec![".o".into()]);
+        recheck_descent(&before, &after, ROUTE_45).unwrap();
+        after.location.as_mut().unwrap().y += 1;
+        assert!(recheck_descent(&before, &after, ROUTE_45).is_err());
+        after.location = before.location.clone();
+        after.area = None;
+        assert!(recheck_descent(&before, &after, ROUTE_45).is_err());
+        after.area = before.area.clone();
+        after.party = None;
+        assert!(recheck_descent(&before, &after, ROUTE_45).is_err());
     }
 
     #[test]
