@@ -1904,7 +1904,9 @@ jq '.training, .session, .checkpoint' trip.json
 ```
 
 Use an original-trainer lead at level 40 or higher and an original-trainer
-reserve below your cap. Remove all held items and leave eggs behind.
+reserve below your cap. Restore HP, status and PP across the entire
+party, including moves boosted with PP Ups. Remove all held items
+and leave eggs behind.
 The command needs a full read of the party and pockets. It does not
 enforce custom challenge rules. Skip this trip if your rules forbid
 switching, shared XP or nurse healing.
@@ -2002,6 +2004,30 @@ cargo test --locked --test native_league_benchmark league_timing_reaches_a_reope
 On success the test requires a new Hall revision and checks New Bark
 Town, the Hall flag and the ordered team after a reboot. The separate
 100-start level 50 test still needs its own qualifying start.
+
+### League after shared XP
+
+The same timing test above ran 55 more times with Meganium back in
+front. The original level 10 Poliwag results reproduced the updated
+column above. One shared win produced each level 11 start. A second
+win with delay 1 on the second start supplied the level 12 follow-up.
+Use the same eleven League waits for each checkpoint. The last row
+covers only one start.
+
+| Poliwag | Trials | Koga | Bruno | Karen | Lance | Medicine short | Hall saves | Headbutt empty at stop |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Level 10 | 22 | 5 | 0 | 11 | 6 | 0 | 0 | 21 |
+| Level 11 | 22 | 4 | 0 | 10 | 8 | 0 | 0 | 14 |
+| Level 12 | 11 | 3 | 2 | 4 | 1 | 1 | 0 | 10 |
+
+Campaign frames summed to 1,712,458, 1,833,324 and 759,850 respectively,
+excluding prior training. Reaching the three trained starts cost
+11,422, 11,524 and 23,811 trip frames respectively. Each trained start
+was reused across waits. No teaching or new battle policy was applied.
+Both the veteran's XP and the timing changed. The runs cannot isolate
+the effect of a reserve level, and fewer reports of empty PP do not
+prove better conservation. Keep the default policy until a comparison
+earns more verified saves.
 
 ### Elite Four and Hall of Fame
 

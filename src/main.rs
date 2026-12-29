@@ -689,7 +689,8 @@ Create and reopen a swapped checkpoint on a sibling branch. No in-game save.",
   --delay N  Extra neutral frames after rotating, 0 to 600. Default: 0.
   --budget FRAMES  Trip limit after restore, 1 to 60000.
   --backend LIBRARY  Native bridge. Default: beside the program or build/native.
-Start at the Indigo nurse with a level 40+ lead, no eggs or held items.
+Start at the Indigo nurse with full HP and PP, no eggs or held items,
+and a level 40+ lead.
 One Victory Road encounter on a sibling. Stops before move or evolution levels.
 Success heals, restores order and reopens the checkpoint. No in-game save.",
         options: &[

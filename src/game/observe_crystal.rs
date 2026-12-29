@@ -206,6 +206,21 @@ fn moves(ids: &[u8], pp: &[u8]) -> Moves {
     result
 }
 
+// The nurse refills every party slot, including bystanders. Check the
+// packed values before departure so a refill cannot mask prior PP loss.
+fn full_pp(id: u8, packed: u8) -> bool {
+    if id == 0 {
+        return packed == 0;
+    }
+    let Some(mv) = super::move_data(super::Game::Crystal, id) else {
+        return false;
+    };
+    let ups = packed >> 6;
+    // In Crystal a 40 PP move gains seven per PP Up.
+    let bonus = (mv.pp / 5).min(7);
+    (ups == 0 || bonus > 0) && packed & 0x3f == mv.pp + bonus * ups
+}
+
 /// Only ordinary domestic XP is supported for this training trip.
 pub(crate) fn check_participants(
     memory: &Snapshot,
@@ -227,9 +242,17 @@ pub(crate) fn check_participants(
     {
         return Err("Training sample disagrees with the party or trainer".into());
     }
-    for slot in [0, reserve] {
+    for slot in 0..team.len() {
         let record = memory.slice(PARTY_MONS + (slot * PARTY_MON) as u16, PARTY_MON);
-        if word(record, 6) != trainer {
+        if record[2] == 0
+            || record[2..6]
+                .iter()
+                .zip(&record[23..27])
+                .any(|(&id, &pp)| !full_pp(id, pp))
+        {
+            return Err(format!("Heal all moves before training (party slot {})", slot + 1).into());
+        }
+        if (slot == 0 || slot == reserve) && word(record, 6) != trainer {
             return Err("Traded participants have different XP rules".into());
         }
     }
@@ -1430,6 +1453,18 @@ mod tests {
     }
 
     #[test]
+    fn full_pp_checks_packed_bonuses_and_empty_moves() {
+        assert!(full_pp(0, 0));
+        assert!(!full_pp(0, 1));
+        assert!(full_pp(33, 35));
+        assert!(!full_pp(33, 34));
+        assert!(!full_pp(33, 35 | 64));
+        assert!(full_pp(33, 42 | 64));
+        assert!(full_pp(150, 61 | 192));
+        assert!(!full_pp(150, 60 | 192));
+    }
+
+    #[test]
     fn both_participants_need_matching_trainers_and_a_free_switch() {
         let read = |first, second, wrap, trap| {
             snapshot(|set| {
@@ -1438,6 +1473,8 @@ mod tests {
                 for (offset, species, ot) in [(0, 155, first), (PARTY_MON as u16, 175, second)] {
                     let mut record = [0u8; PARTY_MON];
                     record[0] = species;
+                    record[2] = 33;
+                    record[23] = 35;
                     record[6..8].copy_from_slice(&[1, ot]);
                     record[31] = 5;
                     record[35] = 20;

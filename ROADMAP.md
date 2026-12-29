@@ -41,9 +41,11 @@ The opt-in battle switch checks the original team and opponent again
 before confirming. [Reserve training](https://github.com/pueo-labs/pokebrute/issues/286)
 now includes [one shared win](docs/development.md#one-shared-training-win)
 with an opening damage check. Six of ten trips produced reimported
-saves. Four stopped before switching. Next compare repeated training
-with the cost of healing, decide how to handle the first move prompt
-and run paired League trials. The opening check does not predict
+saves. Four stopped before switching. The
+[55 League trials](docs/development.md#league-after-shared-xp) at
+reserve levels 10 through 12 earned no Hall saves. Next decide how to
+handle the first move prompt and compare sustained training, Ice
+coverage and safe trainer switches at useful levels. The opening check does not predict
 trainer switches or later turns.
 
 ### Next twenty experiments

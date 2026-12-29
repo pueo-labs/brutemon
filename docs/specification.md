@@ -332,7 +332,8 @@ reject ambiguous live identities and changed switch menus. Confirm once
 and block repeat attempts on an unexpected result.
 
 For one shared Crystal win from the Indigo nurse, require explicit slot,
-species, level cap and frame budget. Refuse traded participants, eggs,
+species, level cap and frame budget. Require full PP for all members
+before leaving. Refuse traded participants, eggs,
 held items, trapped leads, shiny opponents, unsupported opening damage,
 lethal entries and awards crossing a move, evolution or cap boundary.
 Verify both XP gains, unchanged bystanders, healing and restored order
