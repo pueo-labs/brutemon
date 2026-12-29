@@ -72,6 +72,28 @@ slint::slint! {
         background: Theme.surface; border-radius: 10px; border-width: 1px; border-color: Theme.line;
     }
 
+    // Keep the choices in one popup. A second popup for a combo box
+    // dismisses the parent before its selection reaches the window.
+    component Appearance inherits VerticalLayout {
+        in property <[string]> names;
+        in property <int> selected;
+        callback choose(int);
+        spacing: 6px;
+        for pair in Math.ceil(root.names.length / 2): HorizontalLayout {
+            spacing: 6px;
+            for col in 2: Button {
+                property <int> slot: pair * 2 + col;
+                height: 32px;
+                horizontal-stretch: 1;
+                visible: self.slot < root.names.length;
+                text: root.names[self.slot];
+                primary: self.slot == root.selected;
+                accessible-label: self.text + (self.primary ? ", current appearance" : "");
+                clicked => { root.choose(self.slot); }
+            }
+        }
+    }
+
     component StatRow inherits HorizontalLayout {
         in property <string> label;
         in property <int> value;
@@ -233,26 +255,36 @@ slint::slint! {
             return 0;
         }
 
+        game-appearance := PopupWindow {
+            x: root.width - 354px; y: 64px; width: 332px;
+            Rectangle {
+                background: Theme.surface-popover; border-radius: 12px; border-width: 1px; border-color: Theme.line;
+                VerticalLayout {
+                    padding: 14px; spacing: 10px;
+                    Text { text: "Game settings"; color: Theme.text; font-size: 18px; font-weight: 700; }
+                    Appearance {
+                        names: root.theme-names; selected: root.theme-index;
+                        choose(index) => { root.select-theme(index); root.focus-game(); }
+                    }
+                    Button { text: root.flash-limiter-enabled ? "Flash limiter: On" : "Flash limiter: Off"; clicked => { root.toggle-flash-limiter(); } }
+                    Button { text: root.reduced-motion ? "Reduced motion: On" : "Reduced motion: Off"; clicked => { root.toggle-reduced-motion(); } }
+                }
+            }
+        }
+
         more-menu := PopupWindow {
             x: root.width - 276px; y: 64px; width: 260px;
             Rectangle {
                 background: Theme.surface-popover; border-radius: 10px; border-width: 1px; border-color: Theme.line-dim;
                 VerticalLayout {
                     padding: 8px; spacing: 6px;
-                    ComboBox {
-                        model: root.theme-names; current-index: root.theme-index;
-                        accessible-label: "Game appearance";
-                        selected => { root.select-theme(self.current-index); }
-                    }
-                    Button { text: root.flash-limiter-enabled ? "Flash limiter: On" : "Flash limiter: Off"; clicked => { root.toggle-flash-limiter(); } }
-                    Button { text: root.reduced-motion ? "Reduced motion: On" : "Reduced motion: Off"; clicked => { root.toggle-reduced-motion(); } }
-                    Button { text: root.clean-capture ? "Exit clean 1080p capture" : "Clean 1080p capture"; accessible-label: "Chrome-free 1080p local window. Connects to nothing."; clicked => { root.toggle-clean-capture(); root.focus-game(); } }
-                    Button { text: root.story-open ? "Close story view" : "Crystal story view"; clicked => { root.help-open = false; root.library-open = false; root.toggle-story-view(); root.focus-game(); } }
-                    Button { text: root.fanout-open ? "Close fan-out view" : "Fan-out & family tree"; clicked => { root.help-open = false; root.library-open = false; root.toggle-fanout-view(); root.focus-game(); } }
-                    Button { text: "Library and saves"; accessible-label: "Library: what your saved games hold, read only"; clicked => { root.help-open = false; root.story-open = false; root.fanout-open = false; root.library-open = true; root.open-library(); } }
-                    Button { text: "Export saved progress"; enabled: !root.failed && !root.closing && !root.recovering; clicked => { root.export-save(); } }
-                    Button { text: root.details-open ? "Hide details" : "Show details"; clicked => { root.details-open = !root.details-open; } }
-                    Button { text: "Controls help"; clicked => { root.library-open = false; root.help-open = true; } }
+                    Button { height: 32px; text: "Controls help"; clicked => { root.library-open = false; root.help-open = true; } }
+                    Button { height: 32px; text: "Library and saves"; accessible-label: "Library: what your saved games hold, read only"; clicked => { root.help-open = false; root.story-open = false; root.fanout-open = false; root.library-open = true; root.open-library(); } }
+                    Button { height: 32px; text: root.clean-capture ? "Exit clean 1080p capture" : "Clean 1080p capture"; accessible-label: "Chrome-free 1080p local window. Connects to nothing."; clicked => { root.toggle-clean-capture(); root.focus-game(); } }
+                    Button { height: 32px; text: root.story-open ? "Close story view" : "Crystal story view"; clicked => { root.help-open = false; root.library-open = false; root.toggle-story-view(); root.focus-game(); } }
+                    Button { height: 32px; text: root.fanout-open ? "Close fan-out view" : "Fan-out & family tree"; clicked => { root.help-open = false; root.library-open = false; root.toggle-fanout-view(); root.focus-game(); } }
+                    Button { height: 32px; text: "Export saved progress"; enabled: !root.failed && !root.closing && !root.recovering; clicked => { root.export-save(); } }
+                    Button { height: 32px; text: root.details-open ? "Hide details" : "Show details"; clicked => { root.details-open = !root.details-open; } }
                 }
             }
         }
@@ -296,7 +328,8 @@ slint::slint! {
                     enabled: !root.failed && !root.closing;
                     clicked => { root.cycle-speed(); root.focus-game(); }
                 }
-                Button { icon: @image-url("assets/gear.svg"); text: "More"; width: 96px; accessible-label: "More: theme, library, export, details, controls help"; clicked => { more-menu.show(); } }
+                Button { icon: @image-url("assets/gear.svg"); width: 42px; accessible-label: "Game settings"; clicked => { game-appearance.show(); } }
+                Button { text: "More"; width: 76px; accessible-label: "More: library, export, views, controls help"; clicked => { more-menu.show(); } }
             }
 
             HorizontalLayout {
@@ -855,17 +888,15 @@ slint::slint! {
         property <bool> idle: root.busy == "";
 
         appearance := PopupWindow {
-            x: root.width - 310px; y: 64px; width: 288px;
+            x: root.width - 354px; y: 64px; width: 332px;
             Rectangle {
                 background: Theme.surface-popover; border-width: 1px; border-color: Theme.line; border-radius: 14px;
                 VerticalLayout {
                     padding: 18px; spacing: 12px;
                     Text { text: "Settings"; color: Theme.text; font-size: 20px; font-weight: 700; }
-                    Body { text: "Appearance"; }
-                    ComboBox {
-                        model: root.theme-names; current-index: root.theme-index;
-                        accessible-label: "App appearance";
-                        selected => { root.select-theme(self.current-index); }
+                    Appearance {
+                        names: root.theme-names; selected: root.theme-index;
+                        choose(index) => { root.select-theme(index); }
                     }
                     Button { text: root.guide-visible ? "Hide Brute" : "Show Brute"; clicked => { root.guide-visible = !root.guide-visible; } }
                     Body { text: "For this window. Your game colors and controls stay the same."; color: Theme.text-dim; }
@@ -900,7 +931,7 @@ slint::slint! {
                 }
                 notebook-btn := Button {
                     text: root.notebook-open ? "Back to library" : "Field notebook";
-                    width: 146px; height: 38px;
+                    width: 146px;
                     clicked => { root.notebook-open = !root.notebook-open; }
                 }
                 tools-btn := Button {
@@ -974,7 +1005,7 @@ slint::slint! {
                             VerticalLayout {
                                 spacing: 6px;
                                 Text { text: "Field notebook"; color: Theme.text; font-size: 22px; font-weight: 700; }
-                                Body { text: "Level " + root.guide-level + "   /   " + root.guide-title + "   /   " + root.guide-xp + " XP"; color: Theme.accent-bright; }
+                                Body { text: "Level " + root.guide-level + "   ·   " + root.guide-title + "   ·   " + root.guide-xp + " XP"; color: Theme.accent-bright; }
                                 Meter { fraction: root.guide-xp / 400; }
                                 Body { text: "25 XP per milestone across all games, including copies. Only published progress counts. Removing saves can change your level."; color: Theme.text-dim; }
                             }
@@ -1020,7 +1051,7 @@ slint::slint! {
                                 Image { source: @image-url("assets/brute.svg"); width: 64px; height: 64px; image-rendering: pixelated; }
                                 VerticalLayout {
                                     alignment: center; spacing: 5px;
-                                    Text { text: "Brute    /    Lv. " + root.guide-level + "    /    " + root.guide-xp + " XP"; color: Theme.accent-bright; font-weight: 700; font-size: 14px; }
+                                    Text { text: "Brute   ·   " + root.guide-title + "   ·   Lv. " + root.guide-level + "   ·   " + root.guide-xp + " XP"; overflow: elide; color: Theme.accent-bright; font-weight: 700; font-size: 14px; }
                                     Body { text: root.loading ? "Checking the library..." : root.games.length == 0 ? "Got an old save? Bring it along with the game file. We’ll play on a copy." : root.copies > 0 ? "I found search copies. You can inspect each one below before choosing a keeper." : "Pick a save to play. I’ll keep track of milestones across your games in the field notebook."; }
                                 }
                             }
