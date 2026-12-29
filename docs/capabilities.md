@@ -141,7 +141,7 @@ claims, not PokéBrute support or proved completion.
 | FireRed, LeafGreen, Emerald | FireRed and LeafGreen 1.0/1.1; Emerald 1.0 | Upstream beta; no qualified adapter |
 | Ruby, Sapphire | Each 1.0/1.1/1.2 | Upstream beta; no qualified adapter |
 
-Use [#187–#192](https://github.com/pueo-labs/pokebrute/issues/187) and the
+Use [#187 to #192](https://github.com/pueo-labs/pokebrute/issues/187) and the
 [assessment](gen1recomp.md). Keep two lanes separate: a faithful optional
 picture of the mGBA run (fall back to the actual picture on any mismatch),
 and playing the recreation as its own game. For each title/revision pin
@@ -184,7 +184,7 @@ Crystal has [solo Magikarp preparation](development.md#solo-magikarp) and one op
 
 1. **Crystal campaign.** Use the existing branch tree (#146), divergence checks (#143), comparator (#145), legal actions (#140, #141) and recovery (#150). Preserve unexpected shinies (#148). [League qualification](https://github.com/pueo-labs/pokebrute/issues/166) needs 20 wins in 100 copies from one level 50 start and a verified power-on recording through credits. Track Kanto and Red (#167) separately.
 2. **One collection.** Follow [the team plan](crystal-team.md) and [collection objective](https://github.com/pueo-labs/pokebrute/issues/266). Extend the verified named catches (#83) and team care (#164) to PC storage, evolution and external prerequisites.
-3. **Other classic builds.** Independently finish the admitted Red, Blue, Yellow, LeafGreen (#172, #173) and Emerald (#174) campaigns, then admit Gold, Silver, FireRed, Ruby and Sapphire with their own game contracts. Record credits and postgame separately for all eleven. Gen1Recomp (#187–#192) remains subject to the separate licence/adapter decision; qualify its exact builds independently. Later families are research, not current support.
+3. **Other classic builds.** Independently finish the admitted Red, Blue, Yellow, LeafGreen (#172, #173) and Emerald (#174) campaigns, then admit Gold, Silver, FireRed, Ruby and Sapphire with their own game contracts. Record credits and postgame separately for all eleven. Gen1Recomp (#187 to #192) remains subject to the separate licence/adapter decision; qualify its exact builds independently. Later families are research, not current support.
 4. **Watching and taking over.** Connect the campaign to Desktop Watch (#155), branch selection (#157), [takeover](https://github.com/pueo-labs/pokebrute/issues/156) and [recording checks](https://github.com/pueo-labs/pokebrute/issues/159). Measure latency and playback on the selected run.
 
 See [the umbrella issue](https://github.com/pueo-labs/pokebrute/issues/267) for acceptance and the [roadmap](../ROADMAP.md#whats-next-and-why) for implementation order. Local scripted play remains available without a model or paid service.
