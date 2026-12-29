@@ -603,7 +603,8 @@ via eval::compare_on_sealed with validator veto on illegal outputs.",
     },
     CommandSpec {
         name: "rotate-lead",
-        usage: "Usage: pokebrute rotate-lead --session DIR --checkpoint ID --slot N --species NAME [options]
+        usage: "Usage: pokebrute rotate-lead --session DIR --checkpoint ID
+           --slot N --species NAME [options]
   --session DIR  English Crystal 1.1 source session.
   --checkpoint ID  Healed Indigo Center overworld checkpoint.
   --slot N  Reserve party slot 2 to 6.
