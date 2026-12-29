@@ -1767,6 +1767,9 @@ stops the attempt. No PC deposit or fallback to an ordinary catch occurs.
 The game debits the successful ball after the nickname question. The
 driver checks ball confirmation, capture text, the question naming the
 species and the selected YES before using the shared Crystal keyboard.
+The driver samples again before confirming. A missing or changed
+trainer, question, cursor, game build or scene stops the catch without
+confirming or cancelling the new prompt.
 
 Only an exact append to the ordered party authorizes the in-game save.
 Identity checks cover player trainer ID, species, nickname, level, DVs,
@@ -1823,6 +1826,17 @@ Go into Morty's Gym with all PP spent so Struggle can hit. Restoring
 PP or learning a new move changes the plan. Recheck after either.
 The report counts remaining PP, not turns to win or survive. It
 cannot verify earlier battles or play them for you.
+
+Read `next.action` for the immediate recommendation. The `steps` list
+also includes future milestones. Recheck after changing the lead,
+using a cure or spending PP. A fainted fish needs revival first. An
+unread status or Items pocket calls for inspection when needed. An
+empty pocket instead prompts a search for supplies. The planner prefers
+a targeted cure and, for HP, the most recovery with one item and the
+least waste on a tie. It reports the item and count without using it.
+At half HP or less it suggests recovery unless Flail still has PP.
+This margin cannot predict a knockout. With only Splash left, look
+for a safe opponent. With PP exhausted, assess recoil before fighting.
 
 On Linux, the Route 32 save above reported Sushi in slot four at
 25/25 HP with 40 Splash PP. In a separate ordinary team run from

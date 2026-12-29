@@ -95,7 +95,7 @@ For a fixed observation, plan and battle history, search must return the same ch
 
 Check move order, ties, misses, damage rolls, PP, status, consecutive hits and item or switch permissions. Compare against the default at identical frame waits from the same checkpoint. Promotion requires at least 15 percentage points more wins in 200 pairs at level 28 against Morty and no regressions across the other bosses. Report errors separately and keep synthetic timing results separate from gameplay.
 
-### TASK-PREP Crystal checkpoint advice
+### TASK-PREP Crystal preparation advice
 
 Preparation must verify the build and selected checkpoint or saved revision, inspect a disposable
 copy and preserve the original save. It must use ROM inventories, prices,
@@ -294,7 +294,8 @@ Release evidence must combine rules/parser fixtures, real runtime transitions, s
   resolved story choice. Use a separate copy of the current revision.
   Refuse incompatible modes and preserve the source and encounter.
 - Protect unexpected shinies, the last ball and selected Master Balls.
-  Do not confirm an ambiguous prompt or send a new member to storage.
+  Recheck the trainer, species question and YES cursor before confirmation.
+  Stop on a changed or unread prompt. Never send a new member to storage.
 - Require exactly one matching addition to the trainer's ordered party,
   including exact nickname and DVs. Save through ordinary game input.
   Report the branch, verify the published team on fresh boot and retain
@@ -308,3 +309,7 @@ Release evidence must combine rules/parser fixtures, real runtime transitions, s
   Reject inconsistent PP and unsupported moves. Distinguish remaining
   PP from PP Up bits. Report current HP, lead preparation and the cost
   in PP to reach Struggle without certifying solo play.
+- Give one immediate solo recommendation alongside later milestones.
+  Distinguish unread items from empty stock, account for current status
+  and avoid recommending HP medicine for a fainted member. Never use an
+  item or enter battle on the authority of a planning report.
