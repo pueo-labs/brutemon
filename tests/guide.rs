@@ -33,12 +33,13 @@ fn goals_follow_adapter_and_build_limits() {
         assert_eq!(report["game_id"], game.id());
         assert!(report["evidence"].is_null());
         let goals = report["goals"].as_array().unwrap();
-        assert_eq!(goals.len(), 9);
+        assert_eq!(goals.len(), 10);
         for goal in goals {
             let expected = match goal["name"].as_str().unwrap() {
                 "play" => cfg!(feature = "desktop"),
                 "starter-search" => game != Game::Emerald,
                 "export" => true,
+                "route-checks" => matches!(game, Game::Red | Game::Blue | Game::Crystal),
                 "hunt" | "odd-egg" | "habitat" | "campaign" | "rotate-lead" | "train-reserve" => {
                     game == Game::Crystal
                 }
@@ -233,4 +234,99 @@ fn first_run_to_an_independently_reopened_route_29_save() {
     assert_eq!(stock(&blank), stock(&imported));
     assert_eq!(fs::read(&rom).unwrap(), original);
     assert_eq!(fs::read(save).unwrap(), bytes);
+}
+
+#[test]
+fn route_checks_keep_claims_on_the_reviewed_build_and_never_grant_input() {
+    for game in [Game::Red, Game::Blue, Game::Crystal] {
+        let report = query(&["--game", game.id(), "--goal", "route-checks"], true);
+        let packet = &report["evidence"];
+        assert_eq!(packet["game_id"], game.id());
+        assert_eq!(packet["rom_sha256"], game.rom_sha256());
+        assert_eq!(packet["authorizes_input"], false);
+        assert!(packet["eligible_now"].is_null());
+        assert!(packet["receipt"].is_null());
+        let checks = packet["checks"].as_array().unwrap();
+        assert_eq!(checks.len(), 2);
+        let source = &packet["source"];
+        let revision = source["revision"].as_str().unwrap();
+        assert_eq!(revision.len(), 40);
+        for check in checks {
+            let locators = check["locators"].as_array().unwrap();
+            assert!(!locators.is_empty());
+            for locator in locators {
+                assert!(
+                    locator
+                        .as_str()
+                        .unwrap()
+                        .contains(&format!("/blob/{revision}/"))
+                );
+            }
+        }
+        assert_eq!(checks[0]["state"], "documented");
+        let text = Command::new(env!("CARGO_BIN_EXE_pokebrute"))
+            .args(["guide", "--game", game.id(), "--goal", "route-checks"])
+            .output()
+            .unwrap();
+        assert!(text.status.success());
+        let text = String::from_utf8(text.stdout).unwrap();
+        assert!(text.contains("eligibility unknown"));
+        assert!(!text.contains("nominal"));
+        if game == Game::Crystal {
+            assert_eq!(checks[0]["map"], "ROUTE_29");
+            assert_eq!(
+                checks[0]["requires"],
+                json!({"weekday":"Tuesday","badge":"Zephyr","gift_unclaimed":true,"can_receive_item":true})
+            );
+            assert_eq!(checks[1]["id"], "virtual_console_celebi");
+            assert_eq!(checks[1]["state"], "unavailable");
+            assert!(text.contains("3DS") && text.contains("Zephyr"));
+        } else {
+            assert_eq!(checks[0]["map"], "ROUTE_1");
+            assert_eq!(
+                checks[0]["levels"],
+                json!({"Pidgey":[2,3,4,5],"Rattata":[2,3,4]})
+            );
+            assert_eq!(checks[0]["table"]["checked_against_rom"], false);
+            assert_eq!(checks[1]["id"], "bills_secret_garden");
+            assert_eq!(checks[1]["state"], "unverified");
+            assert!(text.contains("Pidgey") && text.contains("rumor"));
+        }
+    }
+    for id in [
+        Game::Yellow.id(),
+        Game::LeafGreen.id(),
+        Game::Emerald.id(),
+        "crystal-en-vc",
+        "red-jp",
+    ] {
+        let report = query(&["--game", id, "--goal", "route-checks"], false);
+        assert!(report["evidence"].is_null());
+        assert_eq!(
+            report["reason"],
+            if Game::from_id(id).is_some() {
+                "unsupported_goal"
+            } else {
+                "unknown_build"
+            }
+        );
+    }
+}
+
+#[test]
+#[ignore = "Requires private English Red and Blue ROMs"]
+fn route_checks_corroborate_each_reviewed_route_1_table() {
+    for (game, path) in [
+        (Game::Red, ".local/fixtures/red/red.gb"),
+        (Game::Blue, ".local/fixtures/blue/blue.gb"),
+    ] {
+        let key = format!("POKEBRUTE_{}_ROM", game.name().to_uppercase());
+        let rom = std::env::var(key).unwrap_or_else(|_| path.into());
+        let report = query(&["--rom", &rom, "--goal", "route-checks"], true);
+        assert_eq!(report["source"], "rom");
+        assert_eq!(report["game_id"], game.id());
+        let mut expected = query(&["--game", game.id(), "--goal", "route-checks"], true);
+        expected["evidence"]["checks"][0]["table"]["checked_against_rom"] = json!(true);
+        assert_eq!(report["evidence"], expected["evidence"]);
+    }
 }

@@ -14,6 +14,7 @@ macro_rules! println {
 #[macro_use]
 mod say;
 
+mod campaign_recording;
 #[cfg(feature = "desktop")]
 pub(crate) mod desktop;
 mod doctor;
@@ -500,7 +501,7 @@ const COMMANDS: &[CommandSpec] = &[
   --goal NAME  Check one goal. Default: show all goals for the game.
   --json       Print structured results, including unsupported goals.
 Goals: play, starter-search, hunt, odd-egg, habitat, campaign,
-       rotate-lead, train-reserve, export.
+       rotate-lead, train-reserve, route-checks, export.
   --dex N      Habitat only. Required species number from 1 through 251.
   --map NAME   Habitat only. Optional exact Crystal map such as ROUTE_46.
 Example: pokebrute guide --game crystal-en-1.1 --goal odd-egg --json
@@ -581,7 +582,8 @@ Print preparation advice as JSON. No travel, teaching or purchases.",
         usage: "Usage: pokebrute replay PROOF_DIR --rom FILE [--backend LIBRARY]
 Play a proof recording in a window with picture, sound at 1x, pause, speed
 control (1x to 8x), and marker jumps. --proof PROOF_DIR is accepted too.
-The window always shows REPLAY mode and never forwards game keys.",
+Accepts find and run recordings. Playback starts in REPLAY mode.
+Use verify separately to check the recorded observations.",
         options: &[
             value("--proof"),
             value("--rom"),
@@ -842,9 +844,10 @@ a fresh boot and export the new revision there. Keep the original untouched.",
   --session DIRECTORY  English Crystal 1.1 session. Required.
   --checkpoint ID  Resume an engine checkpoint in that session.
   --new  Start a blank cartridge with a copy of the session ROM.
-  --saved  Continue a completed shrine save on a sibling. C23 only.
+  --saved  Continue a completed shrine save on a sibling. C23 or C25.
+           C25 records and checks replay and a cold boot after play.
   --conserve-road  Try RUN in Victory Road wild fights below full HP.
-                   C23 only. Keep the normal fallback after failed escapes.
+                   C23 or --saved to C25. Failed escapes can lead to a fight.
   --starter NAME  With --new only. Cyndaquil (default), Chikorita or Totodile.
   --until GOAL  C1 Plain Badge, C2 Squirtbottle, C3 Sudowoodo, C4 beasts,
       C5 Surf, C6 Fog Badge, C7 Strength, C8 lighthouse request,
@@ -2809,10 +2812,12 @@ fn verify_run_proof(dir: &Path, bytes: &[u8], rom_path: &Path, backend_path: &Pa
             "failed_milestones": failed_milestones,
             "checks": checks,
             "unverified_stats": proof.unverified_stats,
-            "does_not_show": proof.does_not_show,
+            "does_not_show": run_proof::RUN_DOES_NOT_SHOW,
         });
         if result == "verified" {
-            output["shows"] = serde_json::json!(proof.shows);
+            output["shows"] = serde_json::json!(
+                "Checks recorded memory and requested save hashes on this ROM and engine. Names and search statistics are not verified."
+            );
         }
         if let Some(note) = note {
             output["note"] = serde_json::json!(note);
@@ -3601,6 +3606,12 @@ fn campaign_budget(value: Option<&str>) -> Result<u64> {
     }
 }
 
+fn report_road_stop(error: &(dyn std::error::Error + Send + Sync + 'static)) {
+    if let Some(stop) = error.downcast_ref::<pokebrute::road_evidence::RoadStop>() {
+        eprintln!("{}", serde_json::json!({"victory_road":stop.evidence}));
+    }
+}
+
 fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> Result<()> {
     use pokebrute::{client::Client, preparation::Planner, routine::WorkerDriver, runner};
 
@@ -3619,8 +3630,8 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
     {
         return Err("Choose either --new, --saved or --checkpoint, one only".into());
     }
-    if (saved || conserve) && until != "C23" {
-        return Err("--saved and --conserve-road are supported only for --until C23".into());
+    if (saved || conserve) && until != "C23" && !(saved && until == "C25") {
+        return Err("Use --until C23 or --saved --until C25 for this route".into());
     }
     if saved && options.contains_key("--starter") {
         return Err("A save already has its starter, leave out --starter".into());
@@ -3660,6 +3671,12 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
     );
     let mut checkpoints = BTreeMap::new();
     let result = (|| -> Result<()> {
+        if let Some(revision) = revision
+            && until == "C25"
+        {
+            let output = campaign_recording::run(&branch, &backend, revision, budget, conserve)?;
+            return write_out(format_args!("{output}"));
+        }
         let rom = game::read_bounded(&branch.join("game.gb"), game::MAX_ROM_SIZE, "ROM")?;
         let planner = Planner::from_rom(&rom)?;
         let mut client = Client::spawn_headless(&executable, &branch, &backend)?;
@@ -3716,6 +3733,7 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
             Ok((opening_frames, report, endpoint))
         })();
         let (opening_frames, report, endpoint) = play.map_err(|error| {
+            report_road_stop(error.as_ref());
             // A diagnostic snapshot is never proof of a completed goal.
             match driver.checkpoint("campaign-stopped") {
                 Ok(id) => {
@@ -3747,8 +3765,13 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
         write_out(format_args!("{output}"))
     })();
     result.map_err(|error| {
+        let details = if checkpoints.is_empty() {
+            String::new()
+        } else {
+            format!(". Checkpoints {checkpoints:?}")
+        };
         format!(
-            "{error}. Campaign copy retained at {}. Checkpoints {checkpoints:?}",
+            "{error}. Campaign copy retained at {}{details}",
             branch.display()
         )
         .into()

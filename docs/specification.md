@@ -233,10 +233,20 @@ all eight Johto badges, a clear wrong-answer flag, Surf and Whirlpool
 on the party and a Dragon Shrine overworld observation before accepting
 C22. Reopening a completed checkpoint must send no buttons.
 
+For a saved shrine run through C25, charge Continue and both legs
+to one gameplay budget. Require C22, C23, C24 and C25 in order, a
+new Hall revision after C24, matching final checkpoint bytes, and
+a cold boot into New Bark with the same trainer and team and Hall flag.
+Replay from the starting save before publishing the recording.
+Require a matching input schedule, game, ROM, clock, model, ordered
+samples and final-frame evidence for schema 3. A playback window
+must not imply that labels or side saves have been independently proven.
+
 C23 starts at the completed shrine with HM07 and no Indigo visit.
 For a saved start, boot a sibling from the latest unrecovered revision
 and count Continue frames against the limit. Reject other starts for
-this option. Only the C23 CLI may opt into the higher escape threshold.
+this option. The CLI may opt into the higher escape threshold
+for C23 or the C23 leg of a saved shrine run to C25.
 It applies to identified wild Victory Road battles below full HP.
 Keep the shiny stop, bounded escape attempts and fallback fight.
 On descent, retire inferred blocks at most once per map and only after

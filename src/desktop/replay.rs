@@ -1,4 +1,4 @@
-//! Replay window for playing back a verified proof recording with video,
+//! Replay window for playing back a proof recording with video,
 //! sound (at 1x), pause, speed control, and saved-state marker jumps.
 
 use super::{audio, theme};
@@ -7,7 +7,7 @@ use pokebrute::{
     Result,
     flash::FlashLimiter,
     game::{self, Game},
-    proof::{self, Check, Inputs, Proof},
+    proof::{self, Check, Inputs},
     replay::{Marker, PlaybackMode, ReplaySession, ReplaySpeed, status_caption},
     session::evidence,
     takeover::{TakeoverSession, owner_badge},
@@ -256,7 +256,8 @@ slint::slint! {
 
 /// Validated proof inputs ready to run in the replay worker.
 pub struct LoadedReplay {
-    pub proof: Proof,
+    pub title: String,
+    model: u8,
     pub game: Game,
     pub rom: Vec<u8>,
     pub start: Vec<u8>,
@@ -272,30 +273,93 @@ pub fn validate_replay_inputs(
     rom_path: &Path,
     backend: &Path,
 ) -> Result<LoadedReplay> {
-    let (proof, start) = evidence::load_proof(proof_dir)?;
+    let (path, dir) = crate::resolve_proof_path(proof_dir)?;
+    let bytes = game::read_bounded(&path, proof::MAX_BYTES, "proof")?;
     let rom = game::read_bounded(rom_path, game::MAX_ROM_SIZE, "ROM")?;
+    struct Identity {
+        game_id: String,
+        rom_sha256: String,
+        start_sha256: String,
+        engine: String,
+        abi: u32,
+        clock: i64,
+        binary: String,
+        model: u8,
+    }
+    let (title, start, inputs, markers, id) = match crate::detect_proof_kind(&bytes)? {
+        crate::ProofKind::Find => {
+            if path.file_name().and_then(|n| n.to_str()) != Some("proof.json") {
+                return Err("Expected proof.json for a find recording".into());
+            }
+            let (p, start) = evidence::load_proof(&dir)?;
+            let markers = pokebrute::replay::markers_for_proof(&p);
+            let inputs = p.schedule()?;
+            (
+                p.method,
+                start,
+                inputs,
+                markers,
+                Identity {
+                    game_id: p.game_id,
+                    rom_sha256: p.rom_sha256,
+                    start_sha256: p.start_sha256,
+                    engine: p.engine,
+                    abi: p.bridge_abi,
+                    clock: p.clock_epoch_ms,
+                    binary: p.bridge_sha256,
+                    model: p.model,
+                },
+            )
+        }
+        crate::ProofKind::Run => {
+            let p = pokebrute::run_proof::RunProof::read(&bytes)?;
+            let start =
+                crate::read_run_proof_start_save(&dir, Game::identify(&rom)?, &p.start_sha256)?;
+            let inputs = p.schedule()?;
+            let markers = run_markers(
+                p.milestones.iter().map(|m| (m.name.as_str(), m.frame)),
+                p.frames,
+            );
+            (
+                "Run playback".into(),
+                start,
+                inputs,
+                markers,
+                Identity {
+                    game_id: p.game_id,
+                    rom_sha256: p.rom_sha256,
+                    start_sha256: p.start_sha256,
+                    engine: p.engine,
+                    abi: p.bridge_abi,
+                    clock: p.clock_epoch_ms,
+                    binary: p.bridge_sha256,
+                    model: p.model,
+                },
+            )
+        }
+    };
     let checks = [
-        Check::new("ROM", &proof.rom_sha256, game::sha256(&rom)),
-        Check::new("starting save", &proof.start_sha256, game::sha256(&start)),
+        Check::new("ROM", &id.rom_sha256, game::sha256(&rom)),
+        Check::new("starting save", &id.start_sha256, game::sha256(&start)),
     ];
     if let Some(failed) = checks.iter().find(|check| !check.ok) {
         return Err(format!("Proof {} check failed", failed.name).into());
     }
     let game = Game::identify(&rom)?;
-    if proof.game_id != game.id() {
+    if id.game_id != game.id() {
         return Err(format!(
             "Proof game '{}' does not match ROM '{}'",
-            proof.game_id,
+            id.game_id,
             game.id()
         )
         .into());
     }
-    let inputs = proof.schedule()?;
+
     let bridge = Bridge::read(backend)?;
     let engine_checks = [
-        Check::new("engine", &proof.engine, &bridge.engine),
-        Check::new("bridge ABI", proof.bridge_abi, bridge.abi),
-        Check::new("clock", proof.clock_epoch_ms, proof::CLOCK_EPOCH_MS),
+        Check::new("engine", &id.engine, &bridge.engine),
+        Check::new("bridge ABI", id.abi, bridge.abi),
+        Check::new("clock", id.clock, proof::CLOCK_EPOCH_MS),
     ];
     if let Some(failed) = engine_checks.iter().find(|check| !check.ok) {
         return Err(format!(
@@ -304,11 +368,12 @@ pub fn validate_replay_inputs(
         )
         .into());
     }
-    let bridge_note = (proof.bridge_sha256 != bridge.sha256)
+    let bridge_note = (id.binary != bridge.sha256)
         .then(|| "Bridge binary differs from the proof build; playback may diverge.".to_owned());
-    let markers = pokebrute::replay::markers_for_proof(&proof);
+
     Ok(LoadedReplay {
-        proof,
+        model: id.model,
+        title,
         game,
         rom,
         start,
@@ -316,6 +381,57 @@ pub fn validate_replay_inputs(
         markers,
         bridge_note,
     })
+}
+
+// Each marker caches a native state. Keep the strip usable on long runs
+// and never render arbitrary strings supplied by a recording.
+fn run_markers<'a>(points: impl Iterator<Item = (&'a str, u64)>, end: u64) -> Vec<Marker> {
+    let mut marks = vec![Marker {
+        label: "Start".into(),
+        frame: 0,
+    }];
+    for (name, frame) in points {
+        if frame <= marks.last().unwrap().frame {
+            continue;
+        }
+        if marks.len() == 5 && frame < end {
+            continue;
+        }
+        let label = match name {
+            "C22" | "C23" | "C24" | "C25" => name.to_owned(),
+            _ => format!("#{}", marks.len()),
+        };
+        marks.push(Marker { label, frame });
+    }
+    if marks.last().unwrap().frame < end {
+        marks.push(Marker {
+            label: "End".into(),
+            frame: end,
+        });
+    }
+    marks
+}
+
+#[test]
+fn run_markers_bound_native_states_and_keep_the_end() {
+    let marks = run_markers(
+        [
+            ("start", 0),
+            ("C22", 1),
+            ("C22", 1),
+            ("bad\ntext", 2),
+            ("a", 3),
+            ("b", 4),
+            ("c", 5),
+            ("C25", 6),
+        ]
+        .into_iter(),
+        6,
+    );
+    assert_eq!(marks.len(), 6);
+    assert_eq!(marks[2].label, "#2");
+    assert_eq!(marks[5].label, "C25");
+    assert_eq!(run_markers(std::iter::empty(), 9)[1].frame, 9);
 }
 
 struct Shared {
@@ -449,11 +565,11 @@ pub fn run_with_origin(
     let loaded = validate_replay_inputs(proof_dir, rom_path, backend)?;
     let app = ReplayApp::new()?;
     let (screen_w, screen_h) = loaded.game.platform().screen();
-    app.set_game_title(format!("{}  -  {}", loaded.game.name(), loaded.proof.method).into());
+    app.set_game_title(format!("{}  -  {}", loaded.game.name(), loaded.title).into());
     app.set_mode_badge(PlaybackMode::Replay.badge().into());
     app.set_screen_width(screen_w as i32);
     app.set_screen_height(screen_h as i32);
-    app.set_status_caption(status_caption(ReplaySpeed::X1, 0, loaded.proof.frames, None).into());
+    app.set_status_caption(status_caption(ReplaySpeed::X1, 0, loaded.inputs.frames(), None).into());
     app.set_markers(ModelRc::new(VecModel::from(
         loaded
             .markers
@@ -491,7 +607,7 @@ pub fn run_with_origin(
         manual_logged_frames: 0,
         pixels: None,
         frame: 0,
-        total_frames: loaded.proof.frames,
+        total_frames: loaded.inputs.frames(),
         finished: false,
         note: initial_note,
         error: None,
@@ -674,13 +790,16 @@ fn worker_loop(
     sink: Option<(u32, audio::Sink)>,
     origin: Option<ReplayOrigin>,
 ) -> Result<()> {
-    let runtime = Runtime::open(
+    let mut runtime = Runtime::open(
         backend,
         loaded.game.platform(),
         &loaded.rom,
         &loaded.start,
         false,
     )?;
+    if proof::Machine::model(&mut runtime)? != loaded.model {
+        return Err("Replay console model mismatch".into());
+    }
     let mut session = ReplaySession::new(runtime, &loaded.inputs, loaded.markers)?;
     let mut active_takeover: Option<TakeoverSession<Runtime>> = None;
     let mut audio_on = false;
@@ -1074,7 +1193,7 @@ mod tests {
         let rom = b"synthetic-crystal-rom";
         fs::write(&rom_path, rom).unwrap();
         let start = game::blank_save();
-        let proof = Proof {
+        let proof = proof::Proof {
             schema_version: proof::SCHEMA_VERSION,
             game_id: Game::Crystal.id().into(),
             rom_sha256: game::sha256(rom),

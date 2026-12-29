@@ -263,3 +263,161 @@ fn shrine_save_to_indigo_then_hall_preserves_the_source() {
     assert!(fs::read(source.join("working.sav")).unwrap() == before);
     assert!(fs::read(save).unwrap() == original);
 }
+
+/// Play one continuous campaign from a private C22 save. Verify the published
+/// recording in another process, then corrupt only a copy of its C24 hash.
+#[test]
+#[ignore = "Requires POKEBRUTE_CRYSTAL_ROM, POKEBRUTE_C22_SAVE and POKEBRUTE_BACKEND"]
+fn shrine_save_to_hall_replays_all_milestones_and_detects_tampering() {
+    use pokebrute::{game::sha256, run_proof::RunProof, session::Session};
+    let temp = env::temp_dir().join(format!("pokebrute-hall-proof-{}", std::process::id()));
+    fs::create_dir(&temp).unwrap();
+    let root = Scratch(temp);
+    // A concurrent Cargo build can replace the binary between the initial
+    // launch and the cold boot. Keep one executable for the full proof.
+    let exe = root.0.join(format!("campaign{}", env::consts::EXE_SUFFIX));
+    fs::copy(EXE, &exe).unwrap();
+    let get = |key| PathBuf::from(env::var_os(key).unwrap());
+    let backend = get("POKEBRUTE_BACKEND");
+    let rom = get("POKEBRUTE_CRYSTAL_ROM");
+    let save = get("POKEBRUTE_C22_SAVE");
+    let original = fs::read(&save).unwrap();
+    let source = session::prepare(&rom, Some(&save), &root.0).unwrap();
+    let snapshot =
+        || ["working.sav", "session.json"].map(|file| fs::read(source.join(file)).unwrap());
+    let before = snapshot();
+    let parse = |output: std::process::Output, code| -> Value {
+        assert_eq!(
+            output.status.code(),
+            Some(code),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice(&output.stdout).unwrap()
+    };
+    let result = parse(
+        Command::new(&exe)
+            .args(["campaign", "--session"])
+            .arg(&source)
+            .args([
+                "--saved",
+                "--until",
+                "C25",
+                "--budget",
+                "600000",
+                "--conserve-road",
+                "--backend",
+            ])
+            .arg(&backend)
+            .output()
+            .unwrap(),
+        0,
+    );
+    assert_eq!(result["source_revision"], 0);
+    assert_eq!(result["conserve_road"], true);
+    assert_eq!(result["replayed"], true);
+    assert_eq!(result["fresh_boot_verified"], true);
+    let road = &result["approach"]["victory_road"];
+    assert_eq!(road["interrupted"], false);
+    assert_eq!(road["cave"]["trainer"], 1);
+    assert!(
+        !road["cave"]["trainer_species"]
+            .as_array()
+            .unwrap()
+            .contains(&serde_json::json!("Rhyhorn"))
+    );
+    let mut frame = 0;
+    for stage in [
+        "route_26_rest",
+        "entrance",
+        "before_rival",
+        "last_observed_foe",
+        "after_rival",
+        "healed_indigo",
+    ] {
+        let sample = if stage == "last_observed_foe" {
+            &road["last_observed_foe_frame"]
+        } else {
+            &road[stage]["frame"]
+        };
+        let next = sample.as_u64().unwrap();
+        assert!(next > frame, "{stage}");
+        frame = next;
+    }
+    assert_eq!(result["approach"]["completed"], serde_json::json!(["C23"]));
+    assert_eq!(
+        result["report"]["completed"],
+        serde_json::json!(["C24", "C25"])
+    );
+    let branch = Path::new(result["branch"].as_str().unwrap());
+    assert_ne!(branch, source);
+    let recording = Path::new(result["recording"].as_str().unwrap());
+    assert_eq!(recording, branch.join("recording"));
+    let start = fs::read(recording.join("start.sav")).unwrap();
+    assert!(start == before[0]);
+    let mut proof = RunProof::read(&fs::read(recording.join("run-proof.json")).unwrap()).unwrap();
+    assert_eq!(proof.start_sha256, sha256(&start));
+    assert_eq!(result["total_frames"], proof.frames);
+    assert!((1..=600_000).contains(&proof.frames));
+    let names = ["C22", "C23", "C24", "C25"];
+    assert_eq!(proof.milestones.len(), names.len());
+    assert_eq!(result["checkpoint"], result["checkpoints"]["C25"]);
+    {
+        let session = Session::open(branch).unwrap();
+        assert!(session.revision() > 0 && session.recovery().is_none());
+        for (milestone, name) in proof.milestones.iter().zip(names) {
+            assert_eq!(milestone.name, name);
+            let id = result["checkpoints"][name].as_str().unwrap();
+            let cp = session.load_checkpoint(id, &proof.engine).unwrap();
+            assert_eq!(cp.receipt.frame, milestone.frame);
+            assert_eq!(milestone.sram_sha256, Some(sha256(&cp.save)));
+        }
+        let hall = proof.milestones.last().unwrap();
+        let saved = proof.saved.as_ref().unwrap();
+        assert_eq!(hall.frame, proof.frames);
+        assert_eq!(saved.memory_sha256, hall.memory_sha256);
+        assert_eq!(saved.sram_sha256, sha256(session.newest_save()));
+    }
+    let verify = |path: &Path, code| {
+        parse(
+            Command::new(&exe)
+                .arg("verify")
+                .arg(path)
+                .arg("--rom")
+                .arg(&rom)
+                .arg("--backend")
+                .arg(&backend)
+                .output()
+                .unwrap(),
+            code,
+        )
+    };
+    let verified = verify(recording, 0);
+    assert_eq!(verified["result"], "verified");
+    assert_eq!(verified["saved"], true);
+    let rows = verified["verified_milestones"].as_array().unwrap();
+    assert_eq!(rows.len(), names.len());
+    for (row, milestone) in rows.iter().zip(&proof.milestones) {
+        assert_eq!(row["name"], milestone.name);
+        assert_eq!(row["frame"], milestone.frame);
+        assert_eq!(row["ok"], true);
+    }
+
+    let copy = root.0.join("tampered");
+    fs::create_dir(&copy).unwrap();
+    fs::write(copy.join("start.sav"), start).unwrap();
+    let hash = &mut proof.milestones[2].memory_sha256;
+    let first = if hash.starts_with('0') { "1" } else { "0" };
+    hash.replace_range(..1, first);
+    fs::write(
+        copy.join("run-proof.json"),
+        serde_json::to_vec(&proof).unwrap(),
+    )
+    .unwrap();
+    let failed = verify(&copy, 1);
+    assert_eq!(failed["result"], "failed");
+    assert_eq!(failed["first_failed_milestone"]["name"], "C24");
+    assert_eq!(failed["failed_milestones"].as_array().unwrap().len(), 1);
+    assert!(snapshot() == before);
+    assert!(fs::read(save).unwrap() == original);
+}

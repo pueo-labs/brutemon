@@ -159,7 +159,13 @@ leave live travel, spending and moveset changes to a separate decision.
 
 ## Approaching Indigo
 
-The C23 CLI may boot a completed shrine save on a revision branch.
+The C23 and C25 CLI routes may boot a completed shrine save on a revision branch.
+A saved C25 run keeps one input log across both legs. Its checkpoints
+are recovery points. Never splice restored inputs into that recording.
+Publish only after a separate cold boot of the Hall revision and a
+power-on replay from the imported save agree with the expected evidence.
+Viewing a recording grants no verification status. Offline route
+references and passive battle observations grant no control authority.
 A separate opt-in changes the wild escape threshold only when the
 current battle and map identify Victory Road. The campaign uses the
 same milestone proofs on both routes. Keep timing, PP and losses for

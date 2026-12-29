@@ -25,6 +25,9 @@ impl<D: SearchDriver> SearchDriver for Limited<'_, D> {
     }
 
     fn restore(&mut self, checkpoint: &str) -> Result<()> {
+        if let Some(road) = self.road.as_mut() {
+            road.interrupt();
+        }
         self.inner.restore(checkpoint)
     }
 
@@ -33,11 +36,17 @@ impl<D: SearchDriver> SearchDriver for Limited<'_, D> {
     }
 
     fn rewind(&mut self) -> Result<()> {
+        if let Some(road) = self.road.as_mut() {
+            road.interrupt();
+        }
         self.inner.rewind()
     }
 
     fn idle(&mut self, frames: u64) -> Result<()> {
         self.charge(frames)?;
+        if let Some(road) = self.road.as_mut() {
+            road.interrupt();
+        }
         self.inner.idle(frames)
     }
 
@@ -47,6 +56,9 @@ impl<D: SearchDriver> SearchDriver for Limited<'_, D> {
 
     fn play(&mut self, segments: &[Segment]) -> Result<()> {
         self.charge(segments.iter().map(|s| u64::from(s.frames)).sum())?;
+        if let Some(road) = self.road.as_mut() {
+            road.interrupt();
+        }
         self.inner.play(segments)
     }
 
@@ -131,6 +143,7 @@ mod tests {
     #[test]
     fn discarded_trials_still_count_toward_the_shared_budget() {
         let mut driver = Limited {
+            road: None,
             inner: &mut Trial::default(),
             remaining: 9,
         };
@@ -154,6 +167,7 @@ mod tests {
     fn refusing_play_or_idle_also_blocks_smaller_retries() {
         for refuse_idle in [true, false] {
             let mut driver = Limited {
+                road: None,
                 inner: &mut Trial::default(),
                 remaining: 3,
             };
