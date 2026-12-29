@@ -123,7 +123,12 @@ impl Planner {
                 _ => return Err("Expected ordinary Crystal Magikarp moves".into()),
             };
             let remaining = raw & 63;
-            let maximum = data.pp + (raw >> 6) * (data.pp / 5).min(7);
+            let maximum = match raw >> 6 {
+                // The live Crystal reader exposes remaining PP without
+                // PP Up bits. Accept any attainable decoded count.
+                0 => data.pp + 3 * (data.pp / 5).min(7),
+                boosts => data.pp + boosts * (data.pp / 5).min(7),
+            };
             if end
                 || fish.level < required
                 || remaining > maximum

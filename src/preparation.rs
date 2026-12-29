@@ -465,6 +465,24 @@ mod tests {
                 ..
             })
         ));
+        // Native observations have already stripped both PP Up bits.
+        fish.moves.pp = [61, 56, 24, 0];
+        assert!(matches!(
+            plan(fish.clone()),
+            Ok(Advice::SoloMagikarp {
+                pp_to_struggle: 141,
+                ..
+            })
+        ));
+        for bad in [
+            [62, 0, 0, 0],
+            [0, 57, 0, 0],
+            [0, 0, 25, 0],
+            [0x40 | 48, 0, 0, 0],
+        ] {
+            fish.moves.pp = bad;
+            assert!(plan(fish.clone()).is_err());
+        }
         fish.moves.pp = [0xc0, 0, 0, 0];
         assert!(matches!(
             plan(fish.clone()),
