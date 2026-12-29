@@ -568,3 +568,70 @@ fn crystal_collection_preview_distinguishes_choices_from_evidence() {
     assert_eq!(fs::read(&save).unwrap(), b"untouched");
     fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn named_hunt_rejects_ambiguous_or_unavailable_requests_before_opening_a_session() {
+    let directory = scratch();
+    for args in [
+        &[
+            "--story-name",
+            "--nickname",
+            "Bird",
+            "--target",
+            "species:16",
+            "--catch",
+        ][..],
+        &["--story-name", "--target", "species:1", "--catch"],
+        &[
+            "--nickname",
+            "TooLongName",
+            "--target",
+            "species:16",
+            "--catch",
+        ],
+        &["--nickname", "Bird", "--target", "species:16"],
+        &["--nickname", "Bird", "--target", "shiny", "--catch"],
+        &[
+            "--nickname",
+            "Bird",
+            "--target",
+            "species:16",
+            "--catch",
+            "--pass-shinies",
+        ],
+        &[
+            "--nickname",
+            "Bird",
+            "--target",
+            "species:16",
+            "--catch",
+            "--checkpoint",
+            "checkpoint-1",
+        ],
+        &[
+            "--nickname",
+            "Bird",
+            "--target",
+            "species:16",
+            "--catch",
+            "--workers",
+            "2",
+        ],
+    ] {
+        let result = bin()
+            .args(["hunt", "--session"])
+            .arg(&directory)
+            .args(["--map", "ROUTE_29"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        let error = text(&result.stderr);
+        assert!(
+            error.to_ascii_lowercase().contains("nickname") || error.contains("story-name"),
+            "{args:?}: {error}"
+        );
+    }
+    assert_eq!(fs::read_dir(&directory).unwrap().count(), 0);
+    fs::remove_dir(directory).unwrap();
+}

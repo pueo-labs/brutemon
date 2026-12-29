@@ -5,21 +5,20 @@
 
 use super::{audio, theme::ThemeKind, thousands};
 use crate::runtime::Runtime;
-pub use pokebrute::preparation::team::sanitize_nickname;
 use pokebrute::{
     Result,
     client::Client,
     control::Owner,
     game::{Dvs, Game, gen2_shiny},
-    observation::Observation,
     proof::Inputs,
     protocol::{Command, MAX_RUN_FRAMES, Segment},
     replay::{Cut, Marker, PlaybackMode, ReplaySession, ReplaySpeed, cut_caption, status_caption},
-    routine::{self, A, B},
+    routine::{self, B},
     search::{self, AttemptDot},
     session,
     wall::{TileSlots, WallBuffer, WallLayout},
 };
+pub use pokebrute::{naming::type_crystal_nickname, preparation::team::sanitize_nickname};
 use std::{
     path::Path,
     sync::{
@@ -351,206 +350,6 @@ pub fn near_miss_reason(dvs: &Dvs, target: Option<search::Target>, game: Game) -
     } else {
         None
     }
-}
-
-/// Crystal's uppercase and lowercase naming keyboard pages (3 rows of 9 letters
-/// plus symbol rows). Checked against the real Crystal 1.1 ROM by the ignored
-/// `crystal_nickname_and_proof_round_trip` test.
-pub fn crystal_name_cell(ch: char) -> Option<(bool, usize, usize)> {
-    const UPPER: [&str; 3] = ["ABCDEFGHI", "JKLMNOPQR", "STUVWXYZ "];
-    const LOWER: [&str; 3] = ["abcdefghi", "jklmnopqr", "stuvwxyz "];
-    if ch == '-' {
-        return Some((false, 3, 2));
-    }
-    if ch == '?' {
-        return Some((false, 3, 0));
-    }
-    if ch == '!' {
-        return Some((false, 3, 1));
-    }
-    for (row, line) in UPPER.iter().enumerate() {
-        if let Some(col) = line.find(ch) {
-            return Some((false, row, col));
-        }
-    }
-    for (row, line) in LOWER.iter().enumerate() {
-        if let Some(col) = line.find(ch) {
-            return Some((true, row, col));
-        }
-    }
-    None
-}
-
-/// Move cursor on the 9-column naming screen grid from `from` to `to` using
-/// shortest wrapped steps. Each press + release is 16 frames.
-pub fn naming_move_segments(from: (usize, usize), to: (usize, usize)) -> Vec<Segment> {
-    let mut segments = Vec::new();
-    let cols = 9usize;
-    let dx = (to.1 + cols - from.1) % cols;
-    let (h_key, h_steps) = if dx <= cols / 2 {
-        (routine::RIGHT, dx)
-    } else {
-        (routine::LEFT, cols - dx)
-    };
-    let dy = to.0 as isize - from.0 as isize;
-    let (v_key, v_steps) = if dy >= 0 {
-        (routine::DOWN, dy as usize)
-    } else {
-        (routine::UP, (-dy) as usize)
-    };
-    for _ in 0..h_steps {
-        segments.push(Segment {
-            keys: u16::from(h_key),
-            frames: 4,
-        });
-        segments.push(Segment {
-            keys: 0,
-            frames: 12,
-        });
-    }
-    for _ in 0..v_steps {
-        segments.push(Segment {
-            keys: u16::from(v_key),
-            frames: 4,
-        });
-        segments.push(Segment {
-            keys: 0,
-            frames: 12,
-        });
-    }
-    segments
-}
-
-/// Whether the screen shows a Crystal naming keyboard.
-fn on_naming_keyboard(observation: &Observation) -> bool {
-    observation
-        .screen_text
-        .as_ref()
-        .is_some_and(|lines| lines.iter().any(|line| line.contains("END")))
-}
-
-/// Whether the screen shows the YES/NO nickname prompt.
-fn on_nickname_prompt(observation: &Observation) -> bool {
-    observation
-        .menu
-        .as_ref()
-        .is_some_and(|menu| menu.cursor_line.contains("YES"))
-}
-
-/// Answer YES to Crystal's nickname prompt and enter `name` through button
-/// presses alone. Returns without changing anything if `name` is empty.
-pub fn type_crystal_nickname(driver: &mut impl routine::Driver, name: &str) -> Result<bool> {
-    let clean = sanitize_nickname(name)?;
-    if clean.is_empty() {
-        return Ok(false);
-    }
-    // Wait up to ~2000 frames for the nickname YES/NO prompt or keyboard.
-    let mut prompt_found = false;
-    for _ in 0..120 {
-        let obs = driver.run(&[Segment { keys: 0, frames: 2 }])?;
-        if on_naming_keyboard(&obs) {
-            prompt_found = true;
-            break;
-        }
-        if on_nickname_prompt(&obs) {
-            driver.run(&[
-                Segment {
-                    keys: u16::from(A),
-                    frames: 4,
-                },
-                Segment {
-                    keys: 0,
-                    frames: 24,
-                },
-            ])?;
-            prompt_found = true;
-            break;
-        }
-        if obs.scene == pokebrute::observation::Scene::Overworld {
-            return Ok(false);
-        }
-        driver.run(&[
-            Segment {
-                keys: u16::from(B),
-                frames: 4,
-            },
-            Segment {
-                keys: 0,
-                frames: 12,
-            },
-        ])?;
-    }
-    if !prompt_found {
-        return Err("Nickname prompt did not appear".into());
-    }
-    // Wait for keyboard to open.
-    let mut on_kb = false;
-    for _ in 0..60 {
-        let obs = driver.run(&[Segment {
-            keys: 0,
-            frames: 12,
-        }])?;
-        if on_naming_keyboard(&obs) {
-            on_kb = true;
-            break;
-        }
-    }
-    if !on_kb {
-        return Err("Naming keyboard did not open".into());
-    }
-    // Crystal's naming screen starts in uppercase at (0, 0). Pressing SELECT
-    // toggles uppercase/lowercase. Pressing START jumps straight to END.
-    let mut cursor = (0usize, 0usize);
-    let mut lower = false;
-    for ch in clean.chars() {
-        let Some((want_lower, row, col)) = crystal_name_cell(ch) else {
-            continue;
-        };
-        if want_lower != lower && ch.is_ascii_alphabetic() {
-            driver.run(&[
-                Segment {
-                    keys: u16::from(routine::SELECT),
-                    frames: 4,
-                },
-                Segment {
-                    keys: 0,
-                    frames: 12,
-                },
-            ])?;
-            lower = want_lower;
-        }
-        let mut segs = naming_move_segments(cursor, (row, col));
-        segs.push(Segment {
-            keys: u16::from(A),
-            frames: 4,
-        });
-        segs.push(Segment {
-            keys: 0,
-            frames: 12,
-        });
-        driver.run(&segs)?;
-        cursor = (row, col);
-    }
-    // Confirm the name with START then A.
-    driver.run(&[
-        Segment {
-            keys: u16::from(routine::START),
-            frames: 4,
-        },
-        Segment {
-            keys: 0,
-            frames: 12,
-        },
-        Segment {
-            keys: u16::from(A),
-            frames: 4,
-        },
-        Segment {
-            keys: 0,
-            frames: 24,
-        },
-    ])?;
-    Ok(true)
 }
 
 fn fill_rect(buf: &mut [u8], width: u32, x: u32, y: u32, w: u32, h: u32, color: [u8; 4]) {
@@ -1872,24 +1671,6 @@ mod tests {
         assert_eq!(format_duration(Duration::from_secs(65)), "01:05");
         assert!(rarity_label(&dv(15, 10, 10, 10), Game::Crystal).contains("1 in 65,536"));
         assert!(rarity_label(&dv(10, 10, 10, 10), Game::Crystal).contains("1 in 8,192"));
-    }
-
-    #[test]
-    fn nickname_sanitization_accepts_blank_or_valid_and_rejects_invalid() {
-        assert_eq!(sanitize_nickname("").unwrap(), "");
-        assert_eq!(sanitize_nickname("   ").unwrap(), "");
-        assert_eq!(sanitize_nickname("  Ember ").unwrap(), "Ember");
-        assert!(sanitize_nickname("ABCDEFGHIJK").is_err());
-        assert!(sanitize_nickname("Bad@Name").is_err());
-    }
-
-    #[test]
-    fn naming_move_segments_wrap_shortest_way() {
-        let segs = naming_move_segments((0, 0), (0, 8));
-        assert_eq!(segs.len(), 2);
-        assert_eq!(segs[0].keys, u16::from(routine::LEFT));
-        assert_eq!(crystal_name_cell('A'), Some((false, 0, 0)));
-        assert_eq!(crystal_name_cell('z'), Some((true, 2, 7)));
     }
 
     #[test]

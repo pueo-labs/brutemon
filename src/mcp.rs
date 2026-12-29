@@ -545,6 +545,11 @@ pub fn tools() -> Vec<Value> {
                     "catch",
                     "On a match, throw balls from the bag, save in the game, and seal. Default: false.",
                 );
+                p.insert("nickname".into(), json!({
+                    "type":"string", "minLength":1, "maxLength":10,
+                    "pattern":"^[A-Za-z!?]([A-Za-z!? -]*[A-Za-z!?-])?$",
+                    "description":"Play a new single-worker hunt on a copy. Require catch=true, map, frames and target species:N. Optional method grass, fish or headbutt, wait and max_seconds only. Reserve the last ball. Check nickname_verified and use the returned branch for further play. After a timeout inspect that branch before retrying."
+                }));
                 string(
                     p,
                     "checkpoint",
@@ -915,6 +920,10 @@ fn confine(given: &Map<String, Value>, root: &Path) -> std::result::Result<(), S
                 root.display()
             ));
         }
+        // A named hunt creates a sibling of the source session.
+        if key == "session" && given.contains_key("nickname") && resolved == root {
+            return Err("A named hunt needs a session below the sessions directory".into());
+        }
     }
     Ok(())
 }
@@ -1035,23 +1044,38 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
             (arguments.budget("max_seconds", 1, MAX_SECONDS)?, None)
         }
         "hunt" => {
-            arguments.only(&[
-                "session",
-                "map",
-                "method",
-                "target",
-                "frames",
-                "catch",
-                "checkpoint",
-                "pass_shinies",
-                "workers",
-                "wait",
-                "admission",
-                "from_revision",
-                "ask_if_several",
-                "instead_of",
-                "max_seconds",
-            ])?;
+            let nickname = arguments.text("nickname")?;
+            arguments.only(if nickname.is_some() {
+                &[
+                    "session",
+                    "map",
+                    "method",
+                    "target",
+                    "frames",
+                    "catch",
+                    "nickname",
+                    "wait",
+                    "max_seconds",
+                ]
+            } else {
+                &[
+                    "session",
+                    "map",
+                    "method",
+                    "target",
+                    "frames",
+                    "catch",
+                    "checkpoint",
+                    "pass_shinies",
+                    "workers",
+                    "wait",
+                    "admission",
+                    "from_revision",
+                    "ask_if_several",
+                    "instead_of",
+                    "max_seconds",
+                ]
+            })?;
             push(&["hunt", "--session", arguments.required("session")?]);
             match arguments.text("map")? {
                 Some(map) => push(&["--map", map]),
@@ -1059,7 +1083,8 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
                 None if arguments.text("checkpoint")?.is_some() => {}
                 None => return Err("map is required".into()),
             }
-            if let Some(method) = arguments.choice("method", &HUNT_METHODS)? {
+            let method = arguments.choice("method", &HUNT_METHODS)?;
+            if let Some(method) = method {
                 push(&["--method", method]);
             }
             if let Some(wanted) = arguments.text("target")? {
@@ -1067,8 +1092,33 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
             }
             let frames = arguments.budget("frames", 1, 2_000_000)?.to_string();
             push(&["--frames", &frames]);
-            if arguments.flag("catch")? {
+            let catch = arguments.flag("catch")?;
+            if catch {
                 push(&["--catch"]);
+            }
+            if let Some(nickname) = nickname {
+                if !catch
+                    || !matches!(method, None | Some("grass" | "fish" | "headbutt"))
+                    || !matches!(
+                        crate::hunt_target(arguments.required("target")?),
+                        Ok(pokebrute::hunt::Target::Species(_))
+                    )
+                {
+                    return Err(
+                        "A nickname requires a new wild hunt with catch=true and target species:N"
+                            .into(),
+                    );
+                }
+                crate::hunt_map(arguments.required("map")?).map_err(|e| e.to_string())?;
+                if !pokebrute::preparation::team::sanitize_nickname(nickname)
+                    .is_ok_and(|clean| clean == nickname)
+                {
+                    return Err(
+                        "Use 1 to 10 letters, internal spaces, -, ! or ? without a leading dash"
+                            .into(),
+                    );
+                }
+                push(&["--nickname", nickname]);
             }
             if let Some(id) = arguments.text("checkpoint")? {
                 if !id.starts_with("checkpoint-") {
@@ -1692,10 +1742,19 @@ fn outcome(finished: Finished, seconds: u64, line_as: Option<&'static str>) -> V
     } else {
         ""
     };
+    let branch = finished
+        .stderr
+        .iter()
+        .find(|line| line.starts_with("Named hunt branch "));
     if let Some(Stopped::TimeBudget) = finished.stopped {
         let mut text = format!(
             "Stopped at the time budget of {seconds} seconds. The command was stopped before it printed a result.{worker} A step that was saving or sealing may be incomplete, so a catch can be saved without a keep record. Read the session before the next step."
         );
+        if branch.is_some() {
+            text.push_str(
+                " Inspect the named hunt branch before retrying. The nickname is unverified.",
+            );
+        }
         if !finished.stderr.is_empty() {
             text.push_str("\nLast messages:\n");
             text.push_str(&finished.stderr.join("\n"));
@@ -1703,7 +1762,7 @@ fn outcome(finished: Finished, seconds: u64, line_as: Option<&'static str>) -> V
         return refusal(text);
     }
     if finished.truncated {
-        return refusal(format!(
+        let mut text = format!(
             "The command {} and printed more than {} MiB, so its result is not returned here. What it saved is in the session: read the session.{worker}",
             if finished.success {
                 "finished"
@@ -1711,7 +1770,13 @@ fn outcome(finished: Finished, seconds: u64, line_as: Option<&'static str>) -> V
                 "failed"
             },
             OUTPUT_LIMIT / (1024 * 1024)
-        ));
+        );
+        if let Some(line) = branch {
+            text.push_str(&format!(
+                " Inspect the named hunt branch before retrying.\n{line}"
+            ));
+        }
+        return refusal(text);
     }
     let output = finished.stdout.trim();
     let structured = match line_as {
@@ -2076,6 +2141,11 @@ mod tests {
         };
         assert!(confine(&given("session", &inside), &root).is_ok());
         assert!(confine(&given("sessions", &root), &root).is_ok());
+        let mut named = given("session", &root);
+        named.insert("nickname".into(), json!("FALKNER JR"));
+        assert!(confine(&named, &root).is_err());
+        named.insert("session".into(), json!(inside));
+        assert!(confine(&named, &root).is_ok());
         let refused = confine(&given("session", &outside), &root).unwrap_err();
         assert!(
             refused.contains("inside the sessions directory"),
@@ -2266,6 +2336,96 @@ mod tests {
         let place = json!({ "session": "s", "to": "cerulean", "max_seconds": 60 });
         assert!(planned("travel", place).is_err());
         assert!(planned("doctor", json!({ "verbose": true })).is_err());
+    }
+
+    #[test]
+    fn named_hunts_require_one_new_bounded_species_catch() {
+        let valid = json!({
+            "session":"s", "map":"ROUTE_29", "target":"species:16", "frames":120000,
+            "nickname":"FALKNER JR", "catch":true
+        });
+        let hunt = tools().into_iter().find(|t| t["name"] == "hunt").unwrap();
+        assert_eq!(
+            hunt["inputSchema"]["properties"]["nickname"]["maxLength"],
+            10
+        );
+        assert_eq!(
+            planned("hunt", valid.clone()).unwrap(),
+            [
+                "hunt",
+                "--session",
+                "s",
+                "--map",
+                "ROUTE_29",
+                "--target",
+                "species:16",
+                "--frames",
+                "120000",
+                "--catch",
+                "--nickname",
+                "FALKNER JR"
+            ]
+        );
+        for method in ["grass", "fish", "headbutt"] {
+            let mut request = valid.clone();
+            request["method"] = json!(method);
+            request["wait"] = json!(12);
+            request["max_seconds"] = json!(60);
+            request["nickname"] = json!("Sky-Hi!?");
+            let args = planned("hunt", request).unwrap();
+            assert!(args.ends_with(&["--wait".into(), "12".into()]));
+        }
+        for key in ["frames", "map", "target", "catch"] {
+            let mut missing = valid.clone();
+            missing.as_object_mut().unwrap().remove(key);
+            assert!(planned("hunt", missing).is_err(), "{key}");
+        }
+        for (key, value) in [
+            ("catch", json!(false)),
+            ("method", json!("odd-egg")),
+            ("map", json!("NO_SUCH_MAP")),
+            ("target", json!("shiny")),
+            ("target", json!("species:0")),
+            ("target", json!("species:252")),
+            ("checkpoint", json!("checkpoint-1")),
+            ("workers", json!(1)),
+            ("workers", json!(2)),
+            ("admission", json!("fixed")),
+            ("from_revision", json!(1)),
+            ("instead_of", json!(1)),
+            ("pass_shinies", json!(true)),
+            ("ask_if_several", json!(true)),
+            ("nickname", Value::Null),
+            ("nickname", json!("")),
+            ("nickname", json!("--backend")),
+            ("nickname", json!("BIRD ")),
+            ("nickname", json!("LONGER NAME")),
+            ("nickname", json!("BIRD1")),
+        ] {
+            let mut request = valid.clone();
+            request[key] = value;
+            assert!(planned("hunt", request).is_err(), "{key}");
+        }
+    }
+
+    #[test]
+    fn named_hunt_stops_preserve_the_branch_for_inspection() {
+        let line = "Named hunt branch sessions/crystal-copy";
+        let data = json!({"nickname_verified":false,"branch":"sessions/crystal-copy"});
+        let stopped = outcome(finished(false, &data.to_string(), &[line]), 10, None);
+        assert_eq!(stopped["isError"], true);
+        assert_eq!(stopped["structuredContent"], data);
+        for truncated in [true, false] {
+            let interrupted = Finished {
+                truncated,
+                stopped: (!truncated).then_some(Stopped::TimeBudget),
+                ..finished(false, "", &[line])
+            };
+            let result = outcome(interrupted, 10, None);
+            assert_eq!(result["isError"], true);
+            assert!(said(&result).contains(line));
+            assert!(said(&result).contains("before retrying"));
+        }
     }
 
     #[test]

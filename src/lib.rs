@@ -42,6 +42,7 @@ pub mod ledger;
 pub mod local_model;
 pub mod mahogany;
 pub mod names;
+pub mod naming;
 pub mod observation;
 pub mod olivine;
 pub mod preparation;

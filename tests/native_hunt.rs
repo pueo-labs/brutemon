@@ -294,6 +294,185 @@ fn a_wild_crystal_keep_is_caught_saved_and_sealed_from_a_blank_cartridge() {
     assert_eq!(fs::read(&rom).unwrap(), original_rom);
 }
 
+fn source_hashes(path: &Path) -> std::collections::BTreeMap<PathBuf, String> {
+    let mut files = std::collections::BTreeMap::new();
+    for entry in fs::read_dir(path).unwrap() {
+        let entry = entry.unwrap();
+        if entry.file_type().unwrap().is_dir() {
+            files.extend(source_hashes(&entry.path()));
+        } else {
+            files.insert(entry.path(), game::sha256(&fs::read(entry.path()).unwrap()));
+        }
+    }
+    files
+}
+
+const NICKNAME: &str = "Nepo Baby";
+
+fn named_pidgey(
+    root: &Path,
+    rom: &Path,
+    backend: &str,
+    wait: &str,
+) -> (PathBuf, serde_json::Value) {
+    let original = game::sha256(&fs::read(rom).unwrap());
+    let parent = session::prepare(rom, None, root).unwrap();
+    let reached = run(&[
+        "reach",
+        "--session",
+        parent.to_str().unwrap(),
+        "--backend",
+        backend,
+        "--starter",
+        "cyndaquil",
+        "--until",
+        "poke-balls",
+    ]);
+    assert_eq!(reached["map"], "ROUTE_29");
+    assert_eq!(reached["poke_balls"], 5);
+    assert_eq!(session::newest_revision(&parent).unwrap(), 1);
+    let before = source_hashes(&parent);
+    let report = run_catch(&[
+        "hunt",
+        "--session",
+        parent.to_str().unwrap(),
+        "--backend",
+        backend,
+        "--map",
+        "ROUTE_29",
+        "--target",
+        "species:16",
+        "--frames",
+        "12000",
+        "--wait",
+        wait,
+        "--catch",
+        "--nickname",
+        NICKNAME,
+    ]);
+    assert_eq!(source_hashes(&parent), before);
+    assert_eq!(game::sha256(&fs::read(rom).unwrap()), original);
+    let branch = fs::canonicalize(report["branch"].as_str().unwrap()).unwrap();
+    assert_ne!(branch, parent);
+    assert_eq!(branch.parent(), Some(root));
+    let initial =
+        fs::read(parent.join("revisions/revision-00000000000000000001/save.sav")).unwrap();
+    assert!(fs::read(branch.join("working.sav")).unwrap() == initial);
+    assert_eq!(report["stop"], "match");
+    (branch, report)
+}
+
+#[test]
+#[ignore = "Requires the private Crystal ROM and built native bridge"]
+fn named_pidgey_survives_a_fresh_boot_and_a_full_proof_replay() {
+    use pokebrute::{
+        client::Client,
+        routine::{WorkerDriver, continue_saved_game},
+    };
+    let project = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let rom = project.join(".local/fixtures/crystal/crystal.gbc");
+    let backend = native_backend(project);
+    let scratch = Scratch::new();
+    let (branch, report) = named_pidgey(&scratch.0, &rom, backend.to_str().unwrap(), "1");
+    assert_eq!(report["catch"]["end"], "caught");
+    assert_eq!(report["sealed"], true);
+    assert_eq!(report["nickname"], NICKNAME);
+    assert_eq!(report["nickname_verified"], true);
+    assert_eq!(report["fresh_boot_holds_it"], true);
+    assert_eq!(report["keep"]["species_index"], PIDGEY);
+    assert_eq!(report["keep"]["dvs"], report["reading"]["dvs"]);
+    assert_eq!(
+        verify(&report, &rom, backend.to_str().unwrap())["saved"],
+        true
+    );
+
+    // Boot the source revision in a clean import and the new save on the branch.
+    // Neither worker gets an engine checkpoint or a nickname argument.
+    let boot = |dir: &Path| {
+        let mut client =
+            Client::spawn_headless(Path::new(env!("CARGO_BIN_EXE_pokebrute")), dir, &backend)
+                .unwrap();
+        let mut driver = WorkerDriver::start(&mut client).unwrap();
+        let obs = continue_saved_game(&mut driver, 30_000).unwrap();
+        client.stop().unwrap();
+        obs
+    };
+    let imported = session::prepare(&rom, Some(&branch.join("working.sav")), &scratch.0).unwrap();
+    let old = boot(&imported);
+    let new = boot(&branch);
+    assert!(old.player.is_some() && old.player == new.player);
+    let before = old.party.unwrap();
+    let after = new.party.unwrap();
+    assert_eq!(before.len(), 1);
+    assert_eq!(after.len(), 2);
+    assert!(before[0] == after[0]);
+    assert_eq!(u64::from(after[1].species_index), PIDGEY);
+    assert_eq!(after[1].nickname.as_deref(), Some(NICKNAME));
+    assert_eq!(
+        serde_json::to_value(after[1].dvs).unwrap(),
+        report["keep"]["dvs"]
+    );
+    assert_eq!(u64::from(after[1].level), report["keep"]["level"]);
+    assert_eq!(session::newest_revision(&branch).unwrap(), 1);
+
+    // The imported starting save has no Pidgey. Only the published branch
+    // revision can satisfy this roster, even without an engine checkpoint.
+    let original = source_hashes(&branch);
+    let team = scratch.0.join("team.json");
+    let trainer = new.player.unwrap().trainer_id;
+    for (name, expected) in [(NICKNAME, true), ("NEPO BABY", false)] {
+        let roster = serde_json::json!([
+            {"species": "Cyndaquil", "level": 5, "target": "any"},
+            {"species": "Pidgey", "level": 3, "target": "any", "nickname": name}
+        ]);
+        fs::write(&team, serde_json::to_vec(&roster).unwrap()).unwrap();
+        let plan = run(&[
+            "plan-prep",
+            "--session",
+            branch.to_str().unwrap(),
+            "--saved",
+            "--team",
+            team.to_str().unwrap(),
+            "--backend",
+            backend.to_str().unwrap(),
+        ]);
+        assert_eq!(source_hashes(&branch), original);
+        assert_eq!(plan["source_revision"], report["keep"]["after"]["revision"]);
+        assert_eq!(plan["trainer_id"], trainer);
+        assert_eq!(plan["targets_met"], expected);
+        let bird = &plan["requested"][1];
+        assert_eq!(bird["party_slot"], 2);
+        assert_eq!(bird["current_nickname"], NICKNAME);
+        assert_eq!(bird["current_dvs"], report["keep"]["dvs"]);
+        if !expected {
+            assert_eq!(
+                bird["needs"],
+                serde_json::json!(["check_rename_eligibility"])
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "Requires the private Crystal ROM and built native bridge"]
+fn named_pidgey_reserves_the_last_ball_and_publishes_no_save() {
+    let project = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let rom = project.join(".local/fixtures/crystal/crystal.gbc");
+    let scratch = Scratch::new();
+    let (branch, report) = named_pidgey(
+        &scratch.0,
+        &rom,
+        native_backend(project).to_str().unwrap(),
+        "0",
+    );
+    assert_eq!(report["catch"]["end"], "last ball reserved");
+    assert_eq!(report["catch"]["balls_thrown"], 4);
+    assert_eq!(report["catch"]["saved_in_game"], false);
+    assert_eq!(report["sealed"], false);
+    assert_ne!(report["nickname_verified"], true);
+    assert_eq!(session::newest_revision(&branch).unwrap(), 0);
+}
+
 /// pret `MAGIKARP`, 85 in 100 of Route 32's Old Rod bites.
 const MAGIKARP: u64 = 129;
 

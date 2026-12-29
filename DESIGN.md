@@ -222,3 +222,16 @@ can replace the catalog, skip a species, or use a repeatable pool. Planning
 has no controller authority. The same separation applies to a campaign
 request through MCP. Only a bounded checkpoint branch may play. The
 result identifies the new branch for continuation.
+
+## Opt-in teammate capture
+
+A named wild hunt starts a sibling session from the selected source's
+current revision. This keeps a playable fallback, even if a save or
+replay fails. The player continues from the returned branch. A nickname
+is a request for a newly caught teammate only. The controller types it
+on the game's keyboard after a verified catch. Comparison with a fresh
+boot is independent of the keep record and replay. See [named catches](docs/development.md#named-crystal-catches).
+
+Preparation reads either a restored overworld checkpoint or a fresh boot
+of a copied save revision. A slot identifies one member in that observation
+only. Solo advice has no authority to act or attest to battle history.

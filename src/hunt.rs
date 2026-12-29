@@ -1350,6 +1350,7 @@ pub enum CatchEnd {
     Caught,
     /// The Balls pocket is empty. Nothing was pressed after that was read.
     NoBalls,
+    LastBallReserved,
     /// The party has six. A catch would go to a box, which is not read yet.
     PartyFull,
     /// The battle ended and the matched Pokemon is not in the party.
@@ -1365,6 +1366,7 @@ impl CatchEnd {
     pub fn label(self) -> &'static str {
         match self {
             CatchEnd::Caught => "caught",
+            CatchEnd::LastBallReserved => "last ball reserved",
             CatchEnd::NoBalls => "no balls",
             CatchEnd::PartyFull => "party full",
             CatchEnd::Gone => "gone",
@@ -1504,9 +1506,136 @@ pub fn catch(
     reading: Reading,
     budget: u64,
 ) -> crate::Result<(Observation, Catch)> {
+    catch_inner(driver, reading, budget, None)
+}
+
+/// A named catch must add exactly one teammate to the same trainer's
+/// ordered party. HP and PP may change during a failed throw.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TeamProof {
+    trainer: u16,
+    members: Vec<MemberIdentity>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct MemberIdentity {
+    species: u8,
+    dvs: Dvs,
+    level: u8,
+    egg: bool,
+    nickname: String,
+    held_item: u8,
+}
+
+impl MemberIdentity {
+    fn read(p: &Pokemon, nickname: &str) -> crate::Result<Self> {
+        Ok(Self {
+            species: p.species_index,
+            dvs: p.dvs,
+            level: p.level,
+            egg: p.egg,
+            nickname: nickname.into(),
+            held_item: p.held_item.ok_or("Unreadable held item")?,
+        })
+    }
+}
+
+impl TeamProof {
+    pub fn read(obs: &Observation) -> crate::Result<Self> {
+        let party = obs
+            .party
+            .as_ref()
+            .filter(|p| (1..=6).contains(&p.len()))
+            .ok_or("Unreadable party")?;
+        let mut members = Vec::new();
+        for p in party {
+            members.push(MemberIdentity::read(
+                p,
+                p.nickname.as_deref().ok_or("Unreadable party name")?,
+            )?);
+        }
+        Ok(Self {
+            trainer: obs.player.as_ref().ok_or("Unreadable trainer")?.trainer_id,
+            members,
+        })
+    }
+    pub fn trainer(&self) -> u16 {
+        self.trainer
+    }
+    pub fn slot(&self) -> usize {
+        self.members.len()
+    }
+}
+
+fn nickname_question(species: u8) -> String {
+    match species {
+        29 => "NIDORAN\u{2640}?".into(),
+        32 => "NIDORAN\u{2642}?".into(),
+        _ => format!("{}?", methods::species_name(species)),
+    }
+}
+
+/// Save one ball for the player. Do not use a Master Ball, including when
+/// the game opens on the previously selected item in a mixed pocket.
+fn master_selected(cursor: Option<&str>, screen: &[String]) -> bool {
+    marked(cursor).is_some_and(|s| s.trim_start().starts_with("MASTER BALL"))
+        || screen
+            .iter()
+            .filter_map(|line| line.split_once('▷'))
+            .any(|(_, item)| item.trim_start().starts_with("MASTER BALL"))
+}
+
+/// Catch a non-shiny teammate on the caller's isolated hunt branch.
+pub fn catch_named(
+    driver: &mut impl Driver,
+    reading: Reading,
+    budget: u64,
+    name: &str,
+) -> crate::Result<(Observation, Catch)> {
+    if name.is_empty() || crate::preparation::team::sanitize_nickname(name)? != name {
+        return Err("Supply a valid nickname without surrounding spaces".into());
+    }
+    if reading.dvs.is_none_or(|d| gen2_shiny(&d)) || reading.species_index.is_none() {
+        return Err("Preserve the shiny or unread encounter for review".into());
+    }
+    let mut bounded = crate::runner::bounded(driver, budget);
+    catch_inner(&mut bounded, reading, budget, Some(name))
+}
+
+fn catch_inner(
+    driver: &mut impl Driver,
+    reading: Reading,
+    budget: u64,
+    nickname: Option<&str>,
+) -> crate::Result<(Observation, Catch)> {
     let limit = driver.frames().saturating_add(budget);
     let mut observation = driver.run(&[Segment { keys: 0, frames: 1 }])?;
+    let expected = if let Some(name) = nickname {
+        let mut team = TeamProof::read(&observation)?;
+        let foe = &observation
+            .battle
+            .as_ref()
+            .filter(|b| b.kind == BattleKind::Wild)
+            .ok_or("Missing wild opponent")?
+            .opponent;
+        if observation.scene != Scene::Battle
+            || observation.schema_version != crate::observation::SCHEMA_VERSION
+            || reading_of(foe) != reading
+            || foe.shiny != Some(false)
+            || foe.hp == 0
+        {
+            return Err("Wild opponent changed or unreadable".into());
+        }
+        team.members.push(MemberIdentity::read(foe, name)?);
+        Some(team)
+    } else {
+        None
+    };
+    let mut named = false;
+    let mut confirmed_ball = false;
+    let mut gotcha = false;
     let already = holds(&observation, reading);
+
     let start_balls = ball_total(&observation);
     let mut pockets = 0u8;
     let mut after = 0u32;
@@ -1527,6 +1656,31 @@ pub fn catch(
         if driver.frames() >= limit {
             break CatchEnd::FrameBudget;
         }
+        if let Some(name) = nickname
+            && !named
+            && crate::naming::on_nickname_prompt(&observation)
+        {
+            let lines = observation.screen_text.as_deref().unwrap_or_default();
+            let question = nickname_question(reading.species_index.ok_or("Missing species")?);
+            if observation.scene != Scene::Battle
+                || !gotcha
+                || !lines
+                    .iter()
+                    .any(|s| s.trim().eq_ignore_ascii_case("Give a nickname to"))
+                || !lines
+                    .iter()
+                    .any(|s| s.trim().eq_ignore_ascii_case(&question))
+                || !observation
+                    .menu
+                    .as_ref()
+                    .is_some_and(|m| m.cursor_line.trim() == "\u{25b6}YES")
+            {
+                break CatchEnd::Unreadable;
+            }
+            named = crate::naming::type_crystal_nickname(driver, name)?;
+            observation = driver.run(&[Segment { keys: 0, frames: 2 }])?;
+            continue;
+        }
         if observation.scene == Scene::Unknown {
             observation = driver.run(&[Segment { keys: 0, frames: 8 }])?;
             continue;
@@ -1534,7 +1688,17 @@ pub fn catch(
         if observation.scene != Scene::Battle {
             if observation.scene == Scene::Overworld {
                 match holds(&observation, reading) {
-                    Some(true) => break CatchEnd::Caught,
+                    Some(true) => {
+                        if let Some(team) = &expected
+                            && (thrown(&observation) == 0
+                                || !named
+                                || &TeamProof::read(&observation)? != team)
+                        {
+                            return Err("Named teammate or original party did not match".into());
+                        }
+                        break CatchEnd::Caught;
+                    }
+
                     Some(false) => break CatchEnd::Gone,
                     None => {}
                 }
@@ -1569,14 +1733,54 @@ pub fn catch(
             .map(|menu| menu.cursor_line.as_str());
         let screen = observation.screen_text.as_deref().unwrap_or(&[]);
         let action = catch_move(cursor, screen);
+        if nickname.is_some() && action == CatchMove::Confirm && master_selected(cursor, screen) {
+            return Err(
+                "Master Ball selected. Inspect the retained encounter before continuing.".into(),
+            );
+        }
+        // A successful throw leaves the bag count unchanged until the
+        // nickname sequence ends. Verify the actual capture dialogue.
+        if nickname.is_some()
+            && confirmed_ball
+            && screen.iter().any(|s| s.trim() == "was caught!")
+            && screen.iter().any(|s| s.trim_start().starts_with("Gotcha!"))
+        {
+            gotcha = true;
+        }
+        if nickname.is_some()
+            && action == CatchMove::Confirm
+            && cursor.is_some_and(|s| s.trim() == "\u{25b6}USE")
+        {
+            confirmed_ball = true;
+        }
         if battle_menu(cursor) {
             pockets = 0;
         }
-        if battle_menu(cursor) || action == CatchMove::Confirm {
+        if battle_menu(cursor)
+            || action == CatchMove::Confirm
+            || (nickname.is_some() && action != CatchMove::Advance)
+        {
+            if let Some(team) = &expected {
+                let now = TeamProof::read(&observation)?;
+                if reading_of(&battle.opponent) != reading
+                    || battle.opponent.shiny != Some(false)
+                    || battle.opponent.hp == 0
+                    || team
+                        .members
+                        .last()
+                        .is_none_or(|p| p.level != battle.opponent.level)
+                    || now.trainer != team.trainer
+                    || now.members != team.members[..team.members.len() - 1]
+                {
+                    break CatchEnd::Unreadable;
+                }
+            }
             // Decide before every A, and before the first direction, so a
             // ball is never spent on a bag or a party that was not read.
             match ball_total(&observation) {
                 Some(0) => break CatchEnd::NoBalls,
+                Some(1) if nickname.is_some() => break CatchEnd::LastBallReserved,
+
                 Some(_) => {}
                 None => break CatchEnd::Unreadable,
             }
@@ -3105,6 +3309,125 @@ pub(crate) mod tests {
         observation.menu = None;
         observation.screen_text = Some(vec![text.into()]);
         observation
+    }
+
+    fn named_battle(balls: u8, count: usize, wild: Dvs) -> Observation {
+        let mut obs = pack(
+            "\u{25b6}FIGHT  PKMN",
+            balls,
+            &vec![dvs(1, 2, 3, 4); count],
+            wild,
+        );
+        obs.player = Some(crate::observation::Player {
+            name: "A".into(),
+            trainer_id: 42,
+            money: 0,
+            badges: 0,
+        });
+        for member in obs.party.as_mut().unwrap() {
+            member.nickname = Some("Starter".into());
+        }
+        obs
+    }
+
+    #[test]
+    fn a_named_catch_never_spends_the_last_ball_or_sends_a_member_to_storage() {
+        let wild = dvs(3, 4, 5, 6);
+        for (balls, count, reason) in [
+            (1, 1, CatchEnd::LastBallReserved),
+            (5, 6, CatchEnd::PartyFull),
+            (0, 1, CatchEnd::NoBalls),
+        ] {
+            let obs = named_battle(balls, count, wild);
+            let reading = reading_of(&obs.battle.as_ref().unwrap().opponent);
+            let mut driver = script_of([obs]);
+            let (_, result) = catch_named(&mut driver, reading, 500, "Cindy").unwrap();
+            assert_eq!(result.end, reason);
+            assert!(driver.presses.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_named_catch_holds_shinies_and_rechecks_the_live_opponent_and_party() {
+        let wild = dvs(3, 4, 5, 6);
+        let obs = named_battle(5, 1, wild);
+        let reading = reading_of(&obs.battle.as_ref().unwrap().opponent);
+        let mut driver = script_of([obs.clone()]);
+        let shiny = Reading {
+            dvs: Some(dvs(10, 10, 10, 10)),
+            ..reading
+        };
+        assert!(catch_named(&mut driver, shiny, 500, "Cindy").is_err());
+        assert_eq!(driver.frames, 0);
+        for name in ["", "  Cindy", "Cindy123", "ReallyLongName"] {
+            assert!(catch_named(&mut driver, reading, 500, name).is_err());
+            assert_eq!(driver.frames, 0);
+        }
+        let mut stale = obs.clone();
+        stale.battle.as_mut().unwrap().opponent.dvs = dvs(1, 1, 1, 1);
+        let mut driver = script_of([stale]);
+        assert!(catch_named(&mut driver, reading, 500, "Cindy").is_err());
+        assert!(driver.presses.is_empty());
+        for changed in 0..4 {
+            let mut next = obs.clone();
+            next.menu.as_mut().unwrap().cursor_line = "\u{25b6}PACK RUN".into();
+            match changed {
+                0 => next.battle.as_mut().unwrap().opponent.species_index = 16,
+                1 => next.player.as_mut().unwrap().trainer_id += 1,
+                2 => next.party.as_mut().unwrap()[0].nickname = Some("Other".into()),
+                _ => next.bag = None,
+            }
+            let mut driver = script_of([obs.clone(), next]);
+            let (_, caught) = catch_named(&mut driver, reading, 500, "Cindy").unwrap();
+            assert_eq!(caught.end, CatchEnd::Unreadable);
+            assert_eq!(driver.presses, [DOWN]);
+        }
+    }
+
+    #[test]
+    fn named_hunts_respect_the_frame_limit_and_protect_master_balls() {
+        let wild = dvs(3, 4, 5, 6);
+        let mut obs = named_battle(5, 1, wild);
+        let reading = reading_of(&obs.battle.as_ref().unwrap().opponent);
+        let mut short = script_of([obs.clone()]);
+        assert!(catch_named(&mut short, reading, 2, "Cindy").is_err());
+        assert_eq!(short.frames, 1);
+        assert!(short.presses.is_empty());
+        obs.bag
+            .as_mut()
+            .unwrap()
+            .balls
+            .push(crate::observation::ItemCount { item: 1, count: 1 });
+        for cursor in ["\u{25b6}MASTER BALL", "\u{25b6}USE"] {
+            obs.menu.as_mut().unwrap().cursor_line = cursor.into();
+            obs.screen_text = Some(vec![
+                "▷MASTER BALL".into(),
+                "POK  BALL".into(),
+                cursor.into(),
+            ]);
+            let mut driver = script_of([obs.clone()]);
+            assert!(catch_named(&mut driver, reading, 500, "Cindy").is_err());
+            assert!(driver.presses.is_empty());
+        }
+        assert_ne!(nickname_question(29), nickname_question(32));
+        assert_eq!(nickname_question(29), "NIDORAN\u{2640}?");
+        assert_eq!(nickname_question(32), "NIDORAN\u{2642}?");
+    }
+
+    #[test]
+    fn an_unrelated_yes_prompt_cannot_start_naming() {
+        let mut obs = named_battle(5, 1, dvs(3, 4, 5, 6));
+        let reading = reading_of(&obs.battle.as_ref().unwrap().opponent);
+        obs.menu.as_mut().unwrap().cursor_line = "\u{25b6}YES".into();
+        let mut driver = script_of([obs]);
+        assert_eq!(
+            catch_named(&mut driver, reading, 500, "Cindy")
+                .unwrap()
+                .1
+                .end,
+            CatchEnd::Unreadable
+        );
+        assert!(driver.presses.is_empty());
     }
 
     #[test]

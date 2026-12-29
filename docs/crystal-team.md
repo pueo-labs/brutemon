@@ -46,6 +46,35 @@ All original exports stayed byte-identical. The tests used four attempts
 per family, with no requirement for perfect DVs. The League run used
 a different campaign.
 
+## Catch a named teammate
+
+Start with a Crystal 1.1 session on Route 29 after `reach --until poke-balls`.
+The player needs an open party slot and more than one ball. A new named
+hunt uses a copy of the session's current revision. Set `SESSION` to
+the source session and `WORK` to a private directory. In a shell with jq:
+
+```sh
+set -e
+pokebrute name-preview --game crystal-en-1.1 --dex 16
+pokebrute hunt --session "$SESSION" --map ROUTE_29 --target species:16 \
+  --frames 12000 --wait 1 --catch --story-name > "$WORK/caught.json"
+BRANCH=$(jq -er 'select(.nickname_verified == true) | .branch' "$WORK/caught.json")
+pokebrute export --session "$BRANCH"
+```
+
+For a personal choice replace `--story-name` with `--nickname "Birdie"`.
+Continue with the returned branch or reimport its exported save. The
+parent stays at the earlier revision. A different start can produce a
+different encounter. If the hunt stops, read the report and run
+`pokebrute hunt --session "$BRANCH" --finds` using the reported branch
+path. A regular catch from a checkpoint would skip naming and could
+spend the last ball. Never treat a held encounter as a saved teammate.
+
+The [private checks](development.md#named-crystal-catches) include a
+shiny starter that evolved through the first badge, a Pidgey named
+Nepo Baby and a Magikarp named Sushi, together on one save. These
+catches do not establish PC inventory or a maxed team.
+
 ## Design lessons
 
 - [Pokémon Showdown's team format](https://github.com/smogon/pokemon-showdown/blob/master/sim/teams.ts)
@@ -74,11 +103,9 @@ a different campaign.
    breeding, trades and other evolution paths. Separate an unverified
    source from a known impossibility. Flag competing one-time choices
    before spending frames. Keep a path for required field moves.
-3. **Acquire and keep one requested wild teammate.** Prove a match before
-   catching, verify the resulting party member and name, then save and
-   check again on boot. Repeat with an unexpected shiny, the last ball,
-   a full party and an unread box. Stop before any unverified release,
-   deposit or replacement. Track [team care and fixed encounters](https://github.com/pueo-labs/pokebrute/issues/164).
+3. **Extend verified catches.** Test more species and later routes,
+   then handle full parties and unread boxes without losing a find.
+   Track [team care and fixed encounters](https://github.com/pueo-labs/pokebrute/issues/164).
 4. **Train the whole party.** Rotate healthy eligible members, preserve
    required moves and stop at individual targets. Separate inherited DVs,
    level, stat experience and actual stats. Verify each independently.

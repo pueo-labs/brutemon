@@ -1151,8 +1151,9 @@ for the separate 200-pair Morty rerun.
 ## Crystal preparation advice
 
 On the development branch after v0.6.0, use an English Crystal 1.1 session
-and a worker checkpoint taken in the overworld. A recording or a save
-revision alone is insufficient.
+and choose one source. Use `--checkpoint ID` for an overworld checkpoint
+or `--saved` to boot the latest in-game save on a temporary sibling.
+The latter includes `source_revision` and `trainer_id` in the JSON.
 
 ```sh
 pokebrute plan-prep --session "$SESSION" --checkpoint "$ID" --move Surf
@@ -1160,7 +1161,7 @@ pokebrute plan-prep --session "$SESSION" --checkpoint "$ID" \
   --item Potion --count 5 --money-floor 500
 ```
 
-The command restores a disposable branch inside the session, advances two
+Checkpoint mode restores a disposable branch inside the session, advances two
 frames with no keys held, removes the branch and prints JSON. If a stable
 overworld reading lacks a map, allow one more four-frame neutral sample
 and recheck the frame, game, scene and location. The original
@@ -1737,3 +1738,92 @@ It checks 100 copies, counts failed attempts, and requires at least 20
 new, verified Hall saves. Different timings do not prove independent
 outcomes. The previous level 57 result cannot qualify. The continuous
 recording and replay remain separate requirements.
+
+### Named Crystal catches
+
+On English Crystal 1.1, a new `hunt --catch` for `species:N` can use
+`--nickname NAME` or `--story-name`. The latter resolves one bundled
+name before play. A missing catalog entry stops the request. Use
+[name-preview](#offline-name-and-collection-previews) to see the exact
+spelling or choose a private override. See the [team walkthrough](crystal-team.md#catch-a-named-teammate).
+
+The command checks for recovery and undecided finds on the source. It
+copies the current revision into a new sibling session and plays from
+power-on. Each copy starts a separate ledger. Without an explicit
+`--wait`, the first timing is zero even when another copy tried zero.
+Retain the reported wait and branch when comparing attempts. Repeating
+a timing on the same start does not demonstrate new randomness.
+
+Only single-worker grass, fish and headbutt species hunts accept names.
+The search frame budget and the 40000-frame catch limit are separate.
+A durable encounter checkpoint precedes any throw. An unexpected shiny,
+including a shiny of the requested species, stays for review. An unread
+or full party, a changed opponent, a selected Master Ball or a last ball
+stops the attempt. No PC deposit or fallback to an ordinary catch occurs.
+The game debits the successful ball after the nickname question. The
+driver checks ball confirmation, capture text, the question naming the
+species and the selected YES before using the shared Crystal keyboard.
+
+Only an exact append to the ordered party authorizes the in-game save.
+Identity checks cover player trainer ID, species, nickname, level, DVs,
+egg state and held item. These checks do not prove the original trainer
+of each member. A fresh worker loads the published save and repeats the
+comparison. Check `nickname_verified`, `team_slot` (one-based) and
+`branch`. A keep seal alone cannot verify the nickname. The proof
+directory is a separate replay check. A nonzero exit can still leave a
+find or a save in the branch. Inspect it before doing anything else.
+
+Private Linux tests with the local bridge and Crystal fixture:
+
+```sh
+cargo test --locked --test native_hunt named_pidgey -- --ignored
+```
+
+The Route 29 test started with five balls and used wait 1. A level 3
+Pidgey joined on the first throw. The exact mixed-case name, original
+starter and trainer survived reboot, and replay verified the save.
+Wait 0 spent four balls and kept the checkpoint without publishing a
+new revision. Both runs compared the source session files and ROM
+before and after. Synthetic cases cover unexpected shinies, full
+parties, stale reads, unrelated YES prompts and Master Ball protection.
+
+A separate local MCP run took the bundled Pidgey choice from
+`name_preview` and sent it to `hunt` on a copy of an exported shiny
+Chikorita. Wait 1 caught Pidgey in three throws. After Falkner and
+the Old Rod, a Route 32 fishing hunt for Magikarp used `--story-name`.
+Waits 2, 1, 3 and 4 each stopped with a ball in reserve. Wait 0 caught
+the fish on its first throw. Both winning proofs replayed with matching
+saves (6329 and 4626 frames). The second save held a level 17 Bayleef
+with the starter's 15/10/10/10 DVs, Pidgey, Togepi and Magikarp. This
+is one sequence of exported and resumed saves. Each proof starts from
+its own save. No uninterrupted replay or fully trained team is claimed.
+
+## Solo Magikarp
+
+For an ordinary Crystal run, beat Falkner and get the Old Rod in the
+Route 32 Pokemon Center. Start the challenge at the catch. Use only
+Magikarp in battle, allow items, keep helpers for field moves and prevent
+evolution. Track the League and Red separately.
+
+```sh
+pokebrute hunt --session "$SESSION" --method fish --map ROUTE_32 \
+  --target species:129 --catch --story-name --wait 0 --frames 30000
+# Use the verified catch branch and the actual one-based party slot.
+pokebrute plan-prep --session "$BRANCH" --saved --solo-magikarp 4
+```
+
+A level 10 catch has Splash. Spend its PP in safe encounters and
+budget HP for Struggle recoil. Learn Tackle at 15, prevent evolution
+from 20 and learn Flail at 30. Ghosts are immune to both attacks.
+Go into Morty's Gym with all PP spent so Struggle can hit. Restoring
+PP or learning a new move changes the plan. Recheck after either.
+The report counts remaining PP, not turns to win or survive. It
+cannot verify earlier battles or play them for you.
+
+On Linux, the Route 32 save above reported Sushi in slot four at
+25/25 HP with 40 Splash PP. In a separate ordinary team run from
+that save, the Day Care save matched the requested names and DV
+targets. The C6 checkpoint after Morty still matched both named
+teammates, with Meganium at 36 and Magikarp still at 10.
+A private native test also checked the saved Pidgey's exact name
+and rejected a case mismatch without changing the source files.
