@@ -190,10 +190,13 @@ fn typhlosion_wait_14_compares_both_road_policies() -> Result<()> {
     let save = get("POKEBRUTE_C22_SAVE");
     let original = fs::read(&save)?;
     let root = env::temp_dir().join(format!("pokebrute-road-{}", std::process::id()));
-    let mut dir = fs::DirBuilder::new();
     #[cfg(unix)]
-    std::os::unix::fs::DirBuilderExt::mode(&mut dir, 0o700);
-    dir.create(&root)?;
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        fs::DirBuilder::new().mode(0o700).create(&root)?;
+    }
+    #[cfg(not(unix))]
+    fs::create_dir(&root)?;
     let root = Scratch(root);
     let exe = root.0.join(format!("campaign{}", env::consts::EXE_SUFFIX));
     fs::copy(env!("CARGO_BIN_EXE_pokebrute"), &exe)?;
