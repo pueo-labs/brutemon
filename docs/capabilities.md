@@ -1,6 +1,6 @@
 # Autopilot capabilities by game
 
-Source audit, 2026-12-28. See the [0.7.0 preview](releases/0.7.0.md) and [Crystal progress by revision](../ROADMAP.md#crystal-progress-by-revision). All six builds use the [pinned mGBA 0.11.0 engine](../native/CMakeLists.txt). The exact English ROM hash selects the [game ID](../src/game.rs). Another revision, region or engine needs separate evidence. The [build and test guide](development.md#supported-game-builds) distinguishes platform checks from gameplay.
+Source audit, 2026-12-29. See the [0.7.0 preview](releases/0.7.0.md) and [Crystal progress by revision](../ROADMAP.md#crystal-progress-by-revision). All six builds use the [pinned mGBA 0.11.0 engine](../native/CMakeLists.txt). The exact English ROM hash selects the [game ID](../src/game.rs). Another revision, region or engine needs separate evidence. The [build and test guide](development.md#supported-game-builds) distinguishes platform checks from gameplay.
 
 Current source also offers [Crystal milestone exports](development.md#crystal-milestone-saves)
 and a [Yellow beach party check](development.md#yellow-beach-check).
@@ -10,6 +10,11 @@ At Crystal's Indigo Center, [League readiness](development.md#crystal-league-rea
 checks backups, matchups, PP and the shopping plan. The CLI accepts a
 save or checkpoint. The local agent checks a checkpoint. Both leave
 teaching and switching decisions to a separate play step.
+
+Use [guide](development.md#check-a-game-and-goal) on main after v0.7.0
+to distinguish catalog support from an identified ROM. The Crystal
+habitat and Odd Egg reports are read-only. The [reserve estimates](development.md#reserve-training-checks)
+show XP and upcoming decisions without training anyone.
 
 ## Play and search
 

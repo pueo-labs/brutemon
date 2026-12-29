@@ -37,9 +37,23 @@ pub struct Habitats {
     periods: [Vec<Encounter>; 3],
     moves: [u8; 57],
     masks: Vec<u64>,
+    training: Vec<Training>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct Training {
+    pub growth: u8,
+    /// Earliest level at which a level-up can trigger evolution. Friendship
+    /// can qualify on any level-up. Stone and trade triggers are irrelevant.
+    pub evolution: Option<u8>,
+    pub moves: Vec<(u8, u8)>,
 }
 
 impl Habitats {
+    pub(crate) fn training(&self, species: u8) -> Option<&Training> {
+        self.training.get(usize::from(species.checked_sub(1)?))
+    }
+
     pub(crate) fn machine_move(&self, slot: u8) -> Option<u8> {
         self.moves
             .get(usize::from(slot.checked_sub(1)?))
@@ -67,6 +81,7 @@ impl Habitats {
             periods: std::array::from_fn(|_| rows.clone()),
             moves,
             masks,
+            training: Vec::new(),
         }
     }
 
@@ -239,6 +254,57 @@ fn fishing(periods: &mut [Vec<Encounter>; 3], maps: &[u8], bank: &[u8]) -> Resul
     Ok(())
 }
 
+// EvosAttacksPointers (10:65b1). Each near pointer selects a list of
+// variable-width evolution records, then a list of level/move pairs.
+fn training(bank: &[u8], i: usize, growth: u8) -> Result<Training> {
+    let ptr = 0x25b1 + i * 2;
+    let offset = pointer(bank.get(ptr..ptr + 2).ok_or("Missing learnset pointer")?)?;
+    let mut bytes = bank
+        .get(offset..)
+        .ok_or("Missing learnset")?
+        .iter()
+        .copied();
+    let mut next = || bytes.next().ok_or("Truncated Crystal learnset");
+    let mut evolution = None;
+    loop {
+        let trigger = next()?;
+        if trigger == 0 {
+            break;
+        }
+        let parameter = next()?;
+        if trigger == 5 {
+            next()?; // Attack/Defense comparison
+        }
+        if !(1..=251).contains(&next()?) {
+            return Err("Invalid evolution species".into());
+        }
+        let level = match trigger {
+            1 | 5 if (1..=100).contains(&parameter) => parameter,
+            2 | 3 => continue,
+            4 => 1,
+            _ => return Err("Invalid evolution condition".into()),
+        };
+        evolution = Some(evolution.unwrap_or(level).min(level));
+    }
+    let mut moves = Vec::new();
+    loop {
+        let level = next()?;
+        if level == 0 {
+            break;
+        }
+        let id = next()?;
+        if level > 100 || !(1..=251).contains(&id) {
+            return Err("Invalid Crystal level-up move".into());
+        }
+        moves.push((level, id));
+    }
+    Ok(Training {
+        growth,
+        evolution,
+        moves,
+    })
+}
+
 pub(crate) fn read(rom: &[u8]) -> Result<Habitats> {
     let bank = |id: u8| {
         let start = usize::from(id) * 0x4000;
@@ -254,6 +320,7 @@ pub(crate) fn read(rom: &[u8]) -> Result<Habitats> {
     }
     // BaseData (14:5424). Eight little-endian compatibility bytes per record.
     let mut masks = Vec::with_capacity(251);
+    let mut levels = Vec::with_capacity(251);
     for (i, row) in bank(0x14)?[0x1424..0x1424 + 251 * 32]
         .as_chunks::<32>()
         .0
@@ -264,6 +331,8 @@ pub(crate) fn read(rom: &[u8]) -> Result<Habitats> {
             return Err("Invalid Crystal species record".into());
         }
         masks.push(u64::from_le_bytes(row[24..32].try_into()?));
+        // BASE_GROWTH_RATE, immediately before egg groups and the TM bits.
+        levels.push(training(bank(0x10)?, i, row[22])?);
     }
     let mut periods = std::array::from_fn(|_| Vec::new());
     let wild = bank(0x0a)?;
@@ -283,6 +352,7 @@ pub(crate) fn read(rom: &[u8]) -> Result<Habitats> {
         periods,
         moves,
         masks,
+        training: levels,
     })
 }
 
@@ -313,11 +383,27 @@ mod tests {
     }
 
     #[test]
+    fn training_needs_a_complete_record_and_skips_non_level_triggers() {
+        let mut bank = vec![0; 0x25b3];
+        bank[0x25b1..].copy_from_slice(&0x65b3u16.to_le_bytes());
+        bank.extend([2, 42, 3, 3, 255, 4, 0, 20, 55, 0]);
+        let data = training(&bank, 0, 3).unwrap();
+        assert_eq!(data.evolution, None);
+        assert_eq!(data.moves, [(20, 55)]);
+        for end in 0x25b1..bank.len() {
+            assert!(training(&bank[..end], 0, 3).is_err());
+        }
+        bank[0x25b3] = 6;
+        assert!(training(&bank, 0, 3).is_err());
+    }
+
+    #[test]
     fn compatibility_requires_valid_species_and_a_machine_bit() {
         let tables = Habitats {
             periods: Default::default(),
             moves: std::array::from_fn(|i| (i + 1) as u8),
             masks: vec![1 | (1 << 56), 0],
+            training: Vec::new(),
         };
         assert_eq!(tables.can_learn(0, 1), None);
         assert_eq!(tables.can_learn(1, 1), Some(true));
@@ -357,6 +443,15 @@ mod tests {
         let rom = std::fs::read(path).unwrap();
         assert_eq!(Game::identify(&rom).unwrap(), Game::Crystal);
         let tables = read(&rom).unwrap();
+        let poliwag = tables.training(60).unwrap();
+        assert_eq!(poliwag.growth, 3);
+        assert_eq!(poliwag.evolution, Some(25));
+        assert!(poliwag.moves.contains(&(13, 55)));
+        assert_eq!(tables.training(133).unwrap().evolution, Some(1));
+        assert_eq!(tables.training(236).unwrap().evolution, Some(20));
+        assert_eq!(tables.training(131).unwrap().evolution, None);
+        assert!(tables.training(0).is_none());
+        assert!(tables.training(252).is_none());
         for id in [MOVE_SURF, MOVE_STRENGTH, MOVE_WATERFALL, MOVE_WHIRLPOOL] {
             assert_eq!(tables.can_learn(130, id), Some(true));
         }

@@ -1,6 +1,6 @@
 # PokéBrute roadmap
 
-Updated 2026-12-28.
+Updated 2026-12-29.
 
 ## Play priorities
 
@@ -11,6 +11,16 @@ Speedrunning is welcome. Faster routing, fewer unnecessary battles, better resou
 ### Maybe later
 
 Glitch categories, exploit-based sequence breaks and cheat-assisted speedrun formats are deferred. They are outside the current campaign and challenge milestones. Any future proposal needs its own rules and evidence. The [play-only contract](DESIGN.md#the-hunting-principle) still forbids manufacturing outcomes by editing saves, injecting game state or forcing RNG values.
+
+## First-run and offline advice
+
+Main after v0.7.0 adds [task help and scoped diagnostics](docs/development.md#first-run-and-recovery)
+for [289](https://github.com/pueo-labs/pokebrute/issues/289). The
+[offline evidence experiment](https://github.com/pueo-labs/pokebrute/issues/288)
+now has an international Crystal Odd Egg reference and an independently
+read Route 46 encounter control. Still open are a Gen 1 comparison,
+incorrect event and rumor controls, independent held-out review and
+comparison with optional specialist assistance. Keep all hints inert.
 
 ## League experiments
 
@@ -26,6 +36,7 @@ and [gym preparation](https://github.com/pueo-labs/pokebrute/issues/282).
 
 Main after v0.7.0 ranks healthy reserves and supports a
 [reversible Indigo lead swap](docs/development.md#crystal-lead-rotation).
+The [training report](docs/development.md#reserve-training-checks) flags XP, move-slot and evolution decisions.
 The opt-in battle switch checks the original team and opponent again
 before confirming. [Reserve training](https://github.com/pueo-labs/pokebrute/issues/286)
 still needs a bounded training loop, entry damage checks and paired
