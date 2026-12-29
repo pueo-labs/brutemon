@@ -46,6 +46,16 @@ The same session is the shiny-hunting platform and the co-player. A new supporte
 
 A hunt or search must produce its result through the game's own play: retry from a saved or checkpointed point, observe the outcome, and repeat. No path may write a Pokémon, its stats, or other game values into SRAM or emulator memory to create or improve a result, or seed or steer the game's random number generator. Memory may be read to observe. A kept result must be reproduced through ordinary input from the recorded starting point and saved through the in-game save menu, and the exported save must be checked to contain it. A target the game does not produce within the search must be reported as not met, with the best found. This applies to every supported game and to every new adapter.
 
+Validate an export receipt against the exact cartridge game and ROM,
+normalized SRAM byte count and save digest before considering its source.
+Reject conflicting evidence even with a progress override. Allow an invalid
+backup only when the exact replacement and backup digests still match.
+With no receipt, keep the unknown-origin warning for replacing valid progress.
+
+For delay hunts count first hits only among verified draws, in delay order.
+Preserve the absolute delay separately. Missing earlier reads or conflicting
+history cannot support a cumulative probability.
+
 ## Sessions, viewing, and saves
 
 ### VIEW-01 Live game and understandable controls
@@ -111,6 +121,18 @@ Evaluate memory-assisted and screen-only policies separately. Hidden stats infer
 Decision providers run locally: a scripted policy, or an optional model the user runs on their own hardware (for example through Ollama or llama.cpp). No paid service, account, or credential may be required. A provider must use a versioned decision contract, finite deadlines, cancellation, and only the currently allowed actions. Send only relevant structured state. Deterministic rule calculations and control checks remain local.
 
 Test valid/invalid responses, stale replies, timeouts, cancellation, and an unavailable provider against the scripted baseline. Route low-confidence or unavailable decisions to the scripted policy or a recoverable pause. A retried or delayed decision must never replay an already completed game action.
+
+Strict Crystal decision-table evaluation requires 100 open and 200
+sealed decisions from at least 30 run IDs across all three starters.
+Keep each run in one split with one starter and distinct frame
+positions. Require 100 distinct fixed waits and 100 trials per
+option with consistent scores under one milestone and frame budget.
+Report the sealed script's mean regret as the maximum possible gain.
+Before querying a model, reject a majority of inert sealed decisions,
+a script that fails to beat seeded random or insufficient possible
+gain for the requested margin. Require at least three points and
+a reply limit of at most two seconds. Offline qualification opens
+no socket and must report blockers even for exploratory tables.
 
 ### AI-02 Optional trainer battle search
 
@@ -284,6 +306,16 @@ that save without an engine checkpoint and compare the trainer and
 party in the private test. Reject a restored Hall scene with a missing,
 invalid or mismatched save. Completed C24 and C25 requests send no
 buttons. A Hall event alone cannot certify a credits recording.
+
+Both Crystal League benchmarks must check the C25 revision against
+the C24 publication and the reopened session head. Refuse pending
+recovery. Validate SRAM, then boot a disposable copy of that exact
+revision into New Bark with the Hall event and matching trainer.
+Compare species, DVs, levels, egg flags, nicknames and held items
+in order against the observed Hall team. Report partial evidence
+separately. Qualification requires 20 fully verified wins in 100
+starts at level 50 and fails if any reached Hall lacks complete proof.
+Keep verification frames and wall time outside the gameplay budget.
 
 ### TEAM-01 Crystal roster advice
 

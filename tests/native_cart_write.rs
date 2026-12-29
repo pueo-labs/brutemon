@@ -28,8 +28,8 @@ fn terminal() -> (File, PathBuf) {
     };
     let fd = file.as_raw_fd();
     // SAFETY: fd is an open pseudo terminal. ptsname returns a static string
-    // that is copied before anything else calls it: this is the only test in
-    // this program.
+    // that is copied before anything else calls it. Only one test in
+    // this program opens terminals.
     let path = unsafe {
         assert_eq!(libc::grantpt(fd), 0);
         assert_eq!(libc::unlockpt(fd), 0);
@@ -45,6 +45,7 @@ fn terminal() -> (File, PathBuf) {
 struct Reader {
     line: File,
     done: Arc<AtomicBool>,
+    wrote: Arc<AtomicBool>,
 }
 
 impl Reader {
@@ -104,10 +105,13 @@ impl Reader {
                     let held = save.lock().unwrap().clone();
                     self.send(&held);
                 }
-                0x03 => match self.take(game::SAVE_SIZE) {
-                    Some(new) => *save.lock().unwrap() = new,
-                    None => return,
-                },
+                0x03 => {
+                    self.wrote.store(true, Ordering::Release);
+                    match self.take(game::SAVE_SIZE) {
+                        Some(new) => *save.lock().unwrap() = new,
+                        None => return,
+                    }
+                }
                 other => panic!("the command sent opcode {other:#04x}"),
             }
             self.status(1, opcode);
@@ -125,7 +129,9 @@ fn cart_write(
 ) -> Result<serde_json::Value, String> {
     let (line, port) = terminal();
     let done = Arc::new(AtomicBool::new(false));
+    let wrote = Arc::new(AtomicBool::new(false));
     let reader = Reader {
+        wrote: Arc::clone(&wrote),
         line,
         done: Arc::clone(&done),
     };
@@ -140,6 +146,10 @@ fn cart_write(
     let output = command.output().unwrap();
     done.store(true, Ordering::Release);
     device.join().unwrap();
+    assert_eq!(
+        wrote.load(Ordering::Acquire),
+        output.status.success() && confirm.is_some()
+    );
     if output.status.success() {
         Ok(serde_json::from_slice(&output.stdout).unwrap())
     } else {
@@ -151,13 +161,95 @@ fn receipt(export: &Path) -> serde_json::Value {
     serde_json::from_slice(&fs::read(export.with_file_name("receipt.json")).unwrap()).unwrap()
 }
 
+// Import the reported file on its own. Continuing the search session alone
+// would not catch a report pointing at a different, equally valid save.
+fn check_winning_export(
+    report: &serde_json::Value,
+    holder: &Path,
+    rom: &Path,
+    root: &Path,
+    backend: &Path,
+) -> PathBuf {
+    let export = PathBuf::from(report["export"].as_str().unwrap());
+    assert!(export.starts_with(holder.join("exports")));
+    assert_eq!(export.file_name().unwrap(), "save.sav");
+    let bytes = fs::read(&export).unwrap();
+    assert!(bytes == session::Session::open(holder).unwrap().newest_save());
+    let best: game::Dvs = serde_json::from_value(report["report"]["best"]["dvs"].clone()).unwrap();
+    let checked = game::inspect_yellow_save(&bytes).unwrap();
+    assert_eq!(checked.party.len(), 1);
+    assert_eq!(checked.party[0].species_index, 0x54);
+    assert_eq!(checked.party[0].dvs, best);
+
+    let copy = session::prepare(rom, Some(&export), root).unwrap();
+    let program = Path::new(env!("CARGO_BIN_EXE_pokebrute"));
+    let mut client = Client::spawn_headless(program, &copy, backend).unwrap();
+    let mut driver = routine::WorkerDriver::start(&mut client).unwrap();
+    let resumed = routine::continue_saved_game(&mut driver, 6000).unwrap();
+    client.stop().unwrap();
+    let party = resumed.party.unwrap();
+    assert_eq!(party.len(), 1);
+    assert_eq!(party[0].species_index, 0x54);
+    assert_eq!(party[0].dvs, best);
+    export
+}
+
+#[test]
+#[ignore = "Requires the private Yellow ROM and POKEBRUTE_BACKEND"]
+fn serial_search_exports_from_the_parent_only_on_success() {
+    let rom = Path::new(env!("CARGO_MANIFEST_DIR")).join(".local/fixtures/yellow/yellow.gb");
+    let root = std::env::temp_dir().join(format!("pokebrute starter {}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let backend = PathBuf::from(std::env::var_os("POKEBRUTE_BACKEND").unwrap());
+    let run = |target: &str, success: bool| {
+        let parent = session::prepare(&rom, None, &root).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_pokebrute"))
+            .env("PATH", "")
+            .args(["starter-search", "--workers", "1", "--attempts", "1"])
+            .args(["--target", target, "--save", "best", "--session"])
+            .arg(&parent)
+            .output()
+            .unwrap();
+        assert_eq!(
+            output.status.success(),
+            success,
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(report["report"]["completed"], 1);
+        assert!(report["report"]["best"]["session"].is_null());
+        (parent, report)
+    };
+    let (holder, win) = run("best", true);
+    let export = check_winning_export(&win, &holder, &rom, &root, &backend);
+    let bytes = fs::read(&export).unwrap();
+
+    // Replay the same first draw on a fresh parent with a target it misses.
+    let best: game::Dvs = serde_json::from_value(win["report"]["best"]["dvs"].clone()).unwrap();
+    let target = if game::gen2_shiny(&best) {
+        "perfect"
+    } else {
+        "shiny"
+    };
+    let (other, miss) = run(target, false);
+    assert_eq!(miss["report"]["best"]["dvs"], win["report"]["best"]["dvs"]);
+    assert_eq!(miss["report"]["target_met"], false);
+    assert!(miss["note"].as_str().unwrap().contains("nothing was saved"));
+    assert_eq!(miss.get("export"), Some(&serde_json::Value::Null));
+    assert!(miss.get("export_error").is_none());
+    assert_eq!(session::newest_revision(&other).unwrap(), 0);
+    assert!(bytes == fs::read(export).unwrap());
+    fs::remove_dir_all(&root).unwrap();
+}
+
 #[test]
 #[ignore = "Requires the private Yellow fixtures and POKEBRUTE_BACKEND; see docs/development.md"]
 fn a_search_result_is_written_only_over_the_save_it_was_made_from() {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join(".local/fixtures/yellow");
     let rom_path = fixture.join("yellow.gb");
     let rom = Arc::new(fs::read(&rom_path).unwrap());
-    let root = std::env::temp_dir().join(format!("pokebrute-cart-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("pokebrute cart {}", std::process::id()));
     fs::create_dir(&root).unwrap();
     let backend = PathBuf::from(std::env::var_os("POKEBRUTE_BACKEND").unwrap());
     let program = Path::new(env!("CARGO_BIN_EXE_pokebrute"));
@@ -175,6 +267,7 @@ fn a_search_result_is_written_only_over_the_save_it_was_made_from() {
 
     let parent = session::prepare(&rom_path, Some(&original_path), &root).unwrap();
     let output = Command::new(program)
+        .env("PATH", "")
         .args(["starter-search", "--attempts", "8", "--workers", "2"])
         .args(["--target", "best", "--save", "best", "--session"])
         .arg(&parent)
@@ -182,8 +275,14 @@ fn a_search_result_is_written_only_over_the_save_it_was_made_from() {
         .unwrap();
     let report: serde_json::Value = serde_json::from_slice(&output.stdout)
         .unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&output.stderr)));
-    let export = PathBuf::from(report["export"].as_str().unwrap());
-    let branch = export.ancestors().nth(3).unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let branch = Path::new(report["report"]["best"]["session"].as_str().unwrap());
+    assert_ne!(branch, parent);
+    let export = check_winning_export(&report, branch, &rom_path, &root, &backend);
     let manifest: session::Manifest =
         serde_json::from_slice(&fs::read(branch.join("session.json")).unwrap()).unwrap();
     assert_eq!(manifest.schema_version, session::SCHEMA_VERSION);
@@ -246,6 +345,36 @@ fn a_search_result_is_written_only_over_the_save_it_was_made_from() {
     assert_eq!(plan["replaces_newer_progress"], false);
     assert_eq!(*cartridge.lock().unwrap(), original);
     let code = plan["confirm"].as_str().unwrap();
+    // Replacing a valid save with another from the same game leaves a
+    // plausible but unrelated receipt. Even fresh confirmation cannot fix it.
+    let mix = root.join("mixed");
+    fs::create_dir(&mix).unwrap();
+    let file = mix.join("save.sav");
+    fs::write(&file, &newer).unwrap();
+    let no_receipt = cart_write(&rom, &cartridge, &file, &backup, None).unwrap_err();
+    assert!(no_receipt.contains("Nothing says which save"));
+    fs::copy(
+        export.with_file_name("receipt.json"),
+        mix.join("receipt.json"),
+    )
+    .unwrap();
+    let swapped = cart_write(&rom, &cartridge, &file, &backup, Some(code)).unwrap_err();
+    assert!(swapped.contains("receipt mismatch"), "{swapped}");
+    let changed = cart_write(&rom, &played_on, &export, &backup, Some(code)).unwrap_err();
+    assert!(changed.contains("progress since"), "{changed}");
+    let blank = game::Game::Yellow.blank_save();
+    fs::write(&file, &blank).unwrap();
+    fs::write(mix.join("receipt.json"),serde_json::to_vec(&serde_json::json!({
+        "game":game::Game::Yellow.id(),"rom_sha256":game::sha256(&rom),"sram_sha256":game::sha256(&blank),
+        "replaced_by_sha256":game::sha256(&newer)
+    })).unwrap()).unwrap();
+    let mut partial = newer.clone();
+    partial[1000..].fill(0xff);
+    let interrupted = Arc::new(Mutex::new(partial.clone()));
+    let error = cart_write(&rom, &interrupted, &file, &backup, Some(code)).unwrap_err();
+    assert!(error.contains("Keep cart-before.sav"), "{error}");
+    assert_eq!(*interrupted.lock().unwrap(), partial);
+    assert!(!backup.exists());
     let wrote = cart_write(&rom, &cartridge, &export, &backup, Some(code)).unwrap();
     assert_eq!(wrote["written"], true);
     assert_eq!(*cartridge.lock().unwrap(), fs::read(&export).unwrap());

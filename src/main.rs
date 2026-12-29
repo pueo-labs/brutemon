@@ -15,6 +15,7 @@ macro_rules! println {
 mod say;
 
 mod campaign_recording;
+mod cart_plan;
 #[cfg(feature = "desktop")]
 pub(crate) mod desktop;
 mod doctor;
@@ -454,7 +455,7 @@ Diagnostics:
   worker          Internal isolated game process
 
 Expert and agent:
-  model-eval      Score a loopback local model on a sealed split
+  model-eval      Check a decision table or score a local model
   mcp             Serve bounded tools over standard input and output
 
 Safe examples:
@@ -617,8 +618,13 @@ this engine, which says nothing about the proof.",
     },
     CommandSpec {
         name: "model-eval",
-        usage: "Usage: pokebrute model-eval --table FILE --url URL --model NAME [options]
+        usage: "Usage: pokebrute model-eval --table FILE --qualify-only [--seed N] [--margin P]
+       pokebrute model-eval --table FILE --url URL --model NAME [options]
   --table FILE  DecisionTable JSON file to evaluate on its sealed split.
+  --qualify-only  Print offline Crystal checks and maximum possible gain.
+                  No server options. Read qualified and blockers in the JSON.
+  --strict  Require qualification before contacting a local model.
+            Requires margin >= 3 points and timeout <= 2000 ms.
   --url URL  Loopback-only http:// URL (127.0.0.1, [::1], or localhost).
   --model NAME  Model name sent to the local server.
   --backend NAME  ollama or llama-cpp. Default: ollama.
@@ -627,10 +633,11 @@ this engine, which says nothing about the proof.",
   --margin POINTS  Regret gain vs script to promote. Default: 3.0.
   --timeout-ms MS  Per-decision reply limit in ms. Default: 2000.
   --allow-local-server  Explicit opt-in required before opening any socket.
-Evaluates script, random, and a local loopback model strictly on Split::Sealed
-via eval::compare_on_sealed with validator veto on illegal outputs.",
+Without --strict, model scores are exploratory. Illegal outputs veto promotion.",
         options: &[
             value("--table"),
+            flag("--qualify-only"),
+            flag("--strict"),
             value("--url"),
             value("--model"),
             value("--backend"),
@@ -1167,69 +1174,22 @@ fn cart_write(file: &Path, backup: &Path, options: &BTreeMap<String, String>) ->
     let rom = reader.read_game(&cartridge)?;
     let game = game::Game::identify(&rom)
         .map_err(|error| format!("The cartridge is not a supported game build: {error}"))?;
-    // An export or a cart-write backup names the ROM it belongs to, and a
-    // backup names its own hash.
-    let receipt_path = file.with_file_name("receipt.json");
-    let receipt: Option<serde_json::Value> = if receipt_path.exists() {
-        Some(game::read_json(&receipt_path, 1 << 20, "receipt")?)
-    } else {
-        None
-    };
-    if let Some(made_with) = receipt.as_ref().and_then(|r| r["rom_sha256"].as_str())
-        && made_with != game::sha256(&rom)
-    {
-        return Err("The file's receipt names a different ROM than this cartridge".into());
-    }
+    let receipt = cart_plan::sibling(file)?;
     let current = read_save_twice(&mut reader, &cartridge)?;
-    // A cart-write backup is a restore only while the cartridge still holds
-    // the save that replaced it: then restoring loses nothing but that
-    // write. Only then may it hold a save that does not pass the checks (a
-    // blank or damaged cartridge save). A receipt alone proves nothing.
-    let restoring = receipt.as_ref().is_some_and(|r| {
-        r["replaced_by_sha256"].as_str() == Some(game::sha256(&current).as_str())
-            && r["sram_sha256"].as_str() == Some(game::sha256(&new).as_str())
-    });
-    let new_summary = match game.inspect_save(&new) {
-        Ok(summary) => serde_json::to_value(summary)?,
-        Err(error) if restoring => serde_json::json!({
-            "restoring_backup": true,
-            "check": error.to_string(),
-        }),
-        Err(error) => {
-            return Err(format!("The file is not a valid {} save: {error}", game.name()).into());
-        }
-    };
-    // An export names the save its session started from. A cartridge that
-    // no longer holds it has progress the export does not: play on the Game
-    // Boy since the dump, or another write. Replacing that needs saying so.
-    let started_from = receipt
-        .as_ref()
-        .and_then(|r| r["source_sram_sha256"].as_str())
-        .map(str::to_owned);
-    let moved_on = started_from
-        .as_deref()
-        .is_some_and(|hash| hash != game::sha256(&current))
-        && current != new;
-    if moved_on
-        && !restoring
-        && !options.contains_key("--replace-progress")
-        && game.inspect_save(&current).is_err()
-    {
-        return Err("The cartridge's save does not pass its checks and is not the one this file was made from. An interrupted write leaves it like that. Nothing was written. To put the earlier save back, write cart-before.sav from that write's backup folder; to write this file instead, run again with --replace-progress (what is there now is still backed up first).".into());
-    }
-    if moved_on && !restoring && !options.contains_key("--replace-progress") {
-        return Err("The cartridge no longer holds the save this file was made from: it has progress since (play on the Game Boy, or another write), and writing would replace it. Nothing was written. Dump the cartridge and hunt from that save, or run again with --replace-progress to replace it anyway (it is still backed up first).".into());
-    }
-    // A file that does not say what it was made from (no receipt, or a new
-    // game) cannot show the cartridge's save is not newer. A valid save on
-    // the cartridge is then replaced only when asked.
-    let unknown_origin = started_from.is_none()
-        && !restoring
-        && current != new
-        && game.inspect_save(&current).is_ok();
-    if unknown_origin && !options.contains_key("--replace-progress") {
-        return Err("Nothing says which save this file was made from, so it cannot be shown that the cartridge's save is not newer, and writing would replace it. Nothing was written. Write an export made from a dump of this cartridge, or run again with --replace-progress to replace it anyway (it is still backed up first).".into());
-    }
+    let cart_plan::Plan {
+        started_from,
+        moved_on,
+        unknown_origin,
+        new_summary,
+        code,
+    } = cart_plan::plan(
+        game,
+        &cartridge.key,
+        &current,
+        &bytes,
+        receipt.as_ref(),
+        options.contains_key("--replace-progress"),
+    )?;
     if current == new {
         println!(
             "{}",
@@ -1240,18 +1200,6 @@ fn cart_write(file: &Path, backup: &Path, options: &BTreeMap<String, String>) ->
         );
         return Ok(());
     }
-    // The code covers this cartridge (its ROM and the reader's key for it)
-    // and both saves, so it cannot authorize a write to another cartridge.
-    let code = game::sha256(
-        &[
-            game::sha256(&rom).as_bytes(),
-            cartridge.key.as_bytes(),
-            current.as_slice(),
-            new.as_slice(),
-        ]
-        .concat(),
-    )[..12]
-        .to_owned();
     let current_summary = match game.inspect_save(&current) {
         Ok(summary) => serde_json::to_value(summary)?,
         Err(error) => serde_json::json!({ "error": error.to_string() }),
@@ -2902,6 +2850,17 @@ fn verify_run_proof(dir: &Path, bytes: &[u8], rom_path: &Path, backend_path: &Pa
     )
 }
 
+fn model_eval_baseline(options: &BTreeMap<String, String>) -> Result<(u64, f64)> {
+    let get = |key: &str| options.get(key).map(String::as_str);
+    Ok((
+        get("--seed").map_or(Ok(7), str::parse::<u64>)?,
+        get("--margin").map_or(
+            Ok(pokebrute::eval::PROMOTION_MARGIN_POINTS),
+            str::parse::<f64>,
+        )?,
+    ))
+}
+
 fn parse_model_eval_config(
     options: &BTreeMap<String, String>,
 ) -> Result<(
@@ -2912,7 +2871,7 @@ fn parse_model_eval_config(
     u64,
 )> {
     use pokebrute::{
-        eval::{MAX_REPLY_LATENCY_MS, PROMOTION_MARGIN_POINTS},
+        eval::MAX_REPLY_LATENCY_MS,
         local_model::{DEFAULT_MAX_RESPONSE_BYTES, LocalBackend, LocalEndpoint, LocalModelConfig},
     };
     let get = |key: &str| options.get(key).map(String::as_str);
@@ -2929,9 +2888,11 @@ fn parse_model_eval_config(
         }
     };
     let chooser = get("--chooser").unwrap_or("local-model").to_owned();
-    let seed = get("--seed").map_or(Ok(7), str::parse::<u64>)?;
-    let margin = get("--margin").map_or(Ok(PROMOTION_MARGIN_POINTS), str::parse::<f64>)?;
+    let (seed, margin) = model_eval_baseline(options)?;
     let timeout_ms = get("--timeout-ms").map_or(Ok(MAX_REPLY_LATENCY_MS), str::parse::<u64>)?;
+    if options.contains_key("--strict") && timeout_ms > MAX_REPLY_LATENCY_MS {
+        return Err("--strict requires --timeout-ms at most 2000".into());
+    }
     let config = LocalModelConfig {
         endpoint,
         backend,
@@ -2945,13 +2906,44 @@ fn parse_model_eval_config(
 }
 
 fn model_eval(options: &BTreeMap<String, String>) -> Result<()> {
+    let report = model_eval_report(options)?;
+    write_out(format_args!("{}", serde_json::to_string_pretty(&report)?))
+}
+
+fn model_eval_report(options: &BTreeMap<String, String>) -> Result<serde_json::Value> {
     use pokebrute::{
-        eval::read_table,
+        eval::{qualify_crystal_table, read_table},
         local_model::{ModelPermission, evaluate_decision_table_loopback},
     };
-    let table_path = options.get("--table").ok_or("Missing --table")?;
+    let table_path = Path::new(options.get("--table").ok_or("Missing --table")?);
+    if options.contains_key("--qualify-only") {
+        if options.keys().any(|key| {
+            !matches!(
+                key.as_str(),
+                "--table" | "--qualify-only" | "--seed" | "--margin"
+            )
+        }) {
+            return Err("--qualify-only accepts only --table, --seed and --margin".into());
+        }
+        let (seed, margin) = model_eval_baseline(options)?;
+        let qualification = qualify_crystal_table(&read_table(table_path)?, seed, margin)?;
+        return Ok(serde_json::to_value(qualification)?);
+    }
     let (config, chooser, seed, margin, timeout_ms) = parse_model_eval_config(options)?;
-    let table = read_table(Path::new(table_path))?;
+    let table = read_table(table_path)?;
+    let qualification = if options.contains_key("--strict") {
+        let check = qualify_crystal_table(&table, seed, margin)?;
+        if !check.qualified {
+            return Err(format!(
+                "Decision table did not qualify. {}. Run --qualify-only for the full report.",
+                check.blockers.join(". ")
+            )
+            .into());
+        }
+        Some(check)
+    } else {
+        None
+    };
     let report = evaluate_decision_table_loopback(
         ModelPermission::Choose,
         &config,
@@ -2961,8 +2953,11 @@ fn model_eval(options: &BTreeMap<String, String>) -> Result<()> {
         margin,
         timeout_ms,
     )?;
-    out(format_args!("{}", serde_json::to_string_pretty(&report)?));
-    Ok(())
+    let mut output = serde_json::to_value(report)?;
+    if let Some(check) = qualification {
+        output["qualification"] = serde_json::to_value(check)?;
+    }
+    Ok(output)
 }
 
 /// Search, print the report, and keep the best when it is asked for. `route`
@@ -6344,6 +6339,59 @@ done | '{program}' "$@"
         std::fs::write(&find_path, r#"{"schema_version":1}"#).unwrap();
         assert_eq!(resolve_proof_path(&dir).unwrap(), (find_path, dir.clone()));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn model_eval_qualification_is_offline_and_strict_stops_before_inference() {
+        let dir = std::env::temp_dir().join(format!("pokebrute-qualify-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("pilot.json");
+        pokebrute::eval::write_table(
+            &path,
+            &pokebrute::eval::DecisionTable {
+                schema_version: pokebrute::eval::DECISION_TABLE_SCHEMA,
+                game_id: game::Game::Crystal.id().into(),
+                description: "empty pilot".into(),
+                fixed_waits: vec![0],
+                decisions: vec![],
+            },
+        )
+        .unwrap();
+        let score = |args: &[&str]| {
+            let args = ["--table", path.to_str().unwrap()]
+                .into_iter()
+                .chain(args.iter().copied());
+            model_eval_report(&parse_options("model-eval", args.map(String::from)).unwrap())
+        };
+        let pilot = score(&["--qualify-only", "--seed", "11"]).unwrap();
+        assert_eq!(pilot["qualified"], false);
+        assert_eq!(pilot["random_seed"], 11);
+        assert!(pilot["max_improvement_points"].is_null());
+        assert!(!pilot["blockers"].as_array().unwrap().is_empty());
+        for extra in ["--strict", "--allow-local-server"] {
+            assert!(score(&["--qualify-only", extra]).is_err());
+        }
+        assert!(score(&["--qualify-only", "--url", "http://localhost:80"]).is_err());
+        let strict = |margin, timeout| {
+            score(&[
+                "--strict",
+                "--allow-local-server",
+                "--url",
+                "http://127.0.0.1:1/api/generate",
+                "--model",
+                "local",
+                "--margin",
+                margin,
+                "--timeout-ms",
+                timeout,
+            ])
+            .unwrap_err()
+            .to_string()
+        };
+        assert!(strict("3", "2000").contains("did not qualify"));
+        assert!(strict("0", "2000").contains("margin"));
+        assert!(strict("3", "2001").contains("--timeout-ms"));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

@@ -211,6 +211,12 @@ The checkpoint test continues the progress save, compares observed party species
 
 A second native test starts sixteen owned emulator processes, advances them concurrently, terminates one, and verifies the remaining workers can continue, reject stale input, export, and reopen their own saves. This exercises process isolation on Windows. It does not establish sustained throughput, resource admission, distinct RNG attempts, or a parallel hunt scheduler.
 
+Run `python3 scripts/check-docs.py` to check local Markdown links,
+heading anchors, subcommands, quick start paths and filtered integration
+test recipes. The Linux lint job runs it even for documentation changes.
+It builds the relevant headless test harnesses and lists tests without
+running the examples or requiring private games.
+
 The [Verify workflow](../.github/workflows/verify.yml) first checks formatting and runs pinned cargo-deny 0.22.3 against [deny.toml](../deny.toml) for advisories, licenses, duplicate/banned crates, and sources. The binary runs with the job's installed toolchain on GitHub-hosted `ubuntu-latest`. It then builds the native bridge and runs synthetic tests (including the generated-ROM worker), Clippy with warnings denied, and desktop compilation/tests on GitHub-hosted `windows-2025`, `ubuntu-latest`, and `macos-latest` runners. Cargo outputs and the native bridge build are cached, and the Linux leg installs desktop prerequisites with `apt-get`. The native cache key includes the runner image, a hash of the work directory, and the bridge sources. A restored build tree whose recorded source or binary directory does not match the current directory is deleted before configure. A failed cache download is retried once, and an incomplete download is removed. CMake still verifies the pinned clean mGBA checkout. Runs are never cancelled, on pull requests or on main. The read-only [Freshness workflow](../.github/workflows/freshness.yml) runs `scripts/check-freshness.sh` weekly on GitHub-hosted `ubuntu-latest` and reports newer Rust, crate, lockfile, action, cargo-deny, gh, and mGBA releases as warnings. It never commits or opens pull requests; updates are made and verified as ordinary commits. Run the script locally (it needs curl, gh, and cargo) before dependency work. The workflow keeps a pinned gh 2.108.0 fallback for environments that do not already provide it. The workflow contains no private ROMs or paid model calls. Run `cargo deny check` locally before changing dependencies. Check its actual run result before claiming a target passed; compilation does not establish native GUI or game compatibility.
 
 The [initial matrix run](https://github.com/pueo-labs/pokebrute/actions/runs/35550168207) passed all three hosts at commit `9ab0141` on Windows 2022, Ubuntu 24.04, and macOS 15. Subsequent changes have their own workflow results; do not treat this receipt as validation of future commits. Current Verify runs on GitHub-hosted windows-2025, ubuntu-latest, and macos-latest runners.
@@ -890,6 +896,20 @@ A concurrency flake in the native tests was traced to scratch directories and se
 The protocol was read statically from Epilogue Playback 1.10.0 for Linux; nothing from Playback is linked or shipped. The reader is a USB CDC-ACM serial device (16d0:123d). Each command is 64 bytes: opcode, flag, two little-endian u32 parameters, and a CRC-32/MPEG-2 of bytes 0 to 59 at bytes 60 to 63. Each reply is a 512-byte ready packet, the data in 512-byte packets, and a done packet. The unit tests pin the CRC trailers Playback sends for the signature, the clock, and the Crystal and Yellow save reads. Firmware older than 9.5.1 answers in an older form, a 64-byte zero header and then the data, with no ready or done packet; the reader is recognized from its first reply and both forms are read. The clock is read only on firmware 9.5 and later, as Playback does. A data packet carrying the reader's unstable-contact marker cancels the read and drains it to the done packet.
 
 `cart-dump` reads the signature, the whole ROM, and the save twice; the two save reads must match byte for byte. For an MBC3 cartridge with a timer (header type 0x0F or 0x10, such as Crystal), it also reads the clock and appends the 48-byte footer emulators use: ten little-endian u32 registers and the host's Unix time. A halted clock is copied as the cartridge holds it and reported in the receipt; an out-of-range register is an error, not a guessed time, and a clock that does not read is recorded with its reason instead of losing the dump. A cartridge without save memory dumps its ROM alone. The output directory is checked before anything is read, and the files are written to a hidden staging directory that is renamed into place only once all of them are complete, so a failed dump leaves nothing half-written. The directory must not exist, and `game.gb`, `save.sav`, and `receipt.json` are created new. The receipt names the firmware, the header, the ROM and save hashes, the identified game when the ROM is a supported build, and the save summary.
+
+### Cartridge receipts
+
+On main after v0.7.0, keep each file beside its own receipt. An export
+must match the cartridge game and ROM, normalized save length and
+`save.sha256` before its source can establish lineage. A dump must
+also match the complete file including any clock footer. A mismatched
+receipt stops the operation even with `--replace-progress`. A missing
+receipt cannot establish the origin of a save.
+
+If a write stops partway, keep the proposed file, backup and receipts.
+Dump the current contents to a new directory before recovery. A blank or
+damaged backup can only be restored when the cartridge still holds the
+exact replacement recorded in that backup's receipt.
 
 `pokebrute cart-write --save FILE --backup DIRECTORY` replaces a cartridge's save memory and nothing else. It reads the ROM and refuses unless it is a supported build and FILE is a valid save for that game; an export's receipt must name the same ROM. It reads the current save twice. A run without `--confirm` writes nothing: it prints what the cartridge holds now, what it will hold, and a confirm code derived from both saves. With `--confirm CODE` the code is recomputed, so a cartridge or file that changed in between stops the write. The current save, with the clock footer when the clock reads, is then written to the new backup directory before any byte goes to the cartridge. `write_save` reads the cartridge twice more and requires the backed-up bytes, sends the save write, and reads the result back twice; it must equal FILE. The clock, the ROM, and the reader's settings are never written, and legacy firmware is refused for writes. Restore with `cart-write --save DIRECTORY/cart-before.sav`.
 
@@ -1794,6 +1814,45 @@ Waterfall. Reopening C23 took two observation frames and no tasks.
 A separate probe from the badge gate lost once and reached the center
 on a second timing. This is one route, with no League win rate yet.
 
+### Qualify a Crystal decision table
+
+On main after v0.7.0, inspect a private schema 1 table offline.
+Only the table, seed and margin options apply to this mode.
+
+```sh
+pokebrute model-eval --table "$TABLE" --qualify-only --seed 7 --margin 3
+```
+
+Exit zero means the report was produced. Check `qualified` and
+`blockers` before proceeding. A malformed table fails validation.
+`max_improvement_points` is the script's mean regret on the sealed
+split. With no sealed decisions it is null. The four sealed decisions
+in the earlier Hive Badge pilot allowed only 0.37 points of improvement,
+below the required three points even at zero inference cost.
+
+The check requires 100 open and 200 sealed decisions, at least 30
+distinct run IDs, all three starters, 100 distinct fixed waits and
+100 trials per option. A run must keep one starter, appear on one
+side of the split and use each decision frame once. All options need
+consistent scores for a common milestone and frame budget. More than
+half the sealed decisions tied across all options blocks qualification.
+The script must beat the seeded random baseline. The reported gap
+is descriptive. Aggregate records cannot authenticate the source runs,
+prove which waits were played or establish statistical independence.
+
+For an explicitly approved local server, add `--strict` to the model
+command. This checks the table before contacting the server. Keep
+the margin at least three points and the timeout at most 2000 ms.
+
+```sh
+pokebrute model-eval --table "$TABLE" --strict --allow-local-server \
+  --url http://127.0.0.1:11434/api/generate --model "$MODEL" --seed 7
+```
+
+Strict mode refuses a blocked table and includes `qualification` on
+success. Without `--strict`, even a favorable model verdict on a
+small table is exploratory. Neither command enables a live chooser.
+
 ### Offline route checks
 
 On main after v0.7.0, use `pokebrute guide --game red-en --goal route-checks --json`
@@ -1973,6 +2032,32 @@ For a private CLI regression, set `POKEBRUTE_CRYSTAL_ROM`,
 ```sh
 cargo test --locked --test native_training shrine_save_to_indigo -- --ignored
 ```
+
+#### Typhlosion at wait 14
+
+Pair the original 44 attempts by starter and delay. Of 22 pairs,
+17 lost under both policies. Conservation alone won with Meganium
+at delay 0 and Typhlosion at 0, 11 and 39. The default alone won
+with Typhlosion at 14. For five independent, equally likely signs,
+the two-sided probability of a split at least as uneven as four to
+one is 0.375. This is illustrative because these timings share starts.
+
+To replay the exception, set `POKEBRUTE_CRYSTAL_ROM`,
+`POKEBRUTE_C22_SAVE` (the matching Typhlosion shrine save) and
+`POKEBRUTE_BACKEND`. Keep the output private.
+
+```sh
+cargo test --locked --test native_road_regression \
+  typhlosion_wait_14_compares_both_road_policies -- --ignored --exact --nocapture
+```
+
+Both copies wait 14 neutral frames after Continue. Compare the first
+shared battle observation with different escape thresholds, the first
+different input, lead HP, move PP, items and frames. Reopen each
+Indigo checkpoint for the League. Require a verified default win.
+The opt-in may reproduce the measured faint against Lance or earn
+a verified win. Other failures stop the test. Keep reruns out of the
+original 22 pairs.
 
 ### Crystal League readiness
 
@@ -2171,6 +2256,8 @@ left. This cannot establish that an extra use would have won. The shop
 quote on the second start was 21,000, leaving 17,867. For the next
 experiment see the [team guide](crystal-team.md#one-free-move-slot).
 
+### Check one League timing
+
 Use the environment variables from [League qualification](#level-50-league-qualification)
 with a private C23 start of any level. Set `POKEBRUTE_C23_WAIT` to one
 neutral delay from 0 through 600 frames. A stopped attempt fails the
@@ -2178,7 +2265,8 @@ test. Count every result. The comparison used 0, 2, 4, 6, 8, 11, 12,
 14, 16, 18 and 39 for each of two checkpoints. These are related trials.
 
 ```sh
-cargo test --locked --test native_league_benchmark league_timing_reaches_a_reopened_hall_save -- --ignored --nocapture
+POKEBRUTE_C23_WAIT=0 cargo test --locked --test native_league_benchmark \
+  league_timing_reaches_a_reopened_hall_save -- --ignored --exact --nocapture
 ```
 
 On success the test requires a new Hall revision and checks New Bark
@@ -2353,10 +2441,12 @@ and the server checks arguments before dispatch per the [MCP tools guidance](htt
 
 Set `POKEBRUTE_C23_SESSION`, `POKEBRUTE_C23_CHECKPOINT` and
 `POKEBRUTE_BACKEND` to a private Indigo session, its level 50 checkpoint
-and the native bridge. Run:
+and the native bridge. This benchmark selects its own delays. For a
+single delay see [Check one League timing](#check-one-league-timing).
 
 ```sh
-cargo test --locked --release --test native_league_benchmark -- --ignored --nocapture
+cargo test --locked --release --test native_league_benchmark \
+  twenty_hall_saves_in_one_hundred_level_fifty_starts -- --ignored --exact --nocapture
 ```
 
 The test requires a level 50 lead and no higher party member. Each copy
@@ -2365,6 +2455,24 @@ It checks 100 copies, counts failed attempts, and requires at least 20
 new, verified Hall saves. Different timings do not prove independent
 outcomes. The previous level 57 result cannot qualify. The continuous
 recording and replay remain separate requirements.
+
+On main after v0.7.0, this benchmark and the single-timing test use
+the same verification as a saved shrine recording. Read the counters
+in order.
+
+| Field | Evidence |
+| --- | --- |
+| `reached` | The attempt completed C24 and C25 in play. |
+| `published` | The exact C25 revision is newer than C24, has no recovery notice and passes the SRAM checks. |
+| `booted` | A fresh worker continued a copy into New Bark with the Hall flag and same trainer. |
+| `roster` | The ordered species, DVs, levels, egg flags, nicknames and held items match the team at the Hall. |
+
+The historical `wins` count tracks `published`. Qualification requires
+at least 20 `roster` matches and a complete proof for every reached Hall.
+The team comparison checks preservation of the observed party. It does
+not evaluate a separate team preset. `verification_frames` counts cold
+boot frames. `verification_ms` measures elapsed verification time,
+including session and copy handling. Both are separate from play.
 
 ### Named Crystal catches
 

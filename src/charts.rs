@@ -12,7 +12,7 @@ use serde::Serialize;
 
 use crate::game::Dvs;
 use crate::search::{Report, Target};
-use crate::stats::{SHINY_ODDS, STRONGEST_SHINY_ODDS};
+use crate::stats::{SHINY_ODDS, STRONGEST_SHINY_ODDS, chance, history};
 
 /// Distinct four-DV combinations.
 const COMBINATIONS: usize = 65_536;
@@ -45,8 +45,10 @@ pub struct HuntSummary {
     pub elapsed_seconds: f64,
     pub attempts_per_second: f64,
     pub frames_per_attempt: f64,
-    /// Attempts until the first DVs that met the target, counting that one.
+    /// First match among verified draws in delay order, counted from one.
     pub found_at: Option<u32>,
+    /// Absolute zero-based delay of the first verified match, if known.
+    pub found_delay: Option<u32>,
     /// Chance that fair dice meet the target within `found_at` attempts:
     /// low is lucky, high is unlucky, 0.5 is typical.
     pub chance_by_then: Option<f64>,
@@ -62,9 +64,8 @@ pub struct HuntSummary {
     pub repeat_profile: [u32; 4],
     /// The same, expected for fair dice (Poisson occupancy).
     pub expected_repeat_profile: [f64; 4],
-    /// Repeated outcomes measured over those expected for fair dice: 1.0 is
-    /// fair. Above the range means that the attempts are not independent; it
-    /// does not say that some combinations are favored.
+    /// Repeated outcomes relative to the uniform independent model. Excess
+    /// repeats can reflect skew in the distribution, dependence, or both.
     pub repeat_ratio: Option<f64>,
     /// The range of that ratio that fair dice land in 95 percent of the time.
     pub fair_repeat_range: Option<(f64, f64)>,
@@ -89,22 +90,10 @@ pub fn summarize(label: &str, report: &Report) -> HuntSummary {
         0.0
     };
     let target_odds = report.target.map(|target| odds(&target));
-    let found_at = report.target.and_then(|target| {
-        rolled
-            .iter()
-            .filter(|(_, dvs)| target.met(dvs))
-            .map(|(index, _)| index + 1)
-            .min()
-    });
-    // In a resumed run the find took the attempts of the earlier runs too.
-    let found_at = report
-        .ledger
-        .as_ref()
-        .map_or(found_at, |ledger| ledger.cumulative.first_met);
-    let chance_by_then = match (target_odds, found_at) {
-        (Some(p), Some(found)) if p > 0.0 => Some(1.0 - (1.0 - p).powf(f64::from(found))),
-        _ => None,
-    };
+    let total = history(report);
+    let found_at = total.first_met;
+    let found_delay = total.first_met_delay;
+    let chance_by_then = target_odds.and_then(|p| chance(p, found_at, found_delay));
     let mut dv_counts = [[0u32; 16]; 4];
     let mut seen: HashMap<u16, u32> = HashMap::new();
     for (_, dvs) in &rolled {
@@ -138,6 +127,7 @@ pub fn summarize(label: &str, report: &Report) -> HuntSummary {
             0.0
         },
         found_at,
+        found_delay,
         chance_by_then,
         expected_attempts,
         expected_seconds: expected_attempts
@@ -287,10 +277,13 @@ pub fn table(hunts: &[HuntSummary]) -> String {
                 || "-".to_owned(),
                 |p| format!("1 in {}", thousands((1.0 / p).round()))
             ),
-            hunt.found_at.map_or_else(
-                || "not found".to_owned(),
-                |found| thousands(f64::from(found))
-            ),
+            match (hunt.found_at, hunt.found_delay) {
+                (_, Some(delay)) if hunt.chance_by_then.is_none() =>
+                    format!("delay {}", thousands(f64::from(delay))),
+                (Some(found), _) => thousands(f64::from(found)),
+                _ if hunt.target_met => "unknown".to_owned(),
+                _ => "not found".to_owned(),
+            },
             hunt.expected_attempts
                 .map_or_else(|| "-".to_owned(), |e| thousands(e.round())),
             hunt.chance_by_then
@@ -527,6 +520,7 @@ fn time_to_target(hunts: &[HuntSummary]) -> String {
     let plot_h = height - top - bottom;
     let furthest = hunts
         .iter()
+        .filter(|hunt| hunt.chance_by_then.is_some())
         .filter_map(|hunt| hunt.found_at)
         .map(f64::from)
         .fold(40_000.0, f64::max);
@@ -630,7 +624,7 @@ fn time_to_target(hunts: &[HuntSummary]) -> String {
     let mut placed: Vec<(f64, f64, f64)> = Vec::new();
     let mut marks: Vec<&HuntSummary> = hunts
         .iter()
-        .filter(|hunt| hunt.found_at.is_some() && hunt.target_odds.is_some())
+        .filter(|hunt| hunt.chance_by_then.is_some())
         .collect();
     marks.sort_by(|a, b| {
         b.chance_by_then
@@ -813,8 +807,8 @@ fn speed(hunts: &[HuntSummary]) -> String {
 }
 
 /// Repeated DV outcomes over what fair dice give, with the range fair dice
-/// land in. A dot right of its band means that attempts met the same dice
-/// again more often than independent rolls would.
+/// land in. The ratio alone cannot distinguish unequal probabilities
+/// from dependence across draws.
 fn repeats(hunts: &[HuntSummary]) -> String {
     let rows: Vec<&HuntSummary> = hunts
         .iter()
@@ -853,7 +847,7 @@ fn repeats(hunts: &[HuntSummary]) -> String {
         width,
         height,
         "Repeated DVs, measured against fair dice",
-        "100% is exactly as many repeats as fair dice. The gray band is where fair dice land 95% of the time.",
+        "The gray band covers about 95% of uniform independent runs. Excess can reflect skew or dependence.",
     );
     canvas.legend(
         left,
@@ -1044,6 +1038,51 @@ mod tests {
     }
 
     #[test]
+    fn a_resumed_hit_needs_a_verified_prefix_for_cumulative_odds() {
+        let mut report: Report = serde_json::from_value(serde_json::json!({
+            "schema_version": 2, "game_id": "crystal-en-1.1", "policy":"p", "base_checkpoint":"c",
+            "target":Target::parse("shiny").unwrap(), "target_met":true, "stop_reason":"target met", "workers":2,
+            "attempts":[
+                {"index":1,"delay":200001,"dvs":Dvs::from_packed([0xfa,0xaa])},
+                {"index":0,"delay":200000,"dvs":null}
+            ], "completed":1,"distinct_outcomes":1,"duplicate_outcomes":0,"best":null,"frames":1,"elapsed_ms":1
+        })).unwrap();
+        let partial = summarize("restart", &report);
+        assert_eq!(
+            (
+                partial.found_at,
+                partial.found_delay,
+                partial.chance_by_then
+            ),
+            (Some(1), Some(200001), None)
+        );
+        report.ledger = Some(crate::ledger::Summary {
+            key: "key".into(),
+            file: "file".into(),
+            new: 2,
+            repeated: 0,
+            conflicts: 0,
+            damaged_lines: 0,
+            next_delay: 200002,
+            error: None,
+            cumulative: crate::ledger::Cumulative {
+                attempts: 200002,
+                completed: 200001,
+                first_met: Some(200001),
+                first_met_delay: Some(200001),
+                ..Default::default()
+            },
+        });
+        assert_eq!(summarize("gap", &report).chance_by_then, None);
+        let ledger = report.ledger.as_mut().unwrap();
+        ledger.cumulative.completed = 200002;
+        ledger.cumulative.first_met = Some(200002);
+        assert!(summarize("retry", &report).chance_by_then.is_some());
+        report.ledger.as_mut().unwrap().conflicts = 1;
+        assert_eq!(summarize("conflict", &report).chance_by_then, None);
+    }
+
+    #[test]
     fn charts_are_well_formed_svg() {
         let dvs = |a, d, s, c| Dvs::from_packed([(a << 4) | d, (s << 4) | c]);
         let attempts: Vec<crate::search::Attempt> = (0..6000u32)
@@ -1080,7 +1119,15 @@ mod tests {
         for attempt in &mut resumed.attempts {
             attempt.delay += 200_000;
         }
-        assert!(summarize("resumed", &resumed).expected_seconds.is_none());
+        let later = summarize("resumed", &resumed);
+        assert!(later.expected_seconds.is_none());
+        assert_eq!(
+            later.found_delay,
+            hunt.found_delay.map(|delay| delay + 200_000)
+        );
+        assert_eq!(later.chance_by_then, None);
+        assert!(table(std::slice::from_ref(&later)).contains("delay 2"));
+        assert!(!time_to_target(std::slice::from_ref(&later)).contains("resumed"));
         let hunts = table(std::slice::from_ref(&hunt));
         let columns = |line: &str| line.matches('|').count();
         assert!(hunts.lines().all(|line| columns(line) == 14), "{hunts}");

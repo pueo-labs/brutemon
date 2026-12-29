@@ -702,6 +702,182 @@ pub fn evaluate_replies(
     }))
 }
 
+/// Offline preflight for the Crystal Episode 1 sample design (#168).
+/// Schema 1 records run IDs and aggregate outcomes. These checks cannot
+/// authenticate a run's origin or prove which waits were actually played.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TableQualification {
+    pub qualified: bool,
+    pub blockers: Vec<String>,
+    pub decisions: usize,
+    pub distinct_runs: usize,
+    pub open: usize,
+    pub sealed: usize,
+    pub starters: Vec<String>,
+    pub fixed_waits: usize,
+    pub sealed_inert: usize,
+    pub random_seed: u64,
+    pub required_margin_points: f64,
+    /// Even an oracle cannot reduce regret below zero. No sealed data
+    /// means there is no estimate, not a measured zero.
+    pub max_improvement_points: Option<f64>,
+    pub script_advantage_vs_random_points: Option<f64>,
+}
+
+fn consistent_horizon(option: &OptionOutcome) -> bool {
+    let Some(horizon) = &option.horizon else {
+        return false;
+    };
+    let trials = i64::from(option.trials);
+    let rate = |points: i64| (points * i64::from(option.wins) + trials / 2) / trials;
+    horizon.milestone_clean_bps == rate(10_000)
+        && horizon.efficiency_score_bps == option.score_bps
+        && (rate(8_000)..=rate(10_000)).contains(&option.score_bps)
+}
+
+/// Report all sample-design and headroom blockers before asking a chooser
+/// for any replies. Smaller tables remain usable for exploratory scoring.
+pub fn qualify_crystal_table(
+    table: &DecisionTable,
+    random_seed: u64,
+    margin_points: f64,
+) -> Result<TableQualification> {
+    table.validate()?;
+    if !margin_points.is_finite() || margin_points < PROMOTION_MARGIN_POINTS {
+        return Err("Strict qualification requires a finite margin of at least 3 points".into());
+    }
+    let mut blockers = Vec::new();
+    let mut runs = BTreeMap::new();
+    let mut starters = BTreeSet::new();
+    let mut moments = BTreeSet::new();
+    let mut split_leak = false;
+    let mut starter_changed = false;
+    for record in &table.decisions {
+        let run = record.run_id.trim();
+        let starter = record.starter.trim().to_ascii_lowercase();
+        moments.insert((run, record.frame));
+        if let Some((prior_split, prior_starter)) =
+            runs.insert(run, (record.split, starter.clone()))
+        {
+            split_leak |= prior_split != record.split;
+            starter_changed |= prior_starter != starter;
+        }
+        starters.insert(starter);
+    }
+    let script = evaluate_scripted(table, Split::Sealed)?;
+    let random = evaluate_random(table, Split::Sealed, random_seed)?;
+    let sealed = script.decisions;
+    let open = table.decisions.len() - sealed;
+    let mut require = |valid: bool, reason: &str| {
+        if !valid {
+            blockers.push(reason.to_owned());
+        }
+    };
+    require(
+        table.game_id == crate::game::Game::Crystal.id(),
+        "Expected English Crystal 1.1",
+    );
+    require(
+        open == 100 && sealed == 200,
+        "Expected 100 open and 200 sealed decisions",
+    );
+    require(runs.len() >= 30, "Expected at least 30 distinct runs");
+    require(!split_leak, "A run appears in both open and sealed splits");
+    require(!starter_changed, "One run has different starters");
+    require(
+        moments.len() == table.decisions.len(),
+        "Repeated decision at the same run and frame",
+    );
+    require(
+        starters
+            .iter()
+            .map(String::as_str)
+            .eq(["chikorita", "cyndaquil", "totodile"]),
+        "Expected all three Crystal starters",
+    );
+    require(
+        table.fixed_waits.len() == 100,
+        "Expected 100 distinct fixed waits",
+    );
+    require(
+        table
+            .decisions
+            .iter()
+            .flat_map(|r| &r.options)
+            .all(|o| o.trials == 100),
+        "Expected 100 trials per option",
+    );
+    require(
+        table.require_common_horizon().is_ok(),
+        "Expected a common milestone and frame budget",
+    );
+    require(
+        table
+            .decisions
+            .iter()
+            .flat_map(|r| &r.options)
+            .all(consistent_horizon),
+        "Missing or inconsistent horizon scores",
+    );
+    require(
+        !script.mostly_inert,
+        "Most sealed decisions have no score spread",
+    );
+    if sealed > 0 {
+        require(
+            random.total_regret_bps > script.total_regret_bps,
+            "Script does not beat the seeded random baseline",
+        );
+        require(
+            script.mean_regret_points >= margin_points,
+            "Maximum possible improvement is below the required margin",
+        );
+    }
+    Ok(TableQualification {
+        qualified: blockers.is_empty(),
+        blockers,
+        decisions: table.decisions.len(),
+        distinct_runs: runs.len(),
+        open,
+        sealed,
+        starters: starters.into_iter().collect(),
+        fixed_waits: table.fixed_waits.len(),
+        sealed_inert: script.inert_decisions,
+        random_seed,
+        required_margin_points: margin_points,
+        max_improvement_points: (sealed > 0).then_some(script.mean_regret_points),
+        script_advantage_vs_random_points: (sealed > 0)
+            .then_some(random.mean_regret_points - script.mean_regret_points),
+    })
+}
+
+/// Apply the production sample-design gate to recorded replies. Callers
+/// using a live model should also run the offline preflight before inference.
+pub fn compare_qualified_on_sealed(
+    table: &DecisionTable,
+    chooser_name: &str,
+    replies: &[ChoiceReply],
+    random_seed: u64,
+    margin_points: f64,
+    max_latency_ms: u64,
+) -> Result<ComparisonReport> {
+    if !(1..=MAX_REPLY_LATENCY_MS).contains(&max_latency_ms) {
+        return Err("Strict qualification requires a reply limit from 1 to 2000 ms".into());
+    }
+    let qualification = qualify_crystal_table(table, random_seed, margin_points)?;
+    if !qualification.qualified {
+        return Err(qualification.blockers.join(". ").into());
+    }
+    compare_on_sealed(
+        table,
+        chooser_name,
+        replies,
+        random_seed,
+        margin_points,
+        max_latency_ms,
+    )
+}
+
 /// Promotion decision for a candidate chooser against the sealed split (#171).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -734,7 +910,8 @@ pub struct ComparisonReport {
 }
 
 /// Compare `replies` against the scripted chooser and a seeded random baseline
-/// strictly on `Split::Sealed`, applying the #171 promotion gate.
+/// on `Split::Sealed`. This exploratory comparison accepts small tables.
+/// Use `compare_qualified_on_sealed` for the #168 Crystal sample design.
 pub fn compare_on_sealed(
     table: &DecisionTable,
     chooser_name: &str,
@@ -896,6 +1073,152 @@ mod tests {
             fixed_waits: vec![17, 34, 51, 68],
             decisions,
         }
+    }
+
+    fn qualification_fixture() -> DecisionTable {
+        let mut table = skewed_table();
+        table.fixed_waits = (0..100).collect();
+        let mut template = table.decisions[0].clone();
+        for (option, wins) in template.options.iter_mut().zip([70, 0, 90]) {
+            let trials = (0..100)
+                .map(|index| HorizonTrial {
+                    option_clean: index < wins,
+                    reached_milestone_clean: index < wins,
+                    blackouts: 0,
+                    total_frames: 500,
+                })
+                .collect::<Vec<_>>();
+            *option = OptionOutcome::from_horizon(
+                option.option_index,
+                option.skill.clone(),
+                "hive_badge".into(),
+                1000,
+                &trials,
+            )
+            .unwrap();
+        }
+        table.decisions = (0..300)
+            .map(|i| {
+                let run = i / 10;
+                DecisionRecord {
+                    id: format!("decision-{i}"),
+                    run_id: format!("run-{run}"),
+                    starter: ["chikorita", "cyndaquil", "totodile"][run % 3].into(),
+                    frame: (i % 10) as u64 + 1,
+                    split: if i < 100 { Split::Open } else { Split::Sealed },
+                    ..template.clone()
+                }
+            })
+            .collect();
+        table
+    }
+
+    #[test]
+    fn strict_table_gate_reports_headroom_and_preserves_exploratory_scoring() {
+        let pilot = skewed_table();
+        let report = qualify_crystal_table(&pilot, 42, 3.0).unwrap();
+        assert!(!report.qualified);
+        assert_eq!(
+            report.max_improvement_points,
+            Some(
+                evaluate_scripted(&pilot, Split::Sealed)
+                    .unwrap()
+                    .mean_regret_points
+            )
+        );
+        assert!(compare_qualified_on_sealed(&pilot, "pilot", &[], 42, 3.0, 2000).is_err());
+        assert!(compare_on_sealed(&pilot, "pilot", &[], 42, 3.0, 2000).is_ok());
+        let mut table = qualification_fixture();
+        let report = qualify_crystal_table(&table, 7, 3.0).unwrap();
+        assert!(report.qualified, "{:?}", report.blockers);
+        assert_eq!(report, qualify_crystal_table(&table, 7, 3.0).unwrap());
+        assert_eq!(report.max_improvement_points, Some(18.0));
+        assert_eq!(
+            (report.distinct_runs, report.open, report.sealed),
+            (30, 100, 200)
+        );
+        assert!(qualify_crystal_table(&table, 7, 2.99).is_err());
+        assert!(!qualify_crystal_table(&table, 7, 18.01).unwrap().qualified);
+        let replies = table
+            .split_records(Split::Sealed)
+            .iter()
+            .map(|record| ChoiceReply {
+                decision_id: record.id.clone(),
+                option_index: 2,
+                skill: Skill::Heal,
+                latency_ms: 100,
+                rationale: "recover before rival".into(),
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            compare_qualified_on_sealed(&table, "candidate", &replies, 7, 3.0, 2000)
+                .unwrap()
+                .verdict,
+            PromotionVerdict::Promoted
+        );
+        assert!(compare_qualified_on_sealed(&table, "candidate", &replies, 7, 3.0, 2001).is_err());
+        table.decisions.clear();
+        assert_eq!(
+            qualify_crystal_table(&table, 7, 3.0)
+                .unwrap()
+                .max_improvement_points,
+            None
+        );
+    }
+
+    #[test]
+    fn strict_table_gate_rejects_leaks_repeated_positions_and_invalid_design() {
+        let check = |change: fn(&mut DecisionTable), reason: &str| {
+            let mut table = qualification_fixture();
+            change(&mut table);
+            let report = qualify_crystal_table(&table, 7, 3.0).unwrap();
+            assert!(!report.qualified);
+            assert!(
+                report.blockers.iter().any(|r| r.contains(reason)),
+                "{:?}",
+                report.blockers
+            );
+        };
+        check(
+            |t| t.decisions[100].run_id = "run-0".into(),
+            "both open and sealed",
+        );
+        check(|t| t.decisions[1].frame = 1, "same run and frame");
+        check(
+            |t| t.decisions[0].starter = "totodile".into(),
+            "different starters",
+        );
+        check(
+            |t| {
+                t.decisions
+                    .iter_mut()
+                    .for_each(|r| r.starter = "chikorita".into())
+            },
+            "three Crystal",
+        );
+        check(
+            |t| t.decisions.retain(|r| r.run_id != "run-0"),
+            "30 distinct",
+        );
+        check(|t| t.decisions[100].split = Split::Open, "200 sealed");
+        check(|t| t.fixed_waits.truncate(99), "100 distinct fixed");
+        check(|t| t.decisions[100].options[0].trials = 101, "100 trials");
+        check(
+            |t| t.decisions[0].options[0].horizon = None,
+            "common milestone",
+        );
+        check(
+            |t| t.decisions[0].options[0].score_bps = 999,
+            "inconsistent horizon",
+        );
+        check(
+            |t| t.decisions.iter_mut().for_each(|r| r.script_option = 2),
+            "Maximum possible",
+        );
+        check(
+            |t| t.decisions.iter_mut().for_each(|r| r.script_option = 1),
+            "seeded random",
+        );
     }
 
     #[test]

@@ -1487,7 +1487,7 @@ pub(crate) mod tests {
 
     /// A Crystal session on disk that started from `save`. Synthetic: no
     /// emulator and no ROM are involved.
-    fn crystal_session(name: &str, save: &[u8]) -> Session {
+    pub(crate) fn crystal_session(name: &str, save: &[u8]) -> Session {
         let directory = std::env::temp_dir().join(format!(
             "pokebrute-{name}-{}-{}",
             std::process::id(),

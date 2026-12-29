@@ -64,9 +64,9 @@ Red, Blue, and Yellow use the other byte of the same routine. There the extra we
 
 ### Why hunts repeated themselves
 
-Older pages here said that Crystal favours some combinations, because hunts met the same one twice too often. The count was right and the reading was wrong. If dice favour a face, two hunts from different saves favour the same one. They do not: five Crystal hunts share 228,247 equal pairs, and even dice give 228,045 (measured).
+For two independent rolls with combination probabilities `p_i`, the chance of a match is the sum of `p_i²`. That sum is smallest when all combinations are equally likely. Skew alone can therefore increase repeats even when rolls are independent. Dependence between rolls can also change the count.
 
-What repeats is the moment:
+Across five Crystal hunts, the 228,247 equal pairs between hunts were close to the uniform expectation of 228,045 (measured). That comparison cannot rule out the smaller effect of equal stat bytes. Within each hunt, the spacing of repeats gives two clues about timing.
 
 - **Our own rhythm.** The first search pressed a button every 16 frames. Waiting 16 frames longer sometimes saved one press, so two attempts met the same moment of the same game. The first Cyndaquil hunt has 114 equal pairs at most 64 waits apart, where even dice give 9.5. The search in use since 2026-12-23 does not do this.
 - **The clock's carousel.** The clock is a 16-bit counter of cycles, and a frame is 70,224 of them. The two share a factor of 16, so the clock is back at the same point of a frame after 65,536 / 16 = 4,096 frames, 68.6 seconds. The resumed Bulbasaur hunt has 257 equal pairs at multiples of 4,096 waits, where even dice give 0.3. The return is common, not certain: some hunts show no such pairs.
