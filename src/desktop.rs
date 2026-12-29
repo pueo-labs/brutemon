@@ -623,7 +623,7 @@ pub fn gamepad_names() -> Result<Vec<String>> {
 pub fn run(session: &Path, backend: &Path, checkpoint: Option<&str>) -> Result<()> {
     pokebrute::session::require_session(session)?;
     select_renderer()?;
-    play(session, backend, ThemeKind::Night, checkpoint)
+    play(session, backend, ThemeKind::System(false), checkpoint)
 }
 
 /// Open the Library start screen on the sessions in `root`, then the window
@@ -659,6 +659,7 @@ fn play(session: &Path, backend: &Path, theme: ThemeKind, checkpoint: Option<&st
     // canonical form.
     let listed_as = &pokebrute::session::require_session(session)?;
     let app = App::new()?;
+    let theme = theme.resolve(app.get_system_dark());
     theme::apply(&app, theme);
     // The game comes from the session manifest; the worker validates it again.
     let manifest: pokebrute::session::Manifest =
@@ -1112,15 +1113,21 @@ fn connect(app: &App, state: &Arc<Mutex<State>>, game: Game, session: &Path) {
     {
         let weak = app.as_weak();
         let state = Arc::clone(state);
-        app.on_cycle_theme(move || {
+        app.on_select_theme(move |index| {
             let Some(app) = weak.upgrade() else {
                 return;
             };
-            let mut state = state.lock().unwrap();
-            let theme = state.theme.next();
-            state.theme = theme;
-            if let Some(show) = state.show.as_mut() {
-                show.set_theme(theme);
+            let Some(theme) = ThemeKind::from_index(index, app.get_system_dark()) else {
+                return;
+            };
+            {
+                let mut state = state.lock().unwrap();
+                state.theme = theme;
+                state.story_dirty = true;
+                state.fanout_dirty = true;
+                if let Some(show) = state.show.as_mut() {
+                    show.set_theme(theme);
+                }
             }
             theme::apply(&app, theme);
         });
@@ -2642,6 +2649,13 @@ mod tests {
                         .flat_map(|pixel| [pixel.red, pixel.green, pixel.blue]),
                 );
                 let theme_suffix = match theme_kind {
+                    ThemeKind::System(_) => "-system",
+                    ThemeKind::IrisLight => "-iris-light",
+                    ThemeKind::IrisDark => "-iris-dark",
+                    ThemeKind::GoldenHour => "-golden-hour",
+                    ThemeKind::SeaGlass => "-sea-glass",
+                    ThemeKind::PlumInk => "-plum-ink",
+                    ThemeKind::Graphite => "-graphite",
                     ThemeKind::Night => "",
                     ThemeKind::Light => "-light",
                     ThemeKind::GreenScreen => "-greenscreen",

@@ -4,6 +4,12 @@ Updated 2026-12-29. The experimental Rust, Slint and mGBA application recognizes
 
 PokéBrute lets you hand your own Pokémon game to a co-player, watch it make progress, and take the controller back. Starter selection and shiny hunting use the same session, viewing, control, and save system.
 
+## Native library and audience
+
+The library connects play, file checks, read-only cartridge backup and the field notebook. A small PB monogram identifies the app. Brute is an optional guide. Its level reflects the current library and has no effect on decisions, odds or authority. The gear selects appearance. System follows the platform until a manual override. Selecting System again restores the last observed preference for this window. Choices last for this launch.
+
+Replay keeps operator controls separate from the audience window. Both receive the same filtered game picture. The audience can see whether the source is replay or manual play. It cannot receive file paths, error descriptions or controller input. Text drawn by the game is visible. This is a local capture source, with no broadcasting service.
+
 ## Checking a goal
 
 Keep installation health, exact edition support, live prerequisites

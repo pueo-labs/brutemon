@@ -2,6 +2,18 @@
 
 Updated 2026-12-29. Version 0.7.0 is a source-only development preview. <!-- current:version --> Review the [release notes](releases/0.7.0.md) and build it from this guide. There are no binary packages and no supported release. Source is hosted in the [public repository](https://github.com/pueo-labs/pokebrute).
 
+## Native library and agent access
+
+In Field notebook use the arrow keys, Page Up, Page Down, Home or End to browse and Escape to return to the library. Opening Tools returns to the library so the listed actions refer to visible games.
+
+Linux headless compositor check, 2026-12-29. The library rendered at 1280 by 840 and 800 by 560. Pointer selection of Iris dark changed the library and notebook. End, Page Up and Escape moved through the notebook and returned focus. On two private Crystal copies, the CLI and MCP returned identical 75 XP snapshots. All 132 file digests were unchanged after both reads and refused requests. C opened a separate replay audience window and Escape closed it while the operator stayed open. Audio was unavailable. Windows and macOS interactive checks remain outstanding.
+
+Launch the desktop with `pokebrute play`. Field notebook recomputes from the library snapshot on refresh. A qualifying published revision in a healthy, identified session can earn each milestone once across all copies. A prior import alone earns nothing. XP is cosmetic and follows available history. Brute can be hidden from the gear menu. System accepts late platform updates until the first manual override. Selecting System again restores the last observed preference for that window. Iris, Golden hour, Sea glass, Plum ink and Graphite coexist with the original palettes.
+
+Use `pokebrute library --notebook` or pass `{"notebook":true}` to the local MCP `library` tool. Both return schema 1, including stable entry IDs. Omitting the option retains the ordinary session listing. Existing path restrictions apply. No game worker, model or display is needed.
+
+In replay, press C to toggle PokéBrute Audience. Capture only that window. Game text remains visible. Check replay and manual labels, release held keys by changing focus, and close the audience with Escape. Inline clean capture has its own exit. Validate these behaviors with local recordings. Offscreen tests do not establish hardware capture support.
+
 ## What works now
 
 Use the [game matrix](capabilities.md) for current coverage. The [challenge roadmap](../ROADMAP.md#challenge-runs) describes planned modes. For timing comparisons, distinguish emulator speed, search throughput and the frames spent on a chosen route. Report retries and discarded work alongside the winning run.
@@ -147,7 +159,7 @@ Toolchain, crates, lockfile, actions, runner images, and pinned native sources a
 
 ```text
 pokebrute inspect --rom FILE --save FILE
-pokebrute library [--sessions DIRECTORY]
+pokebrute library [--sessions DIRECTORY] [--notebook]
 pokebrute prepare --rom FILE [--save FILE] --sessions DIRECTORY
 pokebrute doctor [--json] [--verbose] [--backend LIBRARY]
 pokebrute guide (--game ID | --rom FILE) [--goal NAME] [--dex N] [--map NAME] [--json]

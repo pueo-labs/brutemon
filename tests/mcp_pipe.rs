@@ -296,6 +296,23 @@ fn an_agent_discovers_lists_reads_and_is_refused_over_pipes() {
     let same: Value = serde_json::from_str(text(&library)).unwrap();
     assert_eq!(same, library["structuredContent"]);
 
+    let notebook = agent.call(301, "library", json!({"sessions": root, "notebook": true}));
+    assert_eq!(notebook["isError"], false);
+    let book = &notebook["structuredContent"];
+    assert_eq!(book["xp"], 0);
+    assert_eq!(book["entries"].as_array().unwrap().len(), 16);
+    let cli = Command::new(env!("CARGO_BIN_EXE_pokebrute"))
+        .args(["library", "--notebook", "--sessions"])
+        .arg(&root)
+        .output()
+        .unwrap();
+    assert!(cli.status.success());
+    assert_eq!(&serde_json::from_slice::<Value>(&cli.stdout).unwrap(), book);
+    assert_eq!(
+        agent.call(302, "library", json!({"sessions":root,"notebook":"yes"}))["isError"],
+        true
+    );
+
     let one = agent.call(
         4,
         "session",

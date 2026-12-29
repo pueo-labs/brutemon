@@ -314,10 +314,13 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
             let root = options
                 .get("--sessions")
                 .map_or_else(doctor::session_root, PathBuf::from);
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&session::library::list(&root)?)?
-            );
+            let library = session::library::list(&root)?;
+            let json = if options.contains_key("--notebook") {
+                serde_json::to_string_pretty(&session::notebook::collect(&library))?
+            } else {
+                serde_json::to_string_pretty(&library)?
+            };
+            println!("{json}");
         }
         "export" => {
             // Opening takes the writer lock, so a session a window or a
@@ -663,8 +666,13 @@ Without --strict, model scores are exploratory. Illegal outputs veto promotion."
     },
     CommandSpec {
         name: "library",
-        usage: "Usage: pokebrute library [--sessions DIRECTORY]\n  --sessions DIRECTORY  Where the sessions are. Default: the app's sessions.\nList sessions, their saved revisions, and what each holds, as JSON.\nReads only: no session lock, no file written, no save edited.\nOnly an identified ROM is counted. An unread box leaves a count incomplete.",
-        options: &[value("--sessions"), flag("--help"), flag("-h")],
+        usage: "Usage: pokebrute library [--sessions DIRECTORY] [--notebook]\n  --notebook  Show shared levels and achievements from published saves instead.\n  --sessions DIRECTORY  Where the sessions are. Default: the app's sessions.\nList sessions, their saved revisions, and what each holds, as JSON.\nReads only: no session lock, no file written, no save edited.\nOnly an identified ROM is counted. An unread box leaves a count incomplete.",
+        options: &[
+            flag("--notebook"),
+            value("--sessions"),
+            flag("--help"),
+            flag("-h"),
+        ],
     },
     CommandSpec {
         name: "rotate-lead",

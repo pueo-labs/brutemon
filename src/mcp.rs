@@ -368,7 +368,12 @@ pub fn tools() -> Vec<Value> {
                     p,
                     "sessions",
                     "Folder that holds the sessions. Default: the application's sessions directory.",
-                )
+                );
+                boolean(
+                    p,
+                    "notebook",
+                    "Return the shared field notebook instead of session details. No writes.",
+                );
             },
         ),
         tool(
@@ -991,14 +996,19 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
             (120, None)
         }
         "library" => {
-            arguments.only(&["sessions"])?;
+            arguments.only(&["sessions", "notebook"])?;
+            let notebook = arguments.flag("notebook")?;
             let root = arguments
                 .text("sessions")?
                 .map_or_else(doctor::session_root, PathBuf::from);
             let listed = library::list(&root).map_err(|error| error.to_string())?;
-            return serde_json::to_value(listed)
-                .map(Plan::Read)
-                .map_err(|error| error.to_string());
+            return if notebook {
+                serde_json::to_value(pokebrute::session::notebook::collect(&listed))
+            } else {
+                serde_json::to_value(listed)
+            }
+            .map(Plan::Read)
+            .map_err(|error| error.to_string());
         }
         "session" => {
             arguments.only(&["session"])?;
