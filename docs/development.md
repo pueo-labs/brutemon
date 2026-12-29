@@ -1270,6 +1270,59 @@ The report reads one party on a checkpoint copy. It cannot combine saves,
 inspect PC boxes, catch, rename, train or alter the campaign.
 
 
+## Crystal milestone saves
+
+An engine checkpoint can be many badges ahead of the last in-game save.
+Use the campaign's returned branch and one of its overworld checkpoint
+IDs. Close other workers on that session first. This command is CLI only.
+
+```sh
+pokebrute milestone-save --session "$BRANCH" --checkpoint "$CHECKPOINT" > milestone.json
+jq '{branch,source_checkpoint,revision,location,fresh_boot_verified,export}' milestone.json
+```
+
+English Crystal 1.1 only. The command branches the checkpoint into a new
+sibling session, checks the overworld and uses the game's SAVE menu.
+It requires a new revision. A fresh worker selects Continue from that
+save. The trainer, money, badges, map, coordinates and ordered party
+must match before export. A changed party member, unread state or
+failed boot stops publication of the export. The branch can remain for
+diagnosis. This check does not compare every inventory byte or event flag.
+
+Keep the reported save and adjacent receipt together. The export is
+cartridge SRAM without a clock footer. Use the original checkpoint for
+exact replay. To test the portable save independently, follow the
+[team guide](crystal-team.md) and import it into a new session.
+
+A private Linux check covered C1 through C12. After five losses to
+Morty the next campaign resumed from the stopped checkpoint. C11
+used a separate copy of C10 because C12 skips Fly. Each of the 12
+exports passed a separate import and team report for Nepo Baby and
+Sushi. The native `campaign_resume_c2` test also checks the export
+receipt and source save before continuing from the original C1.
+
+## Yellow beach check
+
+
+```sh
+pokebrute inspect --rom "$YELLOW_ROM" --save "$SAVE" --beach
+```
+
+For the supported Game Boy Yellow build, `beach.candidate_slots`
+lists one-based party slots containing a Pikachu that knows Surf.
+A Pikachu and a different surfer do not qualify. The read-only check
+rejects an incompatible build or malformed Pikachu moves. An empty
+list says nothing about storage. Two private saves returned empty lists.
+Positive party checks are synthetic so far.
+
+[Pikachu's Beach](https://bulbapedia.bulbagarden.net/wiki/Pikachu%27s_Beach)
+is at the Route 19 Summer Beach House. The Virtual Console rules differ.
+Finishing Yellow alone does not teach Pikachu Surf. One historical route
+uses [Stadium](https://bulbapedia.bulbagarden.net/wiki/Pok%C3%A9mon_Stadium_%28English%29#Surfing_Pikachu).
+The check cannot establish move provenance, reach the house or confirm
+entry. [Issue 281](https://github.com/pueo-labs/pokebrute/issues/281)
+tracks live play, scoring and recording.
+
 ## Crystal campaign checkpoints
 
 After v0.6.0, the headless `campaign` command can play from a blank

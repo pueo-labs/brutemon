@@ -147,6 +147,17 @@ shortfall, missing machine or need to replace a move. Prefer the current
 party before suggesting a catch. Keep the original session intact and
 leave live travel, spending and moveset changes to a separate decision.
 
+## Portable milestones and optional activities
+
+A checkpoint preserves engine state. A portable milestone requires an
+in-game save on an isolated branch and another worker booting from SRAM.
+Only the verified revision may be exported by this workflow. Keep the
+source checkpoint for replay and the export receipt for import checks.
+
+Optional activities can start with a read-only party check. For Yellow,
+a party slot with Surf on Pikachu is a candidate. Only the running game
+can establish entry. Neither CLI command adds authority to the agent server.
+
 ## Resuming a campaign
 
 A player can request a story goal on a separate copy. On resume, show

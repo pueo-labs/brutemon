@@ -106,6 +106,8 @@ The [v0.6.0 pre-release](https://github.com/pueo-labs/pokebrute/releases/tag/v0.
 
 **Keeping a hunted starter?** Start with the search's exported save and follow the [handoff guide](docs/crystal-team.md). `campaign --new` starts a blank game. The roster report is read-only. It cannot inspect PC boxes, catch or rename teammates, train the party or verify maximum stat experience.
 
+**Want a save before a tough fight?** In current source, [save a Crystal checkpoint](docs/development.md#crystal-milestone-saves) on a copy and verify it after reboot. Use the [gym guide](docs/crystal-strategy.md) to compare counters and costs. For Yellow, [check the party for Surf](docs/development.md#yellow-beach-check) before heading to Route 19.
+
 ## What's next and why
 
 The next goal is to keep a chosen, named team on one save through the story. That requires checking the trainer and starter after a fresh boot, preserving each requested catch and verifying progress as the party trains. The [roadmap](ROADMAP.md#whats-next-and-why) tracks those checks, later badges and Desktop Watch.

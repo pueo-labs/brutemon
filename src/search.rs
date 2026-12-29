@@ -2655,7 +2655,22 @@ pub fn save_in_game(driver: &mut impl Driver) -> Result<Observation> {
             return Err("Dialogue did not end before saving".into());
         }
     }
-    observation = driver.run(&[
+    save_from_overworld(driver, observation)
+}
+
+/// Open SAVE directly at an already settled overworld. A checkpoint
+/// publisher must not dismiss dialogue on the way to the menu.
+pub fn save_from_overworld(
+    driver: &mut impl Driver,
+    observation: Observation,
+) -> Result<Observation> {
+    if observation.scene != Scene::Overworld
+        || observation.battle.is_some()
+        || observation.unknown.contains_key("battle")
+    {
+        return Err("Cannot open SAVE outside the overworld".into());
+    }
+    let mut observation = driver.run(&[
         Segment {
             keys: u16::from(START),
             frames: 4,
@@ -2765,6 +2780,30 @@ mod tests {
         observation::{Moves, Pokemon, Stats},
         protocol::Command,
     };
+
+    #[test]
+    fn milestone_save_does_not_dismiss_prompts_or_uncertain_battles() {
+        use crate::testkit::{Script, overworld};
+        let clear = overworld(vec![], 0);
+        let mut driver = Script::new([], clear.clone());
+        for scene in [
+            Scene::TextOrMenu,
+            Scene::Battle,
+            Scene::Unknown,
+            Scene::Scripted,
+        ] {
+            let mut obs = clear.clone();
+            obs.scene = scene;
+            assert!(save_from_overworld(&mut driver, obs).is_err());
+        }
+        let mut uncertain = clear;
+        uncertain
+            .unknown
+            .insert("battle".into(), "transition".into());
+        assert!(save_from_overworld(&mut driver, uncertain).is_err());
+        assert_eq!(driver.frames, 0);
+        assert!(driver.presses.is_empty());
+    }
 
     const BASE: Start<'static, Dvs> = Start {
         base: "base",

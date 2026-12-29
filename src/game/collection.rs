@@ -249,12 +249,57 @@ fn crystal(save: &[u8]) -> Collection {
     }
 }
 
+// Both callers validate the Gen 1 checksum, party count, species list and
+// record sizes through Game::inspect_save before reading the party.
+fn yellow_party(save: &[u8]) -> impl Iterator<Item = &[u8; 44]> {
+    const PARTY: usize = 0x2f2c;
+    save[PARTY + 8..]
+        .as_chunks::<44>()
+        .0
+        .iter()
+        .take(usize::from(save[PARTY]))
+}
+
+/// One-based party slots that could qualify for Pikachu's Beach. This
+/// checks only the saved species and moves, not access or move provenance.
+pub fn yellow_beach_slots(game: Game, save: &[u8]) -> Result<Vec<usize>> {
+    const PIKACHU: u8 = 0x54;
+    if game != Game::Yellow {
+        return Err("Pikachu's Beach requires Yellow".into());
+    }
+    game.inspect_save(save)?;
+    if let Some(warning) = super::other_version(game, save) {
+        return Err(warning.into());
+    }
+    let surf = super::find_move_id(game, "Surf").ok_or("Missing Yellow Surf move")?;
+    let mut slots = Vec::new();
+    for (index, record) in yellow_party(save).enumerate() {
+        if record[0] != PIKACHU {
+            continue;
+        }
+        let moves = &record[8..12];
+        let used = moves.iter().position(|&id| id == 0).unwrap_or(moves.len());
+        if used == 0
+            || moves[used..].iter().any(|&id| id != 0)
+            || moves[..used]
+                .iter()
+                .enumerate()
+                .any(|(i, &id)| super::move_data(game, id).is_none() || moves[..i].contains(&id))
+        {
+            return Err(format!("Invalid Pikachu moves in party slot {}", index + 1).into());
+        }
+        if moves[..used].contains(&surf) {
+            slots.push(index + 1);
+        }
+    }
+    Ok(slots)
+}
+
 fn yellow(save: &[u8]) -> Collection {
     const PLAYER_NAME: usize = 0x2598;
     const POKEDEX_OWNED: usize = 0x25a3;
     const CUR_MAP: usize = 0x260a;
     const CURRENT_BOX: usize = 0x284c;
-    const PARTY: usize = 0x2f2c;
     const CUR_BOX_DATA: usize = 0x30c0;
     const BOX_BYTES: usize = 0x462;
     const BOXES: u8 = 12;
@@ -266,11 +311,7 @@ fn yellow(save: &[u8]) -> Collection {
         dvs: 27,
     };
     let mut held = Vec::new();
-    // `inspect_yellow_save` has already checked the party.
-    let count = usize::from(save[PARTY]).min(6);
-    for index in 0..count {
-        let start = PARTY + 8 + index * 44;
-        let record = &save[start..start + 44];
+    for record in yellow_party(save) {
         // The save check allows any index from 1 to 190, and some of those
         // have no Pokedex entry. Such a member is still listed.
         let (dex, species, _) = yellow_species(record[0])
@@ -420,6 +461,60 @@ pub(crate) mod tests {
 
     const SHINY: [u8; 2] = [0x2a, 0xaa];
     const PLAIN: [u8; 2] = [0x11, 0x11];
+
+    #[test]
+    fn yellow_beach_requires_surf_on_the_same_party_member() {
+        let mut save = make_valid_yellow_save();
+        const FIRST: usize = 0x2f34;
+        const SECOND: usize = FIRST + 44;
+        save[FIRST + 8] = 84; // Thundershock
+        reseal_yellow(&mut save);
+        assert!(yellow_beach_slots(Game::Yellow, &save).unwrap().is_empty());
+        save.copy_within(FIRST..SECOND, SECOND);
+        save[0x2f2c..0x2f30].copy_from_slice(&[2, 0x54, 0xb1, 0xff]);
+        save[SECOND] = 0xb1; // Squirtle
+        save[SECOND + 8] = 57; // Surf
+        reseal_yellow(&mut save);
+        assert!(yellow_beach_slots(Game::Yellow, &save).unwrap().is_empty());
+        save[0x2f2e] = 0x54;
+        save[SECOND] = 0x54;
+        reseal_yellow(&mut save);
+        assert_eq!(yellow_beach_slots(Game::Yellow, &save).unwrap(), [2]);
+        save[FIRST + 8..FIRST + 12].copy_from_slice(&[84, 45, 98, 57]);
+        reseal_yellow(&mut save);
+        assert_eq!(yellow_beach_slots(Game::Yellow, &save).unwrap(), [1, 2]);
+        save[0x2f2c] = 0;
+        save[0x2f2d] = 0xff;
+        reseal_yellow(&mut save);
+        assert!(yellow_beach_slots(Game::Yellow, &save).unwrap().is_empty());
+    }
+
+    #[test]
+    fn yellow_beach_rejects_other_games_corruption_and_malformed_moves() {
+        let mut save = make_valid_yellow_save();
+        save[0x2f34 + 8] = 57;
+        reseal_yellow(&mut save);
+        for game in [
+            Game::Red,
+            Game::Blue,
+            Game::Crystal,
+            Game::LeafGreen,
+            Game::Emerald,
+        ] {
+            assert!(yellow_beach_slots(game, &save).is_err());
+        }
+        assert!(yellow_beach_slots(Game::Yellow, &save[..100]).is_err());
+        save[0x29c3] = 0x99;
+        reseal_yellow(&mut save);
+        assert!(yellow_beach_slots(Game::Yellow, &save).is_err());
+        save[0x29c3] = 0x54;
+        assert!(yellow_beach_slots(Game::Yellow, &save).is_err());
+        for moves in [[0; 4], [84, 0, 57, 0], [57, 57, 0, 0], [57, 255, 0, 0]] {
+            save[0x2f34 + 8..0x2f34 + 12].copy_from_slice(&moves);
+            reseal_yellow(&mut save);
+            assert!(yellow_beach_slots(Game::Yellow, &save).is_err());
+        }
+    }
 
     #[test]
     fn a_crystal_save_names_the_player_the_place_and_what_is_held() {

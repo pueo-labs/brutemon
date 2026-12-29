@@ -87,7 +87,13 @@ was level 36 and Sushi was still level 10. This was ordinary team play.
 The [solo win](development.md#solo-magikarp) used a separate copy.
 Neither result establishes PC inventory or a maxed team.
 
+For later badges, use [milestone-save](development.md#crystal-milestone-saves)
+on the campaign branch. The C12 save reopened with level 42 Meganium
+and both named catches. Use the [gym guide](crystal-strategy.md) to
+weigh the cost of adding another teammate before filling the last slot.
+
 ## Design lessons
+
 
 - [Pokémon Showdown's team format](https://github.com/smogon/pokemon-showdown/blob/master/sim/teams.ts)
   separates a species from a player's name for it. Keep the requested
