@@ -234,6 +234,11 @@ on the party and a Dragon Shrine overworld observation before accepting
 C22. Reopening a completed checkpoint must send no buttons.
 
 C23 starts at the completed shrine with HM07 and no Indigo visit.
+For a saved start, boot a sibling from the latest unrecovered revision
+and count Continue frames against the limit. Reject other starts for
+this option. Only the C23 CLI may opt into the higher escape threshold.
+It applies to identified wild Victory Road battles below full HP.
+Keep the shiny stop, bounded escape attempts and fallback fight.
 Verify an existing Waterfall user or teach a compatible member with
 a free move slot. If fishing is necessary, require space, a registered
 Old Rod, ordinary supplies and a confirmed catch before teaching.

@@ -93,6 +93,12 @@ and both named catches. A separate import at C23 matched both names
 with level 58 Meganium in a full party at Indigo Plateau. Use the [gym guide](crystal-strategy.md) to
 weigh the cost of adding another teammate before filling the last slot.
 
+A separate [Victory Road run](development.md#victory-road-escape-comparison)
+from the C22 save reached the Hall with level 61 Meganium. The reopened
+team kept Nepo Baby, Togepi, Sushi, Krabby and Poliwag in order. The
+level 10 Poliwag still had its free slot. This result used no reserve
+training or Ice TM.
+
 ## One free move slot
 
 The [Indigo report](development.md#crystal-league-readiness) found a

@@ -28,6 +28,10 @@ comparison with optional specialist assistance. Keep all hints inert.
 
 The [0.7.0 comparison](docs/development.md#comparing-league-starts)
 reached Lance on six starts but recorded zero wins in 22 attempts.
+From two earlier shrine saves, the [Victory Road comparison](docs/development.md#victory-road-escape-comparison)
+produced two reopened Hall saves in eight opt-in attempts, including
+one with the named team. The default earned zero in eight. Repeat on
+more starts and measure failed escapes before changing the default.
 Keep the [level 50 qualification](docs/development.md#level-50-league-qualification)
 separate. Next test the [existing Water teammate](docs/crystal-team.md#one-free-move-slot)
 with training alone and training plus Ice coverage, then measure
@@ -224,7 +228,7 @@ It draws on milestones 3, 5, 7, and 8 below, whose rules and acceptance checks s
 
 ## What's next and why
 
-1. **Preserve a [chosen team on one save](docs/crystal-team.md).** The [two named catches](docs/crystal-team.md#catch-a-named-teammate) matched the Day Care save and reimported saves through C23. Extend that check through the League. [Conserve resources before the Victory Road rival](https://github.com/pueo-labs/pokebrute/issues/284) and handle a full party or unread storage safely. [Team care](https://github.com/pueo-labs/pokebrute/issues/164) still needs party rotation, PC storage checks and separate evidence for level, DVs and stat experience. Level 100 alone cannot prove maximum stats. The roster report cannot perform these actions.
+1. **Preserve a [chosen team on one save](docs/crystal-team.md).** The [two named catches](docs/crystal-team.md#catch-a-named-teammate) matched the Day Care save and reimported saves through C23. Both names also survived one Hall export and reimport. Extend the comparison through credits and Kanto. [Conserve resources before the Victory Road rival](https://github.com/pueo-labs/pokebrute/issues/284) and handle a full party or unread storage safely. [Team care](https://github.com/pueo-labs/pokebrute/issues/164) still needs party rotation, PC storage checks and separate evidence for level, DVs and stat experience. Level 100 alone cannot prove maximum stats. The roster report cannot perform these actions.
 2. **Continue the [Crystal story](https://github.com/pueo-labs/pokebrute/issues/166).** Measure League reliability from one level 50 checkpoint. Issue 166 requires 20 wins in 100 copies and one verified power-on to credits replay. [Issue 165](https://github.com/pueo-labs/pokebrute/issues/165) requires 20 live crossings and ten successes for each puzzle. Continue through Kanto to [Red](https://github.com/pueo-labs/pokebrute/issues/167) separately. Reopen a published game save in a fresh worker and compare the party to the request. Keep failed attempts in frame and intervention totals. Turn stalls and losses into repeatable checkpoint tests.
 3. **Connect later milestones to [Desktop Watch](https://github.com/pueo-labs/pokebrute/issues/155).** Show the current decision, preserve takeovers and make failed branches recoverable. The Library already shows published revisions. Remaining checks include windowed playback, physical gamepad input, screen-reader names, 200% scale, [recording and flash limits](https://github.com/pueo-labs/pokebrute/issues/159) and [system appearance](https://github.com/pueo-labs/pokebrute/issues/242).
 4. **Measure battle and planning changes.** [Issue 163](https://github.com/pueo-labs/pokebrute/issues/163) is closed. The [level 28 Morty comparison](https://github.com/pueo-labs/pokebrute/pull/254) is complete (14/200 wins for the default and 51/200 for search). Keep `SMOKESCREEN` as the default pending broader paired evidence. Expand the [decision table](https://github.com/pueo-labs/pokebrute/issues/168) to 300 real decisions with common horizons before promoting a local chooser. The scripted path must work without a model.

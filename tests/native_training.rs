@@ -151,3 +151,115 @@ fn train_reserve_preserves_source_and_reopens_both_outcomes() {
     assert_eq!(trained[5], trainee);
     check_source();
 }
+
+/// From a private, known-winning C22 save, exercise the actual CLI twice
+/// and verify the new Hall revision on a separate cold boot.
+#[test]
+#[ignore = "Requires POKEBRUTE_CRYSTAL_ROM, POKEBRUTE_C22_SAVE and POKEBRUTE_BACKEND"]
+fn shrine_save_to_indigo_then_hall_preserves_the_source() {
+    use pokebrute::{hunt::TeamProof, routine::continue_saved_game};
+    let temp = env::temp_dir().join(format!("pokebrute-shrine-{}", std::process::id()));
+    fs::create_dir(&temp).unwrap();
+    let root = Scratch(temp);
+    let get = |key| PathBuf::from(env::var_os(key).unwrap());
+    let backend = get("POKEBRUTE_BACKEND");
+    let save = get("POKEBRUTE_C22_SAVE");
+    let original = fs::read(&save).unwrap();
+    let source = session::prepare(&get("POKEBRUTE_CRYSTAL_ROM"), Some(&save), &root.0).unwrap();
+    let run = |path: &Path, args: &[&str]| {
+        Command::new(EXE)
+            .args(["campaign", "--session"])
+            .arg(path)
+            .arg("--backend")
+            .arg(&backend)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let check = |out: std::process::Output| -> Value {
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let before = fs::read(source.join("working.sav")).unwrap();
+    let short = run(&source, &["--saved", "--until", "C23", "--budget", "1"]);
+    assert!(!short.status.success() && short.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&short.stderr)
+            .to_lowercase()
+            .contains("budget")
+    );
+    let route = check(run(
+        &source,
+        &[
+            "--saved",
+            "--until",
+            "C23",
+            "--budget",
+            "350000",
+            "--conserve-road",
+        ],
+    ));
+    assert_eq!(route["conserve_road"], true);
+    assert_eq!(route["source_revision"], 0);
+    assert_eq!(route["report"]["completed"], serde_json::json!(["C23"]));
+    assert!(route["total_frames"].as_u64().unwrap() <= 350000);
+    let branch = Path::new(route["branch"].as_str().unwrap());
+    assert_ne!(branch, source);
+    let checkpoint = route["checkpoint"].as_str().unwrap();
+    let indigo = read(branch, checkpoint, &backend);
+    assert_eq!(
+        indigo.story_facts.as_ref().unwrap().indigo_fly_unlocked,
+        Some(true)
+    );
+    let result = check(run(
+        branch,
+        &[
+            "--checkpoint",
+            checkpoint,
+            "--until",
+            "C25",
+            "--budget",
+            "600000",
+        ],
+    ));
+    assert_eq!(result["conserve_road"], false);
+    assert_eq!(
+        result["report"]["completed"],
+        serde_json::json!(["C24", "C25"])
+    );
+    let path = Path::new(result["branch"].as_str().unwrap());
+    let mut client = Client::spawn_headless(Path::new(EXE), path, &backend).unwrap();
+    let home = continue_saved_game(&mut WorkerDriver::start(&mut client).unwrap(), 8000).unwrap();
+    client.stop().unwrap();
+    assert_eq!(
+        home.location.as_ref().and_then(|l| l.map.as_deref()),
+        Some("NEW_BARK_TOWN")
+    );
+    assert_eq!(
+        home.story_facts
+            .as_ref()
+            .unwrap()
+            .flag("entered_hall_of_fame"),
+        Some(true)
+    );
+    assert_eq!(
+        home.player.as_ref().unwrap().trainer_id,
+        indigo.player.as_ref().unwrap().trainer_id
+    );
+    let identity = |obs: &Observation| {
+        obs.party
+            .as_ref()
+            .unwrap()
+            .iter()
+            .map(|p| (p.species_index, p.nickname.clone(), p.dvs))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(identity(&home), identity(&indigo));
+    TeamProof::read(&home).unwrap();
+    assert!(fs::read(source.join("working.sav")).unwrap() == before);
+    assert!(fs::read(save).unwrap() == original);
+}

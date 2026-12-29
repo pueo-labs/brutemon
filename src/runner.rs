@@ -118,6 +118,10 @@ impl<D: Driver> Driver for Limited<'_, D> {
     fn flee_below_percent(&self) -> u8 {
         self.inner.flee_below_percent()
     }
+
+    fn wild_flee_threshold(&self, obs: &Observation) -> u8 {
+        self.inner.wild_flee_threshold(obs)
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -260,6 +264,21 @@ pub fn run_with_checkpoints<D: Driver>(
     execute(driver, goal, budget, checkpoint, |d, id, _, report| {
         goldenrod_step(d, graph, settings, None, id, report)
     })
+}
+
+/// Continue only a verified pre-Indigo shrine save. Charge boot to the
+/// campaign budget and leave campaign proof to the usual C23 planner.
+pub fn continue_shrine(driver: &mut impl Driver, budget: u64) -> Result<u64> {
+    let mut limited = Limited {
+        inner: driver,
+        remaining: budget.min(8000),
+    };
+    let start = crate::routine::continue_saved_game(&mut limited, 8000)?;
+    if !crate::den::supported_start(&start, true) || !crate::league::supported_start(&start, false)
+    {
+        return Err("Expected a completed Dragon Shrine save before Indigo".into());
+    }
+    Ok(budget.min(8000) - limited.remaining)
 }
 
 /// Use one verified ROM for navigation and live Mart prices.

@@ -3573,6 +3573,10 @@ impl<D: Driver> Driver for Budgeted<'_, D> {
     fn flee_below_percent(&self) -> u8 {
         self.inner.flee_below_percent()
     }
+
+    fn wild_flee_threshold(&self, obs: &Observation) -> u8 {
+        self.inner.wild_flee_threshold(obs)
+    }
 }
 
 fn looks_like_worker_crash(message: &str) -> bool {

@@ -16,6 +16,18 @@ const ROAD: MapKey = MapKey::new(3, 91);
 const PLATEAU: MapKey = MapKey::new(16, 1);
 pub(crate) const CENTER: MapKey = MapKey::new(16, 2);
 
+pub(crate) fn wild_on_road(obs: &Observation) -> bool {
+    obs.scene == crate::observation::Scene::Battle
+        && obs.game_id == crate::game::Game::Crystal.id()
+        && walk::map_key(obs) == Some(ROAD.to_walk_key())
+        && !obs.unknown.contains_key("location")
+        && !obs.unknown.contains_key("battle")
+        && obs
+            .battle
+            .as_ref()
+            .is_some_and(|b| b.kind == crate::observation::BattleKind::Wild)
+}
+
 fn check(obs: &Observation, map: MapKey) -> Result<()> {
     let unlocked = map == PLATEAU || map == CENTER;
     if !den::verified(obs, map, true)
@@ -195,6 +207,26 @@ mod tests {
         assert!(check(&obs, CENTER).is_err());
         obs.story_facts.as_mut().unwrap().indigo_fly_unlocked = Some(true);
         check(&obs, CENTER).unwrap();
+    }
+
+    #[test]
+    fn conserve_only_in_identified_wild_road_battles() {
+        use crate::observation::BattleKind;
+        let base = overworld(vec![mon(157, [0; 2], 20)], 0);
+        let mut o = crate::testkit::battle(&base, mon(42, [0; 2], 20), &[]);
+        o.game_id = crate::game::Game::Crystal.id().into();
+        let l = o.location.as_mut().unwrap();
+        l.map_group = Some(3);
+        l.map_id = 91;
+        assert!(wild_on_road(&o));
+        o.battle.as_mut().unwrap().kind = BattleKind::Trainer;
+        assert!(!wild_on_road(&o));
+        o.battle.as_mut().unwrap().kind = BattleKind::Wild;
+        o.unknown.insert("location".into(), "changing".into());
+        assert!(!wild_on_road(&o));
+        o.unknown.clear();
+        o.location.as_mut().unwrap().map_id = 90;
+        assert!(!wild_on_road(&o));
     }
 
     #[test]

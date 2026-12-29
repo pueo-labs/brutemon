@@ -210,7 +210,7 @@ pub(crate) fn clear_answering(
                 Some(Some(false)) | None => {}
             }
             let left = limit.saturating_sub(driver.frames());
-            if lead_is_low(&observation, driver.flee_below_percent()) {
+            if lead_is_low(&observation, driver.wild_flee_threshold(&observation)) {
                 observation = flee(driver, left)?;
                 if observation.scene != Scene::Battle {
                     continue;

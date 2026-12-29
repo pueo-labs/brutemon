@@ -17,6 +17,10 @@ habitat and Odd Egg reports are read-only. The [reserve estimates](development.m
 show XP and upcoming decisions without training anyone. A separate
 [CLI training trip](development.md#one-shared-training-win) can earn
 shared XP once from the Indigo nurse on a sibling checkpoint.
+The [C23 CLI](development.md#victory-road-escape-comparison) also
+accepts a completed Dragon Shrine save and an optional escape policy.
+Two C22 imports reached independently reopened Hall saves via C23
+and C25. Continuous credits replay remains unverified.
 
 ## Play and search
 
