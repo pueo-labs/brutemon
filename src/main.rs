@@ -464,13 +464,12 @@ Print proposed names and known prerequisites. Reads no game or save.",
     },
     CommandSpec {
         name: "plan-prep",
-        usage:
-            "Usage: pokebrute plan-prep --session DIRECTORY (--checkpoint ID | --saved) [options]
+        usage: "Usage: pokebrute plan-prep --session DIR (--checkpoint ID | --saved) [options]
   --session DIRECTORY  English Crystal 1.1 session. Required.
   --checkpoint ID  Overworld checkpoint to inspect on a copy.
   --saved  Inspect the latest saved revision on a separate copy.
   --backend LIBRARY  Native bridge. Default: beside the program or build/native.
-  --solo-magikarp SLOT  Check one party member for a solo run after capture (1 to 6).
+  --solo-magikarp SLOT  Check a solo run after capture (party slot 1 to 6).
   --team FILE  Compare a JSON roster with this party and find wild candidates.
       Example: [{\"species\":\"Feraligatr\",\"level\":100,\"target\":\"perfect-shiny\"}]
       Targets: any, shiny, perfect-dvs, perfect-shiny or four DV minima.
@@ -479,7 +478,8 @@ Print proposed names and known prerequisites. Reads no game or save.",
   --item NAME  Find medicine or Poke Balls instead of an HM user.
   --count N  Desired total stock, 1 to 99. Default: 1.
   --money-floor N  Money to keep when planning a purchase. Default: 0.
-Choose one of --solo-magikarp, --team, --move or --item. Stock options require --item.
+Choose one of --solo-magikarp, --team, --move or --item.
+Stock options require --item.
 Print preparation advice as JSON. No travel, teaching or purchases.",
         options: &[
             value("--session"),
