@@ -25,6 +25,14 @@ add Red and Blue Route 1 tables, a weekday gift, a wrong-edition
 event and a rumor control. Still open are independent held-out review and
 comparison with optional specialist assistance. Keep all hints inert.
 
+## Replay control
+
+The [replay window](docs/development.md#return-to-the-original-replay)
+keeps one manual branch in memory across a return to the recording.
+For [#156](https://github.com/pueo-labs/pokebrute/issues/156), still
+qualify durable manual progress, physical controllers, worker failures
+and a separate autopilot action with a fresh observation of the branch.
+
 ## League experiments
 
 The [0.7.0 comparison](docs/development.md#comparing-league-starts)

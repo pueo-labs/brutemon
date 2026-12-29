@@ -462,7 +462,9 @@ impl<M: ReplayMachine> ReplaySession<M> {
                 None => remaining as usize,
             };
             self.cursor.take(budget, &mut self.scratch_keys);
-            let render = self.cursor.frame() == target;
+            // A later backward jump can land exactly on an intermediate
+            // marker. Cache its picture together with the machine state.
+            let render = self.cursor.frame() == target || next_marker.is_some();
             let pixels = self.machine.run_frames(&self.scratch_keys, render)?;
             if let Some(marker) = next_marker {
                 self.capture_mark(&marker, pixels.clone())?;
@@ -726,6 +728,25 @@ mod tests {
         let mid = session.jump_to(20).unwrap();
         assert_eq!(session.frame(), 20);
         assert!(mid.is_some());
+    }
+
+    #[test]
+    fn jumping_past_a_marker_keeps_its_picture_for_the_return_trip() {
+        let inputs = Inputs::decode("0:20").unwrap();
+        let mut session = ReplaySession::new(
+            FakeMachine::new(),
+            &inputs,
+            vec![Marker {
+                label: "Middle".into(),
+                frame: 10,
+            }],
+        )
+        .unwrap();
+        let end = session.jump_to(20).unwrap().unwrap();
+        let middle = session.jump_to(10).unwrap().unwrap();
+        assert_eq!(end[1], 20);
+        assert_eq!(middle[1], 10);
+        assert_eq!(session.frame(), 10);
     }
 
     #[test]

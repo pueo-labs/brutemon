@@ -1806,6 +1806,25 @@ about Bill's garden. Crystal distinguishes Tuscany's Tuesday gift
 from a Virtual Console event unavailable on this build. Live eligibility
 and receipts remain unknown. No check sends input.
 
+### Return to the original replay
+
+On main after v0.7.0, open a recording with `pokebrute replay`.
+Space pauses playback and S changes speed. Wait for a picture, then
+press T or choose **Take control here**. Check for the **YOU** badge.
+The first takeover uses the frame presented by the window, even if
+the worker has advanced. Reconstructing a frame can take time on a
+long recording. Arrows move, Z and X send A and B, Enter sends Start,
+and Space sends Select during manual play.
+
+R or **Return to original replay** switches back to the recording.
+The original retains its pause setting. Press T or choose
+**Resume manual play** to continue the same manual branch, even
+after watching another part of the recording. The window holds one
+manual branch in memory. Closing it loses manual progress. A copy
+of the source checkpoint, when available, contains only the source.
+The original recording stays unchanged. This window cannot replan
+from the manual branch or continue with autopilot.
+
 ### Record a shrine to Hall run
 
 On main after v0.7.0, use an English Crystal 1.1 session with the
