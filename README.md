@@ -113,6 +113,8 @@ Desktop Watch covers Episode 1. The [0.7.0 preview](docs/releases/0.7.0.md) adds
 
 ## What's next and why
 
+When watching a recording, [press T to play](docs/development.md#return-to-the-original-replay), R to return to the replay and T to resume your manual branch. Manual progress lasts only until the replay window closes.
+
 The named Crystal team [reopened from 23 milestone saves](docs/development.md#crystal-milestone-saves). The [opt-in Victory Road route](docs/development.md#victory-road-escape-comparison) reached a reopened Hall save with Nepo Baby and Sushi from a completed Dragon Shrine save. On main after v0.7.0, [record the whole shrine to Hall run](docs/development.md#record-a-shrine-to-hall-run) and replay it with four milestone checks. You can also [compare reserves and change the lead](docs/development.md#crystal-lead-rotation) on a copy. You can also [train a reserve for one shared win](docs/development.md#one-shared-training-win) from the Indigo nurse. Raising a second attacker to League strength and winning reliably with this team remain open. The [roadmap](ROADMAP.md#whats-next-and-why) also tracks the credits replay, Kanto and Desktop Watch.
 
 ## Documentation

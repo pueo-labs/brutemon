@@ -50,6 +50,13 @@ A hunt or search must produce its result through the game's own play: retry from
 
 ### VIEW-01 Live game and understandable controls
 
+A replay takeover requires a presented frame. Ignore game keys before
+takeover, clear held keys at ownership changes and preserve the
+parent's pause setting on explicit return. A later manual resume
+continues the parked branch. Label its lifetime and make no promise
+of disk persistence or autopilot continuation. Jumping backward to
+a marker crossed during a seek must restore that marker's picture.
+
 The native interface must show the actual game, audio, objective, control owner, progress, limits, and pause/takeover controls. It must state the current activity in plain language and the in-game save status (time and place of the last in-game save, or unsaved progress). Search and hunt results must show values in context (range maxima, rank among attempts, the rule behind shininess), and the player's save must not change until the player keeps a result or starts a task that says it will save. Diagnostics (frame counters, revision numbers, device rates, worker health) belong in a separate inspection view. Manual play must work without a decision provider. Observed events and suggested actions must remain distinguishable. Later narration/highlights must derive from recorded events.
 
 Verify keyboard/gamepad focus, text scaling, screen-reader access, frame age, audio underruns, and responsiveness while background work runs. Establish numerical budgets before measuring; report results under stated hardware conditions rather than promising zero latency.

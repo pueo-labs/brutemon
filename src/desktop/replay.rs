@@ -47,6 +47,7 @@ slint::slint! {
         in property <bool> paused: false;
         in property <bool> finished: false;
         in property <bool> taken-over: false;
+        in property <bool> parked: false;
         in property <bool> flash-limiter-enabled: true;
         in property <bool> reduced-motion: false;
         in property <bool> clean-capture: false;
@@ -115,10 +116,6 @@ slint::slint! {
                         }
                     }
                 }
-                if root.taken-over: Button {
-                    text: "Hand back"; width: 96px;
-                    clicked => { root.hand-back(); root.focus-player(); }
-                }
                 if !root.taken-over: Button {
                     text: root.paused ? "Resume" : "Pause"; width: 92px;
                     enabled: root.error-text == "";
@@ -165,6 +162,10 @@ slint::slint! {
                         }
                         if event.text == Key.Escape && root.clean-capture {
                             root.toggle-clean-capture();
+                            return accept;
+                        }
+                        if root.taken-over && (event.text == "r" || event.text == "R") {
+                            root.hand-back();
                             return accept;
                         }
                         if event.text == "t" || event.text == "T" {
@@ -245,10 +246,20 @@ slint::slint! {
                     clicked => { root.jump-marker(marker.frame); root.focus-player(); }
                 }
                 Rectangle { horizontal-stretch: 1; }
-                if root.note-text != "": Text {
-                    text: root.note-text; color: #8fa1a2;
-                    font-size: 11px; vertical-alignment: center; overflow: elide;
+                Button {
+                    text: root.taken-over ? "Return to original replay (R)" :
+                          root.parked ? "Resume manual play (T)" : "Take control here (T)";
+                    enabled: root.error-text == "";
+                    clicked => {
+                        if root.taken-over { root.hand-back(); }
+                        else { root.takeover-key(); }
+                        root.focus-player();
+                    }
                 }
+            }
+            if !root.clean-capture && root.note-text != "": Text {
+                text: root.note-text; color: #c9d3d2;
+                font-size: 12px; overflow: elide;
             }
         }
     }
@@ -440,9 +451,14 @@ struct Shared {
     closed: bool,
     jump_to: Option<u64>,
     taken_over: bool,
+    displayed_frame: u64,
+    parent_pixels: Option<Vec<u8>>,
+    parked: bool,
     takeover_requested: bool,
     hand_back_requested: bool,
+    parent_paused: bool,
     manual_keys: u8,
+    pending_presses: u8,
     manual_logged_frames: u64,
     pixels: Option<Vec<u8>>,
     frame: u64,
@@ -479,12 +495,19 @@ fn handle_replay_jump_marker(state: &mut Shared, frame: i32) {
 }
 
 fn handle_replay_takeover(state: &mut Shared) {
-    if !state.taken_over {
+    if !state.taken_over
+        && !state.hand_back_requested
+        && state.error.is_none()
+        && state.parent_pixels.is_some()
+    {
+        state.parent_paused = state.paused;
+        state.pixels = None;
         state.taken_over = true;
         state.takeover_requested = true;
         state.hand_back_requested = false;
         state.jump_to = None;
         state.manual_keys = 0;
+        state.pending_presses = 0;
         state.paused = true;
     }
 }
@@ -496,6 +519,7 @@ fn handle_replay_hand_back(state: &mut Shared) {
         state.takeover_requested = false;
         state.jump_to = None;
         state.manual_keys = 0;
+        state.pending_presses = 0;
     }
 }
 
@@ -505,12 +529,21 @@ fn handle_replay_game_key(state: &mut Shared, keys: i32, down: bool) {
         return;
     }
     if down {
+        state.pending_presses |= keys as u8 & !state.manual_keys;
         state.manual_keys |= keys as u8;
     } else {
         state.manual_keys &= !(keys as u8);
     }
 }
 
+// A key can go down and up between successive native frames. Consume
+// that edge once, and only when a manual frame is about to run.
+fn sample_manual_keys(state: &mut Shared) -> u8 {
+    state.manual_keys | std::mem::take(&mut state.pending_presses)
+}
+
+const MANUAL_NOTE: &str =
+    "Manual play lasts until this window closes. Autopilot is unavailable here.";
 const FRAME_STEP: Duration = Duration::from_micros(16_667);
 
 /// Optional parent session and checkpoint backing persistent replay takeover
@@ -594,16 +627,23 @@ pub fn run_with_origin(
         }
     };
 
-    let initial_note = loaded.bridge_note.clone().unwrap_or_default();
+    let initial_note = loaded.bridge_note.clone().unwrap_or_else(|| {
+        "Space pauses. S changes speed. Manual play stays in this window only.".into()
+    });
     let shared = Arc::new(Mutex::new(Shared {
         paused: false,
         speed: ReplaySpeed::X1,
         closed: false,
         jump_to: None,
         taken_over: false,
+        displayed_frame: 0,
+        parent_pixels: None,
+        parked: false,
         takeover_requested: false,
         hand_back_requested: false,
+        parent_paused: false,
         manual_keys: 0,
+        pending_presses: 0,
         manual_logged_frames: 0,
         pixels: None,
         frame: 0,
@@ -721,6 +761,11 @@ pub fn run_with_origin(
             };
             let mut state = shared.lock().unwrap();
             let mut pixels = state.pixels.take();
+            if !state.taken_over && !state.hand_back_requested && pixels.is_some() {
+                state.displayed_frame = state.frame;
+                state.parent_pixels.clone_from(&pixels);
+            }
+            let parked = state.parked;
             let ts_ms = state.render_clock.elapsed().as_millis() as u64;
             if let Some(frame_buf) = pixels.as_mut() {
                 state
@@ -752,6 +797,7 @@ pub fn run_with_origin(
             app.set_paused(paused);
             app.set_finished(finished);
             app.set_taken_over(taken_over);
+            app.set_parked(parked);
             app.set_flash_limiter_enabled(flash_on);
             app.set_reduced_motion(reduced);
             app.set_clean_capture(clean);
@@ -802,11 +848,21 @@ fn worker_loop(
     }
     let mut session = ReplaySession::new(runtime, &loaded.inputs, loaded.markers)?;
     let mut active_takeover: Option<TakeoverSession<Runtime>> = None;
+    let mut parked_branch = None;
     let mut audio_on = false;
     let mut next_tick = Instant::now();
 
     loop {
-        let (closed, paused, speed, jump_to, takeover_req, hand_back_req, manual_keys) = {
+        let (
+            closed,
+            paused,
+            speed,
+            jump_to,
+            takeover_req,
+            hand_back_req,
+            manual_keys,
+            displayed_frame,
+        ) = {
             let mut state = shared.lock().unwrap();
             (
                 state.closed,
@@ -814,8 +870,13 @@ fn worker_loop(
                 state.speed,
                 state.jump_to.take(),
                 std::mem::take(&mut state.takeover_requested),
-                std::mem::take(&mut state.hand_back_requested),
-                state.manual_keys,
+                state.hand_back_requested,
+                if active_takeover.is_some() && state.taken_over {
+                    sample_manual_keys(&mut state)
+                } else {
+                    0
+                },
+                state.displayed_frame,
             )
         };
         if closed {
@@ -830,7 +891,20 @@ fn worker_loop(
             if let Some((_, audio_sink)) = &sink {
                 audio_sink.clear();
             }
-            let target_frame = session.frame();
+            // The worker can be ahead of the most recent UI presentation.
+            // Freeze the parent at the frame the player actually selected.
+            let target_frame = displayed_frame;
+            if session.frame() != target_frame {
+                session.jump_to(target_frame)?;
+            }
+            if let Some(branch) = parked_branch.take() {
+                active_takeover = Some(branch);
+                let mut state = shared.lock().unwrap();
+                state.parked = false;
+                state.note = MANUAL_NOTE.into();
+                next_tick = Instant::now() + FRAME_STEP;
+                continue;
+            }
             let branch_runtime = Runtime::open(
                 backend,
                 loaded.game.platform(),
@@ -838,11 +912,12 @@ fn worker_loop(
                 &loaded.start,
                 false,
             )?;
-            let (branch, pixels) = TakeoverSession::from_replay(
-                &session,
+            let branch = TakeoverSession::from_snapshot(
                 target_frame,
                 &loaded.inputs,
                 origin.as_ref().map(|o| o.session_dir.clone()),
+                &pokebrute::replay::ReplayMachine::save_state(session.machine_mut())?,
+                &proof::Machine::sram(session.machine_mut())?,
                 branch_runtime,
             )?;
             active_takeover = Some(branch);
@@ -850,39 +925,43 @@ fn worker_loop(
                 let result = default_branches_root(&orig.session_dir)
                     .and_then(|root| persist_takeover_branch(orig, &root));
                 match result {
-                    Ok((branch_dir, _)) => format!(
-                        "Isolated branch saved at {}; parent recording untouched.",
-                        branch_dir.display()
-                    ),
+                    Ok((branch_dir, _)) => {
+                        format!("Source checkpoint copied to {}.", branch_dir.display())
+                    }
                     Err(error) => {
                         format!("Isolated branch active in memory (disk branch skipped: {error}).")
                     }
                 }
             } else {
-                format!("Isolated branch from frame {target_frame}; parent recording untouched.")
+                format!("Started at frame {target_frame}.")
             };
             let mut state = shared.lock().unwrap();
             state.manual_logged_frames = 0;
             state.frame = target_frame;
-            state.note = persisted_note;
-            if pixels.is_some() {
-                state.pixels = pixels;
-            }
+            state.note = format!("{MANUAL_NOTE} {persisted_note}");
+            state.pixels = None;
             next_tick = Instant::now() + FRAME_STEP;
             continue;
         }
 
         if hand_back_req {
             if let Some(branch) = active_takeover.take() {
-                let handoff = branch.hand_back()?;
+                let parent = session.frame();
+
+                parked_branch = Some(branch);
                 let mut state = shared.lock().unwrap();
-                state.frame = session.frame();
-                state.note = format!(
-                    "Handed back ({} manual frames logged from frame {}). Parent replay unchanged.",
-                    handoff.manual_inputs.frames(),
-                    handoff.origin.parent_frame
-                );
-                state.paused = false;
+                state.parked = true;
+                state.frame = parent;
+                state.pixels = state.parent_pixels.take();
+                state.hand_back_requested = false;
+                state.finished = session.finished();
+                state.note = "Original replay. Manual play is paused in memory until this window closes. Press T to resume it.".into();
+                state.paused = state.parent_paused;
+            } else {
+                // The user returned before the worker began the fork.
+                let mut state = shared.lock().unwrap();
+                state.hand_back_requested = false;
+                state.paused = state.parent_paused;
             }
             next_tick = Instant::now() + FRAME_STEP;
             continue;
@@ -918,11 +997,15 @@ fn worker_loop(
             }
             let pixels = session.jump_to(target)?;
             let mut state = shared.lock().unwrap();
+            if state.taken_over {
+                continue;
+            }
             state.frame = session.frame();
             state.finished = session.finished();
-            if pixels.is_some() {
-                state.pixels = pixels;
-            }
+            state.pixels = pixels.or_else(|| {
+                let (w, h) = loaded.game.platform().screen();
+                Some(vec![0; w * h * 4])
+            });
             next_tick = Instant::now() + FRAME_STEP;
             continue;
         }
@@ -958,6 +1041,9 @@ fn worker_loop(
         }
         {
             let mut state = shared.lock().unwrap();
+            if state.taken_over {
+                continue;
+            }
             state.frame = outcome.frame;
             state.finished = outcome.finished;
             if outcome.pixels.is_some() {
@@ -989,9 +1075,14 @@ mod tests {
             closed: false,
             jump_to: None,
             taken_over: false,
+            displayed_frame: 0,
+            parent_pixels: None,
+            parked: false,
             takeover_requested: false,
             hand_back_requested: false,
+            parent_paused: false,
             manual_keys: 0,
+            pending_presses: 0,
             manual_logged_frames: 0,
             pixels: None,
             frame: 42,
@@ -1004,6 +1095,10 @@ mod tests {
             clean_capture: false,
             render_clock: Instant::now(),
         };
+        handle_replay_takeover(&mut shared);
+        assert!(!shared.taken_over);
+        shared.parent_pixels = Some(vec![0; 4]);
+        shared.displayed_frame = 41;
         // Before T: every game key is ignored.
         for key in [1, 2, 4, 8, 16, 32, 64, 128] {
             handle_replay_game_key(&mut shared, key, true);
@@ -1041,8 +1136,14 @@ mod tests {
         handle_replay_game_key(&mut shared, 1, false);
         assert_eq!(shared.manual_keys, 0);
 
+        assert_eq!(sample_manual_keys(&mut shared), 1);
+        assert_eq!(sample_manual_keys(&mut shared), 0);
         // Handing back restores REPLAY badge, keeps jump cleared, and re-enables controls.
+        handle_replay_game_key(&mut shared, 1, true);
         handle_replay_hand_back(&mut shared);
+        assert_eq!(shared.manual_keys, 0);
+        assert_eq!(sample_manual_keys(&mut shared), 0);
+        handle_replay_takeover(&mut shared);
         assert!(!shared.taken_over);
         assert!(shared.hand_back_requested);
         assert_eq!(shared.jump_to, None);

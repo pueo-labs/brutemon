@@ -43,6 +43,13 @@ The [specification](docs/specification.md) defines acceptance requirements. The 
 
 ## Main experience
 
+The replay window owns two distinct timelines after takeover. The
+first manual branch starts at the frame presented to the player.
+Returning to replay parks that branch for the window lifetime.
+Resuming manual play restores the branch, including its input history.
+Continuing with autopilot requires a separate fresh decision on the
+manual branch and is unavailable in this window.
+
 The live game is the primary view. Keep the current objective, control owner, pause/takeover controls, progress, and stopping limits visible beside it. An event timeline records observed actions and results. Detailed diagnostics belong in an inspection view, while the main view explains what the game is doing and why it paused.
 
 ## What is on screen
