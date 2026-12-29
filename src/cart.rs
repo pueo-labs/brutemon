@@ -842,7 +842,7 @@ impl<T: Transport> Operator<T> {
                 self.transport.discard_output();
                 self.settle();
                 return Err(format!(
-                    "The save write stopped partway ({error}), and the cartridge's save is now incomplete. {REPLUG}, then restore the backup"
+                    "The save write stopped partway ({error}), and the cartridge's save is now incomplete. {REPLUG}, then preserve both files and check whether you can restore the backup. A blank or damaged backup requires the exact replacement on the cartridge"
                 )
                 .into());
             }
@@ -854,7 +854,7 @@ impl<T: Transport> Operator<T> {
         if !is_status(&done, 0x01, WRITE_SAVE) {
             self.settle();
             return Err(format!(
-                "The reader did not confirm the save write. {REPLUG}, then run cart-verify, and restore the backup if it differs"
+                "The reader did not confirm the save write. {REPLUG}, then run cart-verify, and check whether you can restore the backup if it differs"
             )
             .into());
         }
@@ -863,13 +863,13 @@ impl<T: Transport> Operator<T> {
                 Ok(read) if read == save => {}
                 Ok(_) => {
                     return Err(
-                        "The save was written, but it reads back different from the file; restore the backup"
+                        "The save was written, but it reads back different from the file. Keep both files and check whether you can restore the backup"
                             .into(),
                     );
                 }
                 Err(error) => {
                     return Err(format!(
-                        "The save was written and confirmed, but it could not be read back ({error}). Run cart-verify with the file; if it differs, restore the backup"
+                        "The save was written and confirmed, but it could not be read back ({error}). Run cart-verify with the file; if it differs, check whether you can restore the backup"
                     )
                     .into());
                 }

@@ -1,7 +1,7 @@
 //! Reconcile a campaign goal against observed proofs after every milestone.
 //! Only a game adapter owns movement, dialogue and battle choices.
 mod budget;
-pub use crate::hall::verify_hall_save;
+pub use crate::hall::{HallVerification, verify_hall_save};
 use crate::{
     Result,
     campaign::{MilestoneSpec, MilestoneStatus, evaluate_campaign, validate_campaign},

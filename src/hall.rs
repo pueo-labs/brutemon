@@ -1,12 +1,17 @@
 //! Crystal C25. The Hall event precedes the automatic save.
 use crate::{
     Result, champion,
+    client::Client,
     game::Game,
+    hunt::TeamProof,
     observation::{Observation, SCHEMA_VERSION, Scene, Travel},
     protocol::Segment,
-    routine::{B, Driver},
+    routine::{B, Driver, WorkerDriver, continue_saved_game},
+    session::{self, Session},
     walk,
 };
+
+use std::path::Path;
 
 fn compatible(obs: &Observation) -> bool {
     obs.game_id == Game::Crystal.id()
@@ -122,6 +127,88 @@ pub fn verify_hall_save(obs: &Observation, save: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// Evidence for one C24 to C25 publication. A failure can leave a
+/// successful prefix, so a valid save and a verified team count separately.
+#[derive(Default, Debug)]
+pub struct HallVerification {
+    pub published: bool,
+    pub booted: bool,
+    pub roster: bool,
+    pub frames: u64,
+}
+
+impl HallVerification {
+    /// Require the exact revision acknowledged at C25. A prior valid Hall
+    /// save cannot stand in for an interrupted or superseded publication.
+    pub fn verify(
+        &mut self,
+        saved: &Session,
+        before: u64,
+        published: u64,
+        hall: &Observation,
+        exe: &Path,
+        backend: &Path,
+    ) -> Result<()> {
+        *self = Self::default();
+        check_publication(saved, before, published)?;
+        verify_hall_save(hall, saved.newest_save())?;
+        self.published = true;
+
+        // Boot a copy so verification cannot advance the candidate save.
+        let copy = session::branch_revision(saved, &session::branch_name(saved.game)?, published)?;
+        let result = (|| -> Result<Observation> {
+            let mut worker = Client::spawn_headless(exe, &copy, backend)?;
+            let mut driver = WorkerDriver::start(&mut worker)?;
+            let home = continue_saved_game(&mut driver, 8000);
+            self.frames = driver.frames();
+            worker.stop()?;
+            home
+        })();
+        session::remove_branch(&copy)?;
+        self.check_home(hall, &result?)
+    }
+
+    fn check_home(&mut self, hall: &Observation, home: &Observation) -> Result<()> {
+        if !compatible(home)
+            || home.scene != Scene::Overworld
+            || home.location.as_ref().and_then(|l| l.map.as_deref()) != Some("NEW_BARK_TOWN")
+            || home
+                .story_facts
+                .as_ref()
+                .and_then(|f| f.flag("entered_hall_of_fame"))
+                != Some(true)
+            || home
+                .player
+                .as_ref()
+                .ok_or("Unread returning trainer")?
+                .trainer_id
+                != hall
+                    .player
+                    .as_ref()
+                    .ok_or("Unread Hall trainer")?
+                    .trainer_id
+        {
+            return Err("Reopened Hall location, event or trainer mismatch".into());
+        }
+        self.booted = true;
+        if TeamProof::read(home)? != TeamProof::read(hall)? {
+            return Err("Reopened Hall team mismatch".into());
+        }
+        self.roster = true;
+        Ok(())
+    }
+}
+
+fn check_publication(saved: &Session, before: u64, published: u64) -> Result<()> {
+    if saved.recovery().is_some() {
+        return Err("Hall save requires recovery".into());
+    }
+    if saved.game != Game::Crystal || published <= before || published != saved.revision() {
+        return Err("Missing or stale Hall revision".into());
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -131,6 +218,64 @@ mod tests {
         story::StoryFacts,
         testkit::{mon, overworld},
     };
+    #[test]
+    fn a_failed_or_superseded_publication_cannot_reuse_a_known_save() {
+        let mut saved = session::tests::crystal_session("hall-revision", &crystal_save(&[], &[]));
+        let dir = saved.directory.clone();
+        let prior = saved.persist(&crystal_save(&[(155, [0; 2])], &[])).unwrap();
+        assert_eq!(prior, 1);
+        check_publication(&saved, 0, prior).unwrap();
+        assert!(saved.persist(&[0]).is_err());
+        assert_eq!(saved.revision(), prior);
+        assert!(check_publication(&saved, prior, prior).is_err());
+        assert!(check_publication(&saved, prior, prior + 1).is_err());
+        drop(saved);
+        std::fs::create_dir(dir.join("revisions/.pending-cut")).unwrap();
+        let saved = Session::mock(&dir).unwrap();
+        assert!(saved.recovery().is_some());
+        assert!(
+            check_publication(&saved, 0, 1)
+                .unwrap_err()
+                .to_string()
+                .contains("recovery")
+        );
+        drop(saved);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_fresh_boot_must_keep_names_and_order_even_for_identical_spreads() {
+        let mut first = mon(155, [0; 2], 3);
+        first.nickname = Some("Ember".into());
+        first.held_item = Some(0);
+        let mut second = first.clone();
+        second.nickname = Some("Ash".into());
+        let mut home = overworld(vec![first, second], 0);
+        home.game_id = Game::Crystal.id().into();
+        home.player = Some(Player {
+            name: "Gold".into(),
+            trainer_id: 9,
+            money: 0,
+            badges: 255,
+        });
+        home.location.as_mut().unwrap().map = Some("NEW_BARK_TOWN".into());
+        let mut facts = StoryFacts::default();
+        facts.flags.insert("entered_hall_of_fame".into(), true);
+        home.story_facts = Some(facts);
+        let hall = home.clone();
+        HallVerification::default()
+            .check_home(&hall, &home)
+            .unwrap();
+        home.party.as_mut().unwrap().swap(0, 1);
+        let mut check = HallVerification::default();
+        assert!(check.check_home(&hall, &home).is_err());
+        assert!(check.booted && !check.roster);
+        home.party.as_mut().unwrap().swap(0, 1);
+        home.party.as_mut().unwrap()[1].nickname = Some("Coal".into());
+        assert!(check.check_home(&hall, &home).is_err());
+        assert!(check.booted && !check.roster);
+    }
+
     #[test]
     fn hall_script_before_publication_is_not_a_valid_replay() {
         let mut o = overworld(vec![mon(155, [0; 2], 3)], 0);

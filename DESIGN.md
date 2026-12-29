@@ -50,6 +50,11 @@ Resuming manual play restores the branch, including its input history.
 Continuing with autopilot requires a separate fresh decision on the
 manual branch and is unavailable in this window.
 
+Before trusting cartridge lineage, identify the receipt type and bind
+its game, ROM and digest to the proposed save. An override can authorize
+replacing progress but cannot repair mismatched evidence. Hunt summaries
+distinguish verified draw counts from absolute search positions.
+
 The live game is the primary view. Keep the current objective, control owner, pause/takeover controls, progress, and stopping limits visible beside it. An event timeline records observed actions and results. Detailed diagnostics belong in an inspection view, while the main view explains what the game is doing and why it paused.
 
 ## What is on screen
@@ -132,6 +137,13 @@ All searches obtain candidates through gameplay. A target can be impossible, unp
 
 ## Optional capabilities and failures
 
+Estimate how much a chooser could improve on the script before asking
+a local model to evaluate a table. The best possible gain is the
+script's mean regret on the sealed decisions. Report that limit and
+the sample's shortcomings offline. Strict evaluation checks the same
+table before any server request. A score on an exploratory sample
+cannot authorize a change to live play.
+
 The optional battle search ranks choices locally from one stable observation. It compares the player's choices against the strongest modeled opposing reply, averaging random outcomes after both choose. It can decline a permitted item or switch. The battle controller owns permission, menu navigation and confirmation from subsequent observations. Search never sends inputs or changes the running game to test a choice.
 
 Manual play, game decoding, and deterministic search must work without Ollama or a downloaded model. Co-play works with a scripted policy; a local model is an optional enhancement on the user's own hardware. No feature requires a paid service or account. Visual inference is an optional reader for cases where it improves observation. Models, service processes, extra game engines, and presentation mods are selected capabilities, not unconditional startup requirements.
@@ -182,6 +194,12 @@ has no path, a single fresh stationary observation can retire the
 inferred blocks without opening a warp or ignoring an occupied tile.
 
 ## Planning at Indigo Plateau
+
+Compare route policies in pairs from the same save and delay. Preserve
+exceptions even when aggregate results favor a change. For the League,
+show how many attempts reach the Hall, publish a valid new revision,
+reopen in New Bark and preserve the ordered team. Check the save on
+a disposable copy. Record the cost of verification separately from play.
 
 The CLI and agent inspect the same observation on a temporary copy.
 The CLI also accepts an imported save. The matchups are estimates

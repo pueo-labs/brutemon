@@ -5,15 +5,13 @@ use pokebrute::{
     client::Client,
     episode::EpisodeRecorder,
     game::{self, Game},
-    hunt::TeamProof,
-    observation::Observation,
     preparation::Planner,
     proof::{Inputs, Recorder, Saved},
-    routine::{Driver, WorkerDriver, continue_saved_game},
+    routine::{Driver, WorkerDriver},
     run_proof::{self, RunProof},
     runner,
     search::SearchDriver,
-    session::{self, Session, durable},
+    session::{Session, durable},
 };
 use std::{collections::BTreeMap, fs, path::Path};
 
@@ -98,42 +96,6 @@ impl Recording {
     }
 }
 
-fn reboot(session: &Session, backend: &Path, hall: &Observation) -> Result<()> {
-    let copy = session::branch_revision(
-        session,
-        &session::branch_name(session.game)?,
-        session.revision(),
-    )?;
-    let result = (|| -> Result<()> {
-        let mut worker = Client::spawn_headless(&std::env::current_exe()?, &copy, backend)?;
-        let home = continue_saved_game(&mut WorkerDriver::start(&mut worker)?, 8000)?;
-        worker.stop()?;
-        if home.location.as_ref().and_then(|l| l.map.as_deref()) != Some("NEW_BARK_TOWN")
-            || home
-                .story_facts
-                .as_ref()
-                .and_then(|f| f.flag("entered_hall_of_fame"))
-                != Some(true)
-            || home
-                .player
-                .as_ref()
-                .ok_or("Unread returning trainer")?
-                .trainer_id
-                != hall
-                    .player
-                    .as_ref()
-                    .ok_or("Unread Hall trainer")?
-                    .trainer_id
-            || TeamProof::read(&home)? != TeamProof::read(hall)?
-        {
-            return Err("Reopened Hall team or location mismatch".into());
-        }
-        Ok(())
-    })();
-    session::remove_branch(&copy)?;
-    result
-}
-
 fn publish(branch: &Path, proof: &RunProof, start: &[u8]) -> Result<()> {
     let pending = branch.join("recording-pending");
     fs::create_dir(&pending)?;
@@ -171,20 +133,32 @@ pub(crate) fn run(
         let (_, road) =
             runner::run_campaign(&mut d, &planner, "C23", left, |d, id| record.capture(d, id))?;
         let mut before = d.flush()?;
+        let mut published = None;
         let left = budget.saturating_sub(d.frames());
         let (end, league) = runner::run_campaign(&mut d, &planner, "C25", left, |d, id| {
             if id == "C24" {
                 before = d.flush()?;
             }
-            if id == "C25" && d.flush()? <= before {
-                return Err("Missing new Hall revision".into());
+            if id == "C25" {
+                let revision = d.flush()?;
+                if revision <= before {
+                    return Err("Missing new Hall revision".into());
+                }
+                published = Some(revision);
             }
             record.capture(d, id)
         })?;
         let inputs = d.log().whole(None).ok_or("Unrecorded campaign inputs")?;
-        Ok((road, league, end, inputs))
+        Ok((
+            road,
+            league,
+            end,
+            inputs,
+            before,
+            published.ok_or("Missing Hall revision")?,
+        ))
     })();
-    let (road, league, hall, inputs) = play.map_err(|err| {
+    let (road, league, hall, inputs, before, published) = play.map_err(|err| {
         crate::report_road_stop(err.as_ref());
         let stopped = d.checkpoint("campaign-stopped");
         format!(
@@ -194,12 +168,15 @@ pub(crate) fn run(
     })?;
     client.stop()?;
     let session = Session::open(branch)?;
-    if session.recovery().is_some() {
-        return Err("Campaign save requires recovery".into());
-    }
-    runner::verify_hall_save(&hall, session.newest_save())?;
     let proof = record.proof(&session, &bridge, &start, &inputs)?;
-    reboot(&session, backend, &hall)?;
+    runner::HallVerification::default().verify(
+        &session,
+        before,
+        published,
+        &hall,
+        &std::env::current_exe()?,
+        backend,
+    )?;
     let mut machine = Runtime::open(backend, Game::Crystal.platform(), &rom, &start, true)?;
     let replay = run_proof::replay_run(&mut machine, &inputs, &proof.milestones, &proof.finds)?;
     let verification = run_proof::verify_run(&proof, Game::Crystal, &start, &replay);

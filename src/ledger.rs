@@ -285,19 +285,28 @@ impl<V: Roll> Serialize for Known<V> {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(bound = "")]
 pub struct Cumulative<V: Roll = Dvs> {
+    /// Distinct scheduled positions, including unread outcomes.
     pub attempts: u32,
     /// Attempts whose outcome was read exactly.
     pub completed: u32,
     pub distinct_outcomes: u32,
     pub shinies: u32,
     pub strongest_shinies: u32,
-    /// How many of those attempts, in delay order, it took to meet the first
+    /// How many verified draws, in delay order, it took to meet the first
     /// shiny, counting it. None in LeafGreen, whose search plays several new
     /// games side by side, so that delay order is not the order of play.
     pub first_shiny: Option<u32>,
     pub first_strongest: Option<u32>,
-    /// The same for the first attempt that met this run's target.
+    /// The same for the first verified draw that met this run's target.
     pub first_met: Option<u32>,
+    /// Absolute zero-based positions for delay searches. Older summaries
+    /// and encounter ledgers need not have these coordinates.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_met_delay: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_shiny_delay: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_strongest_delay: Option<u32>,
     pub best: Option<Known<V>>,
 }
 
@@ -312,6 +321,9 @@ impl<V: Roll> Default for Cumulative<V> {
             first_shiny: None,
             first_strongest: None,
             first_met: None,
+            first_met_delay: None,
+            first_shiny_delay: None,
+            first_strongest_delay: None,
             best: None,
         }
     }
@@ -558,7 +570,10 @@ impl<V: Roll> Ledger<V> {
     /// Add played delays, in any order, and queue the new ones to be written.
     pub fn add(&mut self, mut outcomes: Vec<(u32, Option<V>)>) {
         outcomes.retain(|&(delay, dvs)| {
+            // Record immediately so a retry in this batch sees the first
+            // reading, just as it would after a flush or a restart.
             let known = self.delays.get(delay as usize).copied().unwrap_or_default();
+            self.put(delay as usize, dvs);
             if !known.played() {
                 self.new += 1;
                 return true;
@@ -579,9 +594,6 @@ impl<V: Roll> Ledger<V> {
             b.0 == a.0 + 1 && V::same_line(a.1.as_ref(), b.1.as_ref())
         };
         for run in outcomes.chunk_by(together) {
-            for (delay, dvs) in run {
-                self.put(*delay as usize, *dvs);
-            }
             let text = V::write_run(run);
             self.line(&Line {
                 from: Some(run[0].0),
@@ -707,19 +719,20 @@ impl<V: Roll> Ledger<V> {
         let delays = self
             .delays
             .iter()
-            .filter(|cell| cell.played())
-            .map(|cell| cell.dvs());
+            .enumerate()
+            .filter(|(_, cell)| cell.played())
+            .map(|(delay, cell)| (delay as u32, cell.dvs()));
         // A ledger holds delays or encounters, and only a Game Boy hunt has
         // encounters.
         let trials = self.trials.values().map(|trial| trial.dvs);
         let mut seen = Vec::with_capacity(self.delays.len());
-        for dvs in delays {
-            total.count(dvs, target);
+        for (delay, dvs) in delays {
+            total.count(Some(delay), dvs, target);
             seen.extend(dvs);
         }
         for dvs in trials {
             let dvs = dvs.and_then(V::from_dvs);
-            total.count(dvs, target);
+            total.count(None, dvs, target);
             seen.extend(dvs);
         }
         seen.sort_unstable();
@@ -731,22 +744,26 @@ impl<V: Roll> Ledger<V> {
 
 impl<V: Roll> Cumulative<V> {
     /// Count one more attempt, in delay order.
-    fn count(&mut self, dvs: Option<V>, target: Option<V::Target>) {
+    pub(crate) fn count(&mut self, delay: Option<u32>, dvs: Option<V>, target: Option<V::Target>) {
         self.attempts += 1;
         let Some(dvs) = dvs else { return };
         self.completed += 1;
         // Workers play several new games side by side, so there the order of
         // the delays says nothing about how many attempts came first.
-        let nth = (V::GAME_DELAYS == u32::MAX).then_some(self.attempts);
+        let nth = (V::GAME_DELAYS == u32::MAX).then_some(self.completed);
+        let delay = nth.and(delay);
         if target.is_some_and(|target| dvs.met(&target)) {
             self.first_met = self.first_met.or(nth);
+            self.first_met_delay = self.first_met_delay.or(delay);
         }
         if dvs.is_shiny() {
             self.shinies += 1;
             self.first_shiny = self.first_shiny.or(nth);
+            self.first_shiny_delay = self.first_shiny_delay.or(delay);
             if dvs.is_strongest_shiny() {
                 self.strongest_shinies += 1;
                 self.first_strongest = self.first_strongest.or(nth);
+                self.first_strongest_delay = self.first_strongest_delay.or(delay);
             }
         }
     }
@@ -995,6 +1012,63 @@ mod tests {
         );
         assert_eq!(total.first_met, Some(2));
         assert_eq!(total.best.unwrap().delay, 4);
+    }
+
+    #[test]
+    fn retries_in_one_worker_batch_count_each_delay_once() {
+        let scratch = Scratch::new("ledger");
+        let mut ledger: Ledger = Ledger::open(&scratch.0, &key("starter")).unwrap();
+        ledger.add(vec![
+            (0, None),
+            (0, dvs(0xfaaa)),
+            (0, dvs(0xfaaa)),
+            (0, dvs(0)),
+        ]);
+        let done = ledger.finish("budget", None);
+        assert_eq!((done.new, done.repeated, done.conflicts), (1, 3, 1));
+        assert_eq!(
+            (done.cumulative.attempts, done.cumulative.completed),
+            (1, 1)
+        );
+        assert_eq!(done.cumulative.first_shiny, Some(1));
+        drop(ledger);
+        let resumed: Ledger = Ledger::open(&scratch.0, &key("starter")).unwrap();
+        assert_eq!(resumed.cumulative(None), done.cumulative);
+    }
+
+    #[test]
+    fn unread_delays_change_first_hit_rank_only_after_a_verified_retry() {
+        let scratch = Scratch::new("ledger");
+        let target = Some(Target::parse("shiny").unwrap());
+        let mut ledger: Ledger = Ledger::open(&scratch.0, &key("starter")).unwrap();
+        ledger.add(vec![(1, dvs(0xfaaa)), (0, None)]);
+        let total = ledger.finish("target met", target).cumulative;
+        assert_eq!((total.attempts, total.completed), (2, 1));
+        assert_eq!(
+            [total.first_met, total.first_shiny, total.first_strongest],
+            [Some(1); 3]
+        );
+        assert_eq!(total.first_met_delay, Some(1));
+        drop(ledger);
+
+        let mut resumed: Ledger = Ledger::open(&scratch.0, &key("starter")).unwrap();
+        resumed.add(vec![(1, dvs(0xfaaa)), (0, dvs(0x1234))]);
+        let done = resumed.finish("budget", target);
+        assert_eq!((done.new, done.repeated, done.conflicts), (0, 2, 0));
+        let total = done.cumulative;
+        assert_eq!((total.attempts, total.completed), (2, 2));
+        assert_eq!(
+            [total.first_met, total.first_shiny, total.first_strongest],
+            [Some(2); 3]
+        );
+        assert_eq!(
+            [
+                total.first_met_delay,
+                total.first_shiny_delay,
+                total.first_strongest_delay
+            ],
+            [Some(1); 3]
+        );
     }
 
     #[test]

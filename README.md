@@ -37,19 +37,19 @@ Supported builds are English Red, Blue, and Yellow, and Crystal 1.1, identified 
 
 ## Hunts so far
 
-Every hunt below ran on one laptop, from the owner's own cartridges. Each perfect target has 1 in 65,536 odds and would take weeks of soft resets by hand.
+These hunts ran on one laptop using the owner's cartridges. Each perfect target matches one of 65,536 possible DV combinations. **First match** counts verified rolls in delay order. **Completed** includes extra rolls that other workers finished before stopping.
 
-![How long a hunt takes: the chance of a hit by each attempt, with each real hunt marked](docs/charts/time-to-target.svg)
+![Historical hunt results against the uniform independent model](docs/charts/time-to-target.svg)
 
-| Hunt | Result | Attempts | Time | By hand (estimate) |
-| --- | --- | --- | --- | --- |
-| Crystal Cyndaquil | shiny | 9,741 | 3 min | 5 days |
-| Crystal Totodile | perfect shiny, 15/10/10/10 | 16,648 | 4 min | 9 days |
-| Crystal Cyndaquil | perfect shiny, 15/10/10/10 | 50,768 | 12 min | 26 days |
-| Blue Charmander | perfect, 15/15/15/15 | 12,813 | 3 min | 7 days |
-| Blue Squirtle | perfect, 15/15/15/15 | 82,927 | 20 min | 43 days |
+| Hunt | Result | First match | Completed | Time | By hand (estimate) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Crystal Cyndaquil | shiny | 9,741 | 9,750 | 3 min | 5 days |
+| Crystal Totodile | perfect shiny, 15/10/10/10 | 16,648 | 16,659 | 4 min | 9 days |
+| Crystal Cyndaquil | perfect shiny, 15/10/10/10 | 50,768 | 50,781 | 12 min | 26 days |
+| Blue Charmander | perfect, 15/15/15/15 | 12,813 | 12,823 | 3 min | 7 days |
+| Blue Squirtle | perfect, 15/15/15/15 | 82,927 | 82,941 | 20 min | 43 days |
 
-The [hunt analysis](docs/hunt-analysis.md) has every hunt, the odds, luck, speed, and checks that the game's dice were fair.
+By hand assumes 45 seconds per completed roll, from reset to the stats screen. The [hunt analysis](docs/hunt-analysis.md) compares results with uniform, independent rolls. In a [Crystal measurement](docs/mathematics.md#the-test), the two stat bytes matched about 1.73 times as often as that model predicts.
 
 ## Quick start
 
@@ -61,38 +61,82 @@ You need Rust, CMake, and a C/C++ toolchain. The [development guide](docs/develo
 cmake -S native -B build/native -DCMAKE_BUILD_TYPE=Release
 cmake --build build/native --config Release --parallel
 cargo build --locked --release --features desktop
-target/release/pokebrute doctor
+./target/release/pokebrute doctor
 ```
 
-`doctor` checks the build with a generated test ROM, so it needs no game files. Then open the window and add your own game there, from a file or from a cartridge in a GB Operator:
+Run these commands from the repository root. `doctor` uses a generated
+test ROM. No game files or global install are needed for that check.
+Open the window with `./target/release/pokebrute play` to add a game
+from a file or a GB Operator. On Windows, use
+`.\target\release\pokebrute.exe doctor` and
+`.\target\release\pokebrute.exe play` in PowerShell.
+
+On main after v0.7.0, [check a goal and diagnose failures](docs/development.md#first-run-and-recovery)
+before importing anything. Try `./target/release/pokebrute help campaign`
+or `./target/release/pokebrute guide --rom crystal.gbc --goal odd-egg`.
+
+For command-line play, choose **one** of these examples for English
+Crystal 1.1. Replace the filenames with your own. Each session uses
+copies of your files. In PowerShell, use `.\target\release\pokebrute.exe`
+as the command and write assignments like this one.
+
+```powershell
+$fresh = .\target\release\pokebrute.exe prepare --rom "crystal.gbc" --sessions "sessions"
+```
+
+### Play a manual save
 
 ```sh
-target/release/pokebrute play
+session=$(./target/release/pokebrute prepare --rom "crystal.gbc" --save "crystal.sav" --sessions "sessions")
+./target/release/pokebrute play --session "$session"
 ```
 
-On main after v0.7.0, [check a goal and diagnose failures](docs/development.md#first-run-and-recovery) before importing anything. Try `pokebrute help campaign` or `pokebrute guide --game crystal-en-1.1 --goal odd-egg`. Use `pokebrute guide --rom crystal.gbc` to check your own build.
-
-For command-line play, choose one path. Import a save for manual play, start from a blank session for the starter search, or use an existing session already prepared for a grass hunt.
+Save in the game and close the window before exporting. Importing alone
+does not create an exportable revision.
 
 ```sh
-# Copy your game and save into a new session. The originals are never changed.
-session=$(pokebrute prepare --rom crystal.gbc --save crystal.sav --sessions sessions)
-
-# Play it in the desktop window. Without --session, choose from your games.
-pokebrute play --session "$session"
-
-# Or hunt a perfect shiny starter with 12 workers, and save it in the game.
-fresh=$(pokebrute prepare --rom crystal.gbc --sessions sessions)
-pokebrute starter-search --session "$fresh" --starter cyndaquil --workers 12 --save best
-
-# Or hunt a shiny in the grass with 8 workers, and catch the best one found.
-pokebrute hunt --session "$session" --map ROUTE_29 --target shiny --frames 2000000 --workers 8 --catch
-
-# Export after an in-game save. Use "$fresh" for the starter search.
-pokebrute export --session "$session"
+./target/release/pokebrute export --session "$session"
 ```
 
-With a GB Operator, `pokebrute cart-dump` reads your cartridge and `cart-write` puts the result back. Run `pokebrute --help` for every command, and see the [cartridge reader guide](docs/development.md#gb-operator-cartridge-reader).
+### Hunt a perfect shiny starter
+
+```sh
+fresh=$(./target/release/pokebrute prepare --rom "crystal.gbc" --sessions "sessions")
+./target/release/pokebrute starter-search --session "$fresh" --starter cyndaquil --workers 12 --save best
+```
+
+**Use the file named by the result's `export` field.** A worker can win
+on its own copy while the parent session in `$fresh` still has a blank
+save. Crystal checks the exported starter by reading the save. Before
+transferring it, import the exported file as a separate session and
+continue the game to check the starter yourself. LeafGreen also reports
+`cold_boot` when an automatic restart succeeds.
+
+- **No export.** If the target was missed, nothing was saved. Read
+  `note` for how to continue. A best candidate alone is not a save.
+- **Saved but export failed.** Check `export_error` and follow the
+  export command in `note` with the exact session it names. Substitute
+  the local executable path above for the program name.
+- **Exported but LeafGreen restart failed.** Keep the file at `export` and review
+  `cold_boot_error`. Do not transfer it until you verify it opens
+  with the expected starter.
+
+### Catch a wild shiny
+
+Start a separate game and [get Poke Balls on Route 29](docs/development.md#sealed-wild-keep).
+Run the hunt only after the route succeeds.
+
+```sh
+wild=$(./target/release/pokebrute prepare --rom "crystal.gbc" --sessions "sessions")
+./target/release/pokebrute reach --session "$wild" --until poke-balls
+./target/release/pokebrute hunt --session "$wild" --map ROUTE_29 --target shiny --frames 2000000 --workers 8 --catch
+```
+
+A catch is not guaranteed. After the report confirms a sealed catch,
+run `./target/release/pokebrute export --session "$wild"`.
+
+For GB Operator backups, see the [cartridge reader guide](docs/development.md#gb-operator-cartridge-reader).
+Use `./target/release/pokebrute --help` for every command.
 
 ## Which Crystal features can I use?
 

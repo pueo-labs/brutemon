@@ -7,6 +7,7 @@
 use serde::Serialize;
 
 use crate::game::{Dvs, gen2_shiny};
+use crate::ledger::Cumulative;
 use crate::search::Report;
 
 /// Frames per second of the Game Boy's display.
@@ -56,11 +57,10 @@ pub struct Luck {
     pub distinct_attempts: usize,
     /// Attempts a shiny takes on average.
     pub expected_attempts_per_shiny: f64,
-    /// Attempt at which the first shiny appeared, if any, counting from 1 as
-    /// the hunt's ledger does.
+    /// First verified shiny in delay order, counting exact reads from 1.
     pub first_shiny_attempt: Option<u32>,
-    /// Chance that a fair game shows a shiny by that attempt: 0.5 is an
-    /// average hunt, low is lucky, high is unlucky.
+    /// Chance of a shiny by this draw under the uniform independent model.
+    /// Unknown when earlier draws are missing.
     pub chance_by_then: Option<f64>,
     pub expected_shinies: f64,
     pub strongest_shinies: usize,
@@ -82,8 +82,8 @@ pub struct Fairness {
     /// Duplicates fair dice would give for this many attempts, and how far
     /// the observed count is from that in standard deviations.
     pub expected_duplicates: f64,
-    /// That takes the attempts as independent. Waits of one start are not, so
-    /// a large value shows repeated moments and not favored combinations.
+    /// Excess repeats relative to uniform independent draws can reflect
+    /// marginal skew, dependence, or both.
     pub duplicate_z: f64,
     /// Neighboring delays (n and n + 1) that rolled the same DVs. Fair dice
     /// give about one in 65,536 neighbors.
@@ -111,6 +111,64 @@ pub struct DvChiSquare {
     pub special: f64,
 }
 
+/// Use the ledger's distinct verified draws when available. Standalone
+/// reports can arrive in worker order and include retries of a delay.
+pub(crate) fn history(report: &Report) -> Cumulative {
+    if let Some(ledger) = &report.ledger {
+        let mut total = ledger.cumulative.clone();
+        let reliable = ledger.conflicts == 0 && ledger.damaged_lines == 0 && ledger.error.is_none();
+        for (draw, delay) in [
+            (&mut total.first_met, &mut total.first_met_delay),
+            (&mut total.first_shiny, &mut total.first_shiny_delay),
+            (&mut total.first_strongest, &mut total.first_strongest_delay),
+        ] {
+            // Older summaries counted unread attempts. Only recover a
+            // coordinate from a known uninterrupted prefix of exact reads.
+            if !reliable || draw.is_some_and(|n| n == 0 || n > total.completed) {
+                *draw = None;
+                *delay = None;
+            } else if delay.is_none() {
+                if total.completed != total.attempts {
+                    *draw = None;
+                } else if let Some(n) = *draw
+                    && n <= ledger.next_delay
+                {
+                    *delay = Some(n - 1);
+                }
+            }
+        }
+        return total;
+    }
+    let mut rolls: Vec<_> = report
+        .attempts
+        .iter()
+        .filter_map(|a| a.dvs.map(|dvs| (a.delay, dvs)))
+        .collect();
+    rolls.sort_unstable();
+    rolls.dedup();
+    let mut total = Cumulative::default();
+    for group in rolls.chunk_by(|a, b| a.0 == b.0) {
+        // Different reads of one schedule cannot support a luck estimate.
+        let (delay, dvs) = group[0];
+        total.count(
+            Some(delay),
+            (group.len() == 1).then_some(dvs),
+            report.target,
+        );
+    }
+    total
+}
+
+/// Missing earlier delays are not evidence for cumulative luck. In a
+/// complete prefix the verified ordinal is exactly the delay plus one.
+pub(crate) fn chance(odds: f64, draw: Option<u32>, delay: Option<u32>) -> Option<f64> {
+    let n = draw?;
+    if odds <= 0.0 || delay?.checked_add(1) != Some(n) {
+        return None;
+    }
+    Some(1.0 - (1.0 - odds).powf(f64::from(n)))
+}
+
 pub fn analyze(report: &Report) -> Stats {
     let rolled: Vec<(u32, u32, Dvs)> = report
         .attempts
@@ -132,42 +190,23 @@ pub fn analyze(report: &Report) -> Stats {
             dvs,
         })
         .collect();
-    let first = shinies.iter().map(|found| found.attempt).min();
-    let first_strongest = shinies
-        .iter()
-        .filter(|found| found.dvs.attack == 15)
-        .map(|found| found.attempt)
-        .min();
-    let chance = |odds: f64, attempt: u32| 1.0 - (1.0 - odds).powf(f64::from(attempt));
     let n = completed as f64;
-    // A resumed run is part of one longer hunt, and a replay is not a second
-    // chance: luck counts every distinct attempt from the same start once.
-    let (lucky, strongest, first, first_strongest) = match &report.ledger {
-        Some(ledger) => {
-            let total = &ledger.cumulative;
-            (
-                f64::from(total.completed),
-                total.strongest_shinies as usize,
-                total.first_shiny,
-                total.first_strongest,
-            )
-        }
-        None => {
-            let strongest = shinies.iter().filter(|found| found.dvs.attack == 15);
-            (n, strongest.count(), first, first_strongest)
-        }
-    };
+    let total = history(report);
+    let lucky = f64::from(total.completed);
     let luck = Luck {
-        distinct_attempts: lucky as usize,
+        distinct_attempts: total.completed as usize,
         expected_attempts_per_shiny: 1.0 / SHINY_ODDS,
-        first_shiny_attempt: first,
-        chance_by_then: first.map(|attempt| chance(SHINY_ODDS, attempt)),
+        first_shiny_attempt: total.first_shiny,
+        chance_by_then: chance(SHINY_ODDS, total.first_shiny, total.first_shiny_delay),
         expected_shinies: lucky * SHINY_ODDS,
-        strongest_shinies: strongest,
+        strongest_shinies: total.strongest_shinies as usize,
         expected_strongest_shinies: lucky * STRONGEST_SHINY_ODDS,
-        first_strongest_attempt: first_strongest,
-        strongest_chance_by_then: first_strongest
-            .map(|attempt| chance(STRONGEST_SHINY_ODDS, attempt)),
+        first_strongest_attempt: total.first_strongest,
+        strongest_chance_by_then: chance(
+            STRONGEST_SHINY_ODDS,
+            total.first_strongest,
+            total.first_strongest_delay,
+        ),
     };
     Stats {
         game_id: report.game_id.clone(),
@@ -392,6 +431,30 @@ mod tests {
         assert!((chance - (1.0 - (1.0 - SHINY_ODDS).powi(100))).abs() < 1e-12);
         assert!((stats.attempts_per_second - 50.0).abs() < 1e-9);
         assert!((stats.frames_per_attempt - 10.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_retry_fills_a_gap_without_counting_the_same_delay_twice() {
+        let shiny = dvs(15, 10, 10, 10);
+        let mut run = report(vec![shiny, shiny]);
+        run.attempts[0].dvs = None;
+        run.attempts.reverse();
+        let partial = analyze(&run);
+        assert_eq!(partial.luck.first_shiny_attempt, Some(1));
+        assert_eq!(partial.luck.chance_by_then, None);
+        assert_eq!(partial.luck.strongest_chance_by_then, None);
+        run.attempts.push(run.attempts[0].clone());
+        run.attempts.push(Attempt {
+            index: 0,
+            delay: 0,
+            dvs: Some(dvs(0, 0, 0, 0)),
+            failure: None,
+        });
+        let filled = analyze(&run);
+        assert_eq!(filled.luck.distinct_attempts, 2);
+        assert_eq!(filled.luck.strongest_shinies, 1);
+        assert_eq!(filled.luck.first_shiny_attempt, Some(2));
+        assert!(filled.luck.chance_by_then.is_some());
     }
 
     #[test]

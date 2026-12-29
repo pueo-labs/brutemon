@@ -14,6 +14,15 @@ The larger goal is an optional autopilot that plays the whole game, not merely a
 
 Glitch categories, exploit-based sequence breaks and cheat-assisted speedrun formats are deferred. They are outside the current campaign and challenge milestones. Any future proposal needs its own rules and evidence. The [play-only contract](DESIGN.md#the-hunting-principle) still forbids manufacturing outcomes by editing saves, injecting game state or forcing RNG values.
 
+## Guardrails on main after v0.7.0
+
+[Cartridge preflight](docs/development.md#cartridge-receipts) checks
+the proposed bytes before using a receipt. [Hunt reports](docs/hunt-analysis.md)
+separate verified reads from delay coordinates. The quick start follows
+the winning export. Verify checks links, CLI examples and test filters
+even on documentation changes. Physical recovery after a partial write
+still requires case-specific review.
+
 ## First-run and offline advice
 
 Main after v0.7.0 adds [task help and scoped diagnostics](docs/development.md#first-run-and-recovery)
@@ -47,9 +56,14 @@ replay C22 through C25 on two of those same starts. These repeat wins
 do not increase the success counts. Extend recording back to a blank
 start and forward through the credits. Use the road readings to
 compare resource costs and losses before authorizing new tactics.
-Repeat on more starts and measure failed escapes before changing the default.
+Preserve the [Typhlosion wait-14 regression](docs/development.md#typhlosion-at-wait-14).
+Only five of 22 pairs had different Hall outcomes. Four favored
+conservation and one favored the default. Repeat on more starts and
+measure failed escapes before changing the default.
 Keep the [level 50 qualification](docs/development.md#level-50-league-qualification)
-separate. Next test the [existing Water teammate](docs/crystal-team.md#one-free-move-slot)
+separate. Both League benchmarks now require the same fresh boot
+and ordered team comparison. The 20/100 target remains open.
+Next test the [existing Water teammate](docs/crystal-team.md#one-free-move-slot)
 with training alone and training plus Ice coverage, then measure
 whether a safe switch outperforms the existing lead. Include the cost
 of training, PP consumption and earlier losses. Use the same discipline
@@ -241,6 +255,28 @@ The [Let's Play plan](docs/lets-play.md) holds the design, the tests that could 
 | LeafGreen and Emerald | [172 to 174](https://github.com/pueo-labs/pokebrute/issues/172) | One verified recording to the credits in each |
 
 It draws on milestones 3, 5, 7, and 8 below, whose rules and acceptance checks still hold. Where the order differs, the plan's order counts for this goal.
+
+### Battle diversity by game
+
+For the [Crystal League](https://github.com/pueo-labs/pokebrute/issues/166)
+dependency through #146 and #145, use the Crystal portion of
+[#143](https://github.com/pueo-labs/pokebrute/issues/143).
+[Falkner](docs/measurements.md#14-falkners-door-96-copy-divergence-check-143)
+and Bugsy each produced 96 different battle traces in 96 attempts.
+These traces establish diversity at the tested checkpoints. Statistical
+independence remains unproven. Track separate 96-copy gym-door checks
+with [LeafGreen](https://github.com/pueo-labs/pokebrute/issues/172)
+and [Emerald](https://github.com/pueo-labs/pokebrute/issues/174).
+Those checks depend on their own game adapters and leave Crystal free
+to proceed. The earlier 16-wait personality samples cannot satisfy them.
+
+### Local chooser qualification
+
+Use the [offline table check](docs/development.md#qualify-a-crystal-decision-table)
+before testing a local chooser. Even perfect choices could recover
+only 0.37 points on the four sealed decisions in the Hive Badge pilot.
+Collect the full sample with independent source runs, a common goal
+and a fixed frame budget. Keep scripted play available throughout.
 
 ## What's next and why
 

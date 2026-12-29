@@ -63,7 +63,7 @@ Additional `256 x 256` observations:
 - Perfect shinies (`15/10/10/10`) observed: `2` (fair-dice expectation at `1/65,536` is `1.0`).
 - The `64 x 64` subset reproduced `3,969` distinct spreads and `127` equal pairs (passing the `>= 3,770` bar in #144).
 
-Caveats: one starter (`Cyndaquil`), one starting save (blank cartridge), one Linux machine. Wiring multi-arrival scheduling directly into `pokebrute search` remains separate work.
+Caveats: one starter (`Cyndaquil`), one starting save (blank cartridge), one Linux machine. Wiring multi-arrival scheduling directly into `pokebrute starter-search` remains separate work.
 
 ## 4. Azalea Bugsy paired arenas (#149)
 

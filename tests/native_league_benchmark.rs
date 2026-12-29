@@ -3,16 +3,19 @@
 //! Set POKEBRUTE_C23_SESSION, POKEBRUTE_C23_CHECKPOINT and POKEBRUTE_BACKEND.
 
 use pokebrute::{
+    Result,
     client::Client,
+    observation::Observation,
     preparation::Planner,
     protocol::Segment,
     routine::{Driver, WorkerDriver},
-    runner::{run_campaign, verify_hall_save},
+    runner::{HallVerification, run_campaign},
     session,
 };
 use std::{
     env, fs,
     path::{Path, PathBuf},
+    time::{Duration, Instant},
 };
 
 struct CopyDir(PathBuf);
@@ -20,6 +23,59 @@ struct CopyDir(PathBuf);
 impl Drop for CopyDir {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[derive(Default)]
+struct Counts {
+    reached: u32,
+    published: u32,
+    booted: u32,
+    roster: u32,
+    frames: u64,
+    elapsed: Duration,
+}
+
+impl Counts {
+    fn verify(
+        &mut self,
+        path: &Path,
+        backend: &Path,
+        hall: &Observation,
+        before: Option<u64>,
+        published: Option<u64>,
+    ) -> Result<()> {
+        let started = Instant::now();
+        self.reached += 1;
+        let mut check = HallVerification::default();
+        let result = (|| {
+            check.verify(
+                &session::Session::open(path)?,
+                before.ok_or("Missing C24 revision")?,
+                published.ok_or("Missing C25 revision")?,
+                hall,
+                Path::new(env!("CARGO_BIN_EXE_pokebrute")),
+                backend,
+            )
+        })();
+        self.elapsed += started.elapsed();
+        self.frames += check.frames;
+        self.published += u32::from(check.published);
+        self.booted += u32::from(check.booted);
+        self.roster += u32::from(check.roster);
+        result
+    }
+
+    fn report(&self) {
+        eprintln!(
+            "reached={} published={} booted={} roster={} verification_frames={} verification_ms={}",
+            self.reached,
+            self.published,
+            self.booted,
+            self.roster,
+            self.frames,
+            self.elapsed.as_millis()
+        );
     }
 }
 
@@ -37,7 +93,7 @@ fn twenty_hall_saves_in_one_hundred_level_fifty_starts() {
     std::os::unix::fs::DirBuilderExt::mode(&mut directory, 0o700);
     directory.recursive(false).create(&root).unwrap();
     let root = CopyDir(root);
-    let mut wins = 0;
+    let mut counts = Counts::default();
     let mut frames = 0;
     for wait in 2..=101u16 {
         // Each branch has its own worker, checkpoint copy and revision history.
@@ -66,6 +122,7 @@ fn twenty_hall_saves_in_one_hundred_level_fifty_starts() {
         assert_eq!(facts.flag("entered_hall_of_fame"), Some(false));
 
         let mut before_hall = None;
+        let mut published = None;
         let result = run_campaign(
             &mut driver,
             &planner,
@@ -74,7 +131,7 @@ fn twenty_hall_saves_in_one_hundred_level_fifty_starts() {
             |d, id| {
                 match id {
                     "C24" => before_hall = Some(d.flush()?),
-                    "C25" => assert!(d.flush()? > before_hall.expect("C24 revision")),
+                    "C25" => published = Some(d.flush()?),
                     _ => panic!("Unexpected milestone {id} from Indigo"),
                 }
                 Ok(())
@@ -88,16 +145,27 @@ fn twenty_hall_saves_in_one_hundred_level_fifty_starts() {
             Ok((hall, report)) => {
                 assert_eq!(report.completed, ["C24", "C25"]);
                 assert_eq!(report.frames + u64::from(wait), spent);
-                let saved = session::Session::open(&branch.0).unwrap();
-                verify_hall_save(&hall, saved.newest_save()).unwrap();
-                wins += 1;
-                eprintln!("wait={wait} frames={spent} verified Hall save");
+                match counts.verify(&branch.0, &backend, &hall, before_hall, published) {
+                    Ok(()) => eprintln!("wait={wait} frames={spent} verified Hall save"),
+                    Err(reason) => {
+                        eprintln!("wait={wait} frames={spent} verification failed: {reason}")
+                    }
+                }
             }
             Err(reason) => eprintln!("wait={wait} frames={spent} stopped: {reason}"),
         }
     }
+    counts.report();
+    // Keep the historical SRAM metric. Qualification also requires the
+    // fresh boot and ordered team proof, with no silent verification failures.
+    let wins = counts.published;
     eprintln!("Level 50 League wins={wins}/100 frames={frames} including failed attempts");
-    assert!(wins >= 20, "only {wins} verified wins in 100 starts");
+    assert_eq!(counts.reached, counts.roster, "incomplete Hall proof");
+    assert!(
+        counts.roster >= 20,
+        "only {} verified wins in 100 starts",
+        counts.roster
+    );
 }
 
 /// A repeatable, one-start measurement for any C23 team. Run the same
@@ -106,7 +174,6 @@ fn twenty_hall_saves_in_one_hundred_level_fifty_starts() {
 #[test]
 #[ignore = "Requires a private Crystal C23 checkpoint, wait and native bridge"]
 fn league_timing_reaches_a_reopened_hall_save() {
-    use pokebrute::routine::continue_saved_game;
     let parent = PathBuf::from(env::var_os("POKEBRUTE_C23_SESSION").expect("C23 session"));
     let checkpoint = env::var("POKEBRUTE_C23_CHECKPOINT").expect("C23 checkpoint");
     let backend = PathBuf::from(env::var_os("POKEBRUTE_BACKEND").expect("native bridge"));
@@ -136,6 +203,7 @@ fn league_timing_reaches_a_reopened_hall_save() {
             .unwrap();
     }
     let mut before = None;
+    let mut published = None;
     let result = run_campaign(
         &mut driver,
         &planner,
@@ -144,7 +212,7 @@ fn league_timing_reaches_a_reopened_hall_save() {
         |d, id| {
             match id {
                 "C24" => before = Some(d.flush()?),
-                "C25" => assert!(d.flush()? > before.expect("C24 revision")),
+                "C25" => published = Some(d.flush()?),
                 _ => panic!("Unexpected milestone {id} from Indigo"),
             }
             Ok(())
@@ -155,32 +223,9 @@ fn league_timing_reaches_a_reopened_hall_save() {
     client.stop().unwrap();
     let (hall, report) = result.expect("C25 attempt stopped");
     assert_eq!(report.completed, ["C24", "C25"]);
-    {
-        let saved = session::Session::open(&path).unwrap();
-        assert!(saved.recovery().is_none());
-        verify_hall_save(&hall, saved.newest_save()).unwrap();
-    }
-    let mut fresh = Client::spawn_headless(exe, &path, &backend).unwrap();
-    let mut driver = WorkerDriver::start(&mut fresh).unwrap();
-    let home = continue_saved_game(&mut driver, 8000).unwrap();
-    fresh.stop().unwrap();
-    assert_eq!(
-        home.location.as_ref().and_then(|l| l.map.as_deref()),
-        Some("NEW_BARK_TOWN")
-    );
-    assert_eq!(
-        home.story_facts
-            .as_ref()
-            .unwrap()
-            .flag("entered_hall_of_fame"),
-        Some(true)
-    );
-    assert_eq!(
-        home.player.as_ref().unwrap().trainer_id,
-        hall.player.as_ref().unwrap().trainer_id
-    );
-    assert_eq!(
-        pokebrute::hunt::TeamProof::read(&home).unwrap(),
-        pokebrute::hunt::TeamProof::read(&hall).unwrap()
-    );
+    let mut counts = Counts::default();
+    let result = counts.verify(&path, &backend, &hall, before, published);
+    counts.report();
+    result.unwrap();
+    assert_eq!(counts.roster, 1);
 }
