@@ -28,9 +28,13 @@ The [starter tests](../tests/native_starter.rs) and [Gen 3 results](development.
 | `leafgreen-en-1.0` | Saved party only | External paths unverified | Manual play only | Local layout only |
 | `emerald-en` | Saved party only | External paths unverified | Manual play only | Local layout only |
 
-- The [save reader](../src/game/collection.rs) distinguishes owned flags from Pokémon still held. Unread boxes stay unknown. The [Crystal team report](development.md#crystal-team-planning) compares the current checkpoint party only. Separate saves never count as one collection. No automated trades.
+- The [save reader](../src/game/collection.rs) distinguishes owned flags from Pokémon still held. Unread boxes stay unknown. The [Crystal team report](development.md#crystal-team-planning) compares one party from a checkpoint or the latest saved revision. It does not search boxes. Separate saves never count as one collection. No automated trades.
 - In the [Crystal takeover checks](development.md#wave-8-additions-2026-12-26), three of 20 comparisons differed in renderer cache bytes. Full manual handback with fresh observations and reliable physical controller timing remains open.
 - The shared [desktop capture layout](../src/desktop.rs) is local. Per-game streaming, sustained recording with synchronized audio and live flash limits remain unqualified. Label sampled forks and replays separately from the game under control. Publishing stays with the player.
+
+## Challenges and timing
+
+Crystal has [solo Magikarp preparation](development.md#solo-magikarp) and one operator-guided wild victory. None of the six [challenge modes](../ROADMAP.md#challenge-runs) has a verified automated clear. Campaign frame counts and hunt throughput measure different tasks. Neither establishes a speedrun record. See [play priorities](../ROADMAP.md#play-priorities).
 
 ## What to prove next
 

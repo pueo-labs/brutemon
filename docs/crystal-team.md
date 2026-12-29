@@ -3,7 +3,16 @@
 The goal is a single playable save with a chosen party and a verified
 story result. A successful hunt and a separate trip to the credits do
 not establish that result. Start with the [team report](development.md#crystal-team-planning).
-It only compares a request against a checkpoint copy.
+Compare the party on a copy of an overworld checkpoint or the latest
+in-game save. To check a named catch after reboot, use the returned
+branch and your roster file.
+
+```sh
+pokebrute plan-prep --session "$BRANCH" --saved --team team.json
+```
+
+Check the trainer ID, source revision and individual matches. This
+report covers the current party only.
 
 ## From an exported starter to a team report
 
@@ -72,8 +81,11 @@ spend the last ball. Never treat a held encounter as a saved teammate.
 
 The [private checks](development.md#named-crystal-catches) include a
 shiny starter that evolved through the first badge, a Pidgey named
-Nepo Baby and a Magikarp named Sushi, together on one save. These
-catches do not establish PC inventory or a maxed team.
+Nepo Baby and a Magikarp named Sushi, together on one save. Both named catches
+matched the Day Care save and the C6 checkpoint after Morty. Meganium
+was level 36 and Sushi was still level 10. This was ordinary team play.
+The [solo win](development.md#solo-magikarp) used a separate copy.
+Neither result establishes PC inventory or a maxed team.
 
 ## Design lessons
 

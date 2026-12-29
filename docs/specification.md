@@ -1,6 +1,6 @@
 # PokéBrute specification
 
-Updated: 2026-12-16. Status: acceptance requirements for the application. An experimental Windows integration implements parts of this contract; no full requirement is marked complete merely by that prototype. See the [development evidence](development.md) and [roadmap status](../ROADMAP.md).
+Updated 2026-12-28. These are acceptance requirements. See [current capabilities](capabilities.md), [development evidence](development.md) and [roadmap priorities](../ROADMAP.md#play-priorities) for implementation status.
 
 This is the canonical acceptance contract. The [product design](../DESIGN.md) explains the experience, the [architecture](architecture.md) proposes implementation, and the [roadmap](../ROADMAP.md) orders delivery. “Must” defines a requirement; a candidate or experiment remains undecided until its gate passes. Requirement IDs remain stable when wording is refined.
 
@@ -10,7 +10,7 @@ This is the canonical acceptance contract. The [product design](../DESIGN.md) ex
 
 The application must use a Rust core with a natively rendered desktop interface on Windows, macOS, and Linux. It must not require an embedded browser, a web frontend, or a Python/Node runtime. The original-game workflow must have a CPU execution path without requiring an inference GPU. Game graphics requirements and optional inference acceleration must be reported separately.
 
-Verify native build, launch, game display/audio, input, and saves on each advertised OS/architecture. Include targeted Linux Wayland and X11 configurations. Untested configurations remain labeled untested. Slint and the final rendering/backend selection remain milestone 0 candidates.
+Verify native build, launch, game display/audio, input, and saves on each advertised OS/architecture. Include targeted Linux Wayland and X11 configurations. Untested configurations remain labeled untested. The experimental desktop uses Slint and mGBA. Verify each platform separately.
 
 ### DEP-01 Deliberate dependencies
 
@@ -97,7 +97,7 @@ Check move order, ties, misses, damage rolls, PP, status, consecutive hits and i
 
 ### TASK-PREP Crystal checkpoint advice
 
-Preparation must verify the build and checkpoint, inspect a disposable
+Preparation must verify the build and selected checkpoint or saved revision, inspect a disposable
 copy and preserve the original save. It must use ROM inventories, prices,
 encounter tables and machine compatibility. Unknown flags must never pick a
 conditional inventory. A purchase must respect the specified reserve. A
@@ -110,6 +110,19 @@ from live execution. Advice grants no authority to act.
 Each task must specify an objective, stopping conditions, resource limits, and recovery behavior. Persist progress outside model context and reconcile it after manual play or checkpoint loading. Initial co-play targets one bounded grinding task; story support is added per tested segment.
 
 Verify completion across multiple starting fixtures and record interventions/failures. A full-game claim requires a full-game run on the advertised build. Neither a reference project nor a successful introductory sequence establishes broader coverage.
+
+### TASK-CHALLENGE Planned challenge verification
+
+Declare the build, start, allowed assistance, retries and finish condition
+before judging an attempt. Recheck every proposed action against those
+rules and the current observation. When a tactic fails, reconsider legal
+alternatives. Stop if a fact needed for permission is missing.
+
+Test a changed party, depleted supplies and an unexpected battle result.
+Reject a prohibited action even if it wins faster. A save with missing
+history can support practice but cannot prove an earlier restriction.
+Report elapsed time, played frames, retries and scouting separately.
+Compare speed only across equivalent rules and start conditions.
 
 ### TASK-02 Campaign resume
 
@@ -211,7 +224,8 @@ buttons. A Hall event alone cannot certify a credits recording.
 
 ### TEAM-01 Crystal roster advice
 
-On a disposable overworld checkpoint copy, match one to six requests to
+On a disposable copy of an overworld checkpoint or the latest saved
+revision, match one to six requests to
 distinct non-egg party members. Refuse invalid levels, names, shiny DV
 constraints and unread required evidence. Report pending training and
 starter evolutions separately from completed requests. An unknown name

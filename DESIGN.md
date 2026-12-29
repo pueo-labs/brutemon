@@ -1,12 +1,18 @@
 # PokéBrute product design
 
-Updated: 2026-12-23. Status: product design with an experimental Rust/Slint/mGBA integration. English Red, Blue, Yellow, and Crystal 1.1 are supported builds, and English LeafGreen 1.0 and Emerald open for manual play. Starter hunts for perfect stats or a shiny run in the first four, and a command line starter hunt for a shiny, a nature, or an IV total runs in LeafGreen; Crystal also has grass, fishing, headbutt, and Odd Egg hunts; a local scripted co-player plays Route 1 and Viridian in Gen 1 and plays a new Crystal game to the Day Care; and the command line reads and writes cartridges through a GB Operator. A model-driven co-player, gifts other than the starter and the Odd Egg, and breeding remain planned. The Crystal scripts are historical prototypes. See the [development evidence](docs/development.md).
+Updated 2026-12-28. The experimental Rust, Slint and mGBA application recognizes six [English game builds](docs/capabilities.md). Crystal has guided campaign checkpoints through the Hall of Fame, named catches and read-only team advice in source. Desktop Watch covers Episode 1. The [development evidence](docs/development.md) separates these results from the published preview.
 
 PokéBrute lets you hand your own Pokémon game to a co-player, watch it make progress, and take the controller back. Starter selection and shiny hunting use the same session, viewing, control, and save system.
 
 ## The hunting principle
 
 Every hunt, in every game, is the player's own loop run faster: save before the moment that decides the result, play it, read what the game produced, and go back and repeat until the target appears. PokéBrute never edits save data to create a result, never injects values into memory to change an outcome, and never steers the random number generator. Reading memory to check a result is allowed; writing it to make one is not. A kept result is replayed through ordinary input and saved through the in-game menu, so the save holds what the game itself made. When a game cannot produce a target through play, the hunt says so. For a new game, the work is finding the save-and-retry point and the check, not a shortcut around them.
+
+## Playing under a challenge
+
+The [planned co-player](ROADMAP.md#challenge-runs) keeps the player's restrictions fixed while reconsidering tactics after each observed outcome. For a solo run, only the chosen individual may battle. Its HP, PP and opponent determine whether to train, flee or seek recovery. A model may suggest a plan locally. The same checks apply to every proposal, and CPU play remains available.
+
+Optimize for a valid finish first. Speed is a useful objective within the chosen rules. A practice branch can explore alternatives when allowed. A strict attempt must account for its history, including any restores or outside intervention. See [play priorities](ROADMAP.md#play-priorities).
 
 ## Shared design decisions
 
@@ -15,9 +21,9 @@ Every hunt, in every game, is the player's own loop run faster: save before the 
 | Application | Installed, natively rendered desktop application for Windows, macOS, and Linux |
 | Implementation | Rust core, supervisor, and game workers; narrow bindings to existing native engines |
 | Dependencies | Small, deliberate set of libraries and runtime requirements; optional services enabled only for capabilities that need them |
-| Interface | Slint with Rust is the first candidate; toolkit and rendering path remain subject to milestone 0 evidence |
+| Interface | The experimental desktop uses Slint with Rust. Platform qualification remains open |
 | First game | Yellow, using the identified ROM and isolated progress/early-save fixtures |
-| Runtime | mGBA through isolated native workers for original ROMs (decided 2026-09-24); Gen1Recomp is a planned optional 3D picture, and a game of its own (decided 2026-12-25) |
+| Runtime | mGBA through isolated native workers for original ROMs (decided 2026-09-24); Gen1Recomp integration remains on hold |
 | State | Memory-assisted game readers by default, with explicit unknown values; screen-only and visual extraction evaluated separately |
 | Decisions | Local routines own control and exact rules; a scripted policy or an optional user-run local model chooses bounded actions; no paid services |
 | Hardware | CPU baseline for the core and original-game workflow; optional inference acceleration and separately declared game graphics requirements |

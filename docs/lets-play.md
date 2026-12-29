@@ -10,6 +10,8 @@ The show is the app's main screen. The single tools (starter search, wild hunt, 
 
 The first target is Episode 1: Crystal from the starter to the second badge. The scripted co-player already reaches it from the command line with all three starters.
 
+For the [planned challenge runs](../ROADMAP.md#challenge-runs), show the selected rules and why a choice changed. Disable scouting and retries when the rules forbid them. Keep practice forks distinct from verified attempts. A fast route is welcome within the [current priorities](../ROADMAP.md#play-priorities).
+
 ## What stays fixed
 
 - Earned by play. No stat, RNG, or save edits, no seed tables, and no wait chosen because its result is known.
@@ -160,7 +162,7 @@ After Crystal reaches the credits, so the shared skills are proven once.
 
 ### A better-looking picture
 
-[Gen1Recomp](gen1recomp.md) recreates these games and can show them in 3D. The real game still plays in mGBA, with its own dice and saves: only the picture changes. It is optional, and the player installs it.
+[Gen1Recomp](gen1recomp.md) work is on hold. The table preserves the proposal for an optional 3D view alongside mGBA and a separate game adapter.
 
 | Issue | Work | Size | Needs |
 | --- | --- | --- | --- |

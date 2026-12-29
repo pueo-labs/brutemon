@@ -1,8 +1,10 @@
 # Development and current integration
 
-Updated: 2026-12-26. Version 0.6.0 is a source-only development preview: <!-- current:version --> build it from this guide. There are no binary packages and no supported release. Source is hosted in the [public repository](https://github.com/pueo-labs/pokebrute).
+Updated 2026-12-28. Version 0.6.0 is a source-only development preview: <!-- current:version --> build it from this guide. There are no binary packages and no supported release. Source is hosted in the [public repository](https://github.com/pueo-labs/pokebrute).
 
 ## What works now
+
+Use the [game matrix](capabilities.md) for current coverage. The [challenge roadmap](../ROADMAP.md#challenge-runs) describes planned modes. For timing comparisons, distinguish emulator speed, search throughput and the frames spent on a chosen route. Report retries and discarded work alongside the winning run.
 
 The Rust integration identifies the exact English Yellow ROM by SHA-256, checks the main save checksum and party structure, and creates a separate session directory from an imported save or, for a new game, from blank SRAM. A native mGBA worker boots that game from memory-backed copies, runs bounded per-frame input schedules with or without video conversion, returns real 160x144 RGBA frames, and exposes a known ROM byte for the integration check.
 
@@ -1215,6 +1217,8 @@ teammate.
 
 ```sh
 pokebrute plan-prep --session "$SESSION" --checkpoint "$ID" --team team.json
+# Or boot a copy of the latest game save.
+pokebrute plan-prep --session "$SESSION" --saved --team team.json
 ```
 
 Use one to six requests in a file of at most 16 KiB. Give the English
