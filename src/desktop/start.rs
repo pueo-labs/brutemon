@@ -172,7 +172,7 @@ impl Model {
                 "Every added game appears in the list below; open one for read-only Library details.".into()
             }
             "cartridge" => {
-                "Use From a cartridge on the right (read-only GB Operator backup).".into()
+                "Use Cartridges on the right for a read-only GB Operator backup.".into()
             }
             "export" => {
                 "Open any game below and choose More -> Export saved progress.".into()

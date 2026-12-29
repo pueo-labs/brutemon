@@ -904,8 +904,27 @@ slint::slint! {
             }
         }
 
+        forward-focus: start-keys;
+        private property <length> notebook-y;
+        private property <length> notebook-end;
+        changed notebook-open => {
+            root.notebook-y = 0px;
+            if root.notebook-open { start-keys.focus(); }
+        }
         start-keys := FocusScope {
             key-pressed(event) => {
+                if root.notebook-open {
+                    if event.text == Key.Home { root.notebook-y = 0px; return accept; }
+                    if event.text == Key.End { root.notebook-y = root.notebook-end; return accept; }
+                    if event.text == Key.PageDown || event.text == Key.DownArrow {
+                        root.notebook-y = max(root.notebook-end, root.notebook-y - (event.text == Key.PageDown ? 260px : 60px));
+                        return accept;
+                    }
+                    if event.text == Key.PageUp || event.text == Key.UpArrow {
+                        root.notebook-y = min(0px, root.notebook-y + (event.text == Key.PageUp ? 260px : 60px));
+                        return accept;
+                    }
+                }
                 if event.text == Key.Escape && root.notebook-open {
                     root.notebook-open = false;
                     notebook-btn.focus();
@@ -932,12 +951,12 @@ slint::slint! {
                 notebook-btn := Button {
                     text: root.notebook-open ? "Back to library" : "Field notebook";
                     width: 146px;
-                    clicked => { root.notebook-open = !root.notebook-open; }
+                    clicked => { if root.tools-open { root.toggle-tools(); } root.notebook-open = !root.notebook-open; }
                 }
                 tools-btn := Button {
                     text: root.tools-open ? "Hide tools" : "Tools"; width: 100px;
                     accessible-label: "Tools menu: starter search, wild hunt, library, cartridge reader, export save. Press Escape while open to close.";
-                    clicked => { root.toggle-tools(); }
+                    clicked => { root.notebook-open = false; root.toggle-tools(); }
                 }
                 Button { text: "Refresh"; width: 94px; enabled: root.idle; accessible-label: "Look again for games and for a cartridge reader"; clicked => { root.refresh(); } }
                 Button { icon: @image-url("assets/gear.svg"); accessible-label: "App settings"; width: 44px; clicked => { appearance.show(); } }
@@ -996,6 +1015,13 @@ slint::slint! {
             if root.notebook-open: Flickable {
                 vertical-stretch: 1; content-width: self.width;
                 content-height: max(self.height, book.preferred-height);
+                content-y <=> root.notebook-y;
+                property <length> bottom: self.height - self.content-height;
+                init => { root.notebook-end = self.bottom; }
+                changed bottom => {
+                    root.notebook-end = self.bottom;
+                    root.notebook-y = max(self.bottom, root.notebook-y);
+                }
                 book := VerticalLayout {
                     width: parent.width; spacing: 10px; alignment: start;
                     Card {
@@ -1006,7 +1032,7 @@ slint::slint! {
                                 spacing: 6px;
                                 Text { text: "Field notebook"; color: Theme.text; font-size: 22px; font-weight: 700; }
                                 Body { text: "Level " + root.guide-level + "   ·   " + root.guide-title + "   ·   " + root.guide-xp + " XP"; color: Theme.accent-bright; }
-                                Meter { fraction: root.guide-xp / 400; }
+                                Meter { fraction: root.guide-xp / 400; fill: Theme.accent; }
                                 Body { text: "25 XP per milestone across all games, including copies. Only published progress counts. Removing saves can change your level."; color: Theme.text-dim; }
                             }
                         }
