@@ -1,8 +1,18 @@
 # PokéBrute product design
 
-Updated 2026-12-28. The experimental Rust, Slint and mGBA application recognizes six [English game builds](docs/capabilities.md). Crystal has guided campaign checkpoints through the Hall of Fame, named catches and read-only team advice in the [0.7.0 preview](docs/releases/0.7.0.md). Desktop Watch covers Episode 1. See the [development evidence](docs/development.md) for tested routes and limits.
+Updated 2026-12-29. The experimental Rust, Slint and mGBA application recognizes six [English game builds](docs/capabilities.md). Crystal has guided campaign checkpoints through the Hall of Fame, named catches and read-only team advice in the [0.7.0 preview](docs/releases/0.7.0.md). Desktop Watch covers Episode 1. See the [development evidence](docs/development.md) for tested routes and limits.
 
 PokéBrute lets you hand your own Pokémon game to a co-player, watch it make progress, and take the controller back. Starter selection and shiny hunting use the same session, viewing, control, and save system.
+
+## Checking a goal
+
+Keep installation health, exact edition support, live prerequisites
+and completed play separate. The CLI and local server use one catalog.
+A player can check the catalog without opening a game. Only a matching
+ROM supplies live adapter tables. A reference can explain a possible
+route but cannot authorize input, imply an unclaimed gift or stand in
+for a replay. Recheck the party before an XP award can change its moves
+or evolution options.
 
 ## The hunting principle
 

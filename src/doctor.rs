@@ -21,85 +21,213 @@ use std::{
 struct Report {
     ok: bool,
     checks: Vec<Check>,
+    readiness: BTreeMap<&'static str, Scope>,
+}
+
+#[derive(Serialize)]
+struct Scope {
+    status: &'static str,
+    reason: &'static str,
+    next_step: &'static str,
+}
+
+impl Scope {
+    fn new(status: &'static str, reason: &'static str, next_step: &'static str) -> Self {
+        Self {
+            status,
+            reason,
+            next_step,
+        }
+    }
 }
 
 #[derive(Serialize)]
 struct Check {
     name: &'static str,
-    status: &'static str,
     detail: String,
+    #[serde(flatten)]
+    result: Scope,
 }
 
 impl Check {
     fn ok(name: &'static str, detail: String) -> Self {
         Self {
             name,
-            status: "ok",
             detail,
+            result: Scope::new("ok", "passed", ""),
         }
     }
 
-    #[cfg_attr(not(feature = "desktop"), allow(dead_code))]
-    fn warn(name: &'static str, detail: String) -> Self {
+    fn failure(
+        name: &'static str,
+        detail: String,
+        reason: &'static str,
+        next_step: &'static str,
+    ) -> Self {
         Self {
             name,
-            status: "warn",
             detail,
+            result: Scope::new("fail", reason, next_step),
         }
     }
 
-    fn fail(name: &'static str, detail: String) -> Self {
+    fn worker_failure(detail: String) -> Self {
+        Self::failure(
+            "worker",
+            detail,
+            "worker_failed",
+            "Check worker execution permissions and retry with a matching trusted bridge.",
+        )
+    }
+
+    fn storage_failure(root: &Path, error: &std::io::Error) -> Self {
+        Self::failure(
+            "sessions",
+            format!("not writable {}: {}", root.display(), game::io_text(error)),
+            "sessions_not_writable",
+            "Set POKEBRUTE_SESSIONS to a writable private directory with free space.",
+        )
+    }
+
+    #[cfg(any(feature = "desktop", test))]
+    fn warning(
+        name: &'static str,
+        detail: String,
+        reason: &'static str,
+        next_step: &'static str,
+    ) -> Self {
         Self {
             name,
-            status: "fail",
             detail,
+            result: Scope::new("warn", reason, next_step),
+        }
+    }
+}
+
+impl Report {
+    fn from_checks(checks: Vec<Check>) -> Self {
+        let ok = checks.iter().all(|check| check.result.status != "fail");
+        let core = if ok {
+            Scope::new(
+                "ready",
+                "probe_passed",
+                "Use pokebrute help to choose a goal.",
+            )
+        } else {
+            Scope::new(
+                "blocked",
+                "check_failed",
+                "Resolve the failed checks and run doctor again.",
+            )
+        };
+        let desktop = if !cfg!(feature = "desktop") {
+            Scope::new(
+                "unsupported",
+                "desktop_not_built",
+                "Use a desktop build for play or use the headless commands.",
+            )
+        } else if !ok {
+            Scope::new(
+                "blocked",
+                "check_failed",
+                "Resolve the core failures before opening a window.",
+            )
+        } else {
+            Scope::new(
+                "not_tested",
+                "window_not_opened",
+                "Use pokebrute help play to try a window and input.",
+            )
+        };
+        let cartridge = if cfg!(unix) {
+            Scope::new(
+                "not_tested",
+                "reader_not_probed",
+                "Use pokebrute cart-info for a read-only reader check.",
+            )
+        } else {
+            Scope::new(
+                "unsupported",
+                "reader_unsupported",
+                "Use Linux or macOS for cartridge commands.",
+            )
+        };
+        let game = Scope::new(
+            "not_tested",
+            "no_game_checked",
+            "Run pokebrute guide --rom FILE to check supported goals for your own game.",
+        );
+        Self {
+            ok,
+            checks,
+            readiness: BTreeMap::from([
+                ("core", core),
+                ("desktop", desktop),
+                ("cartridge", cartridge),
+                ("game", game),
+            ]),
         }
     }
 }
 
 pub fn run(options: &BTreeMap<String, String>) -> Result<i32> {
-    let bridge = bridge_check(options);
-    let bridge_ok = bridge.status == "ok";
-    let bridge_missing = !bridge_ok && bridge.detail.contains("not found");
-    let bridge_detail = bridge.detail.clone();
-    let mut checks = vec![bridge];
-    if bridge_ok {
-        checks.push(worker_check(&crate::backend(options)?));
-    } else if bridge_missing {
-        checks.push(Check {
-            name: "worker",
-            status: "skipped",
-            detail: "skipped: native bridge not built".into(),
-        });
-    } else {
-        checks.push(Check::fail("worker", format!("not run: {bridge_detail}")));
-    }
+    let mut checks = match bridge_check(options) {
+        Ok((path, bridge)) => vec![bridge, worker_check(&path)],
+        Err(bridge) => {
+            let status = if bridge.result.reason == "bridge_missing" {
+                "skipped"
+            } else {
+                "fail"
+            };
+            let worker = Check {
+                name: "worker",
+                detail: "not run because the bridge check failed".into(),
+                result: Scope::new(
+                    status,
+                    "bridge_unavailable",
+                    "Resolve the bridge check first.",
+                ),
+            };
+            vec![bridge, worker]
+        }
+    };
     checks.extend(peripherals());
-    checks.push(sessions_check());
-    let ok = checks.iter().all(|check| check.status != "fail");
+    checks.push(sessions_check(&session_root()));
+    let report = Report::from_checks(checks);
     if options.contains_key("--json") {
-        println!("{}", serde_json::to_string_pretty(&Report { ok, checks })?);
+        println!("{}", serde_json::to_string_pretty(&report)?);
     } else {
         let color = color_enabled();
-        if ok {
-            println!("Ready\n");
-        } else if bridge_missing {
-            println!("Not ready: native bridge not built\n");
-        } else {
-            println!("Not ready: check failures detected\n");
+        println!(
+            "{}\n",
+            if report.ok {
+                "Ready for headless use"
+            } else {
+                "Not ready"
+            }
+        );
+        for check in &report.checks {
+            let status = format_status(check.result.status, color);
+            println!(
+                "{}: {} {}",
+                check.name,
+                status,
+                pokebrute::printable::printable(&check.detail)
+                    .replace('\n', "\\n")
+                    .replace('\t', "\\t")
+            );
+            if !check.result.next_step.is_empty() {
+                println!("  Next step: {}", check.result.next_step);
+            }
         }
-        for check in &checks {
-            let status = format_status(check.status, color);
-            println!("{}: {} {}", check.name, status, check.detail);
-        }
-        if bridge_missing {
-            println!();
-            println!("Next step: build the native bridge with cmake, or pass --backend LIBRARY:");
-            println!("  cmake -S native -B build/native -DCMAKE_BUILD_TYPE=Release");
-            println!("  cmake --build build/native --config Release --parallel");
+        println!("\nReadiness");
+        for name in ["core", "desktop", "cartridge", "game"] {
+            let scope = &report.readiness[name];
+            let status = scope.status.replace('_', " ");
+            println!("  {name}: {status}\n    {}", scope.next_step);
         }
     }
-    Ok(if ok { 0 } else { 1 })
+    Ok(if report.ok { 0 } else { 1 })
 }
 
 fn color_enabled() -> bool {
@@ -120,58 +248,100 @@ fn format_status(status: &str, color: bool) -> String {
     }
 }
 
-fn bridge_check(options: &BTreeMap<String, String>) -> Check {
+const BUILD_BRIDGE: &str = "Pass --backend LIBRARY or build the native bridge with CMake:\n  cmake -S native -B build/native -DCMAKE_BUILD_TYPE=Release\n  cmake --build build/native --config Release --parallel";
+
+fn bridge_check(
+    options: &BTreeMap<String, String>,
+) -> std::result::Result<(PathBuf, Check), Check> {
     let verbose = options.contains_key("--verbose");
-    let path = match crate::backend(options) {
-        Ok(path) => path,
-        Err(error) => {
-            let detail = if verbose {
-                format!("bridge not found: {error}")
+    let missing = |error: String| {
+        Check::failure(
+            "bridge",
+            if verbose {
+                format!("native bridge not found: {error}")
             } else {
                 "native bridge not found".into()
-            };
-            return Check::fail("bridge", detail);
-        }
+            },
+            "bridge_missing",
+            BUILD_BRIDGE,
+        )
     };
-    match runtime::describe(&path) {
-        Ok(info) if info.abi == ABI_VERSION => {
-            Check::ok("bridge", format!("abi {} engine {}", info.abi, info.engine))
+    let path = crate::backend(options).map_err(|err| missing(err.to_string()))?;
+    let unavailable = |error: String| {
+        Check::failure(
+            "bridge",
+            if verbose {
+                format!("cannot access native bridge {}: {error}", path.display())
+            } else {
+                "cannot access native bridge file".into()
+            },
+            "bridge_inaccessible",
+            "Check permissions and pass --backend with a trusted library file.",
+        )
+    };
+    match fs::metadata(&path) {
+        Ok(metadata) if metadata.is_file() => {}
+        Ok(_) => return Err(unavailable("expected a regular file".into())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Err(missing(path.display().to_string()));
         }
-        Ok(info) => Check::fail(
+        Err(error) => return Err(unavailable(game::io_text(&error))),
+    }
+    // A bare file name can trigger an OS library search. Probe the same
+    // explicit file in both this process and the generated-ROM worker.
+    let path = std::path::absolute(&path).map_err(|error| unavailable(game::io_text(&error)))?;
+    let info = runtime::describe(&path).map_err(|error| {
+        Check::failure(
+            "bridge",
+            if verbose {
+                error.to_string()
+            } else {
+                "native bridge exists but could not be loaded".into()
+            },
+            "bridge_load_failed",
+            "Check the library architecture and dependencies. Retry doctor --verbose.",
+        )
+    })?;
+    let check = bridge_identity(info)?;
+    Ok((path, check))
+}
+
+fn bridge_identity(info: runtime::BridgeInfo) -> std::result::Result<Check, Check> {
+    if info.abi == ABI_VERSION {
+        Ok(Check::ok(
+            "bridge",
+            format!("abi {} engine {}", info.abi, info.engine),
+        ))
+    } else {
+        Err(Check::failure(
             "bridge",
             format!(
                 "ABI mismatch: bridge reports {}, this build requires {ABI_VERSION}",
                 info.abi
             ),
-        ),
-        Err(error) => {
-            let detail = if verbose {
-                format!("bridge not found: {error}")
-            } else {
-                "native bridge not found".into()
-            };
-            Check::fail("bridge", detail)
-        }
+            "bridge_abi_mismatch",
+            "Rebuild the native bridge from the same revision as this executable.",
+        ))
     }
 }
 
 fn worker_check(backend: &Path) -> Check {
     let executable = match std::env::current_exe() {
         Ok(path) => path,
-        Err(error) => return Check::fail("worker", format!("worker spawn: {error}")),
+        Err(error) => return Check::worker_failure(format!("worker spawn: {error}")),
     };
     let mut client = match Client::spawn_probe(&executable, backend, true) {
         Ok(client) => client,
-        Err(error) => return Check::fail("worker", format!("worker spawn: {error}")),
+        Err(error) => return Check::worker_failure(format!("worker spawn: {error}")),
     };
     let started = match client.request(Command::Control {
         owner: Owner::Agent,
     }) {
         Ok(reply) => reply,
-        Err(error) => return Check::fail("worker", format!("worker spawn: {error}")),
+        Err(error) => return Check::worker_failure(format!("worker control: {error}")),
     };
     if let Some(error) = &started.header.error {
-        return Check::fail("worker", format!("worker spawn: {error}"));
+        return Check::worker_failure(format!("worker control: {error}"));
     }
     let reply = match client.request(Command::Run {
         segments: vec![Segment {
@@ -184,14 +354,14 @@ fn worker_check(backend: &Path) -> Check {
         observe: true,
     }) {
         Ok(reply) => reply,
-        Err(error) => return Check::fail("worker", format!("worker spawn: {error}")),
+        Err(error) => return Check::worker_failure(format!("worker run: {error}")),
     };
     if let Some(error) = &reply.header.error {
-        return Check::fail("worker", format!("frame check: {error}"));
+        return Check::worker_failure(format!("frame check: {error}"));
     }
     let hash = game::sha256(&reply.pixels);
     if reply.pixels.len() != FRAME_BYTES || hash != probe::FRAME_SHA256 {
-        return Check::fail("worker", format!("frame check: sha256 {hash}"));
+        return Check::worker_failure(format!("frame check: sha256 {hash}"));
     }
     let memory_ok = reply.memory.len() == MEMORY_BYTES
         && reply.memory[0] == probe::WRAM_SIGNATURE
@@ -201,13 +371,12 @@ fn worker_check(backend: &Path) -> Check {
         let signature = reply.memory.first().copied().unwrap_or(0);
         let earlier = reply.memory.get(1).copied().unwrap_or(0);
         let later = reply.memory.get(SNAPSHOT_BYTES + 1).copied().unwrap_or(0);
-        return Check::fail(
-            "worker",
-            format!("frame check: wram {signature:02x} counter {earlier} {later}"),
-        );
+        return Check::worker_failure(format!(
+            "frame check: wram {signature:02x} counter {earlier} {later}"
+        ));
     }
     if let Err(error) = client.stop() {
-        return Check::fail("worker", format!("worker spawn: {error}"));
+        return Check::worker_failure(format!("worker shutdown: {error}"));
     }
     Check::ok(
         "worker",
@@ -223,14 +392,33 @@ fn worker_check(backend: &Path) -> Check {
 fn peripherals() -> Vec<Check> {
     let audio = match crate::desktop::output_device() {
         Ok((name, rate)) => Check::ok("audio", format!("{name} {rate} Hz")),
-        Err(error) => Check::warn("audio", error.to_string()),
+        Err(error) => Check::warning(
+            "audio",
+            error.to_string(),
+            "audio_unavailable",
+            "Check the default output device or continue without audio.",
+        ),
     };
-    let gamepad = match crate::desktop::gamepad_names() {
-        Ok(names) if names.is_empty() => Check::warn("gamepad", "no gamepads".into()),
+    vec![audio, gamepad_check(crate::desktop::gamepad_names())]
+}
+
+#[cfg(any(feature = "desktop", test))]
+fn gamepad_check(devices: Result<Vec<String>>) -> Check {
+    match devices {
+        Ok(names) if names.is_empty() => Check::warning(
+            "gamepad",
+            "no gamepads".into(),
+            "gamepad_missing",
+            "Connect a controller or use the keyboard.",
+        ),
         Ok(names) => Check::ok("gamepad", names.join(", ")),
-        Err(error) => Check::warn("gamepad", error.to_string()),
-    };
-    vec![audio, gamepad]
+        Err(error) => Check::warning(
+            "gamepad",
+            error.to_string(),
+            "gamepad_unavailable",
+            "Check controller permissions or use the keyboard.",
+        ),
+    }
 }
 
 #[cfg(not(feature = "desktop"))]
@@ -238,30 +426,28 @@ fn peripherals() -> Vec<Check> {
     Vec::new()
 }
 
-fn sessions_check() -> Check {
-    let root = session_root();
+fn sessions_check(root: &Path) -> Check {
     let existed = root.exists();
-    if let Err(error) = fs::create_dir_all(&root) {
-        return Check::fail(
-            "sessions",
-            format!("not writable {}: {}", root.display(), game::io_text(&error)),
-        );
+    if let Err(error) = fs::create_dir_all(root) {
+        return Check::storage_failure(root, &error);
     }
     // A fresh name, created new: a link planted at the name is never followed.
     let probe_file = root.join(format!(".doctor-write-{}", std::process::id()));
-    let created = fs::OpenOptions::new()
+    let mut file = match fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(&probe_file)
-        .and_then(|mut file| std::io::Write::write_all(&mut file, b"ok"));
-    if let Err(error) = created {
-        return Check::fail(
-            "sessions",
-            format!("not writable {}: {}", root.display(), game::io_text(&error)),
-        );
+    {
+        Ok(file) => file,
+        Err(error) => return Check::storage_failure(root, &error),
+    };
+    let written = std::io::Write::write_all(&mut file, b"ok");
+    drop(file);
+    let removed = fs::remove_file(&probe_file);
+    if let Err(error) = written.and(removed) {
+        return Check::storage_failure(root, &error);
     }
-    let _ = fs::remove_file(&probe_file);
-    let free = match free_bytes(&root) {
+    let free = match free_bytes(root) {
         Ok(bytes) => {
             let gb = bytes as f64 / (1024.0 * 1024.0 * 1024.0);
             format!("free {:.1} GB", gb)
@@ -388,6 +574,54 @@ mod tests {
     use super::*;
 
     #[test]
+    fn abi_and_worker_failures_block_core_but_optional_devices_do_not() {
+        let bridge = |abi| {
+            bridge_identity(runtime::BridgeInfo {
+                abi,
+                engine: "test".into(),
+            })
+        };
+        let mismatch = bridge(ABI_VERSION + 1).err().unwrap();
+        assert_eq!(mismatch.result.reason, "bridge_abi_mismatch");
+        assert!(!mismatch.result.next_step.is_empty());
+        let broken = Report::from_checks(vec![mismatch]);
+        assert!(!broken.ok);
+        assert_eq!(broken.readiness["core"].status, "blocked");
+        let worker = Report::from_checks(vec![Check::worker_failure("frame check".into())]);
+        assert!(!worker.ok);
+        assert_eq!(worker.checks[0].result.reason, "worker_failed");
+
+        let gamepad = gamepad_check(Ok(Vec::new()));
+        assert_eq!(gamepad.result.reason, "gamepad_missing");
+        assert_eq!(gamepad.result.status, "warn");
+        let report = Report::from_checks(vec![
+            bridge(ABI_VERSION).ok().unwrap(),
+            Check::ok("worker", "probe".into()),
+            gamepad,
+            Check::ok("sessions", "writable".into()),
+        ]);
+        assert!(report.ok);
+        assert_eq!(report.readiness["core"].status, "ready");
+        assert_eq!(
+            report.readiness["desktop"].status,
+            if cfg!(feature = "desktop") {
+                "not_tested"
+            } else {
+                "unsupported"
+            }
+        );
+        assert_eq!(
+            report.readiness["cartridge"].status,
+            if cfg!(unix) {
+                "not_tested"
+            } else {
+                "unsupported"
+            }
+        );
+        assert_eq!(report.readiness["game"].status, "not_tested");
+    }
+
+    #[test]
     fn sessions_check_handles_existing_and_missing_directories() {
         use std::sync::atomic::{AtomicU64, Ordering};
         static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -397,24 +631,25 @@ mod tests {
 
         // 1. Missing directory: doctor reports "created"
         let missing = base.join("missing_sessions");
-        // SAFETY: Only executed in a test context.
-        unsafe { std::env::set_var("POKEBRUTE_SESSIONS", &missing) };
-        let check = sessions_check();
-        assert_eq!(check.status, "ok");
+        let check = sessions_check(&missing);
+        assert_eq!(check.result.status, "ok");
         assert!(check.detail.starts_with("created "), "{:?}", check.detail);
         assert!(missing.is_dir());
 
         // 2. Existing directory: doctor does not say "created"
-        let check_existing = sessions_check();
-        assert_eq!(check_existing.status, "ok");
+        let check_existing = sessions_check(&missing);
+        assert_eq!(check_existing.result.status, "ok");
         assert!(
             !check_existing.detail.starts_with("created "),
             "{:?}",
             check_existing.detail
         );
 
-        let _ = fs::remove_dir_all(&base);
-        // SAFETY: Only executed in a test context.
-        unsafe { std::env::remove_var("POKEBRUTE_SESSIONS") };
+        assert_eq!(fs::read_dir(&missing).unwrap().count(), 0);
+        let existing = missing.join(format!(".doctor-write-{}", std::process::id()));
+        fs::write(&existing, b"untouched").unwrap();
+        assert_eq!(sessions_check(&missing).result.status, "fail");
+        assert_eq!(fs::read(&existing).unwrap(), b"untouched");
+        fs::remove_dir_all(base).unwrap();
     }
 }

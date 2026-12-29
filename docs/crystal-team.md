@@ -112,7 +112,12 @@ Compare training the existing Water teammate with the same training
 plus Icy Wind. Preserve Waterfall, respect evolution rules and keep a
 copy before teaching. Check actual Speed and Special Attack before
 considering a switch into [Houndoom or Dragonite](https://www.serebii.net/crystal/elitefour.shtml).
-The report flags a 30-level gap. Raising that backup, teaching the TM
+The report flags a 30-level gap. On this save Poliwag has 560 XP,
+needs 182 for level 11 and 56,100 for level 40. Water Gun at level 13
+can occupy the last slot after only 701 XP. Decide whether to use the
+TM before that award. Evolution can first occur at level 25. Check the
+[training estimates](development.md#reserve-training-checks) after
+any change. Raising that backup, teaching the TM
 and timing a safe switch remain experiments.
 
 ## Design lessons

@@ -2,10 +2,11 @@
 //! A type advantage does not establish that a switch or a hit is safe.
 use crate::{
     Result,
+    crystal_habitats::Training,
     game::{
         Game,
         crystal_care::{ITEM_FULL_HEAL, ITEM_FULL_RESTORE, ITEM_HYPER_POTION},
-        effectiveness,
+        effectiveness, level_experience,
         methods::species_name,
         move_data, move_score, species_types,
     },
@@ -269,11 +270,77 @@ struct Upgrade {
 }
 
 #[derive(Serialize)]
+struct TrainingXp {
+    current: u32,
+    to_next_level: Option<u32>,
+    to_screen: u32,
+}
+
+fn training_xp(m: &Pokemon, data: &Training) -> Option<TrainingXp> {
+    let current = m.experience?;
+    let floor = level_experience(data.growth, m.level)?;
+    let to_next_level = match m.level {
+        1..=99 if current >= floor => {
+            let next = level_experience(data.growth, m.level + 1)?;
+            Some(next.checked_sub(current).filter(|n| *n > 0)?)
+        }
+        100 if current == floor => None,
+        _ => return None,
+    };
+    Some(TrainingXp {
+        current,
+        to_next_level,
+        to_screen: level_experience(data.growth, BACKUP_LEVEL)?.saturating_sub(current),
+    })
+}
+
+fn training_checks(m: &Pokemon, data: &Training) -> Option<Value> {
+    let evolution = data
+        .evolution
+        .map(|level| level.max(m.level.saturating_add(1)))
+        .filter(|level| *level <= BACKUP_LEVEL);
+    let mut moves = Vec::new();
+    let mut review = evolution;
+    let mut free = m.moves.ids.iter().filter(|&&id| id == 0).count();
+    let mut last_slot = None;
+    let mut seen = Vec::new();
+    for &(level, id) in &data.moves {
+        if level > m.level && level <= BACKUP_LEVEL && !m.moves.ids.contains(&id) {
+            let name = move_data(Game::Crystal, id)?.name;
+            review = Some(review.unwrap_or(level).min(level));
+            if free > 0 && !seen.contains(&id) {
+                seen.push(id);
+                free -= 1;
+                if free == 0 {
+                    last_slot = Some(level);
+                }
+            }
+            moves.push(json!({"level":level,"move":name}));
+        }
+    }
+    // An XP award can cross several levels. Never treat the next threshold
+    // as a battle budget without bounding that award first.
+    let until_review = review.and_then(|level| {
+        let current = training_xp(m, data)?.current;
+        level_experience(data.growth, level)?.checked_sub(current)
+    });
+    Some(json!({
+        "evolution_check_level":evolution,
+        "level_up_moves":moves,
+        "first_review_level":review,
+        "xp_to_first_review":until_review,
+        "last_free_slot_fills_at":last_slot.filter(|level|evolution.is_none_or(|e|*level<=e)),
+    }))
+}
+
+#[derive(Serialize)]
 struct Reserve {
     slot: usize,
     species: &'static str,
     level: u8,
     levels_to_screen: u8,
+    training_xp: Option<TrainingXp>,
+    training_checks: Option<Value>,
     training_alone: Vec<&'static str>,
     best_machine: Option<Upgrade>,
     total_new_species: usize,
@@ -344,11 +411,14 @@ pub(crate) fn with_reserves(
                 }
             }
         }
+        let data = h.training(m.species_index);
         ranked.push(Reserve {
             slot: i + 1,
             species: species_name(m.species_index),
             level: m.level,
             levels_to_screen: BACKUP_LEVEL.saturating_sub(m.level),
+            training_xp: data.and_then(|d| training_xp(m, d)),
+            training_checks: data.and_then(|d| training_checks(m, d)),
             training_alone,
             best_machine: None,
             total_new_species: 0,
@@ -374,6 +444,7 @@ pub(crate) fn with_reserves(
     });
     report["reserve_training"] = json!({
         "machine_stock_known": !options.is_null(),
+        "training_scope": "XP uses the current species and observed total. Unknown or inconsistent totals give null. Check level-up moves that could fill a free slot and the earliest possible level-based, stat or friendship evolution through level 40. A machine option assumes the slot is still free. Last-slot estimates assume the current species and all moves accepted. Check before an XP award reaches the first review level. Recheck after each change.",
         "ranked": ranked,
         "scope": "Healthy reserves adding coverage at the level floor, each considered separately. Keep current species, moves and PP, then compare one owned machine in a free slot. Rank by distinct gaps filled, fewer levels, no machine before HM before TM, then party slot. Recheck after training or evolution. No teaching, spending, survival or win prediction."
     });
@@ -525,6 +596,77 @@ mod tests {
     }
 
     #[test]
+    fn training_cost_uses_current_total_and_rejects_inconsistent_levels() {
+        let data = Training {
+            growth: 3,
+            evolution: Some(25),
+            moves: vec![],
+        };
+        let mut m = mon(60, [0; 2], 20);
+        m.level = 10;
+        for xp in [None, Some(559), Some(742), Some(u32::MAX)] {
+            m.experience = xp;
+            assert!(training_xp(&m, &data).is_none());
+        }
+        m.experience = Some(600);
+        let xp = training_xp(&m, &data).unwrap();
+        assert_eq!(xp.to_screen, 56_060);
+        assert_eq!(xp.to_next_level, Some(142));
+        m.level = 40;
+        m.experience = Some(56_660);
+        assert_eq!(training_xp(&m, &data).unwrap().to_screen, 0);
+        m.level = 100;
+        m.experience = Some(1_059_860);
+        assert_eq!(training_xp(&m, &data).unwrap().to_next_level, None);
+        assert!(training_xp(&m, &Training { growth: 99, ..data }).is_none());
+    }
+
+    #[test]
+    fn free_slot_can_vanish_before_the_planned_teaching() {
+        let mut data = Training {
+            growth: 3,
+            evolution: Some(25),
+            moves: vec![(13, 55), (19, 3)],
+        };
+        let mut m = mon(60, [0; 2], 28);
+        m.level = 10;
+        m.moves.ids = [145, 95, 127, 0];
+        let unknown = training_checks(&m, &data).unwrap();
+        assert!(unknown["xp_to_first_review"].is_null());
+        m.experience = Some(560);
+        let report = training_checks(&m, &data).unwrap();
+        assert_eq!(report["first_review_level"], 13);
+        assert_eq!(report["last_free_slot_fills_at"], 13);
+        assert_eq!(report["xp_to_first_review"], 701);
+        m.moves.ids = [55, 95, 127, 0];
+        data.evolution = Some(12);
+        let report = training_checks(&m, &data).unwrap();
+        assert_eq!(report["first_review_level"], 12);
+        assert!(report["last_free_slot_fills_at"].is_null());
+    }
+
+    #[test]
+    fn checks_end_at_screen_and_include_previously_deferred_evolutions() {
+        let data = Training {
+            growth: 3,
+            evolution: Some(25),
+            moves: vec![(25, 55), (26, 33), (40, 55), (41, 58)],
+        };
+        let mut m = mon(60, [0; 2], 20);
+        m.level = 25;
+        let checks = training_checks(&m, &data).unwrap();
+        assert_eq!(checks["evolution_check_level"], 26);
+        assert_eq!(
+            checks["level_up_moves"],
+            json!([{"level":40,"move":"WATER_GUN"}])
+        );
+        m.level = 40;
+        let checks = training_checks(&m, &data).unwrap();
+        assert!(checks["evolution_check_level"].is_null());
+        assert_eq!(checks["level_up_moves"], json!([]));
+    }
+
+    #[test]
     fn reserve_plan_counts_distinct_team_gaps_and_does_not_spend_a_machine() {
         let h = crate::crystal_habitats::Habitats::synthetic(vec![], &[131]);
         let mut o = center();
@@ -576,6 +718,8 @@ mod tests {
             species: "Lapras",
             level: 40,
             levels_to_screen: 0,
+            training_xp: None,
+            training_checks: None,
             training_alone: vec![],
             best_machine: None,
             total_new_species: 0,

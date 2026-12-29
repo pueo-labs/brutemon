@@ -1,8 +1,24 @@
 # PokéBrute specification
 
-Updated 2026-12-28. These are acceptance requirements. See [current capabilities](capabilities.md), [development evidence](development.md) and [roadmap priorities](../ROADMAP.md#play-priorities) for implementation status.
+Updated 2026-12-29. These are acceptance requirements. See [current capabilities](capabilities.md), [development evidence](development.md) and [roadmap priorities](../ROADMAP.md#play-priorities) for implementation status.
 
 This is the canonical acceptance contract. The [product design](../DESIGN.md) explains the experience, the [architecture](architecture.md) proposes implementation, and the [roadmap](../ROADMAP.md) orders delivery. “Must” defines a requirement; a candidate or experiment remains undecided until its gate passes. Requirement IDs remain stable when wording is refined.
+
+## First-run and evidence contracts
+
+Every command must have consistent task help and build availability.
+Keep diagnostic reason codes and next steps additive. Test missing,
+broken and incompatible bridges separately from worker, storage and
+optional device failures. Require an exact edition for game-specific
+reports. Reject file paths on the inline agent guide. Compare CLI and
+agent catalog results. Record the evidence origin and scope separately
+from live eligibility. Distinguish conditional probabilities, selector
+counts and observed outcomes. Reopen an exported revision independently
+and preserve the supplied source files.
+
+For planned training, reject inconsistent XP estimates. Report the next
+move or evolution decision and whether an open slot could disappear.
+Never convert an estimate into permission to train, teach or evolve.
 
 ## Platform and dependencies
 
