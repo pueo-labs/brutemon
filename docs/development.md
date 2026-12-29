@@ -1666,7 +1666,21 @@ The descent uses the ROM's ledges and observed obstacles. After healing
 in New Bark Town the runner checks the western cascade in Tohjo Falls,
 uses Waterfall, descends the eastern side and heals on Route 26. The
 badge gate leads to two ladders and the rival in Victory Road. A loss
-can return the player to Blackthorn and stop the run. Retry from C22.
+can return the player to Blackthorn and stop the run. Inspect the
+stopped checkpoint. On a new campaign request the runner can resume
+from the Center door at (21, 30) if the party is fully healed, already
+knows Surf, Whirlpool and Waterfall, and the badge, HM and visit checks
+agree. Use the stopped branch as the session. This skips the shrine and
+does not catch another helper. Otherwise keep the earlier C22 checkpoint.
+
+In a private Linux check a failed Victory Road attempt left a prepared
+party outside the Blackthorn Center. Resuming its stopped checkpoint in
+a new worker reached C23 in 113,328 frames. Another fresh game with
+Cyndaquil reached Indigo and stopped against Bruno. One C4 checkpoint
+in that run changed position during neutral settling. The export failed
+before opening SAVE. A milestone refusal identifies the changed field
+and step without publishing a different position as the requested save.
+
 The Indigo checkpoint requires a new visit flag and a healthy party
 at the nurse's counter. It stops before the Elite Four.
 

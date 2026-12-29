@@ -224,7 +224,10 @@ On the road to Indigo Plateau, reserve a free move slot for Waterfall.
 Check the recipient again before teaching. The field prompt must match
 the obstacle and the crossing must finish on the expected tile. Confirm
 the Indigo visit flag together with a healed party at the center before
-handing off to League preparation.
+handing off to League preparation. A blackout ends the current route.
+A new request may reuse a healed, prepared party at the Blackthorn
+Center door after checking the checkpoint facts again. It must not
+repeat the shrine, fishing or teaching.
 
 The League has no healing center between opponents. Shop before entry,
 treat the lead between battles and verify each new victory against the

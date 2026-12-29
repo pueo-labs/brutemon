@@ -222,7 +222,11 @@ Verify an existing Waterfall user or teach a compatible member with
 a free move slot. If fishing is necessary, require space, a registered
 Old Rod, ordinary supplies and a confirmed catch before teaching.
 Require live passage through Tohjo Falls, the badge gate and Victory
-Road. Stop on an unexpected return to Blackthorn. At the Indigo center
+Road. Stop on an unexpected return to Blackthorn. A separate C23 request
+may resume at the Blackthorn Center door on foot with the clean shrine
+facts, eight badges, HM06 and HM07, no Indigo visit and a fully healed
+party already carrying Surf, Whirlpool and Waterfall. Refuse a partial
+team read or wrong position before acting. At the Indigo center
 require the visit flag, the nurse counter position, a fully healed
 party, Surf and Waterfall. A repeat must send no buttons.
 

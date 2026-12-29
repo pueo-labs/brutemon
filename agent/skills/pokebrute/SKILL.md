@@ -50,6 +50,7 @@ a session. For a Crystal stat and prerequisite check use the CLI
 
 ## What each step does
 
+- A Victory Road blackout ends the attempt. Inspect the stopped branch before resuming. A healed team at the Blackthorn Center door with Surf, Whirlpool and Waterfall can retry C23 on request. Preserve the earlier shrine checkpoint.
 - Before the Crystal League, use `league_readiness` with the C23 branch
   as `session`, its `checkpoint` and an explicit `max_seconds`. The CLI
   equivalent is `plan-prep --league` with that checkpoint or `--saved`.

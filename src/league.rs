@@ -293,7 +293,14 @@ pub(crate) fn approach(
     if !supported_start(current, false) || habitats.hm_slot(MOVE_WATERFALL) != Some(57) {
         return Err("Expected a completed shrine and HM07".into());
     }
-    let city = return_to_city(driver, current)?;
+    // A blackout can return a prepared party to the Center door. Only a
+    // new, explicit campaign call can resume there. Do not replay the
+    // shrine, fish again or replace moves to repair missing evidence.
+    let city = if prepared_in_blackthorn(current) {
+        current.clone()
+    } else {
+        return_to_city(driver, current)?
+    };
     let ready = crate::waterfall_user::prepare(driver, habitats, &city)?;
     if ready.frame < city.frame
         || !den::verified(&ready, CITY, true)
@@ -329,6 +336,31 @@ pub(crate) fn approach(
     Ok(indigo)
 }
 
+fn prepared_in_blackthorn(o: &Observation) -> bool {
+    den::verified(o, CITY, true)
+        && o.travel == Some(Travel::OnFoot)
+        && o.menu.is_none()
+        && at(o) == Some((21, 30))
+        && ![
+            "location",
+            "party",
+            "travel",
+            "story_facts",
+            "pockets",
+            "pockets.tm_hms",
+            "menu",
+        ]
+        .iter()
+        .any(|k| o.unknown.contains_key(*k))
+        && o.party
+            .as_ref()
+            .is_some_and(|p| (1..=6).contains(&p.len()) && !p[0].egg)
+        && crate::rod::fully_healed(o)
+        && [MOVE_SURF, MOVE_WHIRLPOOL, MOVE_WATERFALL]
+            .iter()
+            .all(|&id| find_move_knower(o, id).is_some())
+}
+
 pub(crate) fn supported_start(obs: &Observation, done: bool) -> bool {
     if obs.pockets.as_ref().and_then(|p| p.tm_hm_count(57)) != Some(1)
         || !obs.story_facts.as_ref().is_some_and(|facts| {
@@ -348,7 +380,7 @@ pub(crate) fn supported_start(obs: &Observation, done: bool) -> bool {
                 .iter()
                 .all(|&id| find_move_knower(obs, id).is_some())
     } else {
-        den::supported_start(obs, true)
+        den::supported_start(obs, true) || prepared_in_blackthorn(obs)
     }
 }
 
@@ -362,8 +394,7 @@ mod tests {
         testkit::{mon, overworld},
     };
 
-    #[test]
-    fn indigo_flag_alone_cannot_authorize_a_restart() {
+    fn shrine() -> Observation {
         let mut helper = mon(60, [0; 2], 20);
         helper.moves.ids = [MOVE_SURF, MOVE_WHIRLPOOL, MOVE_WATERFALL, 0];
         let mut obs = overworld(vec![helper], 0);
@@ -387,6 +418,39 @@ mod tests {
         }
         facts.flags.insert("dragon_quiz_wrong".into(), false);
         obs.story_facts = Some(facts);
+        obs
+    }
+
+    #[test]
+    fn restart_at_blackthorn_requires_exact_door_a_healed_team_and_field_moves() {
+        let mut o = shrine();
+        let loc = o.location.as_mut().unwrap();
+        (loc.map_group, loc.map_id) = CITY.to_walk_key();
+        loc.map = Some("BLACKTHORN_CITY".into());
+        (loc.x, loc.y) = (21, 30);
+        o.story_facts.as_mut().unwrap().indigo_fly_unlocked = Some(false);
+        assert!(supported_start(&o, false));
+        assert!(!supported_start(&o, true));
+        for change in [
+            |o: &mut Observation| o.location.as_mut().unwrap().y += 1,
+            |o: &mut Observation| o.party.as_mut().unwrap()[0].status = 16,
+            |o: &mut Observation| o.party.as_mut().unwrap()[0].hp -= 1,
+            |o: &mut Observation| o.party.as_mut().unwrap()[0].moves.ids[2] = 0,
+            |o: &mut Observation| o.story_facts.as_mut().unwrap().johto_badges = Some(127),
+            |o: &mut Observation| o.story_facts.as_mut().unwrap().indigo_fly_unlocked = Some(true),
+            |o: &mut Observation| {
+                o.unknown.insert("party".into(), "unstable".into());
+            },
+        ] {
+            let mut bad = o.clone();
+            change(&mut bad);
+            assert!(!supported_start(&bad, false));
+        }
+    }
+
+    #[test]
+    fn indigo_flag_alone_cannot_authorize_a_restart() {
+        let mut obs = shrine();
         assert!(!supported_start(&obs, false));
         obs.story_facts.as_mut().unwrap().indigo_fly_unlocked = Some(false);
         assert!(supported_start(&obs, false));

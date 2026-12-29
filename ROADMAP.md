@@ -81,7 +81,7 @@ The headless [campaign runner](docs/development.md#crystal-campaign-checkpoints)
 | C20 | The [Ice Path crossing](docs/development.md#crossing-ice-path) uses Strength, drops the second boulder and jumps through the third hole. The runner checks the Blackthorn visit flag and city map. |
 | C21 | [Blackthorn Gym](docs/development.md#blackthorn-gym) requires the two eastern bridges and Clair’s defeat. A verified return after a loss can lead to another challenge. The party still has seven badges. |
 | C22 | The [Dragon’s Den route](docs/development.md#dragons-den) uses Surf and Whirlpool, answers the five shrine questions and checks all eight Johto badges. |
-| C23 | The [Indigo Plateau route](docs/development.md#indigo-plateau) finds a Waterfall user, crosses Tohjo Falls and Victory Road, then checks the visit flag and party health at the center. |
+| C23 | The [Indigo Plateau route](docs/development.md#indigo-plateau) accepts a prepared restart at the Blackthorn Center door or finds a Waterfall user, crosses Tohjo Falls and Victory Road, then checks the visit flag and party health at the center. |
 | C24 | The [League route](docs/development.md#elite-four-and-hall-of-fame) checks medicine purchases and all five trainer victories. |
 | C25 | The CLI checks Hall of Fame entry and a new save revision on the campaign branch. |
 
