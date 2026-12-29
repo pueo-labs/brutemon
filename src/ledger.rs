@@ -1018,13 +1018,9 @@ mod tests {
         assert_eq!(done.cumulative.distinct_outcomes, 2);
     }
 
-    #[test]
-    fn workers_share_a_journal_without_losing_or_doubling_an_attempt() {
-        let scratch = Scratch::new("ledger");
-        let journal = Journal::new(Ledger::open(&scratch.0, &key("starter")).unwrap());
+    fn run_workers(journal: &Journal) {
         std::thread::scope(|scope| {
             for worker in 0..8 {
-                let journal = &journal;
                 scope.spawn(move || {
                     let mut batch = Batch::new(Some(journal));
                     for delay in (worker..40_000).step_by(8) {
@@ -1033,6 +1029,45 @@ mod tests {
                 });
             }
         });
+    }
+
+    #[test]
+    fn a_timed_write_between_workers_preserves_every_delay_on_reopen() {
+        let scratch = Scratch::new("ledger");
+        let journal = Journal::new(Ledger::open(&scratch.0, &key("starter")).unwrap());
+        lock(&journal.ledger).synced = Instant::now() - SYNC_EVERY;
+        let mut early = (0..40_000)
+            .step_by(8)
+            .map(|delay| (delay, dvs(delay as u16)))
+            .collect();
+        journal.push(&mut early);
+        let partial: Ledger = Ledger::open(&scratch.0, &key("starter")).unwrap();
+        let played = partial.played();
+        for delay in 0..40_000 {
+            assert_eq!(played.contains(delay), delay % 8 == 0);
+        }
+        drop(partial);
+        // Replay the early worker alongside the other seven. Its outcomes
+        // must be counted as repeats, even after crossing a sync boundary.
+        run_workers(&journal);
+        let done = journal.finish("budget", None);
+        assert_eq!(done.error, None);
+        assert_eq!((done.new, done.repeated), (40_000, 5_000));
+        let mut ledger: Ledger = Ledger::open(&scratch.0, &key("starter")).unwrap();
+        assert_eq!(ledger.played().span(0, 1), 40_000..40_001);
+        assert_eq!(ledger.finish("budget", None).cumulative.attempts, 40_000);
+    }
+
+    #[test]
+    fn workers_share_a_journal_without_losing_or_doubling_an_attempt() {
+        let scratch = Scratch::new("ledger");
+        let journal = Journal::new(Ledger::open(&scratch.0, &key("starter")).unwrap());
+        // Measure consecutive encoding in one append. If a timed sync
+        // splits the strided workers, the first write can contain gaps
+        // even when the final set of delays is dense.
+        let writer = lock(&journal.ledger);
+        run_workers(&journal);
+        drop(writer);
         let done = journal.finish("budget", None);
         assert_eq!((done.new, done.repeated), (40_000, 0));
         let mut ledger: Ledger = Ledger::open(&scratch.0, &key("starter")).unwrap();

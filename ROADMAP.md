@@ -9,7 +9,7 @@ The [pre-release](https://github.com/pueo-labs/pokebrute/releases/tag/v0.6.0) pu
 
 ### Unreleased source
 
-Crystal preparation can now read the latest in-game save. The [solo Magikarp check](docs/development.md#solo-magikarp) covers preparation after capture. Next, verify a lead swap, a solo win with Struggle, evolution cancellation and a continuous battle record before claiming a solo badge.
+Crystal preparation can now read the latest in-game save. The [solo Magikarp check](docs/development.md#solo-magikarp) covers preparation after capture. A private menu and battle probe reached a first win. Automating those decisions, preventing evolution and recording a continuous run are still open.
 
 The [game matrix](docs/capabilities.md) tracks [autopilot](https://github.com/pueo-labs/pokebrute/issues/267) by build. [Collection planning](https://github.com/pueo-labs/pokebrute/issues/266) uses mixed-case story names by default in [offline nickname and Crystal goal previews](docs/development.md#offline-name-and-collection-previews). New [Crystal species hunts](docs/development.md#named-crystal-catches) can catch and name one teammate per branch. PC history and hands-off collection remain open. MCP can resume a bounded Crystal checkpoint on a branch. The [League benchmark](docs/development.md#level-50-league-qualification) still needs a qualifying level 50 checkpoint.
 
@@ -33,6 +33,19 @@ The headless [campaign runner](docs/development.md#crystal-campaign-checkpoints)
 **What the team experiment proves.** In the [Linux Crystal 1.1 experiment](https://github.com/pueo-labs/pokebrute/pull/260), a copy of a kept Totodile export reached C18. The team report matched the starter family and DVs at all 17 guided checkpoints, skipping optional C11. The final party included a level 50 Feraligatr. The export stayed unchanged. This used a default name and the best of 32 attempts. Matching DVs alone cannot prove identity, and this run did not establish a perfect starter or a completed custom roster.
 
 The [named export check](docs/crystal-team.md#a-named-export-through-the-first-badge) followed each of the three Crystal starter families through the first badge and a second fresh boot. It also rejected a mismatched trainer ID.
+
+### Challenge runs
+
+The [challenge planner](https://github.com/pueo-labs/pokebrute/issues/271) is planned. Keep the player's rules fixed, choose among legal actions from the current observation and check the result before continuing. A late save can start practice. A verified run needs evidence back to the declared start.
+
+| Challenge | Decision to demonstrate |
+| --- | --- |
+| [Sushi vs Red](https://github.com/pueo-labs/pokebrute/issues/272) | Spend Splash PP on a safe opponent, leave and pick a fresh fight. [Preparation advice and one private win](docs/development.md#solo-magikarp) only. |
+| [Hardcore Nuzlocke](https://github.com/pueo-labs/pokebrute/issues/273) | After a faint, rebuild under the cap with the encounters left. |
+| [No Centers or Marts](https://github.com/pueo-labs/pokebrute/issues/274) | Reroute for pickups when damage changes the supply budget. |
+| [No new moves](https://github.com/pueo-labs/pokebrute/issues/275) | Decide whether to wait for a higher-level catch with better moves. |
+| [No direct damage](https://github.com/pueo-labs/pokebrute/issues/276) | Compare residual damage with survival time and replan after a cure. |
+| [Professor Oak](https://github.com/pueo-labs/pokebrute/issues/277) | Recompute the obtainable Dex before each badge on one save. |
 
 ## Foundations
 

@@ -1827,3 +1827,15 @@ targets. The C6 checkpoint after Morty still matched both named
 teammates, with Meganium at 36 and Magikarp still at 10.
 A private native test also checked the saved Pidgey's exact name
 and rejected a case mismatch without changing the source files.
+
+A private Linux probe on a separate copy used the party menu to swap
+slots four and one. After a save and fresh boot, Sushi led at 25/25 HP.
+A wild level 10 Magikarp made a safe opponent for spending all 40 Splash
+PP. At that point Sushi could use Struggle. Fleeing and fishing again
+gave Sushi an opponent that still had Splash. A fresh boot before the
+second encounter confirmed zero PP and full HP. Eight Struggles knocked
+out the new level 10 Magikarp. The game awarded 28 EXP. After saving
+and rebooting, Sushi led at 17/25 HP and zero PP. Other party members
+were unchanged. This used operator choices and selected input timings
+on a copy. It demonstrates one tactic, with no continuous replay or
+autonomous challenge runner. See the [challenge roadmap](../ROADMAP.md#challenge-runs).
