@@ -373,26 +373,20 @@ mod tests {
         let mut wrong = Inputs::default();
         wrong.push(8, 13);
         assert_eq!(wrong.frames(), inputs.frames());
-        let wrong_inputs = TakeoverSession::from_replay(
-            &parent,
-            4,
-            &wrong,
-            None,
-            HashMachine::default(),
-        )
-        .err()
-        .unwrap();
+        let wrong_inputs =
+            TakeoverSession::from_replay(&parent, 4, &wrong, None, HashMachine::default())
+                .err()
+                .unwrap();
         assert!(wrong_inputs.to_string().contains("inputs do not match"));
-        let wrong_frame = TakeoverSession::from_replay(
-            &parent,
-            14,
-            &inputs,
-            None,
-            HashMachine::default(),
-        )
-        .err()
-        .unwrap();
-        assert!(wrong_frame.to_string().contains("outside the parent replay"));
+        let wrong_frame =
+            TakeoverSession::from_replay(&parent, 14, &inputs, None, HashMachine::default())
+                .err()
+                .unwrap();
+        assert!(
+            wrong_frame
+                .to_string()
+                .contains("outside the parent replay")
+        );
         assert_parent_unchanged(
             &mut parent,
             saved_frame,
