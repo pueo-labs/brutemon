@@ -1,23 +1,25 @@
 //! Replay window for playing back a proof recording with video,
 //! sound (at 1x), pause, speed control, and saved-state marker jumps.
 
-use super::{audio, theme};
+use super::audio;
 use crate::{find::Bridge, runtime::Runtime};
 use pokebrute::{
     Result,
     flash::FlashLimiter,
     game::{self, Game},
     proof::{self, Check, Inputs},
-    replay::{Marker, PlaybackMode, ReplaySession, ReplaySpeed, status_caption},
+    replay::{Marker, ReplaySession, ReplaySpeed, status_caption},
     session::evidence,
-    takeover::{TakeoverSession, owner_badge},
+    takeover::TakeoverSession,
 };
 use slint::{
     CloseRequestResponse, ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, Timer,
     TimerMode, VecModel,
 };
 use std::{
+    cell::OnceCell,
     path::{Path, PathBuf},
+    rc::Rc,
     sync::{Arc, Mutex},
     thread,
     time::{Duration, Instant},
@@ -29,15 +31,71 @@ slint::slint! {
 
     export struct MarkerItem { label: string, frame: int }
 
+    component PlaybackBadge inherits Rectangle {
+        in property <bool> manual;
+        width: 104px; height: 30px; border-radius: 15px;
+        background: manual ? #482d18 : #332867;
+        border-width: 1px;
+        border-color: manual ? #ffb273 : #b7abff;
+        accessible-role: text;
+        accessible-label: manual ? "Manual play" : "Replay";
+        Text {
+            text: root.manual ? "MANUAL" : "REPLAY";
+            color: root.manual ? #ffd3ae : #eae6ff;
+            font-size: 12px; font-weight: 700; letter-spacing: 1px;
+            horizontal-alignment: center; vertical-alignment: center;
+        }
+    }
+
+    // Only the filtered picture and two flags cross into the capture window.
+    // Never pass operator text, paths, markers or diagnostic strings.
+    export component AudienceWindow inherits Window {
+        title: "PokéBrute Audience";
+        icon: @image-url("assets/mark.svg");
+        preferred-width: 1280px; preferred-height: 720px;
+        min-width: 320px; min-height: 240px;
+        background: #090910;
+        in property <image> picture;
+        in property <bool> manual;
+        in property <bool> failed;
+        callback dismiss();
+        forward-focus: viewer;
+        viewer := FocusScope {
+            key-pressed(event) => {
+                if event.text == Key.Escape && !event.repeat {
+                    root.dismiss();
+                    return accept;
+                }
+                return reject;
+            }
+            if !root.failed: Image {
+                width: parent.width; height: parent.height - 48px;
+                y: 48px; source: root.picture;
+                image-fit: contain; image-rendering: pixelated;
+            }
+            if root.failed: Text {
+                text: "Playback unavailable"; color: #eae6ff; font-size: 20px;
+                horizontal-alignment: center; vertical-alignment: center;
+            }
+            PlaybackBadge { x: (parent.width - self.width) / 2; y: 9px; manual: root.manual; }
+        }
+    }
+
     export component ReplayApp inherits Window {
         title: "PokéBrute Replay";
+        icon: @image-url("assets/mark.svg");
         preferred-width: 960px; preferred-height: 680px;
         min-width: 720px; min-height: 520px;
-        background: #0e1416;
+        private property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+        private property <color> ink: dark ? #f5f4fc : #1d1d29;
+        private property <color> secondary: dark ? #c2c0ce : #545363;
+        private property <color> accent: dark ? #b7abff : #6651db;
+        background: dark ? #141418 : #fbfbfe;
         default-font-size: 14px;
 
         in property <string> game-title: "Loading recording";
-        in property <string> mode-badge: "REPLAY";
+        in property <bool> audience-open;
+        in property <bool> audience-failed;
         in property <string> status-caption: "REPLAY  |  Game time 00:00 / 00:00";
         in property <string> note-text;
         in property <string> error-text;
@@ -64,10 +122,11 @@ slint::slint! {
         callback toggle-flash-limiter();
         callback toggle-reduced-motion();
         callback toggle-clean-capture();
+        callback toggle-audience();
+        callback release-keys();
         callback focus-player();
 
         focus-player => { player-input.focus(); }
-        init => { Palette.color-scheme = ColorScheme.dark; }
 
         function gb-key-code(text: string) -> int {
             if text == Key.UpArrow { return 64; }
@@ -86,66 +145,38 @@ slint::slint! {
             spacing: root.clean-capture ? 0px : 12px;
 
             if !root.clean-capture: HorizontalLayout {
-                height: 44px; spacing: 12px;
-                Rectangle { width: 4px; background: root.taken-over ? #e5c15b : #6e9fd4; border-radius: 2px; }
+                height: 48px; spacing: 10px;
                 VerticalLayout {
-                    alignment: center; horizontal-stretch: 1;
+                    alignment: center; horizontal-stretch: 1; spacing: 3px;
                     Text {
-                        text: root.game-title; color: #f4f0df;
-                        font-size: 16px; font-weight: 600; overflow: elide;
+                        text: root.game-title; color: root.ink;
+                        font-size: 19px; font-weight: 700; overflow: elide;
                     }
                     Text {
-                        text: root.status-caption; color: #c9d3d2;
-                        font-size: 12px; overflow: elide;
+                        text: root.status-caption; color: root.secondary;
+                        font-size: 13px; overflow: elide;
                     }
                 }
                 VerticalLayout {
                     alignment: center;
-                    Rectangle {
-                        width: 112px; height: 32px; border-radius: 16px;
-                        background: root.taken-over ? #3a3219 : #1a2d44;
-                        border-width: 1px;
-                        border-color: root.taken-over ? #e5c15b : #6e9fd4;
-                        accessible-role: text;
-                        accessible-label: "Playback mode: " + root.mode-badge;
-                        Text {
-                            text: root.mode-badge;
-                            color: root.taken-over ? #f1d98a : #e4f0fb;
-                            font-size: 13px; font-weight: 700; letter-spacing: 1px;
-                            horizontal-alignment: center; vertical-alignment: center;
-                        }
-                    }
-                }
-                if !root.taken-over: Button {
-                    text: root.paused ? "Resume" : "Pause"; width: 92px;
-                    enabled: root.error-text == "";
-                    clicked => { root.toggle-pause(); root.focus-player(); }
-                }
-                if !root.taken-over: Button {
-                    text: root.speed-text; width: 64px;
-                    accessible-label: "Replay speed. Faster speeds mute audio.";
-                    enabled: root.error-text == "";
-                    clicked => { root.cycle-speed(); root.focus-player(); }
+                    PlaybackBadge { manual: root.taken-over; }
                 }
                 Button {
-                    text: root.flash-limiter-enabled ? "Flash: On" : "Flash: Off"; width: 88px;
-                    clicked => { root.toggle-flash-limiter(); root.focus-player(); }
-                }
-                Button {
-                    text: root.reduced-motion ? "Motion: Low" : "Motion: Std"; width: 98px;
-                    clicked => { root.toggle-reduced-motion(); root.focus-player(); }
+                    text: root.audience-open ? "Close audience" : "Audience (C)";
+                    accessible-label: "Toggle a separate audience window. Game pixels may show player names.";
+                    clicked => { root.toggle-audience(); root.focus-player(); }
                 }
                 Button {
                     text: "1080p"; width: 64px;
-                    accessible-label: "Chrome-free 1080p local window. Connects to nothing.";
+                    accessible-label: "Clean 1080p view. Escape returns to the controls.";
                     clicked => { root.toggle-clean-capture(); root.focus-player(); }
                 }
             }
 
             Rectangle {
-                vertical-stretch: 1; background: #070b0c;
+                vertical-stretch: 1; background: #090910;
                 border-radius: root.clean-capture ? 0px : 10px;
-                border-width: root.clean-capture ? 0px : 1px; border-color: #283538;
+                border-width: root.clean-capture ? 0px : 1px; border-color: #333342;
                 player-input := FocusScope {
                     accessible-role: groupbox;
                     accessible-label: "Replay screen. Press T to take over on the displayed frame. Game keys do nothing before T.";
@@ -156,7 +187,9 @@ slint::slint! {
                             floor((self.height - 16px) / (root.screen-height * 1px))
                         )
                     );
+                    changed has-focus => { if !self.has-focus { root.release-keys(); } }
                     key-pressed(event) => {
+                        if event.repeat { return reject; }
                         if event.modifiers.control || event.modifiers.alt || event.modifiers.meta {
                             return reject;
                         }
@@ -164,6 +197,12 @@ slint::slint! {
                             root.toggle-clean-capture();
                             return accept;
                         }
+                        if event.text == "c" || event.text == "C" ||
+                            (event.text == Key.Escape && root.audience-open) {
+                            root.toggle-audience();
+                            return accept;
+                        }
+                        if root.error-text != "" { return reject; }
                         if root.taken-over && (event.text == "r" || event.text == "R") {
                             root.hand-back();
                             return accept;
@@ -213,42 +252,53 @@ slint::slint! {
                         VerticalLayout {
                             alignment: center; padding: 32px; spacing: 8px;
                             Text {
-                                text: "Replay cannot start"; color: #d9534f;
+                                text: "Playback unavailable"; color: #ff908a;
                                 font-size: 20px; font-weight: 600;
                             }
-                            Text {
+                            if !root.clean-capture: Text {
                                 text: root.error-text; color: #f4f0df;
                                 font-size: 13px; wrap: word-wrap;
                             }
                         }
                     }
+                    if root.clean-capture: PlaybackBadge {
+                        x: 14px; y: 14px; manual: root.taken-over;
+                    }
                 }
             }
 
             if !root.clean-capture: Rectangle {
-                height: 6px; border-radius: 3px; background: #2a383b;
+                height: 6px; border-radius: 3px; background: root.dark ? #30303d : #e1dfef;
                 Rectangle {
                     x: 0; y: 0; height: parent.height; border-radius: 3px;
-                    background: root.finished ? #5cb85c : #6e9fd4;
+                    background: root.finished && !root.taken-over ? #329c70 : root.accent;
                     width: parent.width * max(0, min(1, root.progress));
                 }
             }
 
             if !root.clean-capture: HorizontalLayout {
                 spacing: 8px;
-                Text {
-                    text: "Jump to:"; color: #8fa1a2;
-                    font-size: 12px; vertical-alignment: center;
+                if !root.taken-over: Button {
+                    text: root.paused ? "Resume" : "Pause"; width: 76px;
+                    enabled: root.error-text == "";
+                    clicked => { root.toggle-pause(); root.focus-player(); }
+                }
+                if !root.taken-over: Button {
+                    text: root.speed-text; width: 52px;
+                    accessible-label: "Replay speed. Faster speeds mute audio.";
+                    enabled: root.error-text == "";
+                    clicked => { root.cycle-speed(); root.focus-player(); }
                 }
                 for marker in root.markers: Button {
-                    text: marker.label;
+                    text: marker.label; width: 54px;
                     enabled: root.error-text == "" && !root.taken-over;
                     clicked => { root.jump-marker(marker.frame); root.focus-player(); }
                 }
                 Rectangle { horizontal-stretch: 1; }
                 Button {
-                    text: root.taken-over ? "Return to original replay (R)" :
-                          root.parked ? "Resume manual play (T)" : "Take control here (T)";
+                    primary: true;
+                    text: root.taken-over ? "Return to replay (R)" :
+                          root.parked ? "Resume play (T)" : "Take control (T)";
                     enabled: root.error-text == "";
                     clicked => {
                         if root.taken-over { root.hand-back(); }
@@ -257,9 +307,23 @@ slint::slint! {
                     }
                 }
             }
-            if !root.clean-capture && root.note-text != "": Text {
-                text: root.note-text; color: #c9d3d2;
-                font-size: 12px; overflow: elide;
+            if !root.clean-capture: HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: root.audience-failed ? "Audience window unavailable" :
+                          root.audience-open ? "Capture PokéBrute Audience. Game pixels may include names." : root.note-text;
+                    color: root.secondary;
+                    font-size: 12px; overflow: elide; vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                Button {
+                    text: root.flash-limiter-enabled ? "Flash: On" : "Flash: Off"; width: 88px;
+                    clicked => { root.toggle-flash-limiter(); root.focus-player(); }
+                }
+                Button {
+                    text: root.reduced-motion ? "Motion: Low" : "Motion: Std"; width: 98px;
+                    clicked => { root.toggle-reduced-motion(); root.focus-player(); }
+                }
             }
         }
     }
@@ -506,8 +570,7 @@ fn handle_replay_takeover(state: &mut Shared) {
         state.takeover_requested = true;
         state.hand_back_requested = false;
         state.jump_to = None;
-        state.manual_keys = 0;
-        state.pending_presses = 0;
+        release_manual_keys(state);
         state.paused = true;
     }
 }
@@ -518,14 +581,18 @@ fn handle_replay_hand_back(state: &mut Shared) {
         state.hand_back_requested = true;
         state.takeover_requested = false;
         state.jump_to = None;
-        state.manual_keys = 0;
-        state.pending_presses = 0;
+        release_manual_keys(state);
     }
+}
+
+fn release_manual_keys(state: &mut Shared) {
+    state.manual_keys = 0;
+    state.pending_presses = 0;
 }
 
 fn handle_replay_game_key(state: &mut Shared, keys: i32, down: bool) {
     // Per #156: game keys do nothing before T takes over.
-    if !state.taken_over {
+    if !state.taken_over || state.error.is_some() {
         return;
     }
     if down {
@@ -582,6 +649,40 @@ pub fn persist_takeover_branch(
     pokebrute::session::branch(&origin.session_dir, &origin.checkpoint_id, &root_canon)
 }
 
+// Keep an audience window on the UI thread and allocate it only on demand.
+// It cannot issue game commands. The only callback dismisses the window.
+fn open_audience(
+    app: &ReplayApp,
+    slot: &OnceCell<AudienceWindow>,
+) -> std::result::Result<(), slint::PlatformError> {
+    if slot.get().is_none() {
+        let viewer = AudienceWindow::new()?;
+        let weak = app.as_weak();
+        viewer.window().on_close_requested(move || {
+            if let Some(app) = weak.upgrade() {
+                app.set_audience_open(false);
+            }
+            CloseRequestResponse::HideWindow
+        });
+        let weak = app.as_weak();
+        viewer.on_dismiss(move || {
+            if let Some(app) = weak.upgrade()
+                && app.get_audience_open()
+            {
+                app.invoke_toggle_audience();
+            }
+        });
+        slot.get_or_init(|| viewer);
+    }
+    let viewer = slot.get().expect("audience window initialized");
+    viewer.set_picture(app.get_game_image());
+    viewer.set_manual(app.get_taken_over());
+    viewer.set_failed(!app.get_error_text().is_empty());
+    viewer.show()?;
+    app.set_audience_open(true);
+    Ok(())
+}
+
 /// Open the replay window for a proof directory and ROM.
 pub fn run(proof_dir: &Path, rom_path: &Path, backend: &Path) -> Result<()> {
     run_with_origin(proof_dir, rom_path, backend, None)
@@ -597,9 +698,27 @@ pub fn run_with_origin(
 ) -> Result<()> {
     let loaded = validate_replay_inputs(proof_dir, rom_path, backend)?;
     let app = ReplayApp::new()?;
+    let audience = Rc::new(OnceCell::<AudienceWindow>::new());
+    {
+        let audience = Rc::clone(&audience);
+        let weak = app.as_weak();
+        app.on_toggle_audience(move || {
+            let Some(app) = weak.upgrade() else {
+                return;
+            };
+            let result = if let Some(viewer) = audience.get().filter(|_| app.get_audience_open()) {
+                viewer.hide().map(|()| app.set_audience_open(false))
+            } else {
+                open_audience(&app, &audience)
+            };
+            app.set_audience_failed(result.is_err());
+            if let Err(error) = result {
+                eprintln!("Audience window unavailable: {error}");
+            }
+        });
+    }
     let (screen_w, screen_h) = loaded.game.platform().screen();
     app.set_game_title(format!("{}  -  {}", loaded.game.name(), loaded.title).into());
-    app.set_mode_badge(PlaybackMode::Replay.badge().into());
     app.set_screen_width(screen_w as i32);
     app.set_screen_height(screen_h as i32);
     app.set_status_caption(status_caption(ReplaySpeed::X1, 0, loaded.inputs.frames(), None).into());
@@ -689,6 +808,10 @@ pub fn run_with_origin(
     }
     {
         let shared = Arc::clone(&shared);
+        app.on_release_keys(move || release_manual_keys(&mut shared.lock().unwrap()));
+    }
+    {
+        let shared = Arc::clone(&shared);
         app.on_game_key(move |keys, down| {
             handle_replay_game_key(&mut shared.lock().unwrap(), keys, down);
         });
@@ -733,8 +856,12 @@ pub fn run_with_origin(
     }
     {
         let shared = Arc::clone(&shared);
+        let audience = Rc::clone(&audience);
         app.window().on_close_requested(move || {
             shared.lock().unwrap().closed = true;
+            if let Some(viewer) = audience.get() {
+                let _ = viewer.hide();
+            }
             CloseRequestResponse::HideWindow
         });
     }
@@ -786,13 +913,22 @@ pub fn run_with_origin(
             let error = state.error.clone();
             drop(state);
 
+            let viewer = audience.get().filter(|_| app.get_audience_open());
+            if let Some(viewer) = viewer {
+                viewer.set_manual(taken_over);
+                viewer.set_failed(error.is_some());
+            }
             if let Some(pixels) = pixels {
                 let buffer = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(
                     &pixels,
                     screen_w as u32,
                     screen_h as u32,
                 );
-                app.set_game_image(Image::from_rgba8_premultiplied(buffer));
+                let picture = Image::from_rgba8_premultiplied(buffer);
+                if let Some(viewer) = viewer {
+                    viewer.set_picture(picture.clone());
+                }
+                app.set_game_image(picture);
             }
             app.set_paused(paused);
             app.set_finished(finished);
@@ -801,7 +937,6 @@ pub fn run_with_origin(
             app.set_flash_limiter_enabled(flash_on);
             app.set_reduced_motion(reduced);
             app.set_clean_capture(clean);
-            app.set_mode_badge(owner_badge(taken_over).into());
             app.set_speed_text(speed.label().into());
             let caption = if taken_over {
                 format!(
@@ -819,8 +954,6 @@ pub fn run_with_origin(
         });
     }
 
-    // Touch theme module so its dark palette definition stays linked cleanly.
-    let _ = theme::ThemeKind::Night;
     app.invoke_focus_player();
     let result = app.run();
     shared.lock().unwrap().closed = true;
@@ -1065,7 +1198,72 @@ fn worker_loop(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pokebrute::takeover::owner_badge;
     use std::fs;
+
+    #[test]
+    fn capture_redacts_diagnostics_and_ignores_repeated_takeover() {
+        use slint::platform::{
+            Platform, WindowAdapter, WindowEvent,
+            software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType},
+        };
+        use std::cell::Cell;
+
+        struct Offscreen(Rc<MinimalSoftwareWindow>);
+        impl Platform for Offscreen {
+            fn create_window_adapter(
+                &self,
+            ) -> std::result::Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+                Ok(self.0.clone())
+            }
+        }
+        let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        slint::platform::set_platform(Box::new(Offscreen(window.clone()))).unwrap();
+        let app = ReplayApp::new().unwrap();
+        app.window().set_size(slint::PhysicalSize::new(960, 680));
+        app.show().unwrap();
+        app.invoke_focus_player();
+        let requests = Rc::new(Cell::new(0));
+        let counter = requests.clone();
+        app.on_takeover_key(move || counter.set(counter.get() + 1));
+        let send_t = || {
+            app.window()
+                .dispatch_event(WindowEvent::KeyPressed { text: "t".into() })
+        };
+        app.window()
+            .dispatch_event(WindowEvent::KeyPressRepeated { text: "t".into() });
+        assert_eq!(requests.get(), 0);
+        send_t();
+        assert_eq!(requests.get(), 1);
+        app.window()
+            .dispatch_event(WindowEvent::KeyReleased { text: "t".into() });
+        app.set_error_text("Private diagnostic".into());
+        send_t();
+        assert_eq!(requests.get(), 1);
+
+        let render = || {
+            let size = app.window().size();
+            let width = size.width as usize;
+            let mut pixels = vec![PremultipliedRgbaColor::default(); width * size.height as usize];
+            window.request_redraw();
+            assert!(window.draw_if_needed(|renderer| {
+                renderer.render(&mut pixels, width);
+            }));
+            pixels
+                .into_iter()
+                .map(|px| [px.red, px.green, px.blue])
+                .collect::<Vec<_>>()
+        };
+        app.set_clean_capture(true);
+        let before = render();
+        app.set_game_title("Private game title".into());
+        app.set_note_text("Private session".into());
+        app.set_error_text("Different error with a private path".into());
+        assert!(before == render());
+        app.set_clean_capture(false);
+        assert!(before != render());
+        app.hide().unwrap();
+    }
 
     #[test]
     fn replay_ignores_game_keys_until_t_and_switches_owner_immediately() {
@@ -1138,6 +1336,14 @@ mod tests {
 
         assert_eq!(sample_manual_keys(&mut shared), 1);
         assert_eq!(sample_manual_keys(&mut shared), 0);
+        // Losing focus to the audience or another application must also
+        // clear taps that have not reached the worker yet.
+        handle_replay_game_key(&mut shared, 16, true);
+        handle_replay_game_key(&mut shared, 1, true);
+        handle_replay_game_key(&mut shared, 1, false);
+        release_manual_keys(&mut shared);
+        assert_eq!(sample_manual_keys(&mut shared), 0);
+
         // Handing back restores REPLAY badge, keeps jump cleared, and re-enables controls.
         handle_replay_game_key(&mut shared, 1, true);
         handle_replay_hand_back(&mut shared);

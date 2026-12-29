@@ -12,6 +12,12 @@
 > It ships no ROMs, BIOSes, keys, sprites, audio, or copyrighted game assets, includes no DRM circumvention or links to ROM sites, and requires your own lawfully obtained files.
 > ROMs, ROM requests, links to pirated files, saves, and copyrighted game frames are not tolerated in issues or pull requests; committed screenshots omit copyrighted game frames and use synthetic or sample data only.
 
+## Field notebook
+
+Open **Field notebook** from the native game library to see Brute's level across games. Each milestone earns 25 XP once, including when multiple copies qualify. The notebook is calculated locally from published save history. It cannot change your game. Use the gear for System, Iris and other palettes or to hide Brute.
+
+For recording, open a replay and press **C** to toggle the separate **PokéBrute Audience** window. Capture that window alone. Game pixels can still show names and dialogue. No video is uploaded.
+
 ## Earned by play, never edited
 
 PokéBrute does what a patient player does, thousands of times faster: save, try, check, and repeat until the game gives you what you want. It never writes a Pokémon, its stats, or any other value into a save, and it does not manipulate the random number generator. Every Pokémon it keeps is one the game produced in ordinary play and saved through the game's own menu. A target the game cannot produce is reported as not found, never filled in. This applies to every game it supports. See [how a shiny hunt works](docs/shiny-hunting.md).

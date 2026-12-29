@@ -203,6 +203,23 @@ impl ShowPalette {
                 hit: [155, 188, 15, 255],
                 wall_border: [48, 98, 48, 255],
             },
+            _ => {
+                // Keep charts legible when switching appearance during a hunt.
+                let palette = theme.palette();
+                let rgba = |c: slint::Color| [c.red(), c.green(), c.blue(), 255];
+                Self {
+                    background: rgba(palette.screen_bg),
+                    plot_bg: rgba(palette.background),
+                    grid: rgba(palette.line),
+                    axis: rgba(palette.text_dim),
+                    target_guide: rgba(palette.success),
+                    regular_dot: rgba(palette.text_muted),
+                    near_miss: rgba(palette.info),
+                    best: rgba(palette.accent),
+                    hit: rgba(palette.success),
+                    wall_border: rgba(palette.line_dim),
+                }
+            }
         }
     }
 

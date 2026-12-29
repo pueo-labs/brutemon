@@ -24,6 +24,10 @@ are the same word with dashes (`max_battles` is `--max-battles`). The tool `star
 `starter-search`, `keep_best: true` is `--save best`, and `max_seconds`
 exists only on the server.
 
+## Field notebook
+
+For a progress question, call `library` with `{"notebook":true}` or run `pokebrute library --notebook`. Report the level, XP and earned entries. Compare stable IDs across snapshots. Progress follows published saves in the current library, including copies. Never infer who earned a milestone or use XP to authorize an action. Use ordinary `library` to inspect individual sessions.
+
 ## Before play
 
 Use `doctor` for the installation and `guide` for command support. Pass

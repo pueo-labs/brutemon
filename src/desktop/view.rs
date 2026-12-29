@@ -46,6 +46,7 @@ slint::slint! {
         history: [HistoryRow],
     }
     // kind: 0 opens, 1 cannot be opened, 2 waits for a recovery to be accepted
+    export struct AchievementRow { name: string, detail: string, earned: bool }
     export struct GameCard { title: string, player: string, team: string, when: string, note: string, kind: int, primary: bool, reviewing: bool }
     export struct Ability { name: string, note: string, available: bool }
 
@@ -85,6 +86,7 @@ slint::slint! {
     }
 
     export component App inherits Window {
+        icon: @image-url("assets/mark.svg");
         title: "PokéBrute";
         preferred-width: 1120px; preferred-height: 700px;
         min-width: 900px; min-height: 600px;
@@ -132,6 +134,10 @@ slint::slint! {
 
         in property <string> theme-name: "Night";
         in property <bool> theme-dark: true;
+        in property <int> theme-index;
+        in property <[string]> theme-names;
+        out property <bool> system-dark;
+        callback select-theme(int);
 
         in property <bool> shiny-supported: false;
         // False for a game with no task to hand over yet.
@@ -195,7 +201,6 @@ slint::slint! {
         callback open-library();
         callback force-close();
         callback cycle-speed();
-        callback cycle-theme();
         callback choose-task(int);
         callback start-hunt();
         callback take-control();
@@ -209,7 +214,7 @@ slint::slint! {
         callback cycle-replay-speed();
 
         focus-game => { game-input.focus(); }
-        init => { Palette.color-scheme = root.theme-dark ? ColorScheme.dark : ColorScheme.light; }
+        init => { root.system-dark = Palette.color-scheme == ColorScheme.dark; Palette.color-scheme = root.theme-dark ? ColorScheme.dark : ColorScheme.light; }
         // The widgets take their colours from the palette, so it follows
         // the theme whenever the theme changes, not only at start.
         changed theme-dark => { Palette.color-scheme = root.theme-dark ? ColorScheme.dark : ColorScheme.light; }
@@ -234,7 +239,11 @@ slint::slint! {
                 background: Theme.surface-popover; border-radius: 10px; border-width: 1px; border-color: Theme.line-dim;
                 VerticalLayout {
                     padding: 8px; spacing: 6px;
-                    Button { text: "Theme: " + root.theme-name; clicked => { root.cycle-theme(); } }
+                    ComboBox {
+                        model: root.theme-names; current-index: root.theme-index;
+                        accessible-label: "Game appearance";
+                        selected => { root.select-theme(self.current-index); }
+                    }
                     Button { text: root.flash-limiter-enabled ? "Flash limiter: On" : "Flash limiter: Off"; clicked => { root.toggle-flash-limiter(); } }
                     Button { text: root.reduced-motion ? "Reduced motion: On" : "Reduced motion: Off"; clicked => { root.toggle-reduced-motion(); } }
                     Button { text: root.clean-capture ? "Exit clean 1080p capture" : "Clean 1080p capture"; accessible-label: "Chrome-free 1080p local window. Connects to nothing."; clicked => { root.toggle-clean-capture(); root.focus-game(); } }
@@ -287,7 +296,7 @@ slint::slint! {
                     enabled: !root.failed && !root.closing;
                     clicked => { root.cycle-speed(); root.focus-game(); }
                 }
-                Button { text: "More"; width: 76px; accessible-label: "More: theme, library, export, details, controls help"; clicked => { more-menu.show(); } }
+                Button { icon: @image-url("assets/gear.svg"); text: "More"; width: 96px; accessible-label: "More: theme, library, export, details, controls help"; clicked => { more-menu.show(); } }
             }
 
             HorizontalLayout {
@@ -778,6 +787,7 @@ slint::slint! {
     // The Library start screen: the player's games on the left, adding one
     // on the right. The same two columns as the session window.
     export component StartWindow inherits Window {
+        icon: @image-url("assets/mark.svg");
         title: "PokéBrute";
         preferred-width: 1120px; preferred-height: 700px;
         min-width: 760px; min-height: 480px;
@@ -786,7 +796,18 @@ slint::slint! {
 
         in property <string> theme-name: "Night";
         in property <bool> theme-dark: true;
+        in property <int> theme-index;
+        in property <[string]> theme-names;
+        out property <bool> system-dark;
+        callback select-theme(int);
         in property <string> folder-line;
+        in property <int> guide-level: 1;
+        in property <int> guide-xp;
+        in property <string> guide-title;
+        in property <[AchievementRow]> achievements;
+        in-out property <bool> notebook-open;
+        in-out property <bool> guide-visible: true;
+        private property <bool> wide: root.width >= 1050px;
         // A result or a problem that belongs to no single card.
         in property <string> notice;
         in property <bool> notice-warning: false;
@@ -810,7 +831,6 @@ slint::slint! {
         in-out property <int> lets-play-value: 0;
         in property <string> tools-notice;
 
-        callback cycle-theme();
         callback refresh();
         callback open-game(int);
         callback review-game(int);
@@ -829,13 +849,37 @@ slint::slint! {
 
         focus-tools => { tools-btn.focus(); }
 
-        init => { Palette.color-scheme = root.theme-dark ? ColorScheme.dark : ColorScheme.light; }
+        init => { root.system-dark = Palette.color-scheme == ColorScheme.dark; Palette.color-scheme = root.theme-dark ? ColorScheme.dark : ColorScheme.light; }
         changed theme-dark => { Palette.color-scheme = root.theme-dark ? ColorScheme.dark : ColorScheme.light; }
 
         property <bool> idle: root.busy == "";
 
+        appearance := PopupWindow {
+            x: root.width - 310px; y: 64px; width: 288px;
+            Rectangle {
+                background: Theme.surface-popover; border-width: 1px; border-color: Theme.line; border-radius: 14px;
+                VerticalLayout {
+                    padding: 18px; spacing: 12px;
+                    Text { text: "Settings"; color: Theme.text; font-size: 20px; font-weight: 700; }
+                    Body { text: "Appearance"; }
+                    ComboBox {
+                        model: root.theme-names; current-index: root.theme-index;
+                        accessible-label: "App appearance";
+                        selected => { root.select-theme(self.current-index); }
+                    }
+                    Button { text: root.guide-visible ? "Hide Brute" : "Show Brute"; clicked => { root.guide-visible = !root.guide-visible; } }
+                    Body { text: "For this window. Your game colors and controls stay the same."; color: Theme.text-dim; }
+                }
+            }
+        }
+
         start-keys := FocusScope {
             key-pressed(event) => {
+                if event.text == Key.Escape && root.notebook-open {
+                    root.notebook-open = false;
+                    notebook-btn.focus();
+                    return accept;
+                }
                 if event.text == Key.Escape && root.tools-open {
                     root.toggle-tools();
                     root.focus-tools();
@@ -844,23 +888,28 @@ slint::slint! {
                 return reject;
             }
             VerticalLayout {
-            padding: 16px; spacing: 14px;
-
+            x: 0px; y: 0px; width: parent.width; height: parent.height;
+            padding: root.wide ? 24px : 14px; spacing: 16px;
             HorizontalLayout {
-                height: 44px; spacing: 12px;
-                Rectangle { width: 4px; background: Theme.accent; border-radius: 2px; }
+                height: 46px; spacing: 10px;
+                Image { source: @image-url("assets/mark.svg"); width: 40px; height: 40px; }
                 VerticalLayout {
                     alignment: center; horizontal-stretch: 1;
-                    Text { text: "Your games"; color: Theme.text; font-size: 16px; font-weight: 600; overflow: elide; }
-                    Text { text: root.folder-line; color: Theme.text-dim; font-size: 12px; overflow: elide; }
+                    Text { text: "PokéBrute"; color: Theme.text; font-size: 22px; font-weight: 800; }
+                    if root.wide: Text { text: root.folder-line; color: Theme.text-dim; font-size: 12px; overflow: elide; }
+                }
+                notebook-btn := Button {
+                    text: root.notebook-open ? "Back to library" : "Field notebook";
+                    width: 146px; height: 38px;
+                    clicked => { root.notebook-open = !root.notebook-open; }
                 }
                 tools-btn := Button {
                     text: root.tools-open ? "Hide tools" : "Tools"; width: 100px;
                     accessible-label: "Tools menu: starter search, wild hunt, library, cartridge reader, export save. Press Escape while open to close.";
                     clicked => { root.toggle-tools(); }
                 }
-                Button { text: "Look again"; width: 104px; enabled: root.idle; accessible-label: "Look again for games and for a cartridge reader"; clicked => { root.refresh(); } }
-                Button { text: "Theme: " + root.theme-name; width: 168px; clicked => { root.cycle-theme(); } }
+                Button { text: "Refresh"; width: 94px; enabled: root.idle; accessible-label: "Look again for games and for a cartridge reader"; clicked => { root.refresh(); } }
+                Button { icon: @image-url("assets/gear.svg"); accessible-label: "App settings"; width: 44px; clicked => { appearance.show(); } }
             }
 
             if root.tools-open: Card {
@@ -913,7 +962,41 @@ slint::slint! {
                 }
             }
 
-            HorizontalLayout {
+            if root.notebook-open: Flickable {
+                vertical-stretch: 1; content-width: self.width;
+                content-height: max(self.height, book.preferred-height);
+                book := VerticalLayout {
+                    width: parent.width; spacing: 10px; alignment: start;
+                    Card {
+                        HorizontalLayout {
+                            padding: 18px; spacing: 18px;
+                            if root.guide-visible: Image { source: @image-url("assets/brute.svg"); width: 84px; height: 84px; image-rendering: pixelated; }
+                            VerticalLayout {
+                                spacing: 6px;
+                                Text { text: "Field notebook"; color: Theme.text; font-size: 22px; font-weight: 700; }
+                                Body { text: "Level " + root.guide-level + "   /   " + root.guide-title + "   /   " + root.guide-xp + " XP"; color: Theme.accent-bright; }
+                                Meter { fraction: root.guide-xp / 400; }
+                                Body { text: "25 XP per milestone across all games, including copies. Only published progress counts. Removing saves can change your level."; color: Theme.text-dim; }
+                            }
+                        }
+                    }
+                    for item in root.achievements: Card {
+                        accessible-role: groupbox;
+                        accessible-label: item.name + (item.earned ? ", earned. " : ", open. ") + item.detail;
+                        HorizontalLayout {
+                            padding: 14px; spacing: 12px;
+                            Rectangle { width: 5px; border-radius: 2px; background: item.earned ? Theme.success : Theme.line-dim; }
+                            VerticalLayout {
+                                spacing: 4px; horizontal-stretch: 1;
+                                Text { text: item.name; font-size: 16px; font-weight: 600; color: Theme.text; }
+                                Body { text: item.detail; color: Theme.text-dim; }
+                            }
+                            Text { text: item.earned ? "Earned   +25 XP" : "Open"; color: item.earned ? Theme.success : Theme.text-dim; vertical-alignment: center; }
+                        }
+                    }
+                }
+            }
+            if !root.notebook-open: HorizontalLayout {
                 spacing: 16px; vertical-stretch: 1;
 
                 games-view := Flickable {
@@ -928,21 +1011,25 @@ slint::slint! {
                     games-column := VerticalLayout {
                         width: games-view.width; spacing: 10px; alignment: start;
 
-                        Card {
-                            border-color: Theme.accent-dim;
-                            accessible-role: groupbox;
-                            accessible-label: "Let's Play start card. Choose a goal and what to value. Crystal first; other games note what is missing.";
-                            VerticalLayout {
-                                padding: 14px; spacing: 8px;
-                                HorizontalLayout {
-                                    spacing: 10px;
-                                    Rectangle { width: 4px; background: Theme.accent; border-radius: 2px; }
-                                    VerticalLayout {
-                                        horizontal-stretch: 1; spacing: 2px;
-                                        Text { text: "Let's Play"; color: Theme.text; font-size: 18px; font-weight: 600; }
-                                        Body { text: "Choose a game below to watch and play along. Tools stay in the Tools menu."; color: Theme.text-dim; font-size: 12px; }
-                                    }
+                        Text { text: "Game library"; color: Theme.text; font-size: 26px; font-weight: 700; }
+                        if !root.wide: Body { text: root.folder-line; color: Theme.text-dim; font-size: 12px; }
+                        if root.guide-visible: Card {
+                            border-color: Theme.line-dim;
+                            HorizontalLayout {
+                                padding: 14px; spacing: 14px;
+                                Image { source: @image-url("assets/brute.svg"); width: 64px; height: 64px; image-rendering: pixelated; }
+                                VerticalLayout {
+                                    alignment: center; spacing: 5px;
+                                    Text { text: "Brute    /    Lv. " + root.guide-level + "    /    " + root.guide-xp + " XP"; color: Theme.accent-bright; font-weight: 700; font-size: 14px; }
+                                    Body { text: root.loading ? "Checking the library..." : root.games.length == 0 ? "Got an old save? Bring it along with the game file. We’ll play on a copy." : root.copies > 0 ? "I found search copies. You can inspect each one below before choosing a keeper." : "Pick a save to play. I’ll keep track of milestones across your games in the field notebook."; }
                                 }
+                            }
+                        }
+                        if root.games.length > 0: Card {
+                            accessible-role: groupbox; accessible-label: "Let's Play preferences";
+                            VerticalLayout {
+                                padding: 14px; spacing: 10px;
+                                Text { text: "Let's Play"; color: Theme.text; font-size: 17px; font-weight: 600; }
                                 HorizontalLayout {
                                     spacing: 12px;
                                     VerticalLayout {
@@ -966,8 +1053,7 @@ slint::slint! {
                                         }
                                     }
                                 }
-                                Body { text: "Crystal 1.1: Watch Crystal Episode 1 via Hand over inside any Crystal session (T or Stop episode to take over), plus story view, starter search, shiny hunt, and export."; font-size: 12px; color: Theme.accent-bright; }
-                                Body { text: "Red, Blue, Yellow: starter search, shiny hunt, Route 1 co-play, and export (no full story yet). LeafGreen 1.0, Emerald: play, L/R keys, and live reads (no full story co-play yet)."; font-size: 11px; color: Theme.text-dim; }
+                                Body { text: "In Crystal, use Hand over to watch Episode 1. Press T to take control."; font-size: 12px; color: Theme.text-dim; }
                             }
                         }
 
@@ -1049,7 +1135,7 @@ slint::slint! {
                 }
 
                 side-view := Flickable {
-                    width: 340px;
+                    width: root.wide ? 360px : 318px;
                     content-width: self.width;
                     content-height: max(self.height, side.preferred-height);
                     // The cartridge card can be below a small window.
@@ -1059,7 +1145,7 @@ slint::slint! {
                         Card {
                             VerticalLayout {
                                 padding: 14px; spacing: 8px;
-                                Caption { text: "ADD A GAME"; }
+                                Text { text: "Add a game"; color: Theme.text; font-size: 18px; font-weight: 600; }
                                 Text { text: "Game file"; color: Theme.text-body; font-size: 13px; }
                                 LineEdit {
                                     text <=> root.rom-path; placeholder-text: "Path to a .gb, .gbc or .gba file"; enabled: root.idle;
@@ -1102,7 +1188,7 @@ slint::slint! {
                         Card {
                             VerticalLayout {
                                 padding: 14px; spacing: 8px;
-                                Caption { text: "FROM A CARTRIDGE"; }
+                                Text { text: "Cartridges"; color: Theme.text; font-size: 18px; font-weight: 600; }
                                 Body { text: root.reader-line; font-size: 12px; color: Theme.text-dim; }
                                 if root.reader-found: Button {
                                     text: "Read the cartridge"; height: 36px; enabled: root.idle;

@@ -19,6 +19,7 @@ pub mod finds;
 pub mod hunts;
 pub mod keep;
 pub mod library;
+pub mod notebook;
 pub mod starter_result;
 mod store;
 

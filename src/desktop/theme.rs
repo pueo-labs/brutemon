@@ -1,46 +1,177 @@
-//! Desktop color roles and theme definitions for retro but modern presentation.
+//! Shared desktop color roles for the Library, game window and hunt plots.
 
 use super::view::{App, StartWindow, Theme};
 use serde::Deserialize;
-use slint::{Color, ComponentHandle, RgbaColor};
+use slint::{Color, ComponentHandle, Model, ModelRc, RgbaColor, SharedString, VecModel};
 use std::{fs, path::Path};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThemeKind {
+    /// The window's system preference, sampled before styling its widgets.
+    System(bool),
+    IrisLight,
+    IrisDark,
+    GoldenHour,
+    SeaGlass,
+    PlumInk,
+    Graphite,
     Night,
     Light,
     GreenScreen,
 }
 
 impl ThemeKind {
-    #[cfg(test)]
-    pub const ALL: [Self; 3] = [Self::Night, Self::Light, Self::GreenScreen];
+    pub const ALL: [Self; 10] = [
+        Self::System(false),
+        Self::IrisLight,
+        Self::IrisDark,
+        Self::GoldenHour,
+        Self::SeaGlass,
+        Self::PlumInk,
+        Self::Graphite,
+        Self::Night,
+        Self::Light,
+        Self::GreenScreen,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
+            Self::System(_) => "System",
+            Self::IrisLight => "Iris light",
+            Self::IrisDark => "Iris dark",
+            Self::GoldenHour => "Golden hour",
+            Self::SeaGlass => "Sea glass",
+            Self::PlumInk => "Plum ink",
+            Self::Graphite => "Graphite",
             Self::Night => "Night",
             Self::Light => "Light",
             Self::GreenScreen => "Green Screen",
         }
     }
 
-    pub fn next(self) -> Self {
+    pub fn resolve(self, system_dark: bool) -> Self {
         match self {
-            Self::Night => Self::Light,
-            Self::Light => Self::GreenScreen,
-            Self::GreenScreen => Self::Night,
+            Self::System(_) => Self::System(system_dark),
+            other => other,
         }
+    }
+
+    pub fn from_index(index: i32, system_dark: bool) -> Option<Self> {
+        Self::ALL
+            .get(usize::try_from(index).ok()?)
+            .map(|kind| kind.resolve(system_dark))
+    }
+
+    fn index(self) -> usize {
+        Self::ALL
+            .iter()
+            .position(|kind| *kind == self.resolve(false))
+            .expect("theme in picker")
     }
 
     pub fn is_dark(self) -> bool {
         match self {
-            Self::Night | Self::GreenScreen => true,
-            Self::Light => false,
+            Self::System(dark) => dark,
+            Self::Night | Self::GreenScreen | Self::IrisDark | Self::GoldenHour | Self::PlumInk => {
+                true
+            }
+            Self::Light | Self::IrisLight | Self::SeaGlass | Self::Graphite => false,
         }
     }
 
     pub fn palette(self) -> PaletteColors {
         match self {
+            Self::System(false) | Self::IrisLight => PaletteColors {
+                background: hex("#f7f7f9"),
+                surface: hex("#ffffff"),
+                surface_header: hex("#ffffff"),
+                surface_popover: hex("#ffffff"),
+                screen_bg: hex("#f0f1f6"),
+                line: hex("#dedee7"),
+                line_dim: hex("#c4c5d0"),
+                text: hex("#1c1d24"),
+                text_body: hex("#353640"),
+                text_dim: hex("#5c5e6b"),
+                text_muted: hex("#636572"),
+                muted: hex("#e9e9ef"),
+                accent: hex("#5c46cd"),
+                accent_dim: hex("#eeebff"),
+                accent_bright: hex("#4c35b7"),
+                info: hex("#205caa"),
+                info_dim: hex("#e2efff"),
+                info_bright: hex("#123f7e"),
+                success: hex("#096b4b"),
+                warning: hex("#905208"),
+                error: hex("#b32c40"),
+            },
+            Self::System(true) | Self::IrisDark => PaletteColors {
+                background: hex("#141518"),
+                surface: hex("#1b1c20"),
+                surface_header: hex("#202127"),
+                surface_popover: hex("#24252a"),
+                screen_bg: hex("#101114"),
+                line: hex("#33343d"),
+                line_dim: hex("#464751"),
+                text: hex("#f2f2f4"),
+                text_body: hex("#d3d4df"),
+                text_dim: hex("#acadb8"),
+                text_muted: hex("#a0a1ac"),
+                muted: hex("#33343d"),
+                accent: hex("#b5a6ff"),
+                accent_dim: hex("#382e60"),
+                accent_bright: hex("#d6cbff"),
+                info: hex("#91c2ff"),
+                info_dim: hex("#193556"),
+                info_bright: hex("#c4e0ff"),
+                success: hex("#61dbad"),
+                warning: hex("#ffc37a"),
+                error: hex("#ff8f99"),
+            },
+            // Adapt the notebook's Wada combinations 309, 284 and 273 to
+            // preserve readable text at the desktop's smaller label sizes.
+            Self::GoldenHour => PaletteColors {
+                background: hex("#101c26"),
+                surface: hex("#18252e"),
+                surface_header: hex("#1b2b37"),
+                surface_popover: hex("#222f3f"),
+                screen_bg: hex("#0c151f"),
+                line: hex("#36465a"),
+                line_dim: hex("#4d6078"),
+                accent: hex("#ffb273"),
+                accent_dim: hex("#51331e"),
+                accent_bright: hex("#ffd7a6"),
+                ..Self::IrisDark.palette()
+            },
+            Self::SeaGlass => PaletteColors {
+                background: hex("#edf6f4"),
+                surface_header: hex("#f7fcfa"),
+                line: hex("#cfdfdb"),
+                line_dim: hex("#b5cdc8"),
+                screen_bg: hex("#e9f3ee"),
+                accent: hex("#006c59"),
+                accent_dim: hex("#d3f5eb"),
+                accent_bright: hex("#004f46"),
+                ..Self::IrisLight.palette()
+            },
+            Self::PlumInk => PaletteColors {
+                background: hex("#20181e"),
+                surface: hex("#291e28"),
+                surface_header: hex("#30232e"),
+                surface_popover: hex("#352530"),
+                screen_bg: hex("#171117"),
+                line: hex("#483542"),
+                line_dim: hex("#624c5c"),
+                accent: hex("#f9c1ce"),
+                accent_dim: hex("#5c1c38"),
+                accent_bright: hex("#ffdae3"),
+                ..Self::IrisDark.palette()
+            },
+            Self::Graphite => PaletteColors {
+                accent: hex("#303238"),
+                accent_dim: hex("#dddfe3"),
+                accent_bright: hex("#17191f"),
+                ..Self::IrisLight.palette()
+            },
             Self::Night => PaletteColors {
                 background: hex("#0e1416"),
                 surface: hex("#172124"),
@@ -289,7 +420,20 @@ fn toml_parse(s: &str) -> Result<UserTheme, String> {
     })
 }
 
+fn theme_names() -> ModelRc<SharedString> {
+    ModelRc::new(VecModel::from(
+        ThemeKind::ALL
+            .into_iter()
+            .map(|kind| SharedString::from(kind.name()))
+            .collect::<Vec<_>>(),
+    ))
+}
+
 pub fn apply(app: &App, kind: ThemeKind) {
+    if app.get_theme_names().row_count() == 0 {
+        app.set_theme_names(theme_names());
+    }
+    app.set_theme_index(kind.index() as i32);
     let colors = kind.palette();
     apply_colors(app, &colors);
     app.set_theme_name(kind.name().into());
@@ -301,6 +445,10 @@ pub fn apply_colors(app: &App, colors: &PaletteColors) {
 }
 
 pub fn apply_start(app: &StartWindow, kind: ThemeKind) {
+    if app.get_theme_names().row_count() == 0 {
+        app.set_theme_names(theme_names());
+    }
+    app.set_theme_index(kind.index() as i32);
     set_colors(&app.global::<Theme>(), &kind.palette());
     app.set_theme_name(kind.name().into());
     app.set_theme_dark(kind.is_dark());
@@ -411,6 +559,72 @@ background = "not-a-color"
             (left.max(right), left.min(right))
         };
         (high + 0.05) / (low + 0.05)
+    }
+
+    #[test]
+    fn picker_round_trips_every_theme_and_rejects_missing_rows() {
+        for dark in [false, true] {
+            for (index, kind) in ThemeKind::ALL.into_iter().enumerate() {
+                let selected = ThemeKind::from_index(index as i32, dark).unwrap();
+                assert_eq!(selected, kind.resolve(dark));
+                assert_eq!(selected.index(), index);
+                assert_eq!(selected.name(), kind.name());
+            }
+            assert_eq!(ThemeKind::from_index(-1, dark), None);
+            assert_eq!(
+                ThemeKind::from_index(ThemeKind::ALL.len() as i32, dark),
+                None
+            );
+        }
+        assert_eq!(
+            ThemeKind::System(true).palette(),
+            ThemeKind::IrisDark.palette()
+        );
+        assert_eq!(
+            ThemeKind::System(false).palette(),
+            ThemeKind::IrisLight.palette()
+        );
+    }
+
+    #[test]
+    fn modern_themes_keep_body_labels_status_and_badges_legible() {
+        for kind in ThemeKind::ALL {
+            if matches!(
+                kind,
+                ThemeKind::Night | ThemeKind::Light | ThemeKind::GreenScreen
+            ) {
+                continue;
+            }
+            let p = kind.palette();
+            for surface in [
+                p.background,
+                p.surface,
+                p.surface_header,
+                p.surface_popover,
+                p.screen_bg,
+            ] {
+                for ink in [
+                    p.text,
+                    p.text_body,
+                    p.text_dim,
+                    p.text_muted,
+                    p.accent,
+                    p.accent_bright,
+                    p.info,
+                    p.success,
+                    p.warning,
+                    p.error,
+                ] {
+                    assert!(
+                        contrast(ink, surface) >= 4.5,
+                        "{kind:?} {ink:?} on {surface:?}"
+                    );
+                }
+            }
+            assert!(contrast(p.info_bright, p.info_dim) >= 4.5);
+            assert!(contrast(p.accent_bright, p.accent_dim) >= 4.5);
+            assert!(contrast(p.text_body, p.muted) >= 4.5);
+        }
     }
 
     #[test]

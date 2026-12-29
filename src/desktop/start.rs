@@ -105,6 +105,7 @@ enum Job {
 /// Everything the screen shows.
 struct Model {
     root: PathBuf,
+    notebook: pokebrute::session::notebook::Notebook,
     entries: Vec<Entry>,
     loading: bool,
     copies_shown: bool,
@@ -131,6 +132,7 @@ impl Model {
     fn new(root: &Path) -> Self {
         Self {
             root: root.into(),
+            notebook: Default::default(),
             entries: Vec::new(),
             loading: true,
             copies_shown: false,
@@ -142,7 +144,7 @@ impl Model {
             problem: String::new(),
             checked: None,
             reader: Err(String::new()),
-            theme: ThemeKind::Night,
+            theme: ThemeKind::System(false),
             chosen: None,
             tools_open: false,
             lets_play_goal: 0,
@@ -272,11 +274,13 @@ impl Model {
         match event {
             Event::Listed(Ok(library)) => {
                 self.loading = false;
+                self.notebook = pokebrute::session::notebook::collect(&library);
                 self.entries = entries(&library, now);
             }
             Event::Listed(Err(error)) => {
                 self.loading = false;
                 self.entries.clear();
+                self.notebook = Default::default();
                 self.say(format!("Your games could not be listed: {error}"), true);
             }
             Event::Reader(found) => self.reader = found,
@@ -760,6 +764,29 @@ fn render(app: &StartWindow, model: &Model, shown: &VecModel<GameCard>) {
     } else {
         shown.set_vec(cards);
     }
+    let book = &model.notebook;
+    app.set_guide_level(book.level);
+    app.set_guide_xp(book.xp);
+    app.set_guide_title(book.title.into());
+    let current = app.get_achievements();
+    if current.row_count() != book.entries.len()
+        || book.entries.iter().enumerate().any(|(i, item)| {
+            current
+                .row_data(i)
+                .is_none_or(|row| row.earned != item.earned)
+        })
+    {
+        app.set_achievements(ModelRc::new(VecModel::from(
+            book.entries
+                .iter()
+                .map(|item| super::view::AchievementRow {
+                    name: item.name.into(),
+                    detail: item.detail.into(),
+                    earned: item.earned,
+                })
+                .collect::<Vec<_>>(),
+        )));
+    }
     app.set_loading(model.loading);
     let copies = model.entries.iter().filter(|entry| entry.copy).count();
     app.set_copies(i32::try_from(copies).unwrap_or(i32::MAX));
@@ -815,6 +842,7 @@ pub fn choose(root: &Path) -> Result<Option<(PathBuf, ThemeKind)>> {
     let app = StartWindow::new()?;
     let (sender, events) = channel();
     let model = Rc::new(RefCell::new(Model::new(root)));
+    model.borrow_mut().theme = ThemeKind::System(app.get_system_dark());
     theme::apply_start(&app, model.borrow().theme);
     let shown = Rc::new(VecModel::default());
     app.set_games(ModelRc::from(Rc::clone(&shown)));
@@ -938,12 +966,13 @@ fn connect(
     app.on_add_game(move |play| add(i32::from(play)));
     let cartridge = act(Box::new(move |_, model, _| one(model.read_cartridge())));
     app.on_read_cartridge(move || cartridge(0));
-    let theme = act(Box::new(|app, model, _| {
-        model.theme = model.theme.next();
-        theme::apply_start(app, model.theme);
+    app.on_select_theme(act(Box::new(|app, model, index| {
+        if let Some(theme) = ThemeKind::from_index(index, app.get_system_dark()) {
+            model.theme = theme;
+            theme::apply_start(app, theme);
+        }
         Vec::new()
-    }));
-    app.on_cycle_theme(move || theme(0));
+    })));
     let toggle_tools = act(Box::new(|_, model, _| {
         model.tools_open = !model.tools_open;
         Vec::new()

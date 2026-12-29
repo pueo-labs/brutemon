@@ -2,6 +2,10 @@
 
 Updated 2026-12-29.
 
+## Native desktop progress
+
+Implemented in source: a shared field notebook derived from save history, optional Brute guide, app and session appearance controls, and a separate replay audience window. Remaining work includes a durable job queue, interactive terminal view, per-game achievement expansion, persistent preferences, live worker audience layouts, and guided cartridge return. Keep hardware confirmation with the owner. Hosted tests cover platform builds. Verify real input, scaling and capture on each operating system separately.
+
 ## Play priorities
 
 Prioritize a co-player that can win under the player's rules, explain its choices and recover when the plan changes. Use the [challenge runs](#challenge-runs) to test those skills. For example, after a missed attack, should the team spend its last Potion, change leads or take a different route?
