@@ -18,13 +18,13 @@ use crate::{
     protocol::MAX_RUN_FRAMES,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Proof schema version for multi-milestone run proofs (v1 and v2 stay in `proof`).
 pub const RUN_SCHEMA_VERSION: u32 = 3;
 
-pub const RUN_SHOWS: &str = "On this ROM and engine, switching on with start.sav and pressing these inputs hits every listed milestone memory hash, every find, and the final save.";
-pub const RUN_DOES_NOT_SHOW: &str = "It does not verify search counts, restores, layers, elapsed wall time, where start.sav came from, or that a human or real console played it.";
+pub const RUN_SHOWS: &str = "On this ROM and engine, starting with start.sav and playing these inputs reproduces the recorded milestone and find memory hashes and any listed milestone and final SRAM hashes.";
+pub const RUN_DOES_NOT_SHOW: &str = "Replay does not verify milestone labels, species, DVs, shininess, side saves, search counts, restores, layers, elapsed wall time, where start.sav came from, or that a human or real console played it.";
 
 /// Side-branch in-game save kept at each badge because raw engine checkpoints
 /// cannot resume across an engine update.
@@ -122,6 +122,10 @@ impl RunProof {
     }
 
     pub fn validate(&self) -> Result<()> {
+        self.validated_schedule().map(|_| ())
+    }
+
+    fn validated_schedule(&self) -> Result<Inputs> {
         if self.schema_version != RUN_SCHEMA_VERSION {
             return Err(format!(
                 "Run proof schema version {} is not supported (expected {RUN_SCHEMA_VERSION})",
@@ -169,6 +173,7 @@ impl RunProof {
             }
             prev_frame = Some(milestone.frame);
         }
+        let mut finds = BTreeSet::new();
         for find in &self.finds {
             if find.frame > self.frames {
                 return Err(format!(
@@ -180,8 +185,17 @@ impl RunProof {
             if find.memory_sha256.is_empty() {
                 return Err(format!("Find '{}' lacks a memory hash", find.milestone).into());
             }
+            if find.milestone.trim().is_empty() || !finds.insert((find.frame, &find.milestone)) {
+                return Err("Missing or duplicate find identifier at a frame".into());
+            }
         }
-        Ok(())
+        if self.saved.is_none()
+            && prev_frame != Some(self.frames)
+            && !self.finds.iter().any(|find| find.frame == self.frames)
+        {
+            return Err("Run ends after the last checked frame".into());
+        }
+        Ok(inputs)
     }
 
     pub fn schedule(&self) -> Result<Inputs> {
@@ -209,6 +223,9 @@ pub struct ReplayedFind {
 /// Output of replaying a `RunProof` from power-on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReplayedRun {
+    // Bind verification to the actual button schedule, including the tail
+    // after the final milestone. Counting frames alone cannot detect a swap.
+    played: Inputs,
     pub model: u8,
     pub milestones: Vec<ReplayedMilestone>,
     pub finds: Vec<ReplayedFind>,
@@ -245,13 +262,22 @@ pub fn replay_run(
     finds: &[ProvenFind],
 ) -> Result<ReplayedRun> {
     let total = inputs.frames();
-    let mut stop_frames: Vec<u64> = milestones
-        .iter()
-        .map(|m| m.frame)
-        .chain(finds.iter().map(|f| f.frame))
-        .collect();
-    stop_frames.sort_unstable();
-    stop_frames.dedup();
+    if total > MAX_FRAMES
+        || milestones.iter().any(|m| m.frame > total)
+        || finds.iter().any(|f| f.frame > total)
+    {
+        return Err("Replay exceeds the frame limit or requests an unreachable sample".into());
+    }
+    // Group once so a proof with many samples does not trigger a full
+    // scan of both lists at every stop.
+    let mut stops = BTreeMap::<u64, (Vec<&RunMilestone>, Vec<&ProvenFind>)>::new();
+    for milestone in milestones {
+        stops.entry(milestone.frame).or_default().0.push(milestone);
+    }
+    for find in finds {
+        stops.entry(find.frame).or_default().1.push(find);
+    }
+    let stop_frames: Vec<_> = stops.keys().copied().collect();
 
     let mut frame = 0u64;
     let mut stop_idx = 0usize;
@@ -264,15 +290,11 @@ pub fn replay_run(
                    milestone_hits: &mut Vec<ReplayedMilestone>,
                    find_hits: &mut Vec<ReplayedFind>|
      -> Result<()> {
-        let wants_milestone = milestones.iter().any(|m| m.frame == at);
-        let wants_find = finds.iter().any(|f| f.frame == at);
-        if !wants_milestone && !wants_find {
-            return Ok(());
-        }
+        let (at_milestones, at_finds) = &stops[&at];
         let memory_hash = game::sha256(&machine.memory()?);
-        if wants_milestone {
+        if !at_milestones.is_empty() {
             let sram_hash = game::sha256(&machine.sram()?);
-            for m in milestones.iter().filter(|m| m.frame == at) {
+            for m in at_milestones {
                 milestone_hits.push(ReplayedMilestone {
                     name: m.name.clone(),
                     frame: at,
@@ -281,14 +303,12 @@ pub fn replay_run(
                 });
             }
         }
-        if wants_find {
-            for f in finds.iter().filter(|f| f.frame == at) {
-                find_hits.push(ReplayedFind {
-                    milestone: f.milestone.clone(),
-                    frame: at,
-                    memory_sha256: memory_hash.clone(),
-                });
-            }
+        for f in at_finds {
+            find_hits.push(ReplayedFind {
+                milestone: f.milestone.clone(),
+                frame: at,
+                memory_sha256: memory_hash.clone(),
+            });
         }
         Ok(())
     };
@@ -332,6 +352,7 @@ pub fn replay_run(
     let end_sram_sha256 = game::sha256(&machine.sram()?);
     let model = machine.model()?;
     Ok(ReplayedRun {
+        played: inputs.clone(),
         model,
         milestones: milestone_hits,
         finds: find_hits,
@@ -348,7 +369,29 @@ pub fn verify_run(
     start: &[u8],
     replayed: &ReplayedRun,
 ) -> RunVerification {
-    let mut checks = vec![Check::new("console model", proof.model, replayed.model)];
+    let mut checks = vec![
+        Check::new("game", &proof.game_id, game.id()),
+        Check::new("ROM", &proof.rom_sha256, game.rom_sha256()),
+        Check::new("clock", proof.clock_epoch_ms, crate::proof::CLOCK_EPOCH_MS),
+        Check::new("console model", proof.model, replayed.model),
+        Check::new(
+            "milestone count",
+            proof.milestones.len(),
+            replayed.milestones.len(),
+        ),
+        Check::new("find count", proof.finds.len(), replayed.finds.len()),
+    ];
+    let (matches_recording, detail) = match proof.validated_schedule() {
+        Ok(schedule) if schedule == replayed.played => (true, "matched".into()),
+        Ok(_) => (false, "different inputs".into()),
+        Err(error) => (false, error.to_string()),
+    };
+    checks.push(Check {
+        name: "recording",
+        ok: matches_recording,
+        expected: "valid proof with the replayed inputs".into(),
+        got: detail,
+    });
 
     let blank = start == game.blank_save();
     let start_reads = match game.inspect_save(start) {
@@ -372,8 +415,8 @@ pub fn verify_run(
     for (index, expected) in proof.milestones.iter().enumerate() {
         let got = replayed
             .milestones
-            .iter()
-            .find(|m| m.name == expected.name && m.frame == expected.frame);
+            .get(index)
+            .filter(|m| m.name == expected.name && m.frame == expected.frame);
         let (got_mem, sram_ok) = match got {
             Some(hit) => {
                 let sram_ok = expected
@@ -409,18 +452,23 @@ pub fn verify_run(
         }
     }
 
+    let replayed_finds: BTreeMap<_, _> = replayed
+        .finds
+        .iter()
+        .map(|f| ((f.frame, &f.milestone), f.memory_sha256.as_str()))
+        .collect();
     for find in &proof.finds {
-        let got = replayed
-            .finds
-            .iter()
-            .find(|f| f.milestone == find.milestone && f.frame == find.frame)
-            .map(|f| f.memory_sha256.clone())
-            .unwrap_or_else(|| "missing".to_owned());
+        let got = replayed_finds.get(&(find.frame, &find.milestone)).copied();
         checks.push(Check {
             name: "find memory",
-            ok: got == find.memory_sha256,
+            ok: got == Some(find.memory_sha256.as_str()),
             expected: format!("{}@{}: {}", find.milestone, find.frame, find.memory_sha256),
-            got: format!("{}@{}: {got}", find.milestone, find.frame),
+            got: format!(
+                "{}@{}: {}",
+                find.milestone,
+                find.frame,
+                got.unwrap_or("missing")
+            ),
         });
     }
 
@@ -673,5 +721,71 @@ mod tests {
         let mut dup = proof;
         dup.milestones[1].name = dup.milestones[0].name.clone();
         assert!(dup.validate().is_err());
+    }
+
+    #[test]
+    fn verification_rejects_swapped_schedule_identity_or_samples() {
+        let (proof, start) = build_sample_proof();
+        let replayed = replay_run(
+            &mut ToyMachine::new(start[0]),
+            &proof.schedule().unwrap(),
+            &proof.milestones,
+            &proof.finds,
+        )
+        .unwrap();
+        let accepts = |claim: &RunProof, replay: &ReplayedRun| {
+            verify_run(claim, Game::Crystal, &start, replay).ok
+        };
+        assert!(accepts(&proof, &replayed));
+        let changes: [fn(&mut RunProof); 8] = [
+            |p| p.inputs = p.inputs.replace("8:5", "4:5"),
+            |p| p.game_id = "different".into(),
+            |p| p.rom_sha256.clear(),
+            |p| p.clock_epoch_ms += 1,
+            |p| p.schema_version += 1,
+            |p| p.milestones.swap(0, 1),
+            |p| p.finds.clear(),
+            |p| {
+                p.milestones.pop();
+            },
+        ];
+        for change in changes {
+            let mut changed = proof.clone();
+            change(&mut changed);
+            assert!(!accepts(&changed, &replayed), "{changed:?}");
+        }
+        let mut altered = replayed.clone();
+        altered.milestones.swap(0, 1);
+        assert!(!accepts(&proof, &altered));
+        let mut missing = proof;
+        missing.finds[0].memory_sha256 = "missing".into();
+        let mut shifted = replayed;
+        shifted.finds[0].frame += 1;
+        assert!(!accepts(&missing, &shifted));
+    }
+
+    #[test]
+    fn requires_checked_end_and_unambiguous_finds() {
+        let (mut proof, _) = build_sample_proof();
+        proof.saved = None;
+        assert!(proof.validate().is_err());
+        proof.milestones.last_mut().unwrap().frame = proof.frames;
+        proof.validate().unwrap();
+        proof.finds.push(proof.finds[0].clone());
+        assert!(proof.validate().is_err());
+        proof.finds[1].milestone = "   ".into();
+        assert!(proof.validate().is_err());
+    }
+
+    #[test]
+    fn rejects_unreachable_or_overlong_replay_before_any_input() {
+        let (mut proof, start) = build_sample_proof();
+        let mut machine = ToyMachine::new(start[0]);
+        let mut inputs = proof.schedule().unwrap();
+        proof.finds[0].frame = proof.frames + 1;
+        assert!(replay_run(&mut machine, &inputs, &proof.milestones, &proof.finds).is_err());
+        inputs.push(1, MAX_FRAMES as u32);
+        assert!(replay_run(&mut machine, &inputs, &proof.milestones, &[]).is_err());
+        assert_eq!(machine.frame, 0);
     }
 }

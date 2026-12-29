@@ -241,6 +241,13 @@ fn gb_segments(segments: &[Segment]) -> Result<Vec<(u8, u32)>> {
         .collect()
 }
 
+impl Recorder<'_, crate::routine::WorkerDriver<'_>> {
+    /// Confirm a save revision without bypassing input recording for play.
+    pub fn flush(&mut self) -> Result<u64> {
+        self.inner.flush()
+    }
+}
+
 impl<D: SearchDriver> Driver for Recorder<'_, D> {
     fn run(&mut self, segments: &[Segment]) -> Result<Observation> {
         let recorded = gb_segments(segments)?;
@@ -257,6 +264,14 @@ impl<D: SearchDriver> Driver for Recorder<'_, D> {
 
     fn sampled(&self) -> &[u8] {
         self.inner.sampled()
+    }
+
+    fn flee_below_percent(&self) -> u8 {
+        self.inner.flee_below_percent()
+    }
+
+    fn wild_flee_threshold(&self, observation: &Observation) -> u8 {
+        self.inner.wild_flee_threshold(observation)
     }
 }
 
@@ -1027,6 +1042,18 @@ mod tests {
         fn frames(&self) -> u64 {
             self.frames
         }
+
+        fn flee_below_percent(&self) -> u8 {
+            55
+        }
+
+        fn wild_flee_threshold(&self, observation: &Observation) -> u8 {
+            if observation.frame == 99 {
+                100
+            } else {
+                self.flee_below_percent()
+            }
+        }
     }
 
     impl SearchDriver for Worker {
@@ -1059,6 +1086,18 @@ mod tests {
         fn memory(&self) -> &[u8] {
             &self.memory
         }
+    }
+
+    #[test]
+    fn recording_preserves_live_escape_policy_without_playing_frames() {
+        let mut worker = Worker::default();
+        let recorder = Recorder::new(&mut worker);
+        let mut observation = crate::testkit::overworld(Vec::new(), 0);
+        assert_eq!(recorder.flee_below_percent(), 55);
+        assert_eq!(recorder.wild_flee_threshold(&observation), 55);
+        observation.frame = 99;
+        assert_eq!(recorder.wild_flee_threshold(&observation), 100);
+        assert_eq!(recorder.log().whole(None).unwrap().frames(), 0);
     }
 
     #[test]

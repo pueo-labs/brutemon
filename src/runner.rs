@@ -11,6 +11,7 @@ use crate::{
     goldenrod::{self, BottleReport, Episode2Report, GoldenrodSettings},
     observation::{Observation, SCHEMA_VERSION, Scene},
     protocol::Segment,
+    road_evidence::{RoadEvidence, RoadStop, Tracker},
     routine::Driver,
     search::SearchDriver,
     story::StoryFacts,
@@ -97,17 +98,26 @@ impl<'a> CampaignRunner<'a> {
 /// Enforce one shared frame limit even inside nested routines. Latch the
 /// refusal so an optional shopping or dialogue retry cannot spend more.
 struct Limited<'a, D> {
+    road: Option<Box<Tracker>>,
     inner: &'a mut D,
     remaining: u64,
 }
 pub(crate) fn bounded<D: Driver>(inner: &mut D, remaining: u64) -> impl Driver {
-    Limited { inner, remaining }
+    Limited {
+        inner,
+        remaining,
+        road: None,
+    }
 }
 impl<D: Driver> Driver for Limited<'_, D> {
     fn run(&mut self, segments: &[Segment]) -> Result<Observation> {
         let cost = segments.iter().map(|s| u64::from(s.frames)).sum::<u64>();
         self.charge(cost)?;
-        self.inner.run(segments)
+        let observed = self.inner.run(segments)?;
+        if let Some(road) = self.road.as_mut() {
+            road.observe(segments, &observed);
+        }
+        Ok(observed)
     }
     fn frames(&self) -> u64 {
         self.inner.frames()
@@ -143,6 +153,8 @@ pub struct RunReport {
     pub fog: Option<FogReport>,
     pub sea: Option<crate::olivine::Episode4Report>,
     pub mahogany: Option<crate::mahogany::Episode5Report>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub victory_road: Option<RoadEvidence>,
 }
 
 /// Crystal Episode 2 adapter. No button is pressed before checking the
@@ -165,6 +177,7 @@ pub fn enter_day_care(
     budget: u64,
 ) -> Result<u64> {
     let mut limited = Limited {
+        road: None,
         inner: driver,
         remaining: budget,
     };
@@ -270,6 +283,7 @@ pub fn run_with_checkpoints<D: Driver>(
 /// campaign budget and leave campaign proof to the usual C23 planner.
 pub fn continue_shrine(driver: &mut impl Driver, budget: u64) -> Result<u64> {
     let mut limited = Limited {
+        road: None,
         inner: driver,
         remaining: budget.min(8000),
     };
@@ -366,7 +380,22 @@ pub fn run_campaign<D: SearchDriver>(
             "C20" => crate::ice_path::cross(d, graph, current),
             "C21" => crate::clair::defeat(d, graph, current),
             "C22" => crate::den::earn(d, graph, current, planner.habitats()),
-            "C23" => crate::league::approach(d, graph, current, planner.habitats()),
+            "C23" => {
+                d.road = Some(Box::default());
+                let result = crate::league::approach(d, graph, current, planner.habitats());
+                if let Some(track) = d.road.take() {
+                    let evidence = track.finish(result.as_ref().ok());
+                    match result {
+                        Ok(o) => {
+                            report.victory_road = Some(evidence);
+                            Ok(o)
+                        }
+                        Err(cause) => Err(Box::new(RoadStop { cause, evidence })),
+                    }
+                } else {
+                    result
+                }
+            }
             "C24" => crate::champion::challenge(d, planner, current),
             "C25" => crate::hall::enter(d, current),
             _ => Err("Unsupported Crystal milestone".into()),
@@ -444,8 +473,10 @@ fn execute<D: Driver>(
         fog: None,
         sea: None,
         mahogany: None,
+        victory_road: None,
     };
     let mut driver = Limited {
+        road: None,
         inner: driver,
         remaining: budget,
     };
@@ -822,9 +853,30 @@ mod tests {
         assert!(CampaignRunner::new(CRYSTAL_CAMPAIGN, "invalid").is_err());
     }
     #[test]
+    fn road_evidence_reuses_only_the_accepted_schedule() {
+        let mut reading = overworld(vec![], 0);
+        reading.game_id = crate::game::Game::Crystal.id().into();
+        reading.frame = 42;
+        let mut script = Script::new([reading], overworld(vec![], 0));
+        let mut limited = Limited {
+            road: Some(Box::default()),
+            inner: &mut script,
+            remaining: 2,
+        };
+        let action = Segment { keys: 1, frames: 2 };
+        assert_eq!(limited.run(&[action]).unwrap().frame, 42);
+        assert!(limited.run(&[action]).is_err());
+        let report = limited.road.take().unwrap().finish(None);
+        assert_eq!(report.last_observed_frame, Some(42));
+        assert!(!report.interrupted);
+        assert_eq!(script.frames, 2);
+        assert_eq!(script.presses, [1]);
+    }
+    #[test]
     fn refused_schedule_never_sends_a_prefix_or_allows_a_retry() {
         let mut script = Script::new([], overworld(vec![], 0));
         let mut limited = Limited {
+            road: None,
             inner: &mut script,
             remaining: 5,
         };

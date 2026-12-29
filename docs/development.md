@@ -1794,6 +1794,62 @@ Waterfall. Reopening C23 took two observation frames and no tasks.
 A separate probe from the badge gate lost once and reached the center
 on a second timing. This is one route, with no League win rate yet.
 
+### Offline route checks
+
+On main after v0.7.0, use `pokebrute guide --game red-en --goal route-checks --json`
+or select `blue-en` or `crystal-en-1.1`. The local guide exposes the
+same goal. Inspect `evidence.source` and each check's state, prerequisites,
+confidence and source locations. Supplying the corresponding Red or
+Blue ROM with `--rom` checks the Route 1 table digest. This says nothing
+about a particular step in grass. The second check covers the rumor
+about Bill's garden. Crystal distinguishes Tuscany's Tuesday gift
+from a Virtual Console event unavailable on this build. Live eligibility
+and receipts remain unknown. No check sends input.
+
+### Record a shrine to Hall run
+
+On main after v0.7.0, use an English Crystal 1.1 session with the
+completed Dragon Shrine save described below. Allow time for a
+second pass over the entire recording.
+
+```sh
+pokebrute campaign --session "$SESSION" --saved --until C25 \
+  --conserve-road --budget 600000 > run.json
+recording=$(jq -er .recording run.json)
+pokebrute verify "$recording" --rom "$ROM"
+pokebrute replay "$recording" --rom "$ROM"
+```
+
+Keep the sibling private. Its `recording` directory includes the
+starting save and a schema 3 run proof. The CLI records Continue,
+the approach and the League in one timeline without restoring at Indigo.
+`total_frames` counts gameplay only. The additional cold boot checks
+New Bark, the Hall flag, trainer and team. Replay compares memory and
+save hashes at C22, C23, C24 and C25 before publication. Check
+`fresh_boot_verified` and `replayed`. A stop retains the campaign copy.
+The desktop shows up to four intermediate jumps plus start and end.
+Playback alone does not check hashes at milestones.
+
+The verifier rejects a tail without a final sample or saved end.
+It checks recorded hashes, not attached species, DVs, side saves or
+claims about who played. The imported save contains earlier progress.
+The timeline stops at the Hall autosave before the credits.
+
+On Linux, the named Meganium start took 312,110 frames and the
+Typhlosion start took 321,900. Both reopened and passed separate
+four-milestone verification. These are reruns of known winning starts.
+For the ignored native test set `POKEBRUTE_CRYSTAL_ROM`,
+`POKEBRUTE_C22_SAVE` and `POKEBRUTE_BACKEND`, then run
+`cargo test --locked --test native_training shrine_save_to_hall -- --ignored`.
+
+Read `approach.victory_road` here or `report.victory_road` on C23.
+An interrupted approach emits road evidence on stderr when available.
+Compare lead HP, status and move PP after the Route 26 rest, at the
+entrance, around the rival and after healing. Command menu sightings
+can miss opponents. RUN taps cannot confirm escapes. Ordinary pocket
+changes are net counts across the measured segment. Missing readings
+are unknown. No counters change the battle policy.
+
 ### Victory Road escape comparison
 
 On main after v0.7.0, start from a completed C22 Dragon Shrine save
@@ -1810,11 +1866,11 @@ pokebrute campaign --session "$(jq -r .branch indigo.json)" \
   --until C25 --budget 600000 > hall.json
 ```
 
-Both new options are CLI-only for C23. Select exactly one start from
+Both options are CLI-only. A saved C25 run can also use them together. Select exactly one start from
 `--saved`, `--new` and `--checkpoint`. Omit `--starter` with a save.
 The sibling from `--saved` is beside the source. Check `source_revision`,
 `conserve_road` and `total_frames` in the report. `--conserve-road`
-also works with the other starts. It changes the wild escape threshold
+also works with the other starts for C23. It changes the wild escape threshold
 from below 40 percent HP to below full HP only on an identified Crystal
 Victory Road battle. Full HP still favors fighting. The ordinary shiny
 stop, wait for unread encounters and fallback after up to three RUN
@@ -1845,6 +1901,24 @@ matching team, including after export and reimport. The named party
 kept Nepo Baby and Sushi. The related trials changed levels, timing
 and PP together. They do not establish general odds or a level 50
 qualification. The default remains unchanged.
+
+A repeat of delay zero with battle reporting enabled gave these
+Victory Road observations. Counts cover the cave alone, starting
+after Route 26. The Typhlosion loss returned to Blackthorn and
+emitted partial evidence. The last opponent seen at a command
+prompt was Golbat. That does not establish which move ended the fight.
+
+| Lead | Policy | Wild battles seen | RUN taps | HP after rival |
+| --- | --- | ---: | ---: | ---: |
+| Meganium | Default | 16 | 0 | 109 |
+| Meganium | Conserve | 28 | 28 | 132 |
+| Typhlosion | Default | 10 | 1 | Unknown |
+| Typhlosion | Conserve | 30 | 30 | 52 |
+
+No repeated RUN taps were observed in these four cave segments.
+The tracker waits for a live command prompt before recording the
+opponent. The previous wild species can still be visible when
+the game first reports a trainer battle.
 
 #### Additional delays and Route 45 recovery
 

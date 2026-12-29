@@ -60,6 +60,14 @@ a session. For a Crystal stat and prerequisite check use the CLI
 
 ## What each step does
 
+- For hidden events use the read-only guide goal `route-checks`. Keep
+  edition, prerequisites and confidence visible. Unknown eligibility
+  never authorizes a trip.
+- For a requested Crystal recording, explain the CLI-only
+  `campaign --session DIR --saved --until C25 --budget 600000` from a
+  completed shrine save. Check challenge limits before suggesting
+  `--conserve-road`. Keep recordings private. Report the start, end,
+  replay and cold boot separately. A Hall save alone cannot prove credits.
 - A Victory Road blackout ends the attempt. Inspect the stopped branch before resuming. A healed team at the Blackthorn Center door with Surf, Whirlpool and Waterfall can retry C23 on request. Preserve the earlier shrine checkpoint.
 - Before the Crystal League, use `league_readiness` with the C23 branch
   as `session`, its `checkpoint` and an explicit `max_seconds`. The CLI

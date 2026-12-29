@@ -20,8 +20,9 @@ Main after v0.7.0 adds [task help and scoped diagnostics](docs/development.md#fi
 for [289](https://github.com/pueo-labs/pokebrute/issues/289). The
 [offline evidence experiment](https://github.com/pueo-labs/pokebrute/issues/288)
 now has an international Crystal Odd Egg reference and an independently
-read Route 46 encounter control. Still open are a Gen 1 comparison,
-incorrect event and rumor controls, independent held-out review and
+read Route 46 encounter control. [Route checks](docs/development.md#offline-route-checks)
+add Red and Blue Route 1 tables, a weekday gift, a wrong-edition
+event and a rumor control. Still open are independent held-out review and
 comparison with optional specialist assistance. Keep all hints inert.
 
 ## League experiments
@@ -33,6 +34,11 @@ produced four reopened Hall saves in 22 opt-in attempts, including
 one with the named team. The default earned one in 22. A separate
 [Route 45 recheck](docs/development.md#additional-delays-and-route-45-recovery)
 recovered both blocked descents but neither rerun won the League.
+[Continuous shrine recordings](docs/development.md#record-a-shrine-to-hall-run)
+replay C22 through C25 on two of those same starts. These repeat wins
+do not increase the success counts. Extend recording back to a blank
+start and forward through the credits. Use the road readings to
+compare resource costs and losses before authorizing new tactics.
 Repeat on more starts and measure failed escapes before changing the default.
 Keep the [level 50 qualification](docs/development.md#level-50-league-qualification)
 separate. Next test the [existing Water teammate](docs/crystal-team.md#one-free-move-slot)
@@ -115,7 +121,7 @@ The headless [campaign runner](docs/development.md#crystal-campaign-checkpoints)
 | C22 | The [Dragon’s Den route](docs/development.md#dragons-den) uses Surf and Whirlpool, answers the five shrine questions and checks all eight Johto badges. |
 | C23 | The [Indigo Plateau route](docs/development.md#indigo-plateau) accepts a prepared restart at the Blackthorn Center door or finds a Waterfall user, crosses Tohjo Falls and Victory Road, then checks the visit flag and party health at the center. |
 | C24 | The [League route](docs/development.md#elite-four-and-hall-of-fame) checks medicine purchases and all five trainer victories. |
-| C25 | The CLI checks Hall of Fame entry and a new save revision on the campaign branch. |
+| C25 | The CLI checks Hall of Fame entry and a new save revision. A saved shrine start also checks a cold boot and a continuous replay. |
 
 [Preparation advice](docs/development.md#crystal-preparation-advice), [team planning](docs/development.md#crystal-team-planning) and opt-in [battle search](docs/development.md#two-turn-battle-search) are also available in source. The team report compares one to six requests with one party from a checkpoint or the latest in-game save. Each non-egg member can fill at most one request.
 

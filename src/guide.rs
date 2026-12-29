@@ -11,12 +11,13 @@ use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::Path};
 
 const MATRIX: &str = "https://github.com/pueo-labs/pokebrute/blob/main/docs/capabilities.md";
-pub(crate) const GOALS: [&str; 9] = [
+pub(crate) const GOALS: [&str; 10] = [
     "play",
     "starter-search",
     "hunt",
     "odd-egg",
     "habitat",
+    "route-checks",
     "campaign",
     "rotate-lead",
     "train-reserve",
@@ -66,6 +67,11 @@ fn goal(game: Game, name: &'static str) -> Goal {
             "Crystal base encounters by time. Supply --rom FILE and --dex N.",
             "guide",
         ),
+        "route-checks" => (
+            matches!(game, Game::Crystal | Game::Red | Game::Blue),
+            "Read edition-specific route evidence and rejected claims. No play or save checks.",
+            "guide",
+        ),
         "campaign" => (
             crystal,
             "Crystal checkpoints C1 through C25 on a copy. A win is not guaranteed.",
@@ -83,7 +89,12 @@ fn goal(game: Game, name: &'static str) -> Goal {
         ),
         _ => unreachable!("fixed goals"),
     };
-    let next_step = if supported {
+    let next_step = if supported && name == "route-checks" {
+        format!(
+            "pokebrute guide --game {} --goal route-checks --json",
+            game.id()
+        )
+    } else if supported {
         format!("pokebrute help {command}")
     } else if name == "play" && !cfg!(feature = "desktop") {
         "Rebuild with cargo build --locked --features desktop.".into()
@@ -135,6 +146,99 @@ fn habitat(rom: &[u8], dex: u8, map: Option<&str>) -> Result<Vec<HabitatRow>> {
     Ok(rows)
 }
 
+// Pin the reviewed editions separately from the adapter registry. Adding a new
+// build or changing an adapter hash requires a fresh review of these claims.
+fn route_checks(game: Game, rom: Option<&[u8]>) -> Result<Value> {
+    let reviewed = match game {
+        Game::Red => "5ca7ba01642a3b27b0cc0b5349b52792795b62d3ed977e98a09390659af96b7b",
+        Game::Blue => "2a951313c2640e8c2cb21f25d1db019ae6245d9c7121f754fa61afd7bee6452d",
+        Game::Crystal => "fdcc3c8c43813cf8731fc037d2a6d191bac75439c34b24ba1c27526e6acdc8a2",
+        _ => return Err("No route evidence reviewed for this build".into()),
+    };
+    if game.rom_sha256() != reviewed {
+        return Err("Route evidence needs review for the new build".into());
+    }
+    let (edition, source, checks) = if game == Game::Crystal {
+        let revision = "cd787f948bdf0d9b3ecf63912e98511fe5c96d66";
+        let root = format!("https://github.com/pret/pokecrystal/blob/{revision}");
+        (
+            "Original English Crystal 1.1 (USA, Europe Rev A)".to_owned(),
+            json!({"origin":"pret/pokecrystal","revision":revision}),
+            json!([
+                {
+                    "id":"tuscany_pink_bow",
+                    "map":"ROUTE_29",
+                    "state":"documented",
+                    "summary":"Tuscany appears on Route 29 on Tuesday if you have the Zephyr Badge. Her Pink Bow is a one-time gift and must fit in the bag.",
+                    "requires":{"weekday":"Tuesday","badge":"Zephyr","gift_unclaimed":true,"can_receive_item":true},
+                    "confidence":"Appearance and gift scripts agree. The current weekday, flags and bag are unread.",
+                    "locators":[format!("{root}/maps/Route29.asm#L24-L36"),format!("{root}/maps/Route29.asm#L159-L177")]
+                },
+                {
+                    "id":"virtual_console_celebi",
+                    "state":"unavailable",
+                    "summary":"The Nintendo 3DS Virtual Console postgame route to Celebi does not apply to this cartridge build. Finishing the League does not establish GS Ball availability.",
+                    "requires":{"edition":"Nintendo 3DS Virtual Console"},
+                    "confidence":"Wrong edition. The original Goldenrod script checks a separate GS Ball condition. No claim about other acquisition methods.",
+                    "locators":[format!("{root}/maps/GoldenrodPokecenter1F.asm#L16-L66")],
+                    "edition_source":{"origin":"Nintendo","locator":"Virtual Console edition, Celebi paragraph","url":"https://www.nintendo.com/en-gb/Games/Game-Boy-Color/Pokemon-Crystal-Version-266065.html"}
+                }
+            ]),
+        )
+    } else {
+        let revision = "fb444ff0ae97dd6f020243b053e8ac42eb5878a5";
+        let root = format!("https://github.com/pret/pokered/blob/{revision}");
+        // Route1WildMons at bank 03:50df in both reviewed builds. Check
+        // grass rate, ten level/species pairs and the water rate together.
+        const DIGEST: &str = "29cf924389d7d9cf0eabd1638e6c04035c20e9cdc80b4e511b592fc33d8a2df0";
+        if let Some(bytes) = rom {
+            let table = bytes.get(0xd0df..0xd0f5).ok_or("Missing Route 1 table")?;
+            if game::sha256(table) != DIGEST {
+                return Err("Route 1 table disagrees with reviewed evidence".into());
+            }
+        }
+        (
+            format!("Original English {} (USA, Europe)", game.name()),
+            json!({"origin":"pret/pokered","revision":revision}),
+            json!([
+                {
+                    "id":"route_1_grass",
+                    "map":"ROUTE_1",
+                    "state":"documented",
+                    "summary":"Route 1 grass has Pidgey at levels 2 through 5 and Rattata at levels 2 through 4. Slot presence gives no per-step or capture guarantee.",
+                    "requires":{"terrain":"grass","ordinary_encounters":true},
+                    "levels":{"Pidgey":[2,3,4,5],"Rattata":[2,3,4]},
+                    "confidence":"Reviewed ordinary grass table. No catch or current access check.",
+                    "table":{"symbol":"Route1WildMons","sha256":DIGEST,"checked_against_rom":rom.is_some()},
+                    "locators":[format!("{root}/data/wild/maps/Route1.asm#L1-L16")]
+                },
+                {
+                    "id":"bills_secret_garden",
+                    "map":"ROUTE_25",
+                    "state":"unverified",
+                    "summary":"Bill's Secret Garden remains a rumor. Route 25 has a warp to Bill's house. No ordinary garden entrance was found in the reviewed map and script.",
+                    "requires":null,
+                    "confidence":"No supporting event found. This is limited to the reviewed ordinary route.",
+                    "locators":[format!("{root}/data/maps/objects/Route25.asm#L16-L20"),format!("{root}/scripts/Route25.asm#L1-L40")]
+                }
+            ]),
+        )
+    };
+    Ok(json!({
+        "schema_version":1,
+        "game_id":game.id(),
+        "rom_sha256":reviewed,
+        "edition":edition,
+        "engine":"Original cartridge data only. No engine run or recompiled game coverage.",
+        "source":source,
+        "reviewed_on":"2026-12-29",
+        "checks":checks,
+        "eligible_now":null,
+        "authorizes_input":false,
+        "receipt":null
+    }))
+}
+
 const SCOPE: &str = "Command support only. Run pokebrute doctor to check the installation.";
 const UNKNOWN: &str = "Unknown build. Check the exact edition before preparing a session.";
 
@@ -155,10 +259,14 @@ pub(crate) struct Report<'a> {
 }
 
 pub(crate) fn catalog(game: Game, requested: Option<&str>) -> Result<Report<'_>> {
-    report(Some(game), requested, false)
+    report(Some(game), requested, None)
 }
 
-fn report(game: Option<Game>, requested: Option<&str>, verified: bool) -> Result<Report<'_>> {
+fn report<'a>(
+    game: Option<Game>,
+    requested: Option<&'a str>,
+    rom: Option<&[u8]>,
+) -> Result<Report<'a>> {
     let goals: Vec<_> = game
         .into_iter()
         .flat_map(|g| {
@@ -168,16 +276,16 @@ fn report(game: Option<Game>, requested: Option<&str>, verified: bool) -> Result
                 .map(move |n| goal(g, n))
         })
         .collect();
-    let supported = game.is_some() && (requested.is_none() || goals.iter().all(|g| g.supported));
-    let evidence = if let Some(g) = game.filter(|_| supported && requested == Some("odd-egg")) {
-        pokebrute::odd_egg_evidence::report(g)?
-    } else {
-        Value::Null
+    let supported = !goals.is_empty() && (requested.is_none() || goals.iter().all(|g| g.supported));
+    let evidence = match (game.filter(|_| supported), requested) {
+        (Some(g), Some("odd-egg")) => pokebrute::odd_egg_evidence::report(g)?,
+        (Some(g), Some("route-checks")) => route_checks(g, rom)?,
+        _ => Value::Null,
     };
     Ok(Report {
         schema_version: 1,
         game_id: game.map(Game::id),
-        source: if verified { "rom" } else { "catalog" },
+        source: if rom.is_some() { "rom" } else { "catalog" },
         goal: requested,
         supported,
         goals,
@@ -231,7 +339,7 @@ pub(crate) fn run(options: &BTreeMap<String, String>) -> Result<()> {
             );
         }
     };
-    let mut report = report(game, requested, rom.is_some())?;
+    let mut report = report(game, requested, rom.as_deref())?;
     let supported = report.supported;
     let mut encounters = None;
     if let (Some(g), Some(n)) = (game.filter(|_| supported), dex) {
@@ -300,6 +408,15 @@ pub(crate) fn run(options: &BTreeMap<String, String>) -> Result<()> {
                     );
                 }
                 println!("Check route access, Repel and swarms separately.");
+            } else if let Some(checks) = report.evidence["checks"].as_array() {
+                for check in checks {
+                    println!(
+                        "[{}] {}",
+                        check["state"].as_str().unwrap_or("unknown"),
+                        check["summary"].as_str().unwrap_or_default()
+                    );
+                }
+                println!("Current eligibility unknown. See --json for sources.");
             } else if !report.evidence.is_null() {
                 let nominal = &report.evidence["nominal"];
                 for (key, label) in [

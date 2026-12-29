@@ -19,8 +19,9 @@ show XP and upcoming decisions without training anyone. A separate
 shared XP once from the Indigo nurse on a sibling checkpoint.
 The [C23 CLI](development.md#victory-road-escape-comparison) also
 accepts a completed Dragon Shrine save and an optional escape policy.
-Two C22 imports reached independently reopened Hall saves via C23
-and C25. Continuous credits replay remains unverified.
+Two C22 imports reached independently reopened Hall saves with
+[four replayed milestones](development.md#record-a-shrine-to-hall-run).
+The recording ends at the Hall save. Continuous credits replay remains unverified.
 
 ## Play and search
 
