@@ -720,7 +720,7 @@ fn worker_loop(
                 false,
             )?;
             let (branch, pixels) = TakeoverSession::from_replay(
-                &mut session,
+                &session,
                 target_frame,
                 &loaded.inputs,
                 origin.as_ref().map(|o| o.session_dir.clone()),
@@ -1266,7 +1266,7 @@ mod tests {
 
         // Fork TakeoverSession at frame 12.
         let (mut branch, _pixels) = TakeoverSession::from_replay(
-            &mut replay,
+            &replay,
             12,
             &recorded,
             disk_origin

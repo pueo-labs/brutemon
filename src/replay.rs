@@ -328,6 +328,40 @@ impl<M: ReplayMachine> ReplaySession<M> {
         &mut self.machine
     }
 
+    /// Materialize a frame on an independent machine without moving or
+    /// replaying the live parent. The supplied inputs must be the exact
+    /// recording, because the takeover proof will bind their prefix.
+    pub(crate) fn fork_frame<N: ReplayMachine>(
+        &self,
+        target_frame: u64,
+        inputs: &Inputs,
+        target_machine: N,
+    ) -> Result<(N, Option<Vec<u8>>)> {
+        if self.cursor.runs.as_slice() != inputs.runs() {
+            return Err("Takeover inputs do not match the parent replay".into());
+        }
+        if target_frame > self.cursor.total_frames() {
+            return Err("Takeover frame is outside the parent replay".into());
+        }
+        let mark = self
+            .saved_marks
+            .iter()
+            .rfind(|mark| mark.frame <= target_frame)
+            .ok_or("Replay session has no starting state")?
+            .clone();
+        // Reuse the same marker and input-cursor playback rules on a wholly
+        // separate machine and cache. An error drops only this temporary fork.
+        let mut fork = ReplaySession {
+            machine: target_machine,
+            cursor: self.cursor.clone(),
+            markers: self.markers.clone(),
+            saved_marks: vec![mark],
+            scratch_keys: Vec::new(),
+        };
+        let pixels = fork.jump_to(target_frame)?;
+        Ok((fork.machine, pixels))
+    }
+
     fn has_saved_mark(&self, frame: u64) -> bool {
         self.saved_marks.iter().any(|mark| mark.frame == frame)
     }

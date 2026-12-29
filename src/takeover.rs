@@ -83,28 +83,17 @@ impl<M: ReplayMachine> TakeoverSession<M> {
     /// `replay` and loads them into a separate `target_machine` so the parent
     /// replay stays undisturbed at its own position.
     pub fn from_replay<R: ReplayMachine>(
-        replay: &mut ReplaySession<R>,
+        replay: &ReplaySession<R>,
         target_frame: u64,
         parent_inputs: &Inputs,
         parent_session: Option<PathBuf>,
-        mut target_machine: M,
+        target_machine: M,
     ) -> Result<(Self, Option<Vec<u8>>)> {
-        let parent_frame = target_frame.min(parent_inputs.frames());
-        let saved_parent_pos = replay.frame();
-        let saved_parent_state = replay.machine_mut().save_state()?;
-        let saved_parent_save = replay.machine_mut().read_sram()?;
-
-        let pixels = replay.jump_to(parent_frame)?;
-        let branch_state = replay.machine_mut().save_state()?;
-        let branch_save = replay.machine_mut().read_sram()?;
-
-        // Restore the parent replay machine so the parent remains untouched.
-        replay
-            .machine_mut()
-            .load_state(&saved_parent_state, &saved_parent_save)?;
-        let _ = replay.jump_to(saved_parent_pos);
-
-        target_machine.load_state(&branch_state, &branch_save)?;
+        let (mut target_machine, pixels) =
+            replay.fork_frame(target_frame, parent_inputs, target_machine)?;
+        let parent_frame = target_frame;
+        let branch_state = target_machine.save_state()?;
+        let branch_save = target_machine.read_sram()?;
         let origin = TakeoverOrigin {
             parent_session,
             parent_frame,
@@ -213,6 +202,10 @@ mod tests {
     struct HashMachine {
         frame: u64,
         acc: u64,
+        run_calls: usize,
+        load_calls: usize,
+        fail_run: bool,
+        fail_load: bool,
     }
 
     impl HashMachine {
@@ -233,12 +226,16 @@ mod tests {
 
     impl ReplayMachine for HashMachine {
         fn run_frames(&mut self, keys: &[u8], video: bool) -> Result<Option<Vec<u8>>> {
+            self.run_calls += 1;
             for &key in keys {
                 self.frame += 1;
                 self.acc = self
                     .acc
                     .wrapping_mul(1_099_511_628_211)
                     .wrapping_add(u64::from(key) + 1);
+            }
+            if self.fail_run {
+                return Err("synthetic run failure".into());
             }
             Ok(video.then(|| self.frame_pixels()))
         }
@@ -264,6 +261,11 @@ mod tests {
         }
 
         fn load_state(&mut self, state: &[u8], _save: &[u8]) -> Result<()> {
+            self.load_calls += 1;
+            if self.fail_load {
+                self.frame = 99;
+                return Err("synthetic load failure".into());
+            }
             self.frame = u64::from_le_bytes(state[0..8].try_into().unwrap());
             self.acc = u64::from_le_bytes(state[8..16].try_into().unwrap());
             Ok(())
@@ -272,6 +274,155 @@ mod tests {
         fn model(&mut self) -> Result<u8> {
             Ok(0x80)
         }
+    }
+
+    #[test]
+    fn takeover_preserves_nonzero_parent_and_cache_even_if_target_fails() {
+        let mut inputs = Inputs::default();
+        inputs.push(1, 3);
+        inputs.push(2, 5);
+        inputs.push(16, 5);
+        let markers = vec![
+            Marker {
+                label: "Cached".into(),
+                frame: 4,
+            },
+            Marker {
+                label: "Uncached".into(),
+                frame: 9,
+            },
+        ];
+        let mut parent = ReplaySession::new(HashMachine::default(), &inputs, markers).unwrap();
+        parent.step(4, true, false).unwrap();
+        parent.step(2, true, false).unwrap();
+        let saved_frame = parent.frame();
+        assert_eq!(saved_frame, 6);
+        let saved_cache = parent.captured_frames();
+        assert_eq!(saved_cache, vec![0, 4]);
+        let saved_state = parent.machine_mut().save_state().unwrap();
+        let saved_save = parent.machine_mut().read_sram().unwrap();
+        let saved_runs = parent.machine_mut().run_calls;
+        let saved_loads = parent.machine_mut().load_calls;
+
+        // Cached, uncached before/after current frame, and the final frame.
+        for target in [4, 5, 6, 9, 13] {
+            let (mut branch, pixels) = TakeoverSession::from_replay(
+                &parent,
+                target,
+                &inputs,
+                None,
+                HashMachine::default(),
+            )
+            .unwrap();
+            let mut truth = HashMachine::default();
+            let mut cursor = InputCursor::new(&inputs);
+            let mut keys = Vec::new();
+            cursor.take(target as usize, &mut keys);
+            truth.run_frames(&keys, true).unwrap();
+            assert_eq!(branch.frame(), target);
+            assert_eq!(branch.origin().parent_frame, target);
+            assert_eq!(branch.origin().state_sha256, game::sha256(&truth.digest()));
+            assert_eq!(branch.origin().save_sha256, game::sha256(&truth.digest()));
+            assert_eq!(branch.machine_mut().save_state().unwrap(), truth.digest());
+            assert_eq!(branch.machine_mut().read_sram().unwrap(), truth.digest());
+            assert_eq!(pixels, Some(truth.frame_pixels()));
+            assert_parent_unchanged(
+                &mut parent,
+                saved_frame,
+                &saved_cache,
+                &saved_state,
+                &saved_save,
+                saved_runs,
+                saved_loads,
+            );
+        }
+
+        for (target, machine, message) in [
+            (
+                4,
+                HashMachine {
+                    fail_load: true,
+                    ..Default::default()
+                },
+                "synthetic load failure",
+            ),
+            (
+                9,
+                HashMachine {
+                    fail_run: true,
+                    ..Default::default()
+                },
+                "synthetic run failure",
+            ),
+        ] {
+            let error = TakeoverSession::from_replay(&parent, target, &inputs, None, machine)
+                .err()
+                .unwrap();
+            assert_eq!(error.to_string(), message);
+            assert_parent_unchanged(
+                &mut parent,
+                saved_frame,
+                &saved_cache,
+                &saved_state,
+                &saved_save,
+                saved_runs,
+                saved_loads,
+            );
+        }
+
+        let mut wrong = Inputs::default();
+        wrong.push(8, 13);
+        assert_eq!(wrong.frames(), inputs.frames());
+        let wrong_inputs =
+            TakeoverSession::from_replay(&parent, 4, &wrong, None, HashMachine::default())
+                .err()
+                .unwrap();
+        assert!(wrong_inputs.to_string().contains("inputs do not match"));
+        let wrong_frame =
+            TakeoverSession::from_replay(&parent, 14, &inputs, None, HashMachine::default())
+                .err()
+                .unwrap();
+        assert!(
+            wrong_frame
+                .to_string()
+                .contains("outside the parent replay")
+        );
+        assert_parent_unchanged(
+            &mut parent,
+            saved_frame,
+            &saved_cache,
+            &saved_state,
+            &saved_save,
+            saved_runs,
+            saved_loads,
+        );
+
+        // The parent resumes its own original schedule, not the branch's.
+        parent.step(3, true, false).unwrap();
+        let mut truth = HashMachine::default();
+        let mut cursor = InputCursor::new(&inputs);
+        let mut keys = Vec::new();
+        cursor.take(9, &mut keys);
+        truth.run_frames(&keys, false).unwrap();
+        assert_eq!(parent.frame(), 9);
+        assert_eq!(parent.machine_mut().save_state().unwrap(), truth.digest());
+    }
+
+    fn assert_parent_unchanged(
+        parent: &mut ReplaySession<HashMachine>,
+        frame: u64,
+        cache: &[u64],
+        state: &[u8],
+        save: &[u8],
+        runs: usize,
+        loads: usize,
+    ) {
+        assert_eq!(parent.frame(), frame);
+        assert_eq!(parent.captured_frames(), cache);
+        assert_eq!(parent.machine_mut().save_state().unwrap(), state);
+        assert_eq!(parent.machine_mut().read_sram().unwrap(), save);
+        assert_eq!(parent.machine_mut().run_calls, runs);
+        assert_eq!(parent.machine_mut().load_calls, loads);
     }
 
     #[test]
@@ -313,7 +464,7 @@ mod tests {
         for &target_frame in &moments {
             let started = Instant::now();
             let (mut branch, pixels) = TakeoverSession::from_replay(
-                &mut parent,
+                &parent,
                 target_frame,
                 &inputs,
                 Some(fake_parent_dir.clone()),
