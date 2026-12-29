@@ -236,10 +236,29 @@ slint::slint! {
         callback cycle-replay-speed();
 
         focus-game => { game-input.focus(); }
-        init => { root.system-dark = Palette.color-scheme == ColorScheme.dark; Palette.color-scheme = root.theme-dark ? ColorScheme.dark : ColorScheme.light; }
-        // The widgets take their colours from the palette, so it follows
-        // the theme whenever the theme changes, not only at start.
-        changed theme-dark => { Palette.color-scheme = root.theme-dark ? ColorScheme.dark : ColorScheme.light; }
+        // A portal may report the platform preference after the window opens.
+        // Leave the native binding intact until an explicit override. Once
+        // overridden, keep the last system value separate from our own writes.
+        private property <bool> follows-platform: true;
+        private property <bool> platform-dark: Palette.color-scheme == ColorScheme.dark;
+        init => { root.system-dark = root.platform-dark; }
+        changed platform-dark => {
+            if root.follows-platform {
+                root.system-dark = root.platform-dark;
+                root.select-theme(0);
+            }
+        }
+        changed theme-index => {
+            if root.theme-index != 0 { root.follows-platform = false; }
+            if !root.follows-platform {
+                Palette.color-scheme = root.theme-dark ? ColorScheme.dark : ColorScheme.light;
+            }
+        }
+        changed theme-dark => {
+            if !root.follows-platform {
+                Palette.color-scheme = root.theme-dark ? ColorScheme.dark : ColorScheme.light;
+            }
+        }
 
         function key-code(text: string) -> int {
             if text == Key.UpArrow { return 64; }
@@ -882,8 +901,29 @@ slint::slint! {
 
         focus-tools => { tools-btn.focus(); }
 
-        init => { root.system-dark = Palette.color-scheme == ColorScheme.dark; Palette.color-scheme = root.theme-dark ? ColorScheme.dark : ColorScheme.light; }
-        changed theme-dark => { Palette.color-scheme = root.theme-dark ? ColorScheme.dark : ColorScheme.light; }
+        // A portal may report the platform preference after the window opens.
+        // Leave the native binding intact until an explicit override. Once
+        // overridden, keep the last system value separate from our own writes.
+        private property <bool> follows-platform: true;
+        private property <bool> platform-dark: Palette.color-scheme == ColorScheme.dark;
+        init => { root.system-dark = root.platform-dark; }
+        changed platform-dark => {
+            if root.follows-platform {
+                root.system-dark = root.platform-dark;
+                root.select-theme(0);
+            }
+        }
+        changed theme-index => {
+            if root.theme-index != 0 { root.follows-platform = false; }
+            if !root.follows-platform {
+                Palette.color-scheme = root.theme-dark ? ColorScheme.dark : ColorScheme.light;
+            }
+        }
+        changed theme-dark => {
+            if !root.follows-platform {
+                Palette.color-scheme = root.theme-dark ? ColorScheme.dark : ColorScheme.light;
+            }
+        }
 
         property <bool> idle: root.busy == "";
 
