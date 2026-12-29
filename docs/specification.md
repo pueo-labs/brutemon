@@ -129,6 +129,19 @@ history can support practice but cannot prove an earlier restriction.
 Report elapsed time, played frames, retries and scouting separately.
 Compare speed only across equivalent rules and start conditions.
 
+### Portable checkpoint exports and party checks
+
+For English Crystal 1.1, test saving on a sibling copy of an overworld
+checkpoint. Require a new revision, an independent Continue and matching
+player, badges, position and ordered party before export. Refuse unread
+battle state or open dialogue without confirming a prompt. Verify the
+original save and revision survive and the original checkpoint resumes.
+
+Yellow beach inspection must validate the supported ROM and save and
+report only one-based party slots with both Pikachu and Surf. Reject
+invalid Pikachu move lists. Test separate party members, a qualifying
+member and an incompatible game. Do not infer unlocks or provenance.
+
 ### TASK-02 Campaign resume
 
 A campaign must preserve the input session's save and checkpoint. Resolve

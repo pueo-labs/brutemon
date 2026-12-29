@@ -21,6 +21,7 @@ mod find;
 mod hostmem;
 mod interrupt;
 mod mcp;
+mod milestone_save;
 pub(crate) mod runtime;
 #[cfg(unix)]
 mod serial;
@@ -61,7 +62,7 @@ fn main() {
         | "hunt" | "reach" | "travel" | "doctor" | "library" | "export" | "recover" | "verify"
         | "model-eval" | "mcp" | "hunt-stats" | "hunt-charts" | "cart-info" | "cart-dump"
         | "cart-verify" | "cart-write" | "plan-prep" | "name-preview" | "collection-preview"
-        | "campaign" => {}
+        | "milestone-save" | "campaign" => {}
         #[cfg(feature = "desktop")]
         "play" | "replay" => {}
         #[cfg(not(feature = "desktop"))]
@@ -119,6 +120,11 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
             .ok_or_else(|| format!("Missing {key}").into())
     };
     match command {
+        "milestone-save" => milestone_save::run(
+            Path::new(option("--session")?),
+            option("--checkpoint")?,
+            &backend(&options)?,
+        )?,
         "inspect" => {
             let rom = game::read_bounded(Path::new(option("--rom")?), game::MAX_ROM_SIZE, "ROM")?;
             let game = game::Game::identify(&rom)?;
@@ -130,6 +136,12 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
             let save = game::cartridge_sram(&save)?;
             let mut output =
                 serde_json::json!({ "game": game.id(), "save": game.inspect_save(save)? });
+            if options.contains_key("--beach") {
+                output["beach"] = serde_json::json!({
+                    "candidate_slots": game::collection::yellow_beach_slots(game,save)?,
+                    "scope":"Party moves only. Confirm access at the Route 19 Summer Beach House."
+                });
+            }
             if let Some(warning) = game::other_version(game, save) {
                 output["warning"] = serde_json::json!(warning);
             }
@@ -391,6 +403,7 @@ Co-play:
 Tools:
   library         List sessions and what each holds, as JSON (reads only)
   inspect         Read ROM and save files, emitting JSON summary
+  milestone-save  Save a Crystal overworld checkpoint on a copy and reboot it
   export          Write the newest saved revision as a labeled save file
   recover         Show what an interrupted save left, and accept the recovery
   smoke           Exercise basic title, menu, and save cycles in a worker
@@ -576,6 +589,22 @@ via eval::compare_on_sealed with validator veto on illegal outputs.",
         name: "library",
         usage: "Usage: pokebrute library [--sessions DIRECTORY]\n  --sessions DIRECTORY  Where the sessions are. Default: the app's sessions.\nList sessions, their saved revisions, and what each holds, as JSON.\nReads only: no session lock, no file written, no save edited.\nOnly an identified ROM is counted. An unread box leaves a count incomplete.",
         options: &[value("--sessions"), flag("--help"), flag("-h")],
+    },
+    CommandSpec {
+        name: "milestone-save",
+        usage: "Usage: pokebrute milestone-save --session DIR --checkpoint ID [options]
+  --session DIR  English Crystal 1.1 source session.
+  --checkpoint ID  Stable overworld checkpoint in that session.
+  --backend LIBRARY  Native bridge. Default: beside the program or build/native.
+Save in the game on a new sibling branch, check the team and location after
+a fresh boot and export the new revision there. Keep the original untouched.",
+        options: &[
+            value("--session"),
+            value("--checkpoint"),
+            value("--backend"),
+            flag("--help"),
+            flag("-h"),
+        ],
     },
     CommandSpec {
         name: "export",
@@ -819,8 +848,14 @@ The parent save stays unchanged. If play fails, keep the branch for recovery.",
     },
     CommandSpec {
         name: "inspect",
-        usage: "Usage: pokebrute inspect --rom FILE --save FILE\nRead ROM and save files, emitting JSON summary.",
-        options: &[value("--rom"), value("--save"), flag("--help"), flag("-h")],
+        usage: "Usage: pokebrute inspect --rom FILE --save FILE [--beach]\nRead ROM and save files, emitting JSON summary.\n  --beach  List Yellow party slots with Pikachu and Surf. No access claim.",
+        options: &[
+            value("--rom"),
+            value("--save"),
+            flag("--beach"),
+            flag("--help"),
+            flag("-h"),
+        ],
     },
     CommandSpec {
         name: "smoke",

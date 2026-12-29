@@ -2,6 +2,10 @@
 
 Source audit, 2026-12-28. This includes work after the [development preview](../ROADMAP.md#crystal-progress-by-revision). All six builds use the [pinned mGBA 0.11.0 engine](../native/CMakeLists.txt). The exact English ROM hash selects the [game ID](../src/game.rs). Another revision, region or engine needs separate evidence. The [build and test guide](development.md#supported-game-builds) distinguishes platform checks from gameplay.
 
+Current source also offers [Crystal milestone exports](development.md#crystal-milestone-saves)
+and a [Yellow beach party check](development.md#yellow-beach-check).
+These CLI commands do not establish a continuous campaign or a surf run.
+
 ## Play and search
 
 Each row gives the furthest demonstrated scope of a feature. A checkpoint replay repeats inputs from a captured engine state. A starter proof checks one hunt. Neither establishes continuous play through the credits.

@@ -207,6 +207,36 @@ fn campaign_resume_c2() {
         checkpoint
     };
 
+    // Produce an independent save, then still resume the original C1.
+    let original = fs::read(session.join("working.sav")).unwrap();
+    let revision = session::newest_revision(&session).unwrap();
+    let output = std::process::Command::new(executable)
+        .args(["milestone-save", "--session"])
+        .arg(&session)
+        .args(["--checkpoint", &checkpoint, "--backend"])
+        .arg(&backend)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let saved: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(saved["fresh_boot_verified"], true);
+    assert_eq!(saved["source_checkpoint"], checkpoint);
+    let branch = Path::new(saved["branch"].as_str().unwrap());
+    assert_ne!(branch, session);
+    let export = Path::new(saved["export"].as_str().unwrap());
+    assert!(export.starts_with(branch));
+    let bytes = fs::read(export).unwrap();
+    assert_eq!(
+        pokebrute::game::sha256(&bytes),
+        saved["receipt"]["save"]["sha256"]
+    );
+    assert_eq!(fs::read(session.join("working.sav")).unwrap(), original);
+    assert_eq!(session::newest_revision(&session).unwrap(), revision);
+
     // A fresh worker must infer progress from the restored game alone.
     let mut client = Client::spawn_headless(executable, &session, &backend).unwrap();
     let mut driver = WorkerDriver::start(&mut client).unwrap();
