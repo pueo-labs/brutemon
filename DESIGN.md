@@ -166,6 +166,13 @@ preview share one shopping calculation. Only an explicit play request
 can spend on the campaign copy. A failed fight reports the observed
 opponent and depleted moves before handing control back.
 
+Reserve training owns one trip on a sibling checkpoint. Use the
+observed command menu, the verified ROM and paired trainer and trap
+readings before committing to a switch. A prediction authorizes
+only the opening turn. Verify XP on both participants, heal, restore
+order and reopen before reporting success. A stopped branch can
+contain partial progress and must stay separate from the source.
+
 ## Portable milestones and optional activities
 
 A checkpoint preserves engine state. A portable milestone requires an

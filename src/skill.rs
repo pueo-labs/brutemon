@@ -3538,13 +3538,16 @@ impl MemoryExt for Memory {
 }
 
 /// Driver wrapper that enforces a frame budget without altering default inputs.
-struct Budgeted<'a, D> {
+pub(crate) struct Budgeted<'a, D> {
     inner: &'a mut D,
     deadline: u64,
 }
 
 impl<'a, D: Driver> Budgeted<'a, D> {
-    fn new(inner: &'a mut D, budget: u64) -> Self {
+    pub(crate) fn driver(&self) -> &D {
+        self.inner
+    }
+    pub(crate) fn new(inner: &'a mut D, budget: u64) -> Self {
         let deadline = inner.frames().saturating_add(budget);
         Self { inner, deadline }
     }

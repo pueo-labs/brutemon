@@ -6,8 +6,8 @@
 
 use crate::{
     Result,
-    game::methods,
-    observation::TimeOfDay,
+    game::{level_experience, methods},
+    observation::{Pokemon, TimeOfDay},
     world::{CRYSTAL_MAP_GROUP_POINTERS, MapKey},
 };
 
@@ -38,6 +38,7 @@ pub struct Habitats {
     moves: [u8; 57],
     masks: Vec<u64>,
     training: Vec<Training>,
+    base_xp: Vec<u8>,
 }
 
 #[derive(Debug, Clone)]
@@ -50,6 +51,64 @@ pub(crate) struct Training {
 }
 
 impl Habitats {
+    /// Crystal GiveExperiencePoints divides base yield before multiplying.
+    /// Caller must establish an ordinary wild fight, two surviving participants,
+    /// no Exp Share, no Lucky Egg and matching original trainer IDs.
+    pub fn shared_award(&self, foe: &Pokemon) -> Result<u32> {
+        if foe.egg || !(1..=100).contains(&foe.level) {
+            return Err("Invalid wild opponent for shared XP".into());
+        }
+        let base = foe
+            .species_index
+            .checked_sub(1)
+            .and_then(|i| self.base_xp.get(usize::from(i)))
+            .ok_or("Missing Crystal base XP")?;
+        let gain = u32::from(*base / 2) * u32::from(foe.level) / 7;
+        if gain == 0 {
+            return Err("No shared XP projected".into());
+        }
+        Ok(gain)
+    }
+
+    /// Reject an award before it could change the moveset or trigger evolution.
+    /// Recheck every intervening level, including previously deferred evolutions.
+    pub fn check_training_gain(&self, mon: &Pokemon, gain: u32, cap: u8) -> Result<u8> {
+        if mon.egg || !(1..=100).contains(&cap) || !(1..=cap).contains(&mon.level) {
+            return Err("Invalid trainee or training level cap".into());
+        }
+        let data = self
+            .training(mon.species_index)
+            .ok_or("Unknown training species")?;
+        let threshold = |level| level_experience(data.growth, level).ok_or("Unknown growth curve");
+        let xp = mon.experience.ok_or("Missing trainee XP")?;
+        let floor = threshold(mon.level)?;
+        if xp < floor || (mon.level < 100 && xp >= threshold(mon.level + 1)?) {
+            return Err("Trainee XP disagrees with level".into());
+        }
+        let total = xp.checked_add(gain).ok_or("Training XP overflow")?;
+        if total > threshold(100)? {
+            return Err("Award exceeds maximum Crystal XP".into());
+        }
+        let mut level = mon.level;
+        while level < 100 && total >= threshold(level + 1)? {
+            level += 1;
+            if level > cap {
+                return Err("Award would exceed the training level cap".into());
+            }
+            if data.evolution.is_some_and(|first| level >= first) {
+                return Err(format!("Possible evolution at level {level}").into());
+            }
+            if data
+                .moves
+                .iter()
+                .any(|&(at, id)| at == level && !mon.moves.ids.contains(&id))
+            {
+                return Err(format!("New move at level {level}").into());
+            }
+        }
+        Ok(level)
+    }
+
     pub(crate) fn training(&self, species: u8) -> Option<&Training> {
         self.training.get(usize::from(species.checked_sub(1)?))
     }
@@ -82,6 +141,7 @@ impl Habitats {
             moves,
             masks,
             training: Vec::new(),
+            base_xp: Vec::new(),
         }
     }
 
@@ -321,6 +381,7 @@ pub(crate) fn read(rom: &[u8]) -> Result<Habitats> {
     // BaseData (14:5424). Eight little-endian compatibility bytes per record.
     let mut masks = Vec::with_capacity(251);
     let mut levels = Vec::with_capacity(251);
+    let mut base_xp = Vec::with_capacity(251);
     for (i, row) in bank(0x14)?[0x1424..0x1424 + 251 * 32]
         .as_chunks::<32>()
         .0
@@ -331,6 +392,7 @@ pub(crate) fn read(rom: &[u8]) -> Result<Habitats> {
             return Err("Invalid Crystal species record".into());
         }
         masks.push(u64::from_le_bytes(row[24..32].try_into()?));
+        base_xp.push(row[10]); // BASE_EXP, immediately after catch rate
         // BASE_GROWTH_RATE, immediately before egg groups and the TM bits.
         levels.push(training(bank(0x10)?, i, row[22])?);
     }
@@ -353,6 +415,7 @@ pub(crate) fn read(rom: &[u8]) -> Result<Habitats> {
         moves,
         masks,
         training: levels,
+        base_xp,
     })
 }
 
@@ -383,6 +446,81 @@ mod tests {
     }
 
     #[test]
+    fn shared_xp_rounds_before_scaling_and_rejects_unreadable_foes() {
+        let mut h = Habitats::synthetic(vec![], &[]);
+        let mut foe = crate::testkit::mon(1, [0; 2], 20);
+        foe.level = 34;
+        assert!(h.shared_award(&foe).is_err());
+        h.base_xp = vec![171, 134];
+        assert_eq!(h.shared_award(&foe).unwrap(), 412);
+        foe.species_index = 2;
+        assert_eq!(h.shared_award(&foe).unwrap(), 325);
+        for (species, level, egg) in [
+            (0, 34, false),
+            (3, 34, false),
+            (1, 0, false),
+            (1, 101, false),
+            (1, 34, true),
+        ] {
+            foe.species_index = species;
+            foe.level = level;
+            foe.egg = egg;
+            assert!(h.shared_award(&foe).is_err());
+        }
+    }
+
+    #[test]
+    fn training_guard_checks_intermediate_moves_evolutions_and_cap() {
+        let mut h = Habitats::synthetic(vec![], &[]);
+        h.training.push(Training {
+            growth: 0,
+            evolution: Some(14),
+            moves: vec![(11, 33), (12, 55)],
+        });
+        let mut m = crate::testkit::mon(1, [0; 2], 20);
+        m.level = 10;
+        m.experience = Some(1000);
+        assert_eq!(h.check_training_gain(&m, 330, 10).unwrap(), 10);
+        assert!(h.check_training_gain(&m, 331, 10).is_err());
+        assert_eq!(h.check_training_gain(&m, 331, 11).unwrap(), 11);
+        assert!(h.check_training_gain(&m, 1197, 13).is_err());
+        m.moves.ids[1] = 55;
+        assert_eq!(h.check_training_gain(&m, 1197, 13).unwrap(), 13);
+        assert!(h.check_training_gain(&m, 1744, 14).is_err());
+        m.level = 15;
+        m.experience = Some(3375);
+        assert_eq!(h.check_training_gain(&m, 720, 16).unwrap(), 15);
+        assert!(h.check_training_gain(&m, 721, 16).is_err());
+    }
+
+    #[test]
+    fn training_guard_refuses_unsafe_xp_and_caps() {
+        let mut h = Habitats::synthetic(vec![], &[]);
+        h.training.push(Training {
+            growth: 0,
+            evolution: None,
+            moves: vec![],
+        });
+        let mut m = crate::testkit::mon(1, [0; 2], 20);
+        m.level = 10;
+        for xp in [None, Some(999), Some(1331), Some(u32::MAX)] {
+            m.experience = xp;
+            assert!(h.check_training_gain(&m, 1, 12).is_err());
+        }
+        m.experience = Some(1000);
+        assert!(h.check_training_gain(&m, u32::MAX, 100).is_err());
+        for cap in [0, 9, 101] {
+            assert!(h.check_training_gain(&m, 1, cap).is_err());
+        }
+        m.level = 99;
+        m.experience = Some(999_999);
+        assert_eq!(h.check_training_gain(&m, 1, 100).unwrap(), 100);
+        assert!(h.check_training_gain(&m, 2, 100).is_err());
+        m.egg = true;
+        assert!(h.check_training_gain(&m, 1, 100).is_err());
+    }
+
+    #[test]
     fn training_needs_a_complete_record_and_skips_non_level_triggers() {
         let mut bank = vec![0; 0x25b3];
         bank[0x25b1..].copy_from_slice(&0x65b3u16.to_le_bytes());
@@ -404,6 +542,7 @@ mod tests {
             moves: std::array::from_fn(|i| (i + 1) as u8),
             masks: vec![1 | (1 << 56), 0],
             training: Vec::new(),
+            base_xp: Vec::new(),
         };
         assert_eq!(tables.can_learn(0, 1), None);
         assert_eq!(tables.can_learn(1, 1), Some(true));
@@ -443,6 +582,11 @@ mod tests {
         let rom = std::fs::read(path).unwrap();
         assert_eq!(Game::identify(&rom).unwrap(), Game::Crystal);
         let tables = read(&rom).unwrap();
+        for (species, award) in [(42, 412), (75, 325)] {
+            let mut foe = crate::testkit::mon(species, [0; 2], 20);
+            foe.level = 34;
+            assert_eq!(tables.shared_award(&foe).unwrap(), award);
+        }
         let poliwag = tables.training(60).unwrap();
         assert_eq!(poliwag.growth, 3);
         assert_eq!(poliwag.evolution, Some(25));

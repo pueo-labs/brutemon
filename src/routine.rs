@@ -90,6 +90,30 @@ impl<'a> WorkerDriver<'a> {
         &self.samples[self.samples.len() / 2..]
     }
 
+    pub(crate) fn check_training_pair(&self, start: &Observation, reserve: usize) -> Result<()> {
+        if self.game != crate::game::Game::Crystal || self.samples.len() != 2 * SNAPSHOT_BYTES {
+            return Err("Missing paired Crystal training samples".into());
+        }
+        for data in self.samples.as_chunks::<SNAPSHOT_BYTES>().0 {
+            let sample = Snapshot::new(data.to_vec())?;
+            crate::game::observe_crystal::check_participants(&sample, start, reserve)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn training_tables(
+        &self,
+        start: &Observation,
+        reserve: usize,
+    ) -> Result<crate::crystal_habitats::Habitats> {
+        self.check_training_pair(start, reserve)?;
+        let rom = self.rom.as_deref().ok_or("Missing training ROM")?;
+        if crate::game::Game::identify(rom)? != self.game {
+            return Err("Training ROM mismatch".into());
+        }
+        crate::crystal_habitats::read(rom)
+    }
+
     pub fn checkpoint(&mut self, label: &str) -> Result<String> {
         let reply = self.client.request(Command::Checkpoint {
             label: label.into(),

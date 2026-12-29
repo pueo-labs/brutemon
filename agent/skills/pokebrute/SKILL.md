@@ -72,7 +72,11 @@ a session. For a Crystal stat and prerequisite check use the CLI
   or evolution decision if the next award could cross it. Unknown XP
   cannot authorize a battle. Recheck after leveling. For an approved Indigo lead change,
   explain the separate rotate-lead CLI with the exact slot and species.
-  The local server cannot rotate. Keep the original checkpoint.
+  The local server cannot rotate or train. Keep the original checkpoint.
+  For one approved shared win, explain train-reserve from the Indigo nurse
+  in the original order. Require a slot, species, level cap and frame
+  budget. Check challenge rules first. Never retry a stop automatically.
+  Review the branch and XP before recommending another trip.
   The report never buys or teaches. After a loss, compare the reported
   opponent and depleted moves before retrying. Count every loss.
 

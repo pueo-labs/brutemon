@@ -331,6 +331,15 @@ the source. Verify reversal from a remembered cursor. In trainer battles,
 reject ambiguous live identities and changed switch menus. Confirm once
 and block repeat attempts on an unexpected result.
 
+For one shared Crystal win from the Indigo nurse, require explicit slot,
+species, level cap and frame budget. Refuse traded participants, eggs,
+held items, trapped leads, shiny opponents, unsupported opening damage,
+lethal entries and awards crossing a move, evolution or cap boundary.
+Verify both XP gains, unchanged bystanders, healing and restored order
+after a fresh checkpoint load. Preserve a stopped copy when possible
+and report failure separately from success. Check budget exhaustion
+and verify source preservation for both outcomes.
+
 ### REL-01 Reproducible native releases
 
 Use a pinned, current stable toolchain, dependency lockfile, versioned data/protocols, and reviewed native boundaries. PokéBrute is distributed as open source: every advertised target must build from source with documented steps. Optional release archives are unsigned, include the required native libraries, and preserve applicable legal notices. Document migrations and rollback behavior. Optional capabilities must report their actual backend and prerequisite versions.

@@ -75,6 +75,9 @@ pub mod takeover;
 #[cfg(test)]
 mod testkit;
 mod tohjo;
+pub mod training;
+mod training_risk;
+mod training_switch;
 pub mod tree;
 mod victory;
 pub mod walk;

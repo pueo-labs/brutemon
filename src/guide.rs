@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::Path};
 
 const MATRIX: &str = "https://github.com/pueo-labs/pokebrute/blob/main/docs/capabilities.md";
-pub(crate) const GOALS: [&str; 8] = [
+pub(crate) const GOALS: [&str; 9] = [
     "play",
     "starter-search",
     "hunt",
@@ -19,6 +19,7 @@ pub(crate) const GOALS: [&str; 8] = [
     "habitat",
     "campaign",
     "rotate-lead",
+    "train-reserve",
     "export",
 ];
 
@@ -69,6 +70,11 @@ fn goal(game: Game, name: &'static str) -> Goal {
             crystal,
             "Crystal checkpoints C1 through C25 on a copy. A win is not guaranteed.",
             "campaign",
+        ),
+        "train-reserve" => (
+            crystal,
+            "One shared win from the Indigo nurse on a copy. Supply a level cap and budget.",
+            "train-reserve",
         ),
         "rotate-lead" => (
             crystal,

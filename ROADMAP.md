@@ -39,8 +39,12 @@ Main after v0.7.0 ranks healthy reserves and supports a
 The [training report](docs/development.md#reserve-training-checks) flags XP, move-slot and evolution decisions.
 The opt-in battle switch checks the original team and opponent again
 before confirming. [Reserve training](https://github.com/pueo-labs/pokebrute/issues/286)
-still needs a bounded training loop, entry damage checks and paired
-runs through the League.
+now includes [one shared win](docs/development.md#one-shared-training-win)
+with an opening damage check. Six of ten trips produced reimported
+saves. Four stopped before switching. Next compare repeated training
+with the cost of healing, decide how to handle the first move prompt
+and run paired League trials. The opening check does not predict
+trainer switches or later turns.
 
 ### Next twenty experiments
 

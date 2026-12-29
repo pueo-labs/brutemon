@@ -206,6 +206,36 @@ fn moves(ids: &[u8], pp: &[u8]) -> Moves {
     result
 }
 
+/// Only ordinary domestic XP is supported for this training trip.
+pub(crate) fn check_participants(
+    memory: &Snapshot,
+    expected: &Observation,
+    reserve: usize,
+) -> Result<()> {
+    // wPlayerWrapCount and the trapping bit of wEnemySubStatus5.
+    if expected.scene == Scene::Battle
+        && (memory.byte(0xc730) != 0 || memory.byte(0xc671) & 0x80 != 0)
+    {
+        return Err("Training participant is trapped".into());
+    }
+    let team = party(memory)?;
+    let trainer = expected.player.as_ref().ok_or("Unread trainer")?.trainer_id;
+    if expected.party.as_ref() != Some(&team)
+        || reserve == 0
+        || reserve >= team.len()
+        || word(memory.slice(PLAYER_ID, 2), 0) != trainer
+    {
+        return Err("Training sample disagrees with the party or trainer".into());
+    }
+    for slot in [0, reserve] {
+        let record = memory.slice(PARTY_MONS + (slot * PARTY_MON) as u16, PARTY_MON);
+        if word(record, 6) != trainer {
+            return Err("Traded participants have different XP rules".into());
+        }
+    }
+    Ok(())
+}
+
 /// Party records: species, item, moves, ID, experience, stat experience,
 /// DVs (21), PP (23), happiness, Pokerus, caught data, level (31), status,
 /// HP (34), max HP (36), Attack, Defense, Speed, Special Attack, Special Defense.
@@ -1397,5 +1427,38 @@ mod tests {
             set(PARTY_MONS + PARTY_MON as u16, &record(175, 20));
         });
         assert!(observe(None, &torn, &torn, 1).party.is_none());
+    }
+
+    #[test]
+    fn both_participants_need_matching_trainers_and_a_free_switch() {
+        let read = |first, second, wrap, trap| {
+            snapshot(|set| {
+                set(PLAYER_ID, &[1, 2]);
+                set(PARTY_COUNT, &[2, 155, 175, 0xff]);
+                for (offset, species, ot) in [(0, 155, first), (PARTY_MON as u16, 175, second)] {
+                    let mut record = [0u8; PARTY_MON];
+                    record[0] = species;
+                    record[6..8].copy_from_slice(&[1, ot]);
+                    record[31] = 5;
+                    record[35] = 20;
+                    record[37] = 20;
+                    set(PARTY_MONS + offset, &record);
+                }
+                set(0xc730, &[wrap]);
+                set(0xc671, &[trap]);
+            })
+        };
+        let good = read(2, 2, 0, 0);
+        let mut o = observe(None, &good, &good, 1);
+        o.scene = Scene::Battle;
+        check_participants(&good, &o, 1).unwrap();
+        for bad in [
+            read(1, 2, 0, 0),
+            read(2, 1, 0, 0),
+            read(2, 2, 1, 0),
+            read(2, 2, 0, 128),
+        ] {
+            assert!(check_participants(&bad, &o, 1).is_err());
+        }
     }
 }
