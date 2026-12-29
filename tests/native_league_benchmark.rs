@@ -120,7 +120,7 @@ fn league_timing_reaches_a_reopened_hall_save() {
     let mut directory = fs::DirBuilder::new();
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut directory, 0o700);
-    directory.create(&root).unwrap();
+    directory.recursive(false).create(&root).unwrap();
     let root = CopyDir(root);
     let (path, copy) = session::branch(&parent, &checkpoint, &root.0).unwrap();
     let planner = Planner::from_rom(&fs::read(path.join("game.gb")).unwrap()).unwrap();
