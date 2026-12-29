@@ -206,7 +206,7 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
         }
         "plan-prep" => plan_prep(
             Path::new(option("--session")?),
-            option("--checkpoint")?,
+            options.get("--checkpoint").map(String::as_str),
             &options,
         )?,
         "episode" => episode(&options)?,
@@ -464,10 +464,13 @@ Print proposed names and known prerequisites. Reads no game or save.",
     },
     CommandSpec {
         name: "plan-prep",
-        usage: "Usage: pokebrute plan-prep --session DIRECTORY --checkpoint ID [options]
+        usage:
+            "Usage: pokebrute plan-prep --session DIRECTORY (--checkpoint ID | --saved) [options]
   --session DIRECTORY  English Crystal 1.1 session. Required.
-  --checkpoint ID  Overworld checkpoint to inspect on a copy. Required.
+  --checkpoint ID  Overworld checkpoint to inspect on a copy.
+  --saved  Inspect the latest saved revision on a separate copy.
   --backend LIBRARY  Native bridge. Default: beside the program or build/native.
+  --solo-magikarp SLOT  Check one party member for a solo run after capture (1 to 6).
   --team FILE  Compare a JSON roster with this party and find wild candidates.
       Example: [{\"species\":\"Feraligatr\",\"level\":100,\"target\":\"perfect-shiny\"}]
       Targets: any, shiny, perfect-dvs, perfect-shiny or four DV minima.
@@ -476,12 +479,14 @@ Print proposed names and known prerequisites. Reads no game or save.",
   --item NAME  Find medicine or Poke Balls instead of an HM user.
   --count N  Desired total stock, 1 to 99. Default: 1.
   --money-floor N  Money to keep when planning a purchase. Default: 0.
-Choose one of --team, --move or --item. Stock options require --item.
-Print static route advice as JSON. No travel, teaching or purchases.",
+Choose one of --solo-magikarp, --team, --move or --item. Stock options require --item.
+Print preparation advice as JSON. No travel, teaching or purchases.",
         options: &[
             value("--session"),
             value("--checkpoint"),
+            flag("--saved"),
             value("--backend"),
+            value("--solo-magikarp"),
             value("--team"),
             value("--move"),
             value("--item"),
@@ -3563,18 +3568,32 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
     })
 }
 
-fn plan_prep(parent: &Path, id: &str, options: &BTreeMap<String, String>) -> Result<()> {
+fn plan_prep(parent: &Path, id: Option<&str>, options: &BTreeMap<String, String>) -> Result<()> {
     use pokebrute::{
         preparation::{Planner, supply_id},
         routine::WorkerDriver,
         world::Capabilities,
     };
+    if id.is_some() == options.contains_key("--saved") {
+        return Err("Choose exactly one of --checkpoint or --saved".into());
+    }
     enum Goal {
+        Solo(u8),
         Move(u8),
         Team(pokebrute::preparation::team::Roster),
         Stock(u8, u8, u32),
     }
-    let goal = if let Some(path) = options.get("--team") {
+    let goal = if let Some(slot) = options.get("--solo-magikarp") {
+        let slot = slot.parse::<u8>()?;
+        if !(1..=6).contains(&slot)
+            || ["--team", "--move", "--item", "--count", "--money-floor"]
+                .iter()
+                .any(|k| options.contains_key(*k))
+        {
+            return Err("Use --solo-magikarp with one slot from 1 to 6 and no other goal".into());
+        }
+        Goal::Solo(slot)
+    } else if let Some(path) = options.get("--team") {
         if ["--move", "--item", "--count", "--money-floor"]
             .iter()
             .any(|k| options.contains_key(*k))
@@ -3623,7 +3642,19 @@ fn plan_prep(parent: &Path, id: &str, options: &BTreeMap<String, String>) -> Res
         }
     };
     let backend = backend(options)?;
-    let (branch, copy) = session::branch(parent, id, parent)?;
+    let (branch, copy, revision) = if let Some(id) = id {
+        let (branch, copy) = session::branch(parent, id, parent)?;
+        (branch, Some(copy), None)
+    } else {
+        require_crystal(parent)?;
+        let source = session::Session::open(parent)?;
+        if source.recovery().is_some() {
+            return Err("Review the recovered session before planning".into());
+        }
+        let rev = source.revision();
+        let path = session::branch_revision(&source, &session::branch_name(source.game)?, rev)?;
+        (path, None, Some(rev))
+    };
     let result = (|| -> Result<_> {
         let rom = game::read_bounded(&branch.join("game.gb"), game::MAX_ROM_SIZE, "ROM")?;
         let planner = Planner::from_rom(&rom)?;
@@ -3633,14 +3664,24 @@ fn plan_prep(parent: &Path, id: &str, options: &BTreeMap<String, String>) -> Res
             &backend,
         )?;
         let mut driver = WorkerDriver::start(&mut client)?;
-        driver.restore(&copy)?;
-        let obs = pokebrute::runner::observe_checkpoint(&mut driver)?;
+        let obs = if let Some(copy) = copy {
+            driver.restore(&copy)?;
+            pokebrute::runner::observe_checkpoint(&mut driver)?
+        } else {
+            pokebrute::routine::continue_saved_game(&mut driver, 30000)?
+        };
         let limits = Capabilities::none();
-        match goal {
+        let mut report = serde_json::to_value(match goal {
+            Goal::Solo(slot) => planner.solo_magikarp(&obs, slot),
             Goal::Team(roster) => planner.team(&obs, &limits, roster),
             Goal::Move(m) => planner.field_move(&obs, &limits, m),
             Goal::Stock(item, count, floor) => planner.restock(&obs, &limits, item, count, floor),
+        }?)?;
+        if let Some(rev) = revision {
+            report["source_revision"] = rev.into();
+            report["trainer_id"] = obs.player.ok_or("Unknown trainer")?.trainer_id.into();
         }
+        Ok(report)
     })();
     session::remove_branch(&branch)?;
     println!("{}", serde_json::to_string_pretty(&result?)?);
@@ -5569,6 +5610,31 @@ mod tests {
     }
 
     #[test]
+    fn solo_requires_one_source_and_one_goal() {
+        for (args, id, message) in [
+            (vec!["--solo-magikarp", "1"], None, "exactly one"),
+            (
+                vec!["--solo-magikarp", "1", "--saved"],
+                Some("id"),
+                "exactly one",
+            ),
+            (vec!["--solo-magikarp", "0", "--saved"], None, "slot"),
+            (vec!["--solo-magikarp", "7", "--saved"], None, "slot"),
+            (
+                vec!["--solo-magikarp", "1", "--saved", "--item", "Potion"],
+                None,
+                "no other goal",
+            ),
+        ] {
+            let options = parse_options("plan-prep", args.into_iter().map(str::to_owned)).unwrap();
+            let error = plan_prep(Path::new("missing"), id, &options)
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains(message), "{error}");
+        }
+    }
+
+    #[test]
     fn preparation_goals_do_not_mix() {
         for args in [
             vec!["--team", "team.json", "--move", "Surf"],
@@ -5578,7 +5644,7 @@ mod tests {
             vec!["--item", "Potion", "--count", "0"],
         ] {
             let options = parse_options("plan-prep", args.into_iter().map(str::to_owned)).unwrap();
-            let error = plan_prep(Path::new("missing"), "missing", &options)
+            let error = plan_prep(Path::new("missing"), Some("missing"), &options)
                 .unwrap_err()
                 .to_string();
             assert!(error.contains("--count"), "{error}");

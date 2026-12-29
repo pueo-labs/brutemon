@@ -16,6 +16,7 @@ use crate::{
 use serde::Serialize;
 use std::collections::BTreeMap;
 
+mod solo;
 pub mod team;
 
 pub struct Planner {
@@ -36,6 +37,17 @@ pub struct Destination {
 #[derive(Debug, Serialize)]
 #[serde(tag = "result", rename_all = "snake_case")]
 pub enum Advice {
+    SoloMagikarp {
+        party_slot: u8,
+        nickname: Option<String>,
+        level: u8,
+        hp: u16,
+        max_hp: u16,
+        status: u8,
+        pp: BTreeMap<&'static str, u8>,
+        pp_to_struggle: u8,
+        steps: Vec<&'static str>,
+    },
     Team {
         requested: Vec<team::MemberAdvice>,
         party_full: bool,
@@ -371,6 +383,48 @@ mod tests {
         testkit::{mon, overworld},
     };
     const MAP: MapKey = MapKey::new(1, 1);
+    #[test]
+    fn solo_counts_current_pp_and_rejects_ambiguous_or_impossible_moves() {
+        let (p, mut o) = sample(Method::Grass);
+        assert!(p.solo_magikarp(&o, 1).is_err());
+        let mut fish = mon(129, [0; 2], 10);
+        fish.species = Some("Magikarp".into());
+        fish.level = 30;
+        fish.moves.ids = [150, 33, 175, 0];
+        fish.moves.pp = [0xc0 | 61, 2, 3, 0];
+        let mut plan = |fish| {
+            o.party = Some(vec![fish]);
+            p.solo_magikarp(&o, 1)
+        };
+        assert!(matches!(
+            plan(fish.clone()),
+            Ok(Advice::SoloMagikarp {
+                pp_to_struggle: 66,
+                ..
+            })
+        ));
+        fish.moves.pp = [0xc0, 0, 0, 0];
+        assert!(matches!(
+            plan(fish.clone()),
+            Ok(Advice::SoloMagikarp {
+                pp_to_struggle: 0,
+                ..
+            })
+        ));
+        fish.moves.pp[0] = 62 | 0xc0;
+        assert!(plan(fish.clone()).is_err());
+        fish.moves.pp[0] = 0;
+        fish.level = 29;
+        assert!(plan(fish.clone()).is_err());
+        fish.level = 30;
+        fish.moves.ids[1] = 150;
+        assert!(plan(fish.clone()).is_err());
+        fish.moves.ids[1] = 0;
+        assert!(plan(fish.clone()).is_err());
+        fish.moves.ids[1] = 33;
+        fish.egg = true;
+        assert!(plan(fish).is_err());
+    }
     #[test]
     fn roster_search_uses_party_evidence_and_the_current_habitat() {
         let (p, mut o) = sample(Method::Grass);

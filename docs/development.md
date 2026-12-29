@@ -1151,8 +1151,9 @@ for the separate 200-pair Morty rerun.
 ## Crystal preparation advice
 
 On the development branch after v0.6.0, use an English Crystal 1.1 session
-and a worker checkpoint taken in the overworld. A recording or a save
-revision alone is insufficient.
+and choose one source. Use `--checkpoint ID` for an overworld checkpoint
+or `--saved` to boot the latest in-game save on a temporary sibling.
+The latter includes `source_revision` and `trainer_id` in the JSON.
 
 ```sh
 pokebrute plan-prep --session "$SESSION" --checkpoint "$ID" --move Surf
@@ -1160,7 +1161,7 @@ pokebrute plan-prep --session "$SESSION" --checkpoint "$ID" \
   --item Potion --count 5 --money-floor 500
 ```
 
-The command restores a disposable branch inside the session, advances two
+Checkpoint mode restores a disposable branch inside the session, advances two
 frames with no keys held, removes the branch and prints JSON. If a stable
 overworld reading lacks a map, allow one more four-frame neutral sample
 and recheck the frame, game, scene and location. The original
@@ -1796,3 +1797,33 @@ saves (6329 and 4626 frames). The second save held a level 17 Bayleef
 with the starter's 15/10/10/10 DVs, Pidgey, Togepi and Magikarp. This
 is one sequence of exported and resumed saves. Each proof starts from
 its own save. No uninterrupted replay or fully trained team is claimed.
+
+## Solo Magikarp
+
+For an ordinary Crystal run, beat Falkner and get the Old Rod in the
+Route 32 Pokemon Center. Start the challenge at the catch. Use only
+Magikarp in battle, allow items, keep helpers for field moves and prevent
+evolution. Track the League and Red separately.
+
+```sh
+pokebrute hunt --session "$SESSION" --method fish --map ROUTE_32 \
+  --target species:129 --catch --story-name --wait 0 --frames 30000
+# Use the verified catch branch and the actual one-based party slot.
+pokebrute plan-prep --session "$BRANCH" --saved --solo-magikarp 4
+```
+
+A level 10 catch has Splash. Spend its PP in safe encounters and
+budget HP for Struggle recoil. Learn Tackle at 15, prevent evolution
+from 20 and learn Flail at 30. Ghosts are immune to both attacks.
+Go into Morty's Gym with all PP spent so Struggle can hit. Restoring
+PP or learning a new move changes the plan. Recheck after either.
+The report counts remaining PP, not turns to win or survive. It
+cannot verify earlier battles or play them for you.
+
+On Linux, the Route 32 save above reported Sushi in slot four at
+25/25 HP with 40 Splash PP. In a separate ordinary team run from
+that save, the Day Care save matched the requested names and DV
+targets. The C6 checkpoint after Morty still matched both named
+teammates, with Meganium at 36 and Magikarp still at 10.
+A private native test also checked the saved Pidgey's exact name
+and rejected a case mismatch without changing the source files.

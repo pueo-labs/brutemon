@@ -285,3 +285,12 @@ Release evidence must combine rules/parser fixtures, real runtime transitions, s
   including exact nickname and DVs. Save through ordinary game input.
   Report the branch, verify the published team on fresh boot and retain
   the inputs for separate replay. A failed verification stays visible.
+
+### TEAM-03 Crystal preparation from a save
+
+- Choose exactly one checkpoint or the latest saved revision. Boot the
+  latter on a copy, report revision and trainer, and refuse pending recovery.
+- For solo advice require a hatched Magikarp in the specified party slot.
+  Reject inconsistent PP and unsupported moves. Distinguish remaining
+  PP from PP Up bits. Report current HP, lead preparation and the cost
+  in PP to reach Struggle without certifying solo play.

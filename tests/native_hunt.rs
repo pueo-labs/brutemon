@@ -414,6 +414,43 @@ fn named_pidgey_survives_a_fresh_boot_and_a_full_proof_replay() {
     );
     assert_eq!(u64::from(after[1].level), report["keep"]["level"]);
     assert_eq!(session::newest_revision(&branch).unwrap(), 1);
+
+    // The imported starting save has no Pidgey. Only the published branch
+    // revision can satisfy this roster, even without an engine checkpoint.
+    let original = source_hashes(&branch);
+    let team = scratch.0.join("team.json");
+    let trainer = new.player.unwrap().trainer_id;
+    for (name, expected) in [(NICKNAME, true), ("NEPO BABY", false)] {
+        let roster = serde_json::json!([
+            {"species": "Cyndaquil", "level": 5, "target": "any"},
+            {"species": "Pidgey", "level": 3, "target": "any", "nickname": name}
+        ]);
+        fs::write(&team, serde_json::to_vec(&roster).unwrap()).unwrap();
+        let plan = run(&[
+            "plan-prep",
+            "--session",
+            branch.to_str().unwrap(),
+            "--saved",
+            "--team",
+            team.to_str().unwrap(),
+            "--backend",
+            backend.to_str().unwrap(),
+        ]);
+        assert_eq!(source_hashes(&branch), original);
+        assert_eq!(plan["source_revision"], report["keep"]["after"]["revision"]);
+        assert_eq!(plan["trainer_id"], trainer);
+        assert_eq!(plan["targets_met"], expected);
+        let bird = &plan["requested"][1];
+        assert_eq!(bird["party_slot"], 2);
+        assert_eq!(bird["current_nickname"], NICKNAME);
+        assert_eq!(bird["current_dvs"], report["keep"]["dvs"]);
+        if !expected {
+            assert_eq!(
+                bird["needs"],
+                serde_json::json!(["check_rename_eligibility"])
+            );
+        }
+    }
 }
 
 #[test]

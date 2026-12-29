@@ -231,3 +231,7 @@ replay fails. The player continues from the returned branch. A nickname
 is a request for a newly caught teammate only. The controller types it
 on the game's keyboard after a verified catch. Comparison with a fresh
 boot is independent of the keep record and replay. See [named catches](docs/development.md#named-crystal-catches).
+
+Preparation reads either a restored overworld checkpoint or a fresh boot
+of a copied save revision. A slot identifies one member in that observation
+only. Solo advice has no authority to act or attest to battle history.
