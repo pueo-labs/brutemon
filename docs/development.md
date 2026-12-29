@@ -1066,6 +1066,24 @@ compare moves with a cure, heal or switch allowed by the existing tactical
 rules. At the move menu only moves are considered. The menu driver retains
 the per-opponent limits and checks the outcome of each action.
 
+In Crystal the ordinary damage estimate and search both use the
+[Generation II Flail power bands](https://bulbapedia.bulbagarden.net/wiki/Flail_%28move%29#Effect)
+for Flail and Reversal. They skip the random damage roll for these
+moves. Search evaluates HP at execution time, including damage from a
+faster opponent. The last-turn shortcut for independent attacks does
+not apply here. The legacy type-only policy has no HP input.
+
+When a plan permits medicine, a high minimum damage roll alone cannot
+rule out recovery. Check the selected move, PP, Disable, status, accuracy
+and observed evasion. During Disable the controller falls back to the
+slot-aware heuristic. These checks do not predict a guaranteed win.
+
+Synthetic tests cover the six power bands, an incoming hit that changes
+power, a Ghost immunity and a Magikarp switching from Tackle to Flail
+and back as HP and PP change. The earlier Morty comparison predates
+these changes. Keep the default plan until new paired evidence qualifies
+a replacement.
+
 For Gen 1 and Crystal the optional schema 4 field `battle.modifiers` holds
 the two active combatants' types and stages. Crystal also reads Curse,
 Defense Curl, Rollout and Fury Cutter. Two memory samples must agree.
@@ -1826,6 +1844,12 @@ Go into Morty's Gym with all PP spent so Struggle can hit. Restoring
 PP or learning a new move changes the plan. Recheck after either.
 The report counts remaining PP, not turns to win or survive. It
 cannot verify earlier battles or play them for you.
+
+The Crystal reader returns current PP without the two PP Up bits.
+The report accepts boosted values up to the Generation II limits
+(61 Splash, 56 Tackle and 24 Flail). It cannot infer how many
+[PP Ups](https://bulbapedia.bulbagarden.net/wiki/PP_Up) were used
+from a depleted move.
 
 Read `next.action` for the immediate recommendation. The `steps` list
 also includes future milestones. Recheck after changing the lead,

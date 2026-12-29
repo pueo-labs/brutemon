@@ -30,6 +30,7 @@ const MAX_OUTCOMES: u32 = 32_768;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Effect {
     Hit,
+    Reversal,
     Fixed(u16),
     Priority,
     Swift,
@@ -60,7 +61,7 @@ struct Move {
 
 impl Move {
     fn rolls(self, game: Game) -> (u32, u32) {
-        if matches!(self.effect, Effect::Fixed(_)) {
+        if matches!(self.effect, Effect::Fixed(_) | Effect::Reversal) {
             (1, 1)
         } else if game.gen3() {
             (85, 100)
@@ -179,8 +180,14 @@ impl Fighter {
             {
                 return None;
             }
-            let Some(effect) = Move::effect(data.name, data.power, mon.level) else {
-                continue;
+            let effect = match (game, data.effect) {
+                (Game::Crystal, "EFFECT_REVERSAL") => Effect::Reversal,
+                _ => {
+                    let Some(effect) = Move::effect(data.name, data.power, mon.level) else {
+                        continue;
+                    };
+                    effect
+                }
             };
             let (a, b) = game::type_multipliers(game, data.kind, target);
             // Johto followed by Kanto, in badge bit order.
@@ -379,8 +386,13 @@ impl Duel {
             atk = (atk / 4) & 255;
             def = (def / 4) & 255;
         }
+        let power = if mv.effect == Effect::Reversal {
+            game::reversal_power(user.hp, a.max_hp)
+        } else {
+            mv.power
+        };
         let mut damage =
-            (2 * u32::from(a.level) / 5 + 2) * u32::from(mv.power) * atk.max(1) / def.max(1) / 50;
+            (2 * u32::from(a.level) / 5 + 2) * u32::from(power) * atk.max(1) / def.max(1) / 50;
         if !gba {
             damage = damage.min(997);
         }
@@ -577,7 +589,8 @@ impl Duel {
         let target = p[1 - i];
         let mv = self.fighters[i].moves[slot?]?;
         if !mv.damaging()
-            || mv.effect == Effect::DreamEater
+            // A slower user can change power after the first hit.
+            || matches!(mv.effect, Effect::DreamEater | Effect::Reversal)
             || target.status != Status::Healthy
             || target.mods.cursed
         {
@@ -875,6 +888,24 @@ mod tests {
             },
             [me, enemy],
         )
+    }
+
+    #[test]
+    fn flail_depends_on_health_when_the_move_executes() {
+        let (duel, mut p) = pair(&trainer([175, 0, 0, 0], [1, 0, 0, 0]));
+        let mv = duel.legal(p, US, 0).unwrap();
+        assert_eq!(mv.rolls(Game::Crystal), (1, 1));
+        assert!(duel.marginal(p, US, Some(0)).is_none());
+        let full = duel.damage(p, US, mv);
+        p[US].hp = 1;
+        let low = duel.damage(p, US, mv);
+        assert!(low > full);
+        p[US].hp = 42;
+        let before = duel.damage(p, US, mv);
+        let after = duel
+            .act(p, FOE, Some(0), |q| Some(f64::from(duel.damage(q, US, mv))))
+            .unwrap();
+        assert!(after > f64::from(before));
     }
 
     #[test]

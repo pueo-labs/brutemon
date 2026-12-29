@@ -1059,6 +1059,19 @@ pub(crate) fn type_multipliers(game: Game, kind: u8, defender: [u8; 2]) -> (u32,
     }
 }
 
+/// Crystal uses 48ths of current HP for Flail and Reversal. Callers
+/// must supply a live battler and recompute after incoming damage.
+pub(crate) fn reversal_power(hp: u16, max_hp: u16) -> u8 {
+    match u32::from(hp) * 48 / u32::from(max_hp.max(1)) {
+        0..=1 => 200,
+        2..=4 => 150,
+        5..=9 => 100,
+        10..=16 => 80,
+        17..=32 => 40,
+        _ => 20,
+    }
+}
+
 /// Estimate damage for a move using Gen 1/2 attacker level, Physical vs
 /// Special stats (falling back to `special` when `special_defense` is absent
 /// in Gen 1), STAB, sequential type effectiveness, and accuracy.
@@ -1103,7 +1116,17 @@ pub fn estimate_move(
         data.effect,
         "SPECIAL_DAMAGE_EFFECT" | "EFFECT_STATIC_DAMAGE" | "EFFECT_LEVEL_DAMAGE" | "EFFECT_PSYWAVE"
     ) || (game == Game::Crystal && data.power == 1);
-    let power = if variable { 40 } else { u64::from(data.power) };
+    let reversal = game == Game::Crystal && data.effect == "EFFECT_REVERSAL";
+    let power = if reversal {
+        if attacker.hp == 0 || attacker.hp > attacker.max_hp {
+            return None;
+        }
+        u64::from(reversal_power(attacker.hp, attacker.max_hp))
+    } else if variable {
+        40
+    } else {
+        u64::from(data.power)
+    };
     let (atk, def) = if is_special_type(data.kind) {
         (
             u64::from(attacker.stats.special).max(1),
@@ -1130,6 +1153,18 @@ pub fn estimate_move(
         single_max = single_max * u64::from(m) / 10;
     }
     single_max = single_max.max(1);
+    // No random damage roll for either move in Generation II.
+    if reversal {
+        let damage = single_max as u32;
+        return Some(MoveEstimate {
+            min_damage: damage,
+            average_damage: damage,
+            expected_score: damage * u32::from(data.accuracy),
+            accuracy: data.accuracy,
+            max_pp: data.pp,
+            two_turn: false,
+        });
+    }
     let single_min = (single_max * 217 / 255).max(1);
     let single_avg = (single_max * 236 / 255).max(1);
 
@@ -1261,6 +1296,47 @@ pub fn make_valid_yellow_save() -> Vec<u8> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn crystal_reversal_and_flail_use_live_hp_without_a_damage_roll() {
+        let mut user = crate::testkit::mon(129, [0; 2], 48);
+        user.level = 45;
+        user.max_hp = 48;
+        let foe = crate::testkit::mon(129, [0; 2], 20);
+        for (hp, power) in [
+            (48, 20),
+            (33, 20),
+            (32, 40),
+            (17, 40),
+            (16, 80),
+            (10, 80),
+            (9, 100),
+            (5, 100),
+            (4, 150),
+            (2, 150),
+            (1, 200),
+        ] {
+            user.hp = hp;
+            for id in [175, 179] {
+                let est = estimate_move(Game::Crystal, id, &user, &foe).unwrap();
+                let expected = 20 * power / 50 + 2;
+                assert_eq!(est.min_damage, expected);
+                assert_eq!(est.average_damage, expected);
+                assert_eq!(est.expected_score, expected * 100);
+            }
+        }
+        assert!(
+            estimate_move(
+                Game::Crystal,
+                175,
+                &user,
+                &crate::testkit::mon(94, [0; 2], 20)
+            )
+            .is_none()
+        );
+        user.hp = 0;
+        assert!(estimate_move(Game::Crystal, 175, &user, &foe).is_none());
+    }
 
     /// Stands in for a Crystal ROM in unit tests of the session store. Not
     /// game data, and not accepted outside this crate's unit tests.

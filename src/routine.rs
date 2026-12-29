@@ -956,22 +956,46 @@ impl BattleState {
     }
 }
 
-fn has_guaranteed_ko(
-    game: crate::game::Game,
-    attacker: &crate::observation::Pokemon,
-    defender: &crate::observation::Pokemon,
-) -> bool {
-    let opponent_hp = u32::from(defender.hp);
-    if opponent_hp == 0 {
+/// Only suppress an item for a reliable immediate finish by the move
+/// we would actually select. A minimum damage roll assumes a hit.
+fn reliable_finish(observation: &Observation, plan: &BattlePlan, state: &BattleState) -> bool {
+    let Some(battle) = observation.battle.as_ref() else {
+        return false;
+    };
+    let user = &battle.player;
+    let foe = &battle.opponent;
+    if foe.hp == 0
+        || user.hp == 0
+        || !matches!(
+            crate::story::decode_gen2_status(user.status),
+            crate::story::StatusCondition::Healthy
+                | crate::story::StatusCondition::Poisoned
+                | crate::story::StatusCondition::Burned
+        )
+    {
         return false;
     }
-    (0..4).any(|slot| {
-        let id = attacker.moves.ids[slot];
-        id != 0
-            && attacker.moves.pp[slot] > 0
-            && crate::game::estimate_move(game, id, attacker, defender)
-                .is_some_and(|est| est.min_damage >= opponent_hp)
-    })
+    let game = crate::game::Game::Crystal;
+    let Some(slot) = choose_move(observation, plan, state) else {
+        return false;
+    };
+    let id = user.moves.ids[slot];
+    let Some(data) = crate::game::move_data(game, id) else {
+        return false;
+    };
+    if data.name == "FUTURE_SIGHT"
+        || data.name == "VITAL_THROW"
+        || (data.power == 1 && data.effect != "EFFECT_REVERSAL")
+        || (data.effect != "EFFECT_ALWAYS_HIT"
+            && (data.accuracy < 100
+                || battle
+                    .modifiers
+                    .is_some_and(|[us, them]| us.accuracy < 0 || them.evasion > 0)))
+    {
+        return false;
+    }
+    crate::game::estimate_move(game, id, user, foe)
+        .is_some_and(|est| est.min_damage >= u32::from(foe.hp))
 }
 
 fn can_hurt_opponent(
@@ -1007,10 +1031,6 @@ fn choose_cure_item(
     }
     let items = observation.pockets.as_ref()?.items.as_ref()?;
     let status = crate::story::decode_gen2_status(battle.player.status);
-    let incapacitating = matches!(
-        status,
-        crate::story::StatusCondition::Asleep { .. } | crate::story::StatusCondition::Frozen
-    );
     if matches!(
         status,
         crate::story::StatusCondition::Healthy | crate::story::StatusCondition::Other(_)
@@ -1020,7 +1040,7 @@ fn choose_cure_item(
     if u32::from(battle.player.hp) * 3 <= u32::from(battle.player.max_hp) {
         return None;
     }
-    if !incapacitating && has_guaranteed_ko(game, &battle.player, &battle.opponent) {
+    if reliable_finish(observation, plan, state) {
         return None;
     }
     for entry in crate::game::crystal_care::CRYSTAL_CURE_ITEMS {
@@ -1074,7 +1094,7 @@ fn choose_heal_item(
         return None;
     }
     let faster = battle.player.stats.speed > battle.opponent.stats.speed;
-    if faster && !champion && has_guaranteed_ko(game, &battle.player, &battle.opponent) {
+    if faster && !champion && reliable_finish(observation, plan, state) {
         return None;
     }
     let missing = max_hp - hp;
@@ -1200,7 +1220,7 @@ pub fn choose_battle_action(
     let cure = choose_cure_item(observation, plan, state).map(item);
     let heal = choose_heal_item(observation, plan, state).map(item);
     let switch = choose_switch_slot(observation, plan, state).map(BattleAction::SwitchTo);
-    if plan.move_policy == MovePolicy::Expectiminimax {
+    if state.disabled_slot.is_none() && plan.move_policy == MovePolicy::Expectiminimax {
         let allowed: Vec<_> = [cure, heal, switch].into_iter().flatten().collect();
         if let Some(action) =
             crate::battle_search::choose(observation, remaining_drops(plan, state), &allowed)
@@ -2421,6 +2441,106 @@ mod tests {
         assert_eq!(next(&obs, &mut state), u16::from(A));
         obs.pockets = None;
         assert!(!medicine_above(&obs, "FULL HEAL", ITEM_HYPER_POTION));
+    }
+
+    #[test]
+    fn crystal_magikarp_switches_from_tackle_to_flail_after_damage() {
+        use crate::testkit::{battle, mon, overworld};
+        let mut lead = mon(129, [0; 2], 60);
+        lead.max_hp = 60;
+        lead.level = 30;
+        lead.moves.ids = [150, 33, 175, 0];
+        lead.moves.pp = [40, 35, 15, 0];
+        let mut obs = battle(&overworld(vec![lead], 0), mon(129, [0; 2], 20), &[]);
+        obs.game_id = crate::game::Game::Crystal.id().into();
+        assert_eq!(best_move(&obs), Some(1));
+        obs.battle.as_mut().unwrap().player.hp = 5;
+        assert_eq!(best_move(&obs), Some(2));
+        obs.battle.as_mut().unwrap().player.moves.pp[2] = 0;
+        assert_eq!(best_move(&obs), Some(1));
+    }
+
+    #[test]
+    fn a_possible_miss_or_disabled_move_does_not_veto_recovery() {
+        use crate::{
+            game::{Game, crystal_care::ITEM_POTION},
+            observation::{BattleKind, BattleModifiers, ItemCount},
+            story::Pockets,
+            testkit::{battle, mon, overworld},
+        };
+        let mut lead = mon(156, [0; 2], 4);
+        lead.stats.speed = 50;
+        lead.moves.ids = [52, 33, 0, 0]; // Ember and Tackle
+        lead.moves.pp = [20, 20, 0, 0];
+        let mut obs = battle(&overworld(vec![lead], 0), mon(19, [0; 2], 1), &[]);
+        obs.game_id = Game::Crystal.id().into();
+        obs.battle.as_mut().unwrap().kind = BattleKind::Trainer;
+        obs.pockets = Some(Pockets {
+            items: Some(vec![ItemCount {
+                item: ITEM_POTION,
+                count: 1,
+            }]),
+            ..Default::default()
+        });
+        let choose = |obs: &Observation, state: &BattleState| {
+            choose_battle_action(obs, &BattlePlan::WITH_HEALS, state)
+        };
+        let state = BattleState::default();
+        let heal = Some(BattleAction::UseItem {
+            item: ITEM_POTION,
+            name: "POTION",
+        });
+        assert_eq!(choose(&obs, &state), Some(BattleAction::UseMove(0)));
+        assert_eq!(
+            choose(
+                &obs,
+                &BattleState {
+                    disabled_slot: Some(0),
+                    ..BattleState::default()
+                }
+            ),
+            heal
+        );
+        let mut search = obs.clone();
+        search.story_facts = Some(crate::story::StoryFacts {
+            johto_badges: Some(0),
+            kanto_badges: Some(0),
+            ..Default::default()
+        });
+        search.battle.as_mut().unwrap().modifiers = Some([BattleModifiers::default(); 2]);
+        let pair = search.battle.as_mut().unwrap();
+        pair.player.stats.special_defense = Some(6);
+        pair.opponent.stats.special_defense = Some(6);
+        assert_eq!(
+            crate::battle_search::choose(&search, 0, &[]),
+            Some(BattleAction::UseMove(0))
+        );
+        assert_eq!(
+            choose_battle_action(
+                &search,
+                &BattlePlan::SEARCH,
+                &BattleState {
+                    disabled_slot: Some(0),
+                    ..BattleState::default()
+                }
+            ),
+            heal
+        );
+        obs.battle.as_mut().unwrap().modifiers = Some([
+            BattleModifiers {
+                accuracy: -1,
+                ..Default::default()
+            },
+            BattleModifiers::default(),
+        ]);
+        assert_eq!(choose(&obs, &state), heal);
+        obs.battle.as_mut().unwrap().modifiers = None;
+        obs.battle.as_mut().unwrap().player.status = 0x40;
+        assert_eq!(choose(&obs, &state), heal);
+        let user = &mut obs.battle.as_mut().unwrap().player;
+        user.status = 0;
+        user.moves.pp[0] = 0;
+        assert_eq!(choose(&obs, &state), heal);
     }
 
     #[test]

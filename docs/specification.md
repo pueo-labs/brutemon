@@ -93,6 +93,11 @@ Test valid/invalid responses, stale replies, timeouts, cancellation, and an unav
 
 For a fixed observation, plan and battle history, search must return the same choice or decline within a fixed work budget. It may rank only usable moves and actions allowed by the controller. Missing or unstable battle modifiers and exhausted budgets must discard the forecast. The existing policy may still act on its own verified inputs. An older schema 4 observation without modifiers must remain readable.
 
+For Crystal, compute Flail and Reversal power from HP at the moment of
+attack. Test a slower user after damage. When considering recovery, a
+disabled move or a knockout estimate conditional on an inaccurate hit
+must not by itself rule out a permitted item.
+
 Check move order, ties, misses, damage rolls, PP, status, consecutive hits and item or switch permissions. Compare against the default at identical frame waits from the same checkpoint. Promotion requires at least 15 percentage points more wins in 200 pairs at level 28 against Morty and no regressions across the other bosses. Report errors separately and keep synthetic timing results separate from gameplay.
 
 ### TASK-PREP Crystal preparation advice

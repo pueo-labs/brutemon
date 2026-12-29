@@ -19,6 +19,8 @@ The [pre-release](https://github.com/pueo-labs/pokebrute/releases/tag/v0.6.0) pu
 
 ### Unreleased source
 
+Crystal now scores Flail and Reversal from the user's HP. The [battle planner](docs/development.md#two-turn-battle-search) recalculates their power after an incoming hit. Recovery checks account for Disable, status and accuracy. These are decision tests. A solo badge and a new paired boss benchmark remain open.
+
 Crystal preparation can now read the latest in-game save. The [solo Magikarp check](docs/development.md#solo-magikarp) covers preparation after capture. A private menu and battle probe reached a first win. Automating those decisions, preventing evolution and recording a continuous run are still open.
 
 The [solo report](docs/development.md#solo-magikarp) now chooses a next step from health, status, medicine, party order and usable moves. A named hunt checks the same trainer and species question twice before accepting the prompt. Both features remain outside the published preview.
