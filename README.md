@@ -110,7 +110,7 @@ Desktop Watch covers Episode 1. The [0.7.0 preview](docs/releases/0.7.0.md) adds
 
 ## What's next and why
 
-A named team reached Indigo Plateau and [reopened from 23 milestone saves](docs/development.md#crystal-milestone-saves). The next goal is to train and rotate teammates so the party can finish the League reliably. The [roadmap](ROADMAP.md#whats-next-and-why) also tracks the credits replay, Kanto and Desktop Watch.
+A named team reached Indigo Plateau and [reopened from 23 milestone saves](docs/development.md#crystal-milestone-saves). On main after v0.7.0, you can [compare reserves and change the lead](docs/development.md#crystal-lead-rotation) on a copy. Training a second attacker and winning reliably with this team remain open. The [roadmap](ROADMAP.md#whats-next-and-why) also tracks the credits replay, Kanto and Desktop Watch.
 
 ## Documentation
 

@@ -305,6 +305,16 @@ The local agent requires a confined checkpoint and time limit. Verify
 that the CLI and agent reports agree. Count every failed timing in
 campaign comparisons, including failures before a fight.
 
+Rank healthy reserves by distinct new coverage with training alone or
+one compatible machine in a spare slot. Keep unknown stock explicit.
+For a requested Indigo lead swap, check the slot and species, resolve
+the current menus and verify the target name and HP before confirmation.
+Require a reopened checkpoint with only the two party positions exchanged
+and unchanged observed trainer, location, pockets and story facts. Preserve
+the source. Verify reversal from a remembered cursor. In trainer battles,
+reject ambiguous live identities and changed switch menus. Confirm once
+and block repeat attempts on an unexpected result.
+
 ### REL-01 Reproducible native releases
 
 Use a pinned, current stable toolchain, dependency lockfile, versioned data/protocols, and reviewed native boundaries. PokéBrute is distributed as open source: every advertised target must build from source with documented steps. Optional release archives are unsigned, include the required native libraries, and preserve applicable legal notices. Document migrations and rollback behavior. Optional capabilities must report their actual backend and prerequisite versions.

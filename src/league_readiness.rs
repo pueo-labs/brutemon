@@ -162,6 +162,10 @@ fn member(slot: usize, mon: &Pokemon, coverage: &mut Coverage) -> Result<Value> 
 
 /// Assess the current party at Indigo, without starting a campaign or shopping.
 pub fn assess(obs: &Observation) -> Result<Value> {
+    Ok(assess_party(obs)?.0)
+}
+
+fn assess_party(obs: &Observation) -> Result<(Value, Vec<&'static str>)> {
     if obs.game_id != Game::Crystal.id()
         || obs.schema_version != SCHEMA_VERSION
         || obs.scene != Scene::Overworld
@@ -226,12 +230,15 @@ pub fn assess(obs: &Observation) -> Result<Value> {
         Some(s) if s.hyper_potion < 10 || s.full_heal < 5 => cautions.push("Below the League shopping targets of 10 Hyper Potions and 5 Full Heals. Check funds and bag space."),
         Some(_) => {}
     }
-    Ok(json!({
-        "result":"league_readiness","party":members,"backup_slots":coverage.backups,"backup_level":BACKUP_LEVEL,
-        "no_super_effective_attack_at_level_floor":gaps,
-        "supplies":stock,"cautions":cautions,
-        "scope":"Karen and Lance only. Gaps and backup slots consider healthy members from level 40 with PP. Per-member choices compare power, accuracy and typing, even for injured members. 10 is neutral. Fixed, variable-power and delayed hits are excluded. PP pressure means at most one use per preferred foe before earlier battles, misses or extra turns. No damage, survival, switch safety or win prediction."
-    }))
+    Ok((
+        json!({
+            "result":"league_readiness","party":members,"backup_slots":coverage.backups,"backup_level":BACKUP_LEVEL,
+            "no_super_effective_attack_at_level_floor":gaps,
+            "supplies":stock,"cautions":cautions,
+            "scope":"Karen and Lance only. Gaps and backup slots consider healthy members from level 40 with PP. Per-member choices compare power, accuracy and typing, even for injured members. 10 is neutral. Fixed, variable-power and delayed hits are excluded. PP pressure means at most one use per preferred foe before earlier battles, misses or extra turns. No damage, survival, switch safety or win prediction."
+        }),
+        gaps,
+    ))
 }
 
 fn covers(mon: &Pokemon, types: [u8; 2], foe: [u8; 2]) -> bool {
@@ -252,9 +259,140 @@ fn covers(mon: &Pokemon, types: [u8; 2], foe: [u8; 2]) -> bool {
     })
 }
 
+#[derive(Serialize)]
+struct Upgrade {
+    machine: String,
+    #[serde(rename = "move")]
+    attack: &'static str,
+    consumable: bool,
+    additional_targets: Vec<&'static str>,
+}
+
+#[derive(Serialize)]
+struct Reserve {
+    slot: usize,
+    species: &'static str,
+    level: u8,
+    levels_to_screen: u8,
+    training_alone: Vec<&'static str>,
+    best_machine: Option<Upgrade>,
+    total_new_species: usize,
+    remaining_gaps: Vec<&'static str>,
+}
+
+impl Reserve {
+    fn consider(
+        &mut self,
+        machine: &str,
+        attack: &'static str,
+        consumable: bool,
+        targets: &[&'static str],
+    ) {
+        let additional_targets: Vec<_> = targets
+            .iter()
+            .copied()
+            .filter(|name| self.remaining_gaps.contains(name))
+            .collect();
+        if additional_targets.is_empty()
+            || self.best_machine.as_ref().is_some_and(|old| {
+                (
+                    std::cmp::Reverse(old.additional_targets.len()),
+                    old.consumable,
+                    old.machine.as_str(),
+                ) <= (
+                    std::cmp::Reverse(additional_targets.len()),
+                    consumable,
+                    machine,
+                )
+            })
+        {
+            return;
+        }
+        self.best_machine = Some(Upgrade {
+            machine: machine.to_owned(),
+            attack,
+            consumable,
+            additional_targets,
+        });
+    }
+}
+
+/// Compare independent alternatives against the same healthy team's gaps.
+/// Preserve current moves and PP throughout the hypothetical level change.
+pub(crate) fn with_reserves(
+    obs: &Observation,
+    h: &crate::crystal_habitats::Habitats,
+) -> Result<Value> {
+    let (mut report, gaps) = assess_party(obs)?;
+    let party = obs.party.as_deref().ok_or("Unread party")?;
+    let mut ranked = vec![];
+    for (i, m) in party.iter().enumerate().skip(1) {
+        if m.egg || m.hp != m.max_hp || m.status != 0 {
+            continue;
+        }
+        let types = species_types(Game::Crystal, m.species_index).ok_or("Unknown reserve")?;
+        let mut training_alone = Vec::new();
+        let mut remaining_gaps = Vec::new();
+        for (_, dex, _) in FOES {
+            let name = species_name(dex);
+            if gaps.contains(&name) {
+                let foe = species_types(Game::Crystal, dex).ok_or("Unknown target")?;
+                if covers(m, types, foe) {
+                    training_alone.push(name);
+                } else {
+                    remaining_gaps.push(name);
+                }
+            }
+        }
+        ranked.push(Reserve {
+            slot: i + 1,
+            species: species_name(m.species_index),
+            level: m.level,
+            levels_to_screen: BACKUP_LEVEL.saturating_sub(m.level),
+            training_alone,
+            best_machine: None,
+            total_new_species: 0,
+            remaining_gaps,
+        });
+    }
+    let options = machine_options(obs, h, &mut ranked)?;
+    for r in &mut ranked {
+        if let Some(upgrade) = &r.best_machine {
+            r.remaining_gaps
+                .retain(|name| !upgrade.additional_targets.contains(name));
+        }
+        r.total_new_species = gaps.len() - r.remaining_gaps.len();
+    }
+    ranked.retain(|r| r.total_new_species > 0);
+    ranked.sort_by_key(|r| {
+        (
+            std::cmp::Reverse(r.total_new_species),
+            r.levels_to_screen,
+            r.best_machine.as_ref().map(|m| m.consumable),
+            r.slot,
+        )
+    });
+    report["reserve_training"] = json!({
+        "machine_stock_known": !options.is_null(),
+        "ranked": ranked,
+        "scope": "Healthy reserves adding coverage at the level floor, each considered separately. Keep current species, moves and PP, then compare one owned machine in a free slot. Rank by distinct gaps filled, fewer levels, no machine before HM before TM, then party slot. Recheck after training or evolution. No teaching, spending, survival or win prediction."
+    });
+    report["owned_machine_options"] = options;
+    Ok(report)
+}
+
+#[cfg(test)]
+fn machines(o: &Observation, h: &crate::crystal_habitats::Habitats) -> Result<Value> {
+    machine_options(o, h, &mut [])
+}
+
 /// List alternatives, not assignments. Two members can compete for the
 /// same consumable TM. Never assume a move may be overwritten.
-pub(crate) fn machines(o: &Observation, h: &crate::crystal_habitats::Habitats) -> Result<Value> {
+fn machine_options(
+    o: &Observation,
+    h: &crate::crystal_habitats::Habitats,
+    reserves: &mut [Reserve],
+) -> Result<Value> {
     let Some(held) = o
         .pockets
         .as_ref()
@@ -289,6 +427,11 @@ pub(crate) fn machines(o: &Observation, h: &crate::crystal_habitats::Habitats) -
         {
             continue;
         }
+        let machine = if id <= 50 {
+            format!("TM{id:02}")
+        } else {
+            format!("HM{:02}", id - 50)
+        };
         let mut users = Vec::new();
         for (i, m) in party.iter().enumerate() {
             if m.egg
@@ -312,20 +455,21 @@ pub(crate) fn machines(o: &Observation, h: &crate::crystal_habitats::Habitats) -
                 }
             }
             if !targets.is_empty() {
+                let free = m.moves.ids.iter().filter(|&&id| id == 0).count();
+                if free > 0
+                    && let Some(r) = reserves.iter_mut().find(|r| r.slot == i + 1)
+                {
+                    r.consider(&machine, data.name, id <= 50, &added);
+                }
                 users.push(json!({
                     "slot":i+1,"species":species_name(m.species_index),
                     "levels_to_screen":BACKUP_LEVEL.saturating_sub(m.level),
-                    "free_move_slots":m.moves.ids.iter().filter(|&&id|id==0).count(),
+                    "free_move_slots":free,
                     "targets":targets, "new_targets_for_member":added
                 }));
             }
         }
         if !users.is_empty() {
-            let machine = if id <= 50 {
-                format!("TM{id:02}")
-            } else {
-                format!("HM{:02}", id - 50)
-            };
             choices.push(json!({
                 "machine":machine,"move":data.name,"consumable":id<=50,"count":stack.count,
                 "competing_learners":id<=50 && users.len()>usize::from(stack.count),
@@ -378,6 +522,111 @@ mod tests {
             ..Default::default()
         });
         obs
+    }
+
+    #[test]
+    fn reserve_plan_counts_distinct_team_gaps_and_does_not_spend_a_machine() {
+        let h = crate::crystal_habitats::Habitats::synthetic(vec![], &[131]);
+        let mut o = center();
+        o.pockets.as_mut().unwrap().tm_hms = Some(vec![ItemCount { item: 53, count: 1 }]);
+        let lapras = &mut o.party.as_mut().unwrap()[1];
+        lapras.level = 39;
+        lapras.moves = Moves {
+            ids: [58, 0, 0, 0],
+            pp: [5, 0, 0, 0],
+        };
+        let before = o.clone();
+        let report = with_reserves(&o, &h).unwrap();
+        let r = &report["reserve_training"]["ranked"][0];
+        assert_eq!(r["levels_to_screen"], 1);
+        assert_eq!(
+            r["training_alone"],
+            json!(["Vileplume", "Murkrow", "Dragonite", "Aerodactyl"])
+        );
+        assert_eq!(r["best_machine"]["machine"], "HM03");
+        assert_eq!(
+            r["best_machine"]["additional_targets"],
+            json!(["Houndoom", "Charizard"])
+        );
+        assert_eq!(r["total_new_species"], 6);
+        assert_eq!(
+            r["remaining_gaps"],
+            json!(["Umbreon", "Gengar", "Gyarados"])
+        );
+        assert_eq!(o, before);
+
+        o.unknown.insert("pockets.tm_hms".into(), "unread".into());
+        let report = with_reserves(&o, &h).unwrap();
+        assert_eq!(report["reserve_training"]["machine_stock_known"], false);
+        assert_eq!(
+            report["reserve_training"]["ranked"][0]["total_new_species"],
+            4
+        );
+        o.party.as_mut().unwrap()[1].moves.pp = [0; 4];
+        assert_eq!(
+            with_reserves(&o, &h).unwrap()["reserve_training"]["ranked"],
+            json!([])
+        );
+    }
+
+    #[test]
+    fn compares_one_machine_at_a_time_and_preserves_consumables_on_ties() {
+        let mut r = Reserve {
+            slot: 2,
+            species: "Lapras",
+            level: 40,
+            levels_to_screen: 0,
+            training_alone: vec![],
+            best_machine: None,
+            total_new_species: 0,
+            remaining_gaps: vec!["Houndoom", "Gyarados", "Dragonite"],
+        };
+        r.consider("TM25", "THUNDER", true, &["Gyarados", "Charizard"]);
+        r.consider("HM03", "SURF", false, &["Houndoom", "Charizard"]);
+        r.consider("TM16", "ICY_WIND", true, &["Dragonite"]);
+        let choice = r.best_machine.unwrap();
+        assert_eq!(choice.machine, "HM03");
+        assert_eq!(choice.additional_targets, ["Houndoom"]);
+    }
+
+    #[test]
+    fn reserve_rank_prefers_more_gaps_then_fewer_levels_then_no_machine() {
+        let h = crate::crystal_habitats::Habitats::synthetic(vec![], &[98]);
+        let mut o = center();
+        o.pockets.as_mut().unwrap().tm_hms = Some(vec![ItemCount { item: 53, count: 1 }]);
+        let party = o.party.as_mut().unwrap();
+        party[1].level = 5;
+        for (level, id) in [(39, 33), (38, 127), (39, 127), (39, 127)] {
+            let mut user = mon(98, [0; 2], 20);
+            user.level = level;
+            user.moves = Moves {
+                ids: [id, 0, 0, 0],
+                pp: [1, 0, 0, 0],
+            };
+            party.push(user);
+        }
+        let report = with_reserves(&o, &h).unwrap();
+        let slots: Vec<_> = report["reserve_training"]["ranked"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["slot"].as_u64().unwrap())
+            .collect();
+        assert_eq!(slots, [2, 5, 6, 3, 4]);
+        assert!(report["reserve_training"]["ranked"][1]["best_machine"].is_null());
+        let party = o.party.as_mut().unwrap();
+        party[1].hp -= 1;
+        party[2].moves = Moves {
+            ids: [33, 15, 29, 70],
+            pp: [5; 4],
+        };
+        party[3].status = 8;
+        party[4].egg = true;
+        party[5].hp = 0;
+        assert_eq!(
+            with_reserves(&o, &h).unwrap()["reserve_training"]["ranked"],
+            json!([])
+        );
     }
 
     #[test]

@@ -24,6 +24,13 @@ of training, PP consumption and earlier losses. Use the same discipline
 for [Victory Road](https://github.com/pueo-labs/pokebrute/issues/284)
 and [gym preparation](https://github.com/pueo-labs/pokebrute/issues/282).
 
+Main after v0.7.0 ranks healthy reserves and supports a
+[reversible Indigo lead swap](docs/development.md#crystal-lead-rotation).
+The opt-in battle switch checks the original team and opponent again
+before confirming. [Reserve training](https://github.com/pueo-labs/pokebrute/issues/286)
+still needs a bounded training loop, entry damage checks and paired
+runs through the League.
+
 ### Next twenty experiments
 
 These are ordered follow-ups. Keep paired starts, record failed attempts and

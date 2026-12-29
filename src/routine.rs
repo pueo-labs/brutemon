@@ -782,6 +782,24 @@ struct PlayerKey {
     dvs: crate::game::Dvs,
 }
 
+impl PlayerKey {
+    fn of(mon: &crate::observation::Pokemon) -> Self {
+        Self {
+            species_index: mon.species_index,
+            level: mon.level,
+            dvs: mon.dvs,
+        }
+    }
+
+    fn unique_live_slot(self, party: &[crate::observation::Pokemon]) -> Option<usize> {
+        let mut matches = party.iter().enumerate().filter(|(_, mon)| {
+            !mon.egg && mon.hp > 0 && mon.hp <= mon.max_hp && Self::of(mon) == self
+        });
+        let (slot, _) = matches.next()?;
+        matches.next().is_none().then_some(slot)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct PendingItem {
     item: u8,
@@ -794,9 +812,13 @@ struct PendingItem {
     left_main_menu: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct PendingSwitch {
     party_slot: usize,
+    game_id: String,
+    party: Vec<crate::observation::Pokemon>,
+    battle: crate::observation::Battle,
+    selected: bool,
     attempted: bool,
     left_main_menu: bool,
 }
@@ -839,32 +861,36 @@ impl BattleState {
                 self.drops_used = 0;
                 self.pending_drop = false;
                 self.cures_used = 0;
-                self.switch_blocked = false;
+                if self.pending_switch.is_none() {
+                    self.switch_blocked = false;
+                }
                 self.max_observed_hit_on_us = 0;
             }
             self.last_opponent_hp = battle.opponent.hp;
 
-            let player_key = PlayerKey {
-                species_index: battle.player.species_index,
-                level: battle.player.level,
-                dvs: battle.player.dvs,
-            };
+            let player_key = PlayerKey::of(&battle.player);
             if self.last_player != Some(player_key) {
                 self.disabled_slot = None;
                 if let Some(party) = &observation.party
-                    && let Some(idx) = party.iter().position(|mon| {
-                        !mon.egg
-                            && mon.species_index == player_key.species_index
-                            && mon.dvs == player_key.dvs
-                            && mon.level == player_key.level
-                    })
+                    && let Some(idx) = player_key.unique_live_slot(party)
                 {
                     self.active_party_slot = idx;
                 }
                 self.last_player = Some(player_key);
                 self.last_player_hp = battle.player.hp;
                 self.max_observed_hit_on_us = 0;
-                self.pending_switch = None;
+                if let Some(pending) = &self.pending_switch
+                    && pending.attempted
+                {
+                    self.switch_blocked = player_key
+                        != PlayerKey::of(&pending.party[pending.party_slot])
+                        || observation
+                            .party
+                            .as_deref()
+                            .and_then(|party| player_key.unique_live_slot(party))
+                            != Some(pending.party_slot);
+                    self.pending_switch = None;
+                }
             } else {
                 if battle.player.hp < self.last_player_hp {
                     let drop = u32::from(self.last_player_hp - battle.player.hp);
@@ -933,6 +959,7 @@ impl BattleState {
             }
             if self
                 .pending_switch
+                .as_ref()
                 .is_some_and(|pending| pending.left_main_menu)
                 && let Some(pending) = self.pending_switch.take()
                 && pending.attempted
@@ -1182,12 +1209,19 @@ fn choose_heal_item(
     best.map(|pick| (pick.item, pick.name, pick.count))
 }
 
+fn switch_observed(observation: &Observation) -> bool {
+    observation.scene == Scene::Battle
+        && ["battle", "battle.modifiers", "party", "menu", "screen_text"]
+            .iter()
+            .all(|key| !observation.unknown.contains_key(*key))
+}
+
 fn choose_switch_slot(
     observation: &Observation,
     plan: &BattlePlan,
     state: &BattleState,
 ) -> Option<usize> {
-    if !plan.switch_on_wall || state.switch_blocked {
+    if !plan.switch_on_wall || state.switch_blocked || !switch_observed(observation) {
         return None;
     }
     let battle = observation.battle.as_ref()?;
@@ -1199,19 +1233,24 @@ fn choose_switch_slot(
         return None;
     }
     let party = observation.party.as_ref()?;
-    let active_key = (
-        battle.player.species_index,
-        battle.player.dvs,
-        battle.player.level,
-    );
+    let active_key = PlayerKey::of(&battle.player);
+    let active = active_key.unique_live_slot(party)?;
+    if !(2..=6).contains(&party.len())
+        || battle.player.egg
+        || state.last_player.is_some_and(|last| last != active_key)
+        || active != state.active_party_slot
+        || party[active].hp != battle.player.hp
+        || party[active].max_hp != battle.player.max_hp
+        || party[active].status != battle.player.status
+        || party[active].moves != battle.player.moves
+    {
+        return None;
+    }
     party
         .iter()
         .enumerate()
         .filter(|(idx, mon)| {
-            *idx != state.active_party_slot
-                && !mon.egg
-                && mon.hp > 0
-                && (mon.species_index, mon.dvs, mon.level) != active_key
+            *idx != active && PlayerKey::of(mon).unique_live_slot(party) == Some(*idx)
         })
         .filter_map(|(idx, mon)| {
             let score = can_hurt_opponent(game, mon, &battle.opponent);
@@ -1570,6 +1609,70 @@ fn battle_input_with_plan_and_protected(
 ) -> Vec<Segment> {
     let cursor = observation.menu.as_ref();
     let game = crate::game::Game::from_id(&observation.game_id);
+    // Stay bound to the decision made on PKMN. A changed list cannot turn
+    // into a forced replacement or an item target while we back out.
+    if let Some(pending) = state.pending_switch.as_mut()
+        && main_battle_menu_cursor(observation).is_none()
+    {
+        if pending.attempted {
+            return press(B, 4, 12);
+        }
+        if state.switch_blocked
+            || !plan.switch_on_wall
+            || !switch_observed(observation)
+            || observation.game_id != pending.game_id
+            || observation.party.as_ref() != Some(&pending.party)
+            || observation.battle.as_ref() != Some(&pending.battle)
+        {
+            state.switch_blocked = true;
+            return press(B, 4, 12);
+        }
+        let Some(menu) = cursor else {
+            return press(0, 4, 8);
+        };
+        let mut marked = observation
+            .screen_text
+            .iter()
+            .flatten()
+            .filter(|line| line.contains('\u{25b6}'));
+        if marked.next().map(|line| line.trim()) != Some(menu.cursor_line.as_str())
+            || marked.next().is_some()
+            || menu.cursor_line.matches('\u{25b6}').count() != 1
+        {
+            state.switch_blocked = true;
+            return press(B, 4, 12);
+        }
+        if cursor_entry(&menu.cursor_line) == Some("SWITCH") && pending.selected {
+            pending.attempted = true;
+            return press(A, 4, 16);
+        }
+        if text_contains_ci(observation, "which pkmn?")
+            && !text_contains_ci(observation, "use on")
+            && let Some(current) = usize::from(menu.current_item).checked_sub(1)
+            && current < pending.party.len()
+        {
+            match current.cmp(&pending.party_slot) {
+                std::cmp::Ordering::Less if !pending.selected => return press(DOWN, 4, 10),
+                std::cmp::Ordering::Greater if !pending.selected => return press(UP, 4, 10),
+                std::cmp::Ordering::Equal
+                    if crate::league_care::selected(
+                        observation,
+                        &pending.party[current],
+                        menu.current_item,
+                    ) =>
+                {
+                    if pending.selected {
+                        return press(0, 4, 8);
+                    }
+                    pending.selected = true;
+                    return press(A, 4, 16);
+                }
+                _ => {}
+            }
+        }
+        state.switch_blocked = true;
+        return press(B, 4, 12);
+    }
     // Level-up move replacement prompt: accept only when enabled, readable,
     // strictly stronger, and without overwriting any protected move.
     if text_contains(observation, "make room")
@@ -1640,34 +1743,14 @@ fn battle_input_with_plan_and_protected(
     {
         return press(B, 4, 16);
     }
-    // Submenu after picking a party member during a planned switch.
-    if state.pending_switch.is_some()
-        && let Some(menu) = cursor
-        && menu.cursor_line.starts_with("▶SWITCH")
-    {
-        if let Some(pending) = state.pending_switch.as_mut() {
-            pending.attempted = true;
-        }
-        return press(A, 4, 16);
+    if cursor.is_some_and(|menu| cursor_entry(&menu.cursor_line) == Some("SWITCH")) {
+        return press(B, 4, 12);
     }
-    // Crystal's party list: forced faint replacement, planned switch, or item target
+    // Crystal's party list: forced faint replacement or item target
     // ("Which PKMN?" on faint/switch, "Use on which PKMN?" on battle item use).
     if text_contains_ci(observation, "which pkmn?")
         && let Some(menu) = cursor
     {
-        if let Some(pending) = state.pending_switch {
-            let current = usize::from(menu.current_item).saturating_sub(1);
-            return match current.cmp(&pending.party_slot) {
-                std::cmp::Ordering::Less => press(DOWN, 4, 10),
-                std::cmp::Ordering::Greater => press(UP, 4, 10),
-                std::cmp::Ordering::Equal => {
-                    if let Some(slot_state) = state.pending_switch.as_mut() {
-                        slot_state.attempted = true;
-                    }
-                    press(A, 4, 16)
-                }
-            };
-        }
         if let Some(pending) = state.pending_item.as_mut() {
             let current = usize::from(menu.current_item).saturating_sub(1);
             return match current.cmp(&state.active_party_slot) {
@@ -1678,6 +1761,9 @@ fn battle_input_with_plan_and_protected(
                     press(A, 4, 16)
                 }
             };
+        }
+        if plan.switch_on_wall && observation.battle.as_ref().is_none_or(|b| b.player.hp != 0) {
+            return press(B, 4, 12);
         }
         return if row_hp(&menu.cursor_line).is_some_and(|hp| hp > 0) {
             press(A, 4, 16)
@@ -1730,6 +1816,7 @@ fn battle_input_with_plan_and_protected(
     }
     // Top-level 2x2 battle menu: choose cure/heal/switch, or navigate back to FIGHT.
     if let Some(which) = main_cursor {
+        state.pending_switch = None;
         let action = choose_battle_action(observation, plan, state);
         if let Some(BattleAction::UseItem { item, name }) = action
             && let Some(count_before) = observation
@@ -1755,12 +1842,20 @@ fn battle_input_with_plan_and_protected(
                 MainMenuCursor::Pkmn | MainMenuCursor::Run => press(LEFT, 4, 10),
             };
         }
-        if let Some(BattleAction::SwitchTo(party_slot)) = action {
-            state.pending_switch = Some(PendingSwitch {
-                party_slot,
-                attempted: false,
-                left_main_menu: false,
-            });
+        if let Some(BattleAction::SwitchTo(party_slot)) = action
+            && let (Some(party), Some(battle)) = (&observation.party, &observation.battle)
+        {
+            if which == MainMenuCursor::Pkmn {
+                state.pending_switch = Some(PendingSwitch {
+                    party_slot,
+                    game_id: observation.game_id.clone(),
+                    party: party.clone(),
+                    battle: battle.clone(),
+                    selected: false,
+                    attempted: false,
+                    left_main_menu: false,
+                });
+            }
             return match which {
                 MainMenuCursor::Pkmn => press(A, 4, 16),
                 MainMenuCursor::Fight => press(RIGHT, 4, 10),
@@ -1900,6 +1995,8 @@ pub fn fight_with_plan_and_protected(
                     .map_or(&[][..], default_protected_moves)
             });
             battle_input_with_plan_and_protected(&observation, &plan, &mut state, protected)
+        } else if state.pending_switch.is_some() {
+            press(0, 4, 8)
         } else {
             press(A, 4, 12)
         };
@@ -2710,6 +2807,138 @@ mod tests {
     }
 
     #[test]
+    fn voluntary_switch_requires_unique_live_party_and_matching_active() {
+        let obs = switch_ready();
+        let choose = |o: &Observation| {
+            choose_switch_slot(o, &BattlePlan::WITH_SWITCH, &BattleState::default())
+        };
+        assert_eq!(choose(&obs), Some(1));
+        let mut stale = obs.clone();
+        stale.party.as_mut().unwrap().swap(0, 1);
+        assert_eq!(choose(&stale), None);
+        let mut observed = BattleState::default();
+        observed.observe(&stale);
+        assert_eq!(
+            choose_switch_slot(&stale, &BattlePlan::WITH_SWITCH, &observed),
+            Some(0)
+        );
+        assert_eq!(
+            choose_switch_slot(&obs, &BattlePlan::WITH_SWITCH, &observed),
+            None
+        );
+        for slot in [0, 1] {
+            let mut changed = obs.clone();
+            let party = changed.party.as_mut().unwrap();
+            party.push(party[slot].clone());
+            assert_eq!(choose(&changed), None);
+            let mut changed = obs.clone();
+            changed.party.as_mut().unwrap()[slot].egg = true;
+            assert_eq!(choose(&changed), None);
+            let mut changed = obs.clone();
+            changed.party.as_mut().unwrap()[slot].hp = 0;
+            assert_eq!(choose(&changed), None);
+        }
+        let mut changed = obs.clone();
+        changed.party.as_mut().unwrap()[0].hp -= 1;
+        assert_eq!(choose(&changed), None);
+        changed.party = None;
+        assert_eq!(choose(&changed), None);
+    }
+
+    fn switch_ready() -> Observation {
+        use crate::testkit::{battle, mon, overworld};
+        let mut lead = mon(19, [0x88; 2], 20);
+        lead.stats.special_defense = Some(6);
+        let mut backup = lead.clone();
+        backup.species_index = 197;
+        backup.nickname = Some("ALLY".into());
+        backup.moves.ids[0] = 44;
+        let mut foe = lead.clone();
+        foe.species_index = 93;
+        let mut obs = battle(
+            &overworld(vec![lead, backup], 0),
+            foe,
+            &["FIGHT  \u{25b6}PKMN"],
+        );
+        obs.game_id = crate::game::Game::Crystal.id().into();
+        obs.battle.as_mut().unwrap().kind = crate::observation::BattleKind::Trainer;
+        obs
+    }
+
+    #[test]
+    fn voluntary_switch_revalidates_both_menus_and_confirms_once() {
+        let key = |o: &Observation, state: &mut BattleState| {
+            state.observe(o);
+            battle_input_with_plan_and_protected(o, &BattlePlan::WITH_SWITCH, state, &[])[0].keys
+        };
+        let obs = switch_ready();
+        let mut state = BattleState::default();
+        assert_eq!(key(&obs, &mut state), u16::from(A));
+        let mut list = obs.clone();
+        list.screen_text = Some(vec![
+            String::new(),
+            "\u{25b6}LEAD 20/ 20".into(),
+            String::new(),
+            "ALLY 20/ 20".into(),
+            "Which PKMN?".into(),
+        ]);
+        list.menu.as_mut().unwrap().cursor_line = "\u{25b6}LEAD 20/ 20".into();
+        assert_eq!(key(&list, &mut state), u16::from(DOWN));
+        list.menu.as_mut().unwrap().current_item = 2;
+        list.menu.as_mut().unwrap().cursor_line = "\u{25b6}ALLY 20/ 20".into();
+        list.screen_text.as_mut().unwrap()[1] = "LEAD 20/ 20".into();
+        list.screen_text.as_mut().unwrap()[3] = "\u{25b6}ALLY 20/ 20".into();
+        let mut confirm = obs.clone();
+        confirm.menu.as_mut().unwrap().cursor_line = "\u{25b6}SWITCH".into();
+        confirm.screen_text = Some(vec!["\u{25b6}SWITCH".into()]);
+        assert_eq!(key(&confirm, &mut state.clone()), u16::from(B));
+        for bad in [0, 3, 255] {
+            let mut stale = list.clone();
+            stale.menu.as_mut().unwrap().current_item = bad;
+            assert_eq!(key(&stale, &mut state.clone()), u16::from(B));
+        }
+        let mut stale = list.clone();
+        stale.menu.as_mut().unwrap().cursor_line = "\u{25b6}ALLY 0/ 20".into();
+        stale.screen_text.as_mut().unwrap()[3] = "\u{25b6}ALLY 0/ 20".into();
+        assert_eq!(key(&stale, &mut state.clone()), u16::from(B));
+        stale.menu.as_mut().unwrap().cursor_line = "\u{25b6}LEAD 20/ 20".into();
+        stale.screen_text.as_mut().unwrap()[3] = "\u{25b6}LEAD 20/ 20".into();
+        assert_eq!(key(&stale, &mut state.clone()), u16::from(B));
+        for menu in [&list, &confirm] {
+            for change in 0..8 {
+                let mut stale = menu.clone();
+                match change {
+                    0 => stale.party = None,
+                    1 => stale.party.as_mut().unwrap()[1].egg = true,
+                    2 => stale.party.as_mut().unwrap()[1].hp = 0,
+                    3 => stale.party.as_mut().unwrap().swap(0, 1),
+                    4 => stale.battle.as_mut().unwrap().opponent.hp -= 1,
+                    5 => stale.battle.as_mut().unwrap().player.level += 1,
+                    6 => stale.battle.as_mut().unwrap().opponent.level += 1,
+                    _ => {
+                        stale.unknown.insert("party".into(), "changed".into());
+                    }
+                }
+                let mut aborted = state.clone();
+                assert_eq!(key(&stale, &mut aborted), u16::from(B));
+                assert_eq!(key(menu, &mut aborted), u16::from(B));
+            }
+            assert_eq!(key(menu, &mut state), u16::from(A));
+            assert_ne!(key(menu, &mut state), u16::from(A));
+        }
+        let mut switched = obs.clone();
+        let mut unexpected = state.clone();
+        switched.battle.as_mut().unwrap().player.level += 1;
+        unexpected.observe(&switched);
+        assert!(unexpected.switch_blocked());
+        switched.battle.as_mut().unwrap().player = switched.party.as_ref().unwrap()[1].clone();
+        state.observe(&switched);
+        assert_eq!(state.active_party_slot, 1);
+        assert!(state.pending_switch.is_none());
+        assert!(!state.switch_blocked());
+    }
+
+    #[test]
     fn tactical_cures_heals_switches_and_move_learning_behave_safely() {
         use crate::game::{
             Dvs, Game,
@@ -3353,6 +3582,10 @@ mod tests {
         let mut blocked_state = BattleState {
             pending_switch: Some(PendingSwitch {
                 party_slot: 3,
+                game_id: switch_obs.game_id.clone(),
+                party: switch_obs.party.clone().unwrap(),
+                battle: switch_obs.battle.clone().unwrap(),
+                selected: true,
                 attempted: true,
                 left_main_menu: true,
             }),

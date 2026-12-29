@@ -58,6 +58,7 @@ pub mod reach;
 pub mod replay;
 pub mod road;
 pub mod rod;
+pub mod rotation;
 pub mod routine;
 pub mod run_proof;
 pub mod runner;

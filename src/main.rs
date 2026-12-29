@@ -22,6 +22,7 @@ mod hostmem;
 mod interrupt;
 mod mcp;
 mod milestone_save;
+mod rotate_lead;
 pub(crate) mod runtime;
 #[cfg(unix)]
 mod serial;
@@ -62,7 +63,7 @@ fn main() {
         | "hunt" | "reach" | "travel" | "doctor" | "library" | "export" | "recover" | "verify"
         | "model-eval" | "mcp" | "hunt-stats" | "hunt-charts" | "cart-info" | "cart-dump"
         | "cart-verify" | "cart-write" | "plan-prep" | "name-preview" | "collection-preview"
-        | "milestone-save" | "campaign" => {}
+        | "rotate-lead" | "milestone-save" | "campaign" => {}
         #[cfg(feature = "desktop")]
         "play" | "replay" => {}
         #[cfg(not(feature = "desktop"))]
@@ -120,6 +121,13 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
             .ok_or_else(|| format!("Missing {key}").into())
     };
     match command {
+        "rotate-lead" => rotate_lead::run(
+            Path::new(option("--session")?),
+            option("--checkpoint")?,
+            &backend(&options)?,
+            option("--slot")?.parse()?,
+            option("--species")?,
+        )?,
         "milestone-save" => milestone_save::run(
             Path::new(option("--session")?),
             option("--checkpoint")?,
@@ -403,6 +411,7 @@ Co-play:
 Tools:
   library         List sessions and what each holds, as JSON (reads only)
   inspect         Read ROM and save files, emitting JSON summary
+  rotate-lead     Swap a healed Crystal reserve into the lead on an Indigo copy
   milestone-save  Save a Crystal overworld checkpoint on a copy and reboot it
   export          Write the newest saved revision as a labeled save file
   recover         Show what an interrupted save left, and accept the recovery
@@ -591,6 +600,17 @@ via eval::compare_on_sealed with validator veto on illegal outputs.",
         name: "library",
         usage: "Usage: pokebrute library [--sessions DIRECTORY]\n  --sessions DIRECTORY  Where the sessions are. Default: the app's sessions.\nList sessions, their saved revisions, and what each holds, as JSON.\nReads only: no session lock, no file written, no save edited.\nOnly an identified ROM is counted. An unread box leaves a count incomplete.",
         options: &[value("--sessions"), flag("--help"), flag("-h")],
+    },
+    CommandSpec {
+        name: "rotate-lead",
+        usage: "Usage: pokebrute rotate-lead --session DIR --checkpoint ID --slot N --species NAME [options]
+  --session DIR  English Crystal 1.1 source session.
+  --checkpoint ID  Healed Indigo Center overworld checkpoint.
+  --slot N  Reserve party slot 2 to 6.
+  --species NAME  Expected species in that slot.
+  --backend LIBRARY  Native bridge. Default: beside the program or build/native.
+Create and reopen a swapped checkpoint on a sibling branch. No in-game save.",
+        options: &[value("--session"), value("--checkpoint"), value("--slot"), value("--species"), value("--backend"), flag("--help"), flag("-h")],
     },
     CommandSpec {
         name: "milestone-save",

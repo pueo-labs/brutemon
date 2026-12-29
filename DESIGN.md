@@ -229,6 +229,14 @@ A new request may reuse a healed, prepared party at the Blackthorn
 Center door after checking the checkpoint facts again. It must not
 repeat the shrine, fishing or teaching.
 
+A reserve comparison holds species and moves fixed. Each candidate
+competes for the same bag and may use one open move slot. Keep the
+advice separate from the player's decision to change the party order.
+A lead swap belongs to a new checkpoint on a copy. Reopen it and compare
+the complete observed team against exactly one permutation. In battle,
+bind a voluntary switch to the observed roster and opponent. A changed
+target invalidates the pending decision.
+
 The League has no healing center between opponents. Shop before entry,
 treat the lead between battles and verify each new victory against the
 previous ones. Only the Champion dialogue and the Hall of Fame allow

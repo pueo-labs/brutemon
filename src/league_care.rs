@@ -120,6 +120,10 @@ fn item_row(label: &str, name: &str, n: u8) -> bool {
 }
 
 fn target(o: &Observation, lead: &Pokemon) -> bool {
+    selected(o, lead, 1)
+}
+
+pub(crate) fn selected(o: &Observation, lead: &Pokemon, slot: u8) -> bool {
     let rows = rows(o);
     let Some(nick) = lead.nickname.as_deref().filter(|s| !s.trim().is_empty()) else {
         return false;
@@ -127,7 +131,10 @@ fn target(o: &Observation, lead: &Pokemon) -> bool {
     let Some(i) = rows.iter().position(|r| r.contains('\u{25b6}')) else {
         return false;
     };
-    if i > 2 || !o.menu.as_ref().is_some_and(|m| m.current_item == 1) {
+    if !(1..=6).contains(&slot)
+        || i.abs_diff(usize::from(slot) * 2 - 1) > 1
+        || !o.menu.as_ref().is_some_and(|m| m.current_item == slot)
+    {
         return false;
     }
     let pair = &rows[i..(i + 2).min(rows.len())];
