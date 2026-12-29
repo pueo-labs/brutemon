@@ -1,6 +1,6 @@
 # Development and current integration
 
-Updated 2026-12-28. Version 0.6.0 is a source-only development preview: <!-- current:version --> build it from this guide. There are no binary packages and no supported release. Source is hosted in the [public repository](https://github.com/pueo-labs/pokebrute).
+Updated 2026-12-28. Version 0.7.0 is a source-only development preview. <!-- current:version --> Review the [release notes](releases/0.7.0.md) and build it from this guide. There are no binary packages and no supported release. Source is hosted in the [public repository](https://github.com/pueo-labs/pokebrute).
 
 ## What works now
 
@@ -706,7 +706,7 @@ An agent reaches the application three ways, all over the same code and none add
 
 `pokebrute mcp` is a Model Context Protocol server over standard input and output, one JSON-RPC message a line. It is built for protocol revision 2026-07-28, which has no handshake: every request names its revision in `_meta`, and `server/discover` describes the server. A client that opens with the `initialize` handshake of 2025-11-25 or 2025-06-18 is answered in that revision, and one that asks to initialize with any other revision, the current one included, is offered 2025-11-25. Any other revision on a request is refused with code -32022 and the supported list. A request with no revision and no handshake is refused with the revisions named. The server adds no crate, opens no socket, makes no network call, starts no model, and collects nothing. It writes only protocol messages to standard output, and it exits when its input closes, stopping whatever was running.
 
-The tools are `doctor`, `library`, `session`, `inspect`, `prepare`, `reach`, `name_preview`, `campaign`, `hunt`, `finds`, `grind`, `travel`, `starter_search`, and `export`. `library` and `session` read files in the server process and take no lock; `session` adds the keep records and export receipts to the library's view of one session. The inline `name_preview` tool needs no session or worker. Every other tool runs the command of the same name (`finds` runs `hunt --finds`, or `hunt --set-aside`) as a child process with an argument list, never a shell, and returns the JSON that command printed as `structuredContent` and as text. Campaign locks only its new branch. Other played tools take the writer lock and agent ownership in their session, and a session a window or another worker owns is refused by that lock. `export` is also a new command, `pokebrute export --session DIRECTORY`: it opens the session under the writer lock and writes the newest saved revision with the same receipt the window's export writes. It refuses a session with no saved revision, and it refuses when the newest revision could not be read and the store recovered an older one, because that older save is not the newest. A refused export still leaves `writer.lock` behind, as every opening of a session does. `doctor` is not marked read only: it changes no session, but it creates the sessions directory when missing, writes and removes a probe file there, and starts a worker.
+The tools are `doctor`, `library`, `session`, `inspect`, `prepare`, `reach`, `name_preview`, `league_readiness`, `campaign`, `hunt`, `finds`, `grind`, `travel`, `starter_search`, and `export`. `library` and `session` read files in the server process and take no lock; `session` adds the keep records and export receipts to the library's view of one session. The inline `name_preview` tool needs no session or worker. Every other tool runs the command of the same name (`league_readiness` runs `plan-prep --league`, `finds` runs `hunt --finds`, or `hunt --set-aside`) as a child process with an argument list, never a shell, and returns the JSON that command printed as `structuredContent` and as text. Campaign locks only its new branch. Other played tools take the writer lock and agent ownership in their session, and a session a window or another worker owns is refused by that lock. `export` is also a new command, `pokebrute export --session DIRECTORY`: it opens the session under the writer lock and writes the newest saved revision with the same receipt the window's export writes. It refuses a session with no saved revision, and it refuses when the newest revision could not be read and the store recovered an older one, because that older save is not the newest. A refused export still leaves `writer.lock` behind, as every opening of a session does. `doctor` is not marked read only: it changes no session, but it creates the sessions directory when missing, writes and removes a probe file there, and starts a worker.
 
 Arguments are checked before anything starts. An unknown argument, a value that starts with a dash, a value outside its list, and a played tool without its budget (`frames`, `max_battles`, `attempts`, or `max_seconds`) are refused as a tool result the agent can read. The catch is its own argument on `hunt` and is off without it. The server cannot see whether the user agreed: "never without the user's word" in the tool descriptions and the skill is an instruction to the agent and not a guard. No tool takes buttons, an address, bytes, DVs, or the bridge path; the bridge is named only by `pokebrute mcp --backend`. Budgets are the commands' own: `frames` up to 2,000,000, and `attempts` up to 20,000 because a search lists every attempt in its result. At most four command tools run at once, and a call under the id of one still running is refused.
 
@@ -1170,7 +1170,7 @@ for the separate 200-pair Morty rerun.
 
 ## Crystal preparation advice
 
-On the development branch after v0.6.0, use an English Crystal 1.1 session
+Use an English Crystal 1.1 session
 and choose one source. Use `--checkpoint ID` for an overworld checkpoint
 or `--saved` to boot the latest in-game save on a temporary sibling.
 The latter includes `source_revision` and `trainer_id` in the JSON.
@@ -1222,7 +1222,7 @@ queries. This verifies advice only.
 
 ## Crystal team planning
 
-On the development branch, put a roster in a local JSON file such as
+Put a roster in a local JSON file such as
 `team.json`. This example asks for a named starter evolution and a wild
 teammate.
 
@@ -1294,12 +1294,23 @@ cartridge SRAM without a clock footer. Use the original checkpoint for
 exact replay. To test the portable save independently, follow the
 [team guide](crystal-team.md) and import it into a new session.
 
-A private Linux check covered C1 through C12. After five losses to
+A private Linux check covered C1 through C23. After five losses to
 Morty the next campaign resumed from the stopped checkpoint. C11
-used a separate copy of C10 because C12 skips Fly. Each of the 12
+used a separate copy of C10 because C12 skips Fly. Each of the 23
 exports passed a separate import and team report for Nepo Baby and
-Sushi. The native `campaign_resume_c2` test also checks the export
+Sushi. All 23 had distinct save hashes and the same trainer ID. The
+C23 save reopened at Indigo Plateau with a level 58 Meganium and a
+full party. The native `campaign_resume_c2` test also checks the export
 receipt and source save before continuing from the original C1.
+
+The original named team baseline used two Indigo checkpoints and 11
+start timings each. None of the 22 attempts won. The lead fainted
+16 times against Karen, twice against Bruno, twice against Lance and
+once against Will. One attempt stopped for missing medicine. In one
+Karen replay, Meganium had no Headbutt PP left against Houndoom.
+These timings are related trials and the leads exceed the
+[level 50 benchmark](#level-50-league-qualification). The separate
+[Hall of Fame run](#elite-four-and-hall-of-fame) used a different party.
 
 ## Yellow beach check
 
@@ -1325,7 +1336,7 @@ tracks live play, scoring and recording.
 
 ## Crystal campaign checkpoints
 
-After v0.6.0, the headless `campaign` command can play from a blank
+The headless `campaign` command can play from a blank
 cartridge toward the Hall of Fame. Use an English Crystal 1.1 session and the
 native bridge. The example starts a separate game from the session ROM.
 
@@ -1667,6 +1678,73 @@ Waterfall. Reopening C23 took two observation frames and no tasks.
 A separate probe from the badge gate lost once and reached the center
 on a second timing. This is one route, with no League win rate yet.
 
+### Crystal League readiness
+
+Use an Indigo Center checkpoint or an independently booted C23 save.
+The report runs on a temporary copy without entering the League.
+
+```sh
+pokebrute plan-prep --session "$BRANCH" --checkpoint "$C23_ID" --league > readiness.json
+pokebrute plan-prep --session "$IMPORTED" --saved --league
+jq '{backup_slots, cautions, shopping, owned_machine_options}' readiness.json
+```
+
+- `backup_slots` requires full HP, no status, at least level 40 and a
+  scored attack against a listed opponent. Level 40 is [Will's opening
+  level](https://github.com/pret/pokecrystal/blob/master/data/trainers/parties.asm).
+  It cannot establish a safe switch.
+- Check the party's Karen and Lance matchups alongside current PP.
+  `effectiveness_tenths` uses 10 for neutral. The move score uses power,
+  accuracy and types. `pp_pressure` compares available uses with one
+  preferred attack per opponent, including three Dragonite. Earlier
+  rooms, misses and repeat attacks can exhaust the move sooner.
+- `owned_machine_options` lists compatible learners for favorable hits.
+  Check `new_targets_for_member` for type coverage beyond a member's
+  usable attacks. A free slot can only be filled once. Alternatives
+  compete for single-use TMs. Null means unread. An empty list means no
+  qualifying options. Never assume permission to overwrite a move.
+- `shopping` uses the campaign's Indigo shop planner. Check `available`
+  before reading purchases and money remaining. A refused quote gives
+  a reason. The report cannot authorize a purchase.
+
+On Linux the CLI checkpoint and imported save gave the same assessment
+apart from source metadata. A local stdio client called `league_readiness`
+on a second checkpoint, matched the CLI result and rejected an outside
+session. The original files retained their hashes.
+
+### Comparing League starts
+
+The [named team baseline](#crystal-milestone-saves) and the updated
+campaign both stopped in all 22 trials.
+
+| Stop | Earlier | Updated |
+| --- | ---: | ---: |
+| Will | 1 | 0 |
+| Koga | 0 | 5 |
+| Bruno | 2 | 0 |
+| Karen | 16 | 11 |
+| Lance | 2 | 6 |
+| Missing medicine | 1 | 0 |
+
+Nine stops were against Houndoom. In 21 of 22 stops Headbutt had no PP
+left. This cannot establish that an extra use would have won. The shop
+quote on the second start was 21,000, leaving 17,867. For the next
+experiment see the [team guide](crystal-team.md#one-free-move-slot).
+
+Use the environment variables from [League qualification](#level-50-league-qualification)
+with a private C23 start of any level. Set `POKEBRUTE_C23_WAIT` to one
+neutral delay from 0 through 600 frames. A stopped attempt fails the
+test. Count every result. The comparison used 0, 2, 4, 6, 8, 11, 12,
+14, 16, 18 and 39 for each of two checkpoints. These are related trials.
+
+```sh
+cargo test --locked --test native_league_benchmark league_timing_reaches_a_reopened_hall_save -- --ignored --nocapture
+```
+
+On success the test requires a new Hall revision and checks New Bark
+Town, the Hall flag and the ordered team after a reboot. The separate
+100-start level 50 test still needs its own qualifying start.
+
 ### Elite Four and Hall of Fame
 
 When the player asks for C24, the campaign can spend money on medicine
@@ -1688,6 +1766,16 @@ Potions and five Full Heals with a 5,000 reserve. It refuses partial
 orders. It checks the receipt, uses the tactical battle policy, and
 treats the lead between fights. Each use needs the observed item, the
 lead's name and HP, then the expected party and inventory changes.
+With a Chikorita family lead and no non-egg backup at level 40 or above,
+the campaign can also top up to two Full Restores if cash and space
+permit. A combined treatment can save a turn when another observed hit
+would knock out a status-afflicted lead. Between rooms the runner checks
+the complete treatment before spending, including a possible second dose
+or a matching status remedy. In the first three rooms a lead above half
+HP can conserve a move with ten PP or fewer when no knockout is projected
+this turn and an alternative with at least 95 base accuracy also needs
+two hits at minimum damage.
+
 A faint stops the attempt. The previous C23 checkpoint remains available.
 
 The lobby resets the five wins, so the runner checks the exact sequence
@@ -1788,7 +1876,7 @@ of a catch or a complete Dex. These previews never start an emulator.
 
 ### Bounded campaign calls
 
-The local server exposes 14 tools. `name_preview` takes inline JSON and
+The local server exposes 15 tools. `name_preview` takes inline JSON and
 returns the CLI name report without needing a sessions directory.
 `campaign` requires session, checkpoint, until (C1 through C25), frames
 (1 to 10000000) and max_seconds (1 to 86400). It passes frames to the

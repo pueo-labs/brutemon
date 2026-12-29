@@ -482,6 +482,7 @@ Print proposed names and known prerequisites. Reads no game or save.",
   --checkpoint ID  Overworld checkpoint to inspect on a copy.
   --saved  Inspect the latest saved revision on a separate copy.
   --backend LIBRARY  Native bridge. Default: beside the program or build/native.
+  --league  Assess the current party at Indigo Plateau before the League.
   --solo-magikarp SLOT  Check a solo run after capture (party slot 1 to 6).
   --team FILE  Compare a JSON roster with this party and find wild candidates.
       Example: [{\"species\":\"Feraligatr\",\"level\":100,\"target\":\"perfect-shiny\"}]
@@ -491,7 +492,7 @@ Print proposed names and known prerequisites. Reads no game or save.",
   --item NAME  Find medicine or Poke Balls instead of an HM user.
   --count N  Desired total stock, 1 to 99. Default: 1.
   --money-floor N  Money to keep when planning a purchase. Default: 0.
-Choose one of --solo-magikarp, --team, --move or --item.
+Choose one of --league, --solo-magikarp, --team, --move or --item.
 Stock options require --item.
 Print preparation advice as JSON. No travel, teaching or purchases.",
         options: &[
@@ -499,6 +500,7 @@ Print preparation advice as JSON. No travel, teaching or purchases.",
             value("--checkpoint"),
             flag("--saved"),
             value("--backend"),
+            flag("--league"),
             value("--solo-magikarp"),
             value("--team"),
             value("--move"),
@@ -628,7 +630,7 @@ a fresh boot and export the new revision there. Keep the original untouched.",
     },
     CommandSpec {
         name: "mcp",
-        usage: "Usage: pokebrute mcp [--backend LIBRARY]\n  --backend LIBRARY  Native bridge for every tool. Default: as each command.\nServe the bounded commands to a local agent as Model Context Protocol\ntools, one JSON message a line on standard input and output.\nProtocol 2026-07-28, and the initialize handshake of 2025-11-25 and\n2025-06-18. No socket, no network call, no model, nothing collected.\nTools: doctor, library, session, inspect, prepare, reach, hunt, finds,\ngrind, travel, starter_search, export. A played tool needs an explicit budget,\nruns as the command of the same name, and takes the session writer lock.\nThere is no tool that edits a save, a DV, an item, or memory, no button\nstream, and no cartridge write. A tool call cannot choose the bridge.\nA cancelled or timed out tool stops its command and worker.",
+        usage: "Usage: pokebrute mcp [--backend LIBRARY]\n  --backend LIBRARY  Native bridge for every tool. Default: as each command.\nServe the bounded commands to a local agent as Model Context Protocol\ntools, one JSON message a line on standard input and output.\nProtocol 2026-07-28, and the initialize handshake of 2025-11-25 and\n2025-06-18. No socket, no network call, no model, nothing collected.\nTools: doctor, library, session, inspect, prepare, reach, name_preview,\nleague_readiness, campaign, hunt, finds, grind, travel, starter_search,\nexport. Played tools require explicit budgets. League readiness uses\nplan-prep on a temporary copy of a checkpoint.\nThere is no tool that edits a save, a DV, an item, or memory, no button\nstream, and no cartridge write. A tool call cannot choose the bridge.\nA cancelled or timed out tool stops its command and worker.",
         options: &[value("--backend"), flag("--help"), flag("-h")],
     },
     CommandSpec {
@@ -3613,12 +3615,28 @@ fn plan_prep(parent: &Path, id: Option<&str>, options: &BTreeMap<String, String>
         return Err("Choose exactly one of --checkpoint or --saved".into());
     }
     enum Goal {
+        League,
         Solo(u8),
         Move(u8),
         Team(pokebrute::preparation::team::Roster),
         Stock(u8, u8, u32),
     }
-    let goal = if let Some(slot) = options.get("--solo-magikarp") {
+    let goal = if options.contains_key("--league") {
+        if [
+            "--solo-magikarp",
+            "--team",
+            "--move",
+            "--item",
+            "--count",
+            "--money-floor",
+        ]
+        .iter()
+        .any(|k| options.contains_key(*k))
+        {
+            return Err("Use --league without another goal, --count or --money-floor".into());
+        }
+        Goal::League
+    } else if let Some(slot) = options.get("--solo-magikarp") {
         let slot = slot.parse::<u8>()?;
         if !(1..=6).contains(&slot)
             || ["--team", "--move", "--item", "--count", "--money-floor"]
@@ -3706,12 +3724,15 @@ fn plan_prep(parent: &Path, id: Option<&str>, options: &BTreeMap<String, String>
             pokebrute::routine::continue_saved_game(&mut driver, 30000)?
         };
         let limits = Capabilities::none();
-        let mut report = serde_json::to_value(match goal {
-            Goal::Solo(slot) => planner.solo_magikarp(&obs, slot),
-            Goal::Team(roster) => planner.team(&obs, &limits, roster),
-            Goal::Move(m) => planner.field_move(&obs, &limits, m),
-            Goal::Stock(item, count, floor) => planner.restock(&obs, &limits, item, count, floor),
-        }?)?;
+        let mut report = match goal {
+            Goal::League => planner.league(&obs)?,
+            Goal::Solo(slot) => serde_json::to_value(planner.solo_magikarp(&obs, slot)?)?,
+            Goal::Team(roster) => serde_json::to_value(planner.team(&obs, &limits, roster)?)?,
+            Goal::Move(m) => serde_json::to_value(planner.field_move(&obs, &limits, m)?)?,
+            Goal::Stock(item, count, floor) => {
+                serde_json::to_value(planner.restock(&obs, &limits, item, count, floor)?)?
+            }
+        };
         if let Some(rev) = revision {
             report["source_revision"] = rev.into();
             report["trainer_id"] = obs.player.ok_or("Unknown trainer")?.trainer_id.into();
@@ -5672,6 +5693,10 @@ mod tests {
     #[test]
     fn preparation_goals_do_not_mix() {
         for args in [
+            vec!["--league", "--team", "team.json"],
+            vec!["--league", "--move", "Surf"],
+            vec!["--league", "--solo-magikarp", "1"],
+            vec!["--league", "--money-floor", "1"],
             vec!["--team", "team.json", "--move", "Surf"],
             vec!["--team", "team.json", "--count", "1"],
             vec!["--move", "Surf", "--count", "2"],

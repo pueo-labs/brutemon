@@ -1013,6 +1013,15 @@ fn can_hurt_opponent(
         .unwrap_or(0)
 }
 
+// A split stack can select the wrong inventory row and make the expected
+// post-use quantity ambiguous. Never pool stacks when authorizing an item.
+fn battle_stock(o: &Observation) -> Option<&[crate::observation::ItemCount]> {
+    if o.unknown.contains_key("battle") {
+        return None;
+    }
+    crate::league_shop::checked_items(o).ok()
+}
+
 fn choose_cure_item(
     observation: &Observation,
     plan: &BattlePlan,
@@ -1029,7 +1038,7 @@ fn choose_cure_item(
     if game != crate::game::Game::Crystal {
         return None;
     }
-    let items = observation.pockets.as_ref()?.items.as_ref()?;
+    let items = battle_stock(observation)?;
     let status = crate::story::decode_gen2_status(battle.player.status);
     if matches!(
         status,
@@ -1037,7 +1046,9 @@ fn choose_cure_item(
     ) {
         return None;
     }
-    if u32::from(battle.player.hp) * 3 <= u32::from(battle.player.max_hp) {
+    if u32::from(battle.player.hp) * 3 <= u32::from(battle.player.max_hp)
+        || u32::from(battle.player.hp) <= state.max_observed_hit_on_us
+    {
         return None;
     }
     if reliable_finish(observation, plan, state) {
@@ -1049,8 +1060,8 @@ fn choose_cure_item(
         }
         let count = items
             .iter()
-            .filter(|stack| stack.item == entry.item)
-            .fold(0u8, |total, stack| total.saturating_add(stack.count));
+            .find(|stack| stack.item == entry.item)
+            .map_or(0, |s| s.count);
         if count > 0 {
             return Some((entry.item, entry.name, count));
         }
@@ -1074,7 +1085,7 @@ fn choose_heal_item(
     if game != crate::game::Game::Crystal {
         return None;
     }
-    let items = observation.pockets.as_ref()?.items.as_ref()?;
+    let items = battle_stock(observation)?;
     let hp = u32::from(battle.player.hp);
     let max_hp = u32::from(battle.player.max_hp);
     if hp == 0 || hp >= max_hp {
@@ -1111,8 +1122,8 @@ fn choose_heal_item(
         }
         let count = items
             .iter()
-            .filter(|stack| stack.item == entry.item)
-            .fold(0u8, |total, stack| total.saturating_add(stack.count));
+            .find(|stack| stack.item == entry.item)
+            .map_or(0, |s| s.count);
         if count == 0 {
             continue;
         }
@@ -1149,7 +1160,16 @@ fn choose_heal_item(
         // Prefer the best HP fit with low waste, then fixed-amount heals before
         // full-heal items, non-status cures before Full Restore, and smallest
         // nominal heal so Hyper/Max Potions and Full Restores stay conserved.
-        let rank = (tier, entry.amount.is_none(), entry.cures_status, nominal);
+        let combined = entry.cures_status
+            && plan.use_cures
+            && crate::game::crystal_care::CureEffect::Any
+                .cures(crate::story::decode_gen2_status(battle.player.status));
+        let rank = (
+            if combined { 0 } else { tier + 1 },
+            entry.amount.is_none(),
+            entry.cures_status,
+            nominal,
+        );
         if best.as_ref().is_none_or(|prev| rank < prev.rank) {
             best = Some(Pick {
                 rank,
@@ -1466,7 +1486,64 @@ fn heuristic_move(
     {
         return Some(setup_slot);
     }
+    // With no KO available, keep scarce PP if another accurate attack
+    // needs no extra turns even on minimum rolls. Restrict this decision
+    // to early League rooms and a healthy lead. Never delay a knockout.
+    if game == crate::game::Game::Crystal
+        && plan.use_heals
+        && matches!(crate::walk::map_key(observation), Some((Some(16), 3..=5)))
+        && battle.kind == crate::observation::BattleKind::Trainer
+        && u32::from(battle.player.hp) * 2 > u32::from(battle.player.max_hp)
+        && let Some(slot) = reserve_attack(battle, &usable, dmg_slot)
+    {
+        return Some(slot);
+    }
     Some(dmg_slot)
+}
+
+fn reserve_attack(
+    battle: &crate::observation::Battle,
+    usable: &[usize],
+    best: usize,
+) -> Option<usize> {
+    let moves = &battle.player.moves;
+    let estimate = |slot: usize| {
+        crate::game::estimate_move(
+            crate::game::Game::Crystal,
+            moves.ids[slot],
+            &battle.player,
+            &battle.opponent,
+        )
+    };
+    let first = estimate(best)?;
+    let hp = u32::from(battle.opponent.hp);
+    if first.two_turn || first.min_damage == 0 || hp <= first.average_damage || moves.pp[best] > 10
+    {
+        return None;
+    }
+    let turns = hp.div_ceil(first.min_damage);
+    if turns != 2 {
+        return None;
+    }
+    usable
+        .iter()
+        .copied()
+        .filter_map(|slot| {
+            let e = estimate(slot)?;
+            (moves.pp[slot] > moves.pp[best]
+                && !e.two_turn
+                && e.min_damage > 0
+                && e.accuracy >= 95
+                && hp.div_ceil(e.min_damage) <= turns)
+                .then_some((
+                    e.accuracy,
+                    e.expected_score,
+                    moves.pp[slot],
+                    std::cmp::Reverse(slot),
+                ))
+        })
+        .max()
+        .map(|(_, _, _, slot)| slot.0)
 }
 
 /// The current HP on a party list row such as `▶  QUILAVA     0/ 45`: the
@@ -2541,6 +2618,95 @@ mod tests {
         user.status = 0;
         user.moves.pp[0] = 0;
         assert_eq!(choose(&obs, &state), heal);
+    }
+
+    #[test]
+    fn lethal_hit_takes_priority_over_status_and_combined_care_saves_a_turn() {
+        use crate::{
+            game::{
+                Game,
+                crystal_care::{ITEM_FULL_HEAL, ITEM_FULL_RESTORE, ITEM_HYPER_POTION},
+            },
+            observation::{BattleKind, ItemCount},
+            story::Pockets,
+            testkit::{battle, mon, overworld},
+        };
+        let mut lead = mon(154, [8; 2], 86);
+        lead.max_hp = 200;
+        lead.status = 16;
+        lead.stats.speed = 80;
+        let mut foe = mon(229, [9; 2], 141);
+        foe.max_hp = 141;
+        let mut obs = battle(&overworld(vec![lead], 0), foe, &[]);
+        obs.battle.as_mut().unwrap().kind = BattleKind::Trainer;
+        obs.game_id = Game::Crystal.id().into();
+        obs.pockets = Some(Pockets {
+            items: Some(
+                [ITEM_FULL_HEAL, ITEM_HYPER_POTION, ITEM_FULL_RESTORE]
+                    .map(|item| ItemCount { item, count: 1 })
+                    .to_vec(),
+            ),
+            key_items: None,
+            balls: None,
+            tm_hms: None,
+        });
+        let state = BattleState {
+            max_observed_hit_on_us: 89,
+            ..Default::default()
+        };
+        let item = |o: &Observation| match choose_battle_action(o, &BattlePlan::TACTICAL, &state) {
+            Some(BattleAction::UseItem { item, .. }) => Some(item),
+            _ => None,
+        };
+        assert_eq!(item(&obs), Some(ITEM_FULL_RESTORE));
+        obs.pockets.as_mut().unwrap().items.as_mut().unwrap().pop();
+        assert_eq!(item(&obs), Some(ITEM_HYPER_POTION));
+        obs.unknown
+            .insert("pockets.items".into(), "transition".into());
+        assert_eq!(item(&obs), None);
+        obs.unknown.clear();
+        obs.pockets
+            .as_mut()
+            .unwrap()
+            .items
+            .as_mut()
+            .unwrap()
+            .push(ItemCount {
+                item: ITEM_HYPER_POTION,
+                count: 1,
+            });
+        assert_eq!(item(&obs), None);
+    }
+
+    #[test]
+    fn conserve_only_when_two_hits_still_suffice_and_both_slots_are_available() {
+        use crate::{
+            game::{Game, estimate_move},
+            observation::{BattleKind, Moves},
+            testkit::{battle, mon, overworld},
+        };
+        let mut lead = mon(154, [8; 2], 180);
+        lead.level = 58;
+        lead.stats.attack = 100;
+        lead.moves = Moves {
+            ids: [29, 15, 0, 0],
+            pp: [5, 28, 0, 0],
+        };
+        let mut foe = mon(197, [9; 2], 100);
+        foe.stats.defense = 90;
+        let cut = estimate_move(Game::Crystal, 15, &lead, &foe).unwrap();
+        let headbutt = estimate_move(Game::Crystal, 29, &lead, &foe).unwrap();
+        foe.hp = (cut.min_damage * 2) as u16;
+        foe.max_hp = foe.hp + 1;
+        assert!(headbutt.average_damage < u32::from(foe.hp));
+        let mut b = battle(&overworld(vec![lead], 0), foe, &[]).battle.unwrap();
+        b.kind = BattleKind::Trainer;
+        assert_eq!(reserve_attack(&b, &[0, 1], 0), Some(1));
+        assert_eq!(reserve_attack(&b, &[0], 0), None);
+        b.opponent.hp += 1;
+        assert_eq!(reserve_attack(&b, &[0, 1], 0), None);
+        b.opponent.hp = 1;
+        assert_eq!(reserve_attack(&b, &[0, 1], 0), None);
     }
 
     #[test]

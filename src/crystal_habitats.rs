@@ -40,6 +40,13 @@ pub struct Habitats {
 }
 
 impl Habitats {
+    pub(crate) fn machine_move(&self, slot: u8) -> Option<u8> {
+        self.moves
+            .get(usize::from(slot.checked_sub(1)?))
+            .copied()
+            .filter(|id| *id != 0)
+    }
+
     /// One-based bag slot in the TM/HM pocket.
     pub(crate) fn hm_slot(&self, id: u8) -> Option<u8> {
         self.moves[50..]

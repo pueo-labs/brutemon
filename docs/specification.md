@@ -288,6 +288,19 @@ Parallel wild hunts vary only how long each worker waits before its first step. 
 
 ## Release evidence
 
+### League planning and recovery
+
+Verify a stable Crystal Indigo Center, all eight badges and the Indigo
+visit before reporting matchups. An unread pocket must stay distinct
+from an empty one. Use the identified ROM's machine compatibility, shop
+and prices. Show competing learners, current coverage, spare move slots
+and costs without issuing a purchase or teaching action. Require the
+same quote logic for play and confirm changes against the actual party,
+stock and cash. Refuse duplicate stacks and incomplete treatment.
+The local agent requires a confined checkpoint and time limit. Verify
+that the CLI and agent reports agree. Count every failed timing in
+campaign comparisons, including failures before a fight.
+
 ### REL-01 Reproducible native releases
 
 Use a pinned, current stable toolchain, dependency lockfile, versioned data/protocols, and reviewed native boundaries. PokéBrute is distributed as open source: every advertised target must build from source with documented steps. Optional release archives are unsigned, include the required native libraries, and preserve applicable legal notices. Document migrations and rollback behavior. Optional capabilities must report their actual backend and prerequisite versions.

@@ -485,6 +485,25 @@ pub fn tools() -> Vec<Value> {
             },
         ),
         tool(
+            "league_readiness",
+            "Check a Crystal team before the League",
+            "Read an Indigo Center checkpoint on a temporary copy. Return party, move PP, matchup gaps, supplies and proposed spending. No shopping or campaign play.",
+            false,
+            &["session", "checkpoint", "max_seconds"],
+            |p| {
+                string(p, "session", SESSION);
+                p.insert(
+                    "checkpoint".into(),
+                    json!({
+                        "type":"string","pattern":"^checkpoint-[0-9]+(-[0-9]+)*$",
+                        "description":"Indigo Center engine checkpoint in this session.",
+                        "maxLength":MAX_CHECKPOINT_LENGTH
+                    }),
+                );
+                integer(p, "max_seconds", SECONDS, 1, MAX_SECONDS);
+            },
+        ),
+        tool(
             "campaign",
             "Resume a Crystal campaign on a copy",
             "English Crystal 1.1 only. Play a supported engine checkpoint toward a Johto milestone on a new copy under campaign-branches. The parent stays unchanged. C3 defeats Sudowoodo and C13 defeats the red Gyarados on the copy. C24 stops after Lance, C25 includes the Hall of Fame save. Return the branch path, checkpoint IDs and report. Use that branch as the session for its checkpoints. Inspect any stop before continuing.",
@@ -928,6 +947,18 @@ fn confine(given: &Map<String, Value>, root: &Path) -> std::result::Result<(), S
     Ok(())
 }
 
+fn check_checkpoint(id: &str) -> std::result::Result<(), String> {
+    if id.len() > MAX_CHECKPOINT_LENGTH
+        || !id.strip_prefix(CHECKPOINT_PREFIX).is_some_and(|rest| {
+            rest.split('-')
+                .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
+        })
+    {
+        return Err("'checkpoint' must be an engine checkpoint ID".into());
+    }
+    Ok(())
+}
+
 fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, String> {
     let arguments = Arguments { given };
     let mut command: Vec<String> = Vec::new();
@@ -1013,19 +1044,25 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
                 .map(Plan::Read)
                 .map_err(|e| e.to_string());
         }
+        "league_readiness" => {
+            arguments.only(&["session", "checkpoint", "max_seconds"])?;
+            let id = arguments.required("checkpoint")?;
+            check_checkpoint(id)?;
+            push(&[
+                "plan-prep",
+                "--session",
+                arguments.required("session")?,
+                "--checkpoint",
+                id,
+                "--league",
+            ]);
+            (arguments.budget("max_seconds", 1, MAX_SECONDS)?, None)
+        }
         "campaign" => {
             arguments.only(&["session", "checkpoint", "until", "frames", "max_seconds"])?;
             let session = arguments.required("session")?;
             let id = arguments.required("checkpoint")?;
-            if id.len() > MAX_CHECKPOINT_LENGTH
-                || !id.strip_prefix(CHECKPOINT_PREFIX).is_some_and(|rest| {
-                    rest.split('-').all(|part| {
-                        !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit())
-                    })
-                })
-            {
-                return Err("'checkpoint' must be an engine checkpoint ID".into());
-            }
+            check_checkpoint(id)?;
             let until = arguments
                 .choice("until", CRYSTAL_GOALS)?
                 .ok_or("'until' is required")?;
@@ -2076,6 +2113,7 @@ mod tests {
                 "prepare",
                 "reach",
                 "name_preview",
+                "league_readiness",
                 "campaign",
                 "hunt",
                 "finds",
@@ -2237,6 +2275,38 @@ mod tests {
         match plan(name, arguments.as_object().unwrap())? {
             Plan::Command { arguments, .. } => Ok(arguments),
             Plan::Read(_) => Err("read".into()),
+        }
+    }
+
+    #[test]
+    fn readiness_is_a_bounded_checkpoint_check_only() {
+        let request = json!({"session":"s","checkpoint":"checkpoint-3-1","max_seconds":30});
+        assert_eq!(
+            planned("league_readiness", request.clone()).unwrap(),
+            [
+                "plan-prep",
+                "--session",
+                "s",
+                "--checkpoint",
+                "checkpoint-3-1",
+                "--league"
+            ]
+        );
+        for (key, value) in [
+            ("checkpoint", json!("../checkpoint-1")),
+            ("backend", json!("bad")),
+            ("saved", json!(true)),
+            ("until", json!("C25")),
+            ("max_seconds", json!(0)),
+        ] {
+            let mut bad = request.clone();
+            bad[key] = value;
+            assert!(planned("league_readiness", bad).is_err());
+        }
+        for key in ["session", "checkpoint", "max_seconds"] {
+            let mut missing = request.clone();
+            missing.as_object_mut().unwrap().remove(key);
+            assert!(planned("league_readiness", missing).is_err());
         }
     }
 

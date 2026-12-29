@@ -155,6 +155,43 @@ fn enter(d: &mut impl Driver, o: Observation, from: u8) -> Result<Observation> {
     Err(format!("Room transition stalled: {}", summary(&o)).into())
 }
 
+// Keep a stop useful even when the game never returns to the map.
+// Species and move names come from local tables, never displayed nicknames.
+fn faint_report(name: &str, after: &Observation) -> String {
+    let mut report = format!("Lead fainted against {name}");
+    if !compatible(after) || after.unknown.contains_key("battle") || after.scene != Scene::Battle {
+        return report;
+    }
+    let Some(b) = after
+        .battle
+        .as_ref()
+        .filter(|b| b.kind == BattleKind::Trainer && b.player.hp == 0)
+    else {
+        return report;
+    };
+    let moves = &b.player.moves;
+    let empty = moves
+        .ids
+        .iter()
+        .zip(moves.pp)
+        .filter(|(_, pp)| *pp == 0)
+        .filter_map(|(&id, _)| crate::game::move_data(Game::Crystal, id).map(|m| m.name))
+        .collect::<Vec<_>>();
+    let foe = &b.opponent;
+    report.push_str(&format!(
+        ". Last opponent {} level {} with {}/{} HP",
+        crate::game::methods::species_name(foe.species_index),
+        foe.level,
+        foe.hp,
+        foe.max_hp
+    ));
+    if !empty.is_empty() {
+        report.push_str(&format!(". Out of PP for {}", empty.join(", ")));
+    }
+    report.push_str(". Check the original Indigo team with plan-prep --league");
+    report
+}
+
 fn duel(d: &mut impl Driver, mut o: Observation, index: usize) -> Result<Observation> {
     let id = 3 + index as u8;
     let name = FLAGS[index];
@@ -213,7 +250,7 @@ fn duel(d: &mut impl Driver, mut o: Observation, index: usize) -> Result<Observa
                 )
                 .map_err(|e| format!("Battle {name}: {e}"))?;
                 if outcome == BattleOutcome::LeadFainted {
-                    return Err(format!("Lead fainted against {name}").into());
+                    return Err(faint_report(name, &after).into());
                 }
                 if outcome == BattleOutcome::Lost || room(&after, 2) {
                     return Err(format!("Lost against {name}: {}", summary(&after)).into());
@@ -327,6 +364,23 @@ mod tests {
         story::{Pockets, StoryFacts},
         testkit::{Script, battle, mon, overworld},
     };
+    #[test]
+    fn faint_report_uses_current_opponent_and_only_depleted_moves() {
+        let mut lead = mon(154, [8; 2], 0);
+        lead.moves.ids = [29, 15, 0, 0];
+        lead.moves.pp = [0, 5, 0, 0];
+        let mut o = battle(&overworld(vec![lead], 0), mon(229, [8; 2], 12), &[]);
+        o.game_id = Game::Crystal.id().into();
+        o.battle.as_mut().unwrap().kind = BattleKind::Trainer;
+        let report = faint_report("Karen", &o).to_uppercase();
+        assert!(
+            report.contains("HOUNDOOM") && report.contains("HEADBUTT") && !report.contains("CUT"),
+            "{report}"
+        );
+        o.unknown.insert("battle".into(), "transition".into());
+        assert_eq!(faint_report("Karen", &o), "Lead fainted against Karen");
+    }
+
     fn sample(id: u8, wins: usize) -> Observation {
         let mut helper = mon(60, [0; 2], 20);
         helper.moves.ids = [MOVE_SURF, MOVE_WATERFALL, 0, 0];
