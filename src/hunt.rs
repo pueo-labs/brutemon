@@ -1660,24 +1660,12 @@ fn catch_inner(
             && !named
             && crate::naming::on_nickname_prompt(&observation)
         {
-            let lines = observation.screen_text.as_deref().unwrap_or_default();
             let question = nickname_question(reading.species_index.ok_or("Missing species")?);
-            if observation.scene != Scene::Battle
-                || !gotcha
-                || !lines
-                    .iter()
-                    .any(|s| s.trim().eq_ignore_ascii_case("Give a nickname to"))
-                || !lines
-                    .iter()
-                    .any(|s| s.trim().eq_ignore_ascii_case(&question))
-                || !observation
-                    .menu
-                    .as_ref()
-                    .is_some_and(|m| m.cursor_line.trim() == "\u{25b6}YES")
-            {
+            let trainer = expected.as_ref().ok_or("Missing expected team")?.trainer();
+            if !gotcha || !crate::naming::caught_prompt(&observation, &question, trainer) {
                 break CatchEnd::Unreadable;
             }
-            named = crate::naming::type_crystal_nickname(driver, name)?;
+            named = crate::naming::type_checked(driver, name, Some((&question, trainer)))?;
             observation = driver.run(&[Segment { keys: 0, frames: 2 }])?;
             continue;
         }
@@ -3412,6 +3400,35 @@ pub(crate) mod tests {
         assert_ne!(nickname_question(29), nickname_question(32));
         assert_eq!(nickname_question(29), "NIDORAN\u{2640}?");
         assert_eq!(nickname_question(32), "NIDORAN\u{2642}?");
+    }
+
+    #[test]
+    fn a_changed_nickname_prompt_sends_neither_confirm_nor_cancel() {
+        let mut obs = named_battle(5, 1, dvs(3, 4, 5, 6));
+        obs.menu.as_mut().unwrap().cursor_line = "\u{25b6}YES".into();
+        obs.screen_text = Some(vec!["Give a nickname to".into(), "PIDGEY?".into()]);
+        assert!(crate::naming::caught_prompt(&obs, "PIDGEY?", 42));
+        for change in 0..8 {
+            let mut next = obs.clone();
+            match change {
+                0 => next.player.as_mut().unwrap().trainer_id += 1,
+                1 => next.player = None,
+                2 => next.screen_text = Some(vec!["Give a nickname to".into(), "MAGIKARP?".into()]),
+                3 => next.screen_text = Some(vec!["END".into()]),
+                4 => next.scene = Scene::Unknown,
+                5 => next.menu = None,
+                6 => next.schema_version += 1,
+                _ => {
+                    next.unknown.insert("player".into(), "unreadable".into());
+                }
+            }
+            let mut driver = script_of([next]);
+            assert!(
+                crate::naming::type_checked(&mut driver, "Birdie", Some(("PIDGEY?", 42))).is_err()
+            );
+            assert!(driver.presses.is_empty());
+            assert_eq!(driver.frames, 2);
+        }
     }
 
     #[test]

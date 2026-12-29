@@ -1,8 +1,96 @@
 //! Snapshot advice for a locally caught Crystal Magikarp. A save cannot
 //! establish who took part in previous battles.
 use super::{Advice, Capabilities, Game, Observation, Planner, Result};
-use crate::game::move_data;
+use crate::{
+    game::crystal_care::{CRYSTAL_CURE_ITEMS, CRYSTAL_HEAL_ITEMS},
+    game::move_data,
+    observation::Pokemon,
+    story::{StatusCondition, decode_gen2_status},
+};
 use std::collections::BTreeMap;
+
+/// Advice for a fresh overworld reading, never a command or a claim
+/// that the next opponent is safe. Recompute after every change.
+#[derive(Debug, serde::Serialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum SoloNext {
+    SeekRevival,
+    InspectStatus,
+    InspectItems,
+    SeekCure,
+    SeekHealing,
+    ConsiderMedicine { item: &'static str, count: u8 },
+    ChangeLead,
+    FindSplashOpponent,
+    AssessRecoil,
+    AssessMatchup,
+}
+
+fn next_step(
+    obs: &Observation,
+    fish: &Pokemon,
+    slot: u8,
+    pp: &BTreeMap<&'static str, u8>,
+) -> SoloNext {
+    use SoloNext::*;
+    if fish.hp == 0 {
+        return SeekRevival;
+    }
+    let status = decode_gen2_status(fish.status);
+    if matches!(status, StatusCondition::Other(_)) {
+        return InspectStatus;
+    }
+    let depleted = pp.values().all(|&v| v == 0);
+    // Preserve low-HP Flail options. Without usable moves, recoil makes
+    // spending the last HP especially costly. Half HP is a planning margin,
+    // not an estimate of the damage a specific opponent can inflict.
+    if status != StatusCondition::Healthy
+        || (fish.hp <= fish.max_hp / 2 && pp.get("FLAIL").copied().unwrap_or(0) == 0)
+    {
+        let Some(bag) = obs
+            .pockets
+            .as_ref()
+            .filter(|p| p.items.is_some() && !obs.unknown.contains_key("pockets.items"))
+        else {
+            return InspectItems;
+        };
+        let count = |item| bag.item_count(item).filter(|&n| n > 0);
+        if status != StatusCondition::Healthy {
+            return CRYSTAL_CURE_ITEMS
+                .iter()
+                .filter(|c| c.effect.cures(status))
+                .find_map(|c| {
+                    count(c.item).map(|count| ConsiderMedicine {
+                        item: c.name,
+                        count,
+                    })
+                })
+                .unwrap_or(SeekCure);
+        }
+        let missing = fish.max_hp - fish.hp;
+        // Restore as much as possible with one item, then minimize waste.
+        return CRYSTAL_HEAL_ITEMS
+            .iter()
+            .filter_map(|h| Some((h, count(h.item)?)))
+            .min_by_key(|(h, _)| {
+                let amount = h.amount.unwrap_or(u16::MAX);
+                (missing.saturating_sub(amount), amount, h.cures_status)
+            })
+            .map_or(SeekHealing, |(h, count)| ConsiderMedicine {
+                item: h.name,
+                count,
+            });
+    }
+    if slot != 1 {
+        ChangeLead
+    } else if depleted {
+        AssessRecoil
+    } else if pp.iter().any(|(&name, &left)| name != "SPLASH" && left > 0) {
+        AssessMatchup
+    } else {
+        FindSplashOpponent
+    }
+}
 
 impl Planner {
     pub fn solo_magikarp(&self, obs: &Observation, slot: u8) -> Result<Advice> {
@@ -48,11 +136,20 @@ impl Planner {
             return Err("No readable Magikarp moves".into());
         }
         let total = pp.values().copied().sum::<u8>();
+        let next = next_step(obs, fish, slot, &pp);
         let mut steps = Vec::new();
-        if fish.hp == 0 || fish.status != 0 {
-            steps.push(
-                "Recover HP or cure status before battling. Preserve depleted PP for Ghosts.",
-            );
+        match next {
+            SoloNext::InspectItems => {
+                steps.push("Check the Items pocket before planning recovery.")
+            }
+            SoloNext::InspectStatus => steps.push("Recheck the unreadable status before battling."),
+            SoloNext::SeekRevival => steps.push("Revive Magikarp before attempting another fight."),
+            SoloNext::SeekCure | SoloNext::SeekHealing | SoloNext::ConsiderMedicine { .. } => {
+                steps.push(
+                    "Recover HP or cure status before battling. Preserve depleted PP for Ghosts.",
+                );
+            }
+            _ => {}
         }
         if slot != 1 {
             steps.push("Move Magikarp to the front. Keep helpers out of battle.");
@@ -62,9 +159,9 @@ impl Planner {
                 "All PP spent. Budget HP for Struggle recoil. Avoid PP restoration before Ghosts.",
             );
         } else {
-            if !pp.iter().any(|(&name, &left)| name != "SPLASH" && left > 0) {
+            if pp.get("SPLASH").copied() == Some(total) {
                 steps.push(
-                    "No damaging move has PP. Spend remaining Splash PP safely to unlock Struggle.",
+                    "Seek a safe Splash user. Spend Splash PP, then flee before the opponent uses Struggle.",
                 );
             }
             steps.push("Before Ghosts, spend all remaining PP for Struggle. Check again after learning moves or healing.");
@@ -88,6 +185,7 @@ impl Planner {
             status: fish.status,
             pp,
             pp_to_struggle: total,
+            next,
             steps,
         })
     }

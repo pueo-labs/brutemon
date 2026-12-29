@@ -17,6 +17,7 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 
 mod solo;
+pub use solo::SoloNext;
 pub mod team;
 
 pub struct Planner {
@@ -46,6 +47,7 @@ pub enum Advice {
         status: u8,
         pp: BTreeMap<&'static str, u8>,
         pp_to_struggle: u8,
+        next: SoloNext,
         steps: Vec<&'static str>,
     },
     Team {
@@ -139,7 +141,9 @@ impl Planner {
             || obs.schema_version != SCHEMA_VERSION
             || obs.scene != Scene::Overworld
             || obs.battle.is_some()
-            || obs.unknown.contains_key("battle")
+            || ["battle", "party", "location"]
+                .iter()
+                .any(|key| obs.unknown.contains_key(*key))
         {
             return Err("Expected a Crystal 1.1 overworld observation".into());
         }
@@ -383,6 +387,64 @@ mod tests {
         testkit::{mon, overworld},
     };
     const MAP: MapKey = MapKey::new(1, 1);
+    #[test]
+    fn solo_replans_when_the_party_or_supplies_change() {
+        use crate::observation::ItemCount;
+        let (p, mut obs) = sample(Method::Grass);
+        let mut fish = mon(129, [0; 2], 20);
+        fish.species = Some("Magikarp".into());
+        fish.level = 10;
+        fish.moves.ids = [150, 0, 0, 0];
+        fish.moves.pp = [40, 0, 0, 0];
+        obs.party.as_mut().unwrap().push(fish);
+        let plan = |o: &Observation, slot| {
+            serde_json::to_value(p.solo_magikarp(o, slot).unwrap()).unwrap()["next"].clone()
+        };
+        assert_eq!(plan(&obs, 2)["action"], "change_lead");
+        obs.party.as_mut().unwrap().swap(0, 1);
+        assert!(p.solo_magikarp(&obs, 2).is_err());
+        assert_eq!(plan(&obs, 1)["action"], "find_splash_opponent");
+        obs.party.as_mut().unwrap()[0].moves.pp[0] = 0;
+        assert_eq!(plan(&obs, 1)["action"], "assess_recoil");
+        obs.party.as_mut().unwrap()[0].hp = 10;
+        assert_eq!(plan(&obs, 1)["action"], "seek_healing");
+        obs.pockets.as_mut().unwrap().items = None;
+        assert_eq!(plan(&obs, 1)["action"], "inspect_items");
+        obs.pockets.as_mut().unwrap().items = Some(
+            [
+                ITEM_FULL_RESTORE,
+                ITEM_HYPER_POTION,
+                ITEM_POTION,
+                ITEM_ANTIDOTE,
+            ]
+            .map(|item| ItemCount { item, count: 2 })
+            .to_vec(),
+        );
+        assert_eq!(
+            plan(&obs, 1),
+            serde_json::json!({"action":"consider_medicine","item":"POTION","count":2})
+        );
+        obs.party.as_mut().unwrap()[0].status = 8;
+        assert_eq!(plan(&obs, 1)["item"], "ANTIDOTE");
+        obs.unknown
+            .insert("pockets.items".into(), "changing".into());
+        assert_eq!(plan(&obs, 1)["action"], "inspect_items");
+        obs.party.as_mut().unwrap()[0].status = 0xff;
+        assert_eq!(plan(&obs, 1)["action"], "inspect_status");
+        obs.party.as_mut().unwrap()[0].hp = 0;
+        assert_eq!(plan(&obs, 1)["action"], "seek_revival");
+        obs.unknown.insert("party".into(), "changing".into());
+        assert!(p.solo_magikarp(&obs, 1).is_err());
+        obs.unknown.clear();
+        let fish = &mut obs.party.as_mut().unwrap()[0];
+        fish.status = 0;
+        fish.hp = 3;
+        fish.level = 30;
+        fish.moves.ids[1] = 175;
+        fish.moves.pp[1] = 1;
+        assert_eq!(plan(&obs, 1)["action"], "assess_matchup");
+    }
+
     #[test]
     fn solo_counts_current_pp_and_rejects_ambiguous_or_impossible_moves() {
         let (p, mut o) = sample(Method::Grass);

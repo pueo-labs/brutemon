@@ -1,8 +1,10 @@
 # Development and current integration
 
-Updated: 2026-12-26. Version 0.6.0 is a source-only development preview: <!-- current:version --> build it from this guide. There are no binary packages and no supported release. Source is hosted in the [public repository](https://github.com/pueo-labs/pokebrute).
+Updated 2026-12-28. Version 0.6.0 is a source-only development preview: <!-- current:version --> build it from this guide. There are no binary packages and no supported release. Source is hosted in the [public repository](https://github.com/pueo-labs/pokebrute).
 
 ## What works now
+
+Use the [game matrix](capabilities.md) for current coverage. The [challenge roadmap](../ROADMAP.md#challenge-runs) describes planned modes. For timing comparisons, distinguish emulator speed, search throughput and the frames spent on a chosen route. Report retries and discarded work alongside the winning run.
 
 The Rust integration identifies the exact English Yellow ROM by SHA-256, checks the main save checksum and party structure, and creates a separate session directory from an imported save or, for a new game, from blank SRAM. A native mGBA worker boots that game from memory-backed copies, runs bounded per-frame input schedules with or without video conversion, returns real 160x144 RGBA frames, and exposes a known ROM byte for the integration check.
 
@@ -1215,6 +1217,8 @@ teammate.
 
 ```sh
 pokebrute plan-prep --session "$SESSION" --checkpoint "$ID" --team team.json
+# Or boot a copy of the latest game save.
+pokebrute plan-prep --session "$SESSION" --saved --team team.json
 ```
 
 Use one to six requests in a file of at most 16 KiB. Give the English
@@ -1763,6 +1767,9 @@ stops the attempt. No PC deposit or fallback to an ordinary catch occurs.
 The game debits the successful ball after the nickname question. The
 driver checks ball confirmation, capture text, the question naming the
 species and the selected YES before using the shared Crystal keyboard.
+The driver samples again before confirming. A missing or changed
+trainer, question, cursor, game build or scene stops the catch without
+confirming or cancelling the new prompt.
 
 Only an exact append to the ordered party authorizes the in-game save.
 Identity checks cover player trainer ID, species, nickname, level, DVs,
@@ -1819,6 +1826,17 @@ Go into Morty's Gym with all PP spent so Struggle can hit. Restoring
 PP or learning a new move changes the plan. Recheck after either.
 The report counts remaining PP, not turns to win or survive. It
 cannot verify earlier battles or play them for you.
+
+Read `next.action` for the immediate recommendation. The `steps` list
+also includes future milestones. Recheck after changing the lead,
+using a cure or spending PP. A fainted fish needs revival first. An
+unread status or Items pocket calls for inspection when needed. An
+empty pocket instead prompts a search for supplies. The planner prefers
+a targeted cure and, for HP, the most recovery with one item and the
+least waste on a tie. It reports the item and count without using it.
+At half HP or less it suggests recovery unless Flail still has PP.
+This margin cannot predict a knockout. With only Splash left, look
+for a safe opponent. With PP exhausted, assess recoil before fighting.
 
 On Linux, the Route 32 save above reported Sushi in slot four at
 25/25 HP with 40 Splash PP. In a separate ordinary team run from

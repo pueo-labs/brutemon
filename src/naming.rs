@@ -99,6 +99,37 @@ pub fn on_nickname_prompt(observation: &Observation) -> bool {
 /// Start only in the known nickname sequence. A true result reports that
 /// input was sent. Check the observed nickname before claiming success.
 pub fn type_crystal_nickname(driver: &mut impl routine::Driver, name: &str) -> Result<bool> {
+    type_checked(driver, name, None)
+}
+
+/// A wild catch is already at a specific question. Never search forward
+/// with B or answer an unrelated YES if that question changes.
+pub(crate) fn caught_prompt(obs: &Observation, question: &str, trainer: u16) -> bool {
+    let lines = obs.screen_text.as_deref().unwrap_or_default();
+    obs.game_id == crate::game::Game::Crystal.id()
+        && obs.schema_version == crate::observation::SCHEMA_VERSION
+        && obs.scene == Scene::Battle
+        && !["player", "menu", "screen_text"]
+            .iter()
+            .any(|key| obs.unknown.contains_key(*key))
+        && obs.player.as_ref().is_some_and(|p| p.trainer_id == trainer)
+        && obs
+            .menu
+            .as_ref()
+            .is_some_and(|m| m.cursor_line.trim() == "\u{25b6}YES")
+        && lines
+            .iter()
+            .any(|s| s.trim().eq_ignore_ascii_case("Give a nickname to"))
+        && lines
+            .iter()
+            .any(|s| s.trim().eq_ignore_ascii_case(question))
+}
+
+pub(crate) fn type_checked(
+    driver: &mut impl routine::Driver,
+    name: &str,
+    caught: Option<(&str, u16)>,
+) -> Result<bool> {
     let clean = sanitize_nickname(name)?;
     if clean.is_empty() {
         return Ok(false);
@@ -107,7 +138,11 @@ pub fn type_crystal_nickname(driver: &mut impl routine::Driver, name: &str) -> R
     let mut prompt_found = false;
     for _ in 0..120 {
         let obs = driver.run(&[Segment { keys: 0, frames: 2 }])?;
-        if on_naming_keyboard(&obs) {
+        if let Some((question, trainer)) = caught {
+            if !caught_prompt(&obs, question, trainer) {
+                return Err("Catch nickname prompt changed before confirmation".into());
+            }
+        } else if on_naming_keyboard(&obs) {
             prompt_found = true;
             break;
         }
