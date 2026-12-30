@@ -1,4 +1,5 @@
 //! Passive Crystal C23 measurements. They never authorize input or recovery.
+mod costs;
 use crate::{
     errand,
     game::{Game, methods::species_name},
@@ -7,6 +8,7 @@ use crate::{
     protocol::Segment,
     routine::A,
 };
+pub use costs::{LeadChange, Leg, Legs, MoveChange};
 use serde::Serialize;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -23,12 +25,47 @@ pub struct LeadReading {
     pub max_hp: u16,
     pub status: u8,
     pub moves: Moves,
+    // Used for comparison only. Do not expose party fingerprints or bag contents.
+    #[serde(skip)]
+    identity: Option<(u8, crate::game::Dvs)>,
+    #[serde(skip)]
+    inventory: Option<BTreeMap<u8, i16>>,
+}
+
+// A populated field can still have an unread child. Match whole path
+// components so an unread ball pocket does not hide readable item counts.
+fn unread(o: &Observation, path: &str) -> bool {
+    o.unknown.keys().any(|key| {
+        key == path
+            || key
+                .strip_prefix(path)
+                .is_some_and(|tail| tail.starts_with(['.', '[']))
+    })
+}
+
+fn reliable_context(o: &Observation) -> bool {
+    !["battle", "scene", "location", "menu"]
+        .iter()
+        .any(|field| unread(o, field))
 }
 
 impl LeadReading {
     fn read(o: &Observation) -> Option<Self> {
-        let lead = o.party.as_ref()?.first()?;
-        if o.unknown.contains_key("party") || lead.egg || lead.hp > lead.max_hp || lead.max_hp == 0
+        let party = o.party.as_ref()?;
+        let lead = party.first()?;
+        if unread(o, "party")
+            || party.len() > 6
+            || lead.egg
+            || !(1..=251).contains(&lead.species_index)
+            || !(1..=100).contains(&lead.level)
+            || lead.hp > lead.max_hp
+            || lead.max_hp == 0
+            || lead
+                .moves
+                .ids
+                .iter()
+                .zip(lead.moves.pp)
+                .any(|(&id, pp)| id > 251 || pp > 63 || (id == 0 && pp != 0))
         {
             return None;
         }
@@ -40,6 +77,11 @@ impl LeadReading {
             max_hp: lead.max_hp,
             status: lead.status,
             moves: lead.moves.clone(),
+            identity: (!party[1..]
+                .iter()
+                .any(|p| !p.egg && p.species_index == lead.species_index && p.dvs == lead.dvs))
+            .then_some((lead.species_index, lead.dvs)),
+            inventory: items(o),
         })
     }
 }
@@ -59,6 +101,7 @@ pub struct Encounters {
 
 #[derive(Debug, Default, Serialize)]
 pub struct RoadEvidence {
+    pub legs: Option<Box<Legs>>,
     pub route_26_rest: Option<LeadReading>,
     pub entrance: Option<LeadReading>,
     pub before_rival: Option<LeadReading>,
@@ -99,11 +142,15 @@ impl Error for RoadStop {
 }
 
 fn items(o: &Observation) -> Option<BTreeMap<u8, i16>> {
-    if o.unknown.contains_key("pockets") || o.unknown.contains_key("pockets.items") {
+    if o.unknown.contains_key("pockets") || unread(o, "pockets.items") {
         return None;
     }
     let mut result = BTreeMap::new();
-    for &ItemCount { item, count } in o.pockets.as_ref()?.items.as_ref()? {
+    let pocket = o.pockets.as_ref()?.items.as_ref()?;
+    if pocket.len() > crate::game::crystal_facts::MAX_ITEMS {
+        return None;
+    }
+    for &ItemCount { item, count } in pocket {
         if item == 0
             || item == 255
             || !(1..=99).contains(&count)
@@ -166,7 +213,7 @@ impl Tracker {
             report.repeated_run_taps += u64::from(repeated);
             self.tapped = true;
         }
-        if o.unknown.contains_key("battle") {
+        if !reliable_context(o) {
             return;
         }
         let standing = o.scene == Scene::Overworld && o.battle.is_none() && o.menu.is_none();
@@ -174,11 +221,7 @@ impl Tracker {
             self.in_battle = false;
             self.tapped = false;
         }
-        let Some(loc) = o
-            .location
-            .as_ref()
-            .filter(|_| !o.unknown.contains_key("location"))
-        else {
+        let Some(loc) = o.location.as_ref() else {
             return;
         };
         let Some(group) = loc.map_group else {
@@ -196,7 +239,7 @@ impl Tracker {
             // Crystal sets the battle kind before replacing the previous
             // opponent's memory. Wait for a live foe at a command prompt.
             let cursor = flee_menu(o.menu.as_ref().map(|m| m.cursor_line.as_str()));
-            if o.unknown.contains_key("menu")
+            if unread(o, "screen_text")
                 || matches!(cursor, MenuMove::Advance)
                 || !(1..=251).contains(&b.opponent.species_index)
                 || !(1..=100).contains(&b.opponent.level)
@@ -228,7 +271,7 @@ impl Tracker {
                 }
             }
         }
-        if !standing || o.travel != Some(Travel::OnFoot) {
+        if !standing || unread(o, "travel") || o.travel != Some(Travel::OnFoot) {
             return;
         }
         match (map, loc.x, loc.y) {
@@ -245,16 +288,7 @@ impl Tracker {
             {
                 self.evidence.after_rival = LeadReading::read(o);
                 self.evidence.item_changes =
-                    self.inventory
-                        .as_ref()
-                        .zip(items(o))
-                        .map(|(before, mut after)| {
-                            for (&item, &count) in before {
-                                *after.entry(item).or_default() -= count;
-                            }
-                            after.retain(|_, delta| *delta != 0);
-                            after
-                        });
+                    costs::item_changes(self.inventory.as_ref(), items(o).as_ref());
             }
             _ => {}
         }
@@ -265,10 +299,16 @@ impl Tracker {
         // endpoint returned by the route controller proves healing.
         if !self.evidence.interrupted
             && let Some(o) = indigo
+            && self.evidence.last_observed_frame == Some(o.frame)
+            && reliable_context(o)
+            && !unread(o, "travel")
+            && !o.unknown.contains_key("pockets")
+            && !unread(o, "pockets.tm_hms")
             && crate::league::supported_start(o, true)
         {
             self.evidence.healed_indigo = LeadReading::read(o);
         }
+        self.evidence.legs = Legs::read(&self.evidence);
         self.evidence
     }
 }
@@ -300,6 +340,90 @@ mod tests {
             ..Default::default()
         });
         o
+    }
+
+    #[test]
+    fn cave_costs_distinguish_level_gain_exhaustion_and_missing_readings() {
+        let mut t = Tracker::default();
+        let entrance = sample(10, (3, 91, 9, 67));
+        t.observe(&[], &entrance);
+        let mut before = sample(70, (3, 91, 13, 9));
+        let lead = &mut before.party.as_mut().unwrap()[0];
+        lead.moves.pp[0] = 0;
+        lead.hp = 5;
+        lead.level += 1;
+        lead.max_hp += 3;
+        before.pockets.as_mut().unwrap().items = Some(vec![]);
+        t.observe(&[], &before);
+        let report = t.finish(None);
+        let json = serde_json::to_value(&report).unwrap();
+        assert!(json["entrance"].get("identity").is_none());
+        assert!(json["entrance"].get("inventory").is_none());
+        let legs = report.legs.unwrap();
+        assert!(legs.route_26.is_none() && legs.rival.is_none() && legs.to_indigo.is_none());
+        let cave = legs.cave.unwrap();
+        assert_eq!(cave.frames, 60);
+        assert_eq!(cave.item_changes.unwrap()[&18], -3);
+        let lead = cave.lead.unwrap();
+        assert_eq!(
+            (lead.hp_delta, lead.max_hp_delta, lead.levels_gained),
+            (-15, 3, 1)
+        );
+        let moves = lead.moves.unwrap();
+        assert_eq!(moves.len(), 1);
+        assert_eq!((moves[0].id, moves[0].pp_delta), (33, -35));
+        assert!(moves[0].depleted);
+    }
+
+    #[test]
+    fn ambiguous_or_changed_leads_leave_independent_measurements_intact() {
+        for change in 0..4 {
+            let mut t = Tracker::default();
+            t.observe(&[], &sample(5, (3, 91, 9, 67)));
+            let mut before = sample(11, (3, 91, 13, 9));
+            let party = before.party.as_mut().unwrap();
+            match change {
+                0 => party[0].species_index = 157,
+                1 => party[0].dvs = crate::game::Dvs::from_packed([1, 2]),
+                2 => party.push(party[0].clone()),
+                _ => party[0].level -= 1,
+            }
+            t.observe(&[], &before);
+            let cave = t.finish(None).legs.unwrap().cave.unwrap();
+            assert!(cave.lead.is_none());
+            assert_eq!(cave.frames, 6);
+            assert_eq!(cave.item_changes, Some(BTreeMap::new()));
+        }
+    }
+
+    #[test]
+    fn move_changes_and_unread_pockets_do_not_erase_hp_or_invent_zero_costs() {
+        for (id, pp) in [(33, 63), (22, 10)] {
+            let mut t = Tracker::default();
+            t.observe(&[], &sample(5, (3, 91, 9, 67)));
+            let mut before = sample(11, (3, 91, 13, 9));
+            let moves = &mut before.party.as_mut().unwrap()[0].moves;
+            moves.ids[0] = id;
+            moves.pp[0] = pp;
+            before
+                .unknown
+                .insert("pockets.items[0]".into(), "torn".into());
+            t.observe(&[], &before);
+            let cave = t.finish(None).legs.unwrap().cave.unwrap();
+            assert!(cave.item_changes.is_none());
+            let lead = cave.lead.unwrap();
+            assert!(lead.moves.is_none());
+            assert_eq!(lead.hp_delta, 0);
+        }
+    }
+
+    #[test]
+    fn a_rewind_invalidates_even_previously_measurable_legs() {
+        let mut t = Tracker::default();
+        t.observe(&[], &sample(5, (3, 91, 9, 67)));
+        t.observe(&[], &sample(10, (3, 91, 13, 9)));
+        t.observe(&[], &sample(8, (3, 91, 13, 9)));
+        assert!(t.finish(None).legs.is_none());
     }
 
     #[test]
@@ -439,6 +563,82 @@ mod tests {
         assert_eq!(report.last_observed_foe, Some("Sneasel"));
         assert_eq!(report.last_observed_foe_frame, Some(5));
         assert_eq!(report.last_observed_frame, Some(7));
+    }
+
+    #[test]
+    fn unread_context_cannot_count_battles_taps_or_milestones() {
+        for key in [
+            "battle.opponent.hp",
+            "scene",
+            "location.map_id",
+            "menu.cursor_line",
+        ] {
+            let mut t = Tracker::default();
+            let mut o = sample(1, (3, 91, 9, 67));
+            o.unknown.insert(key.into(), "torn".into());
+            t.observe(&[], &o);
+            assert!(t.evidence.entrance.is_none());
+            o.frame += 1;
+            t.observe(
+                &[],
+                &battle(&o, mon(42, [0; 2], 20), &["PACK  \u{25b6}RUN"]),
+            );
+            t.observe(&errand::press(A), &sample(3, (3, 91, 9, 67)));
+            assert_eq!(t.evidence.cave.wild, 0);
+            assert_eq!(t.evidence.cave.run_taps, 0);
+            assert_eq!(t.evidence.entrance.unwrap().frame, 3);
+        }
+    }
+
+    #[test]
+    fn lead_and_items_require_readable_fields_in_their_own_scope() {
+        for key in ["party[0].hp", "party.0.moves.pp", "travel.mode"] {
+            let mut t = Tracker::default();
+            let mut o = sample(1, (3, 91, 9, 67));
+            o.unknown.insert(key.into(), "torn".into());
+            t.observe(&[], &o);
+            assert!(t.evidence.entrance.is_none());
+        }
+        let mut o = sample(1, (24, 10, 2, 4));
+        o.unknown.insert("pockets.balls".into(), "torn".into());
+        assert!(items(&o).is_some());
+        o.unknown
+            .insert("pockets.items[0].count".into(), "torn".into());
+        assert!(items(&o).is_none());
+        assert!(LeadReading::read(&o).is_some());
+        o.party.as_mut().unwrap()[0].moves.pp[1] = 1;
+        assert!(LeadReading::read(&o).is_none());
+    }
+
+    #[test]
+    fn indigo_must_be_the_last_observed_route_sample() {
+        use crate::game::crystal_care::{MOVE_SURF, MOVE_WATERFALL};
+        let mut o = sample(10, (16, 2, 3, 9));
+        o.party.as_mut().unwrap()[0].moves.ids = [MOVE_SURF, MOVE_WATERFALL, 0, 0];
+        o.pockets.as_mut().unwrap().tm_hms = Some(vec![
+            ItemCount { item: 56, count: 1 },
+            ItemCount { item: 57, count: 1 },
+        ]);
+        let mut facts = crate::story::StoryFacts {
+            johto_badges: Some(255),
+            indigo_fly_unlocked: Some(true),
+            ..Default::default()
+        };
+        for flag in ["beat_clair", "got_hm06_whirlpool", "got_hm07_waterfall"] {
+            facts.flags.insert(flag.into(), true);
+        }
+        facts.flags.insert("dragon_quiz_wrong".into(), false);
+        o.story_facts = Some(facts);
+        for frame in [9, 10, 11] {
+            let mut t = Tracker::default();
+            t.observe(&[], &o);
+            let mut terminal = o.clone();
+            terminal.frame = frame;
+            assert_eq!(
+                t.finish(Some(&terminal)).healed_indigo.is_some(),
+                frame == 10
+            );
+        }
     }
 
     #[test]

@@ -307,6 +307,13 @@ team read or wrong position before acting. At the Indigo center
 require the visit flag, the nurse counter position, a fully healed
 party, Surf and Waterfall. A repeat must send no buttons.
 
+Report signed resource changes between consecutive observed C23
+landmarks. Reject stale timelines and leave missing stretches unknown.
+Require an unambiguous matching lead for HP and level comparisons and
+matching valid move slots for PP comparisons. Keep elapsed frames and
+readable item changes independent of lead identity. A net change alone
+cannot establish which action caused it.
+
 If a saved C25 attempt completes C23 and then stops during League
 play, emit the completed approach evidence once on stderr. Preserve the
 failure, stop checkpoint outcome and empty stdout.

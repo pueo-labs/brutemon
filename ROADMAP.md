@@ -61,6 +61,10 @@ League play failure (#284). Reserve training checks both participants
 before rotation and requires a fresh observation before departure
 (#286). Broader route and team comparisons remain open.
 
+The [C23 resource report](docs/development.md#where-victory-road-costs-accumulate)
+separates the cave and rival from healing at Indigo. Next compare safe
+healing detours and restricted runs before changing the default (#284).
+
 From two earlier shrine saves, the [Victory Road comparison](docs/development.md#victory-road-escape-comparison)
 produced four reopened Hall saves in 22 opt-in attempts, including
 one with the named team. The default earned one in 22. A separate

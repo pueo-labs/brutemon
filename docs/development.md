@@ -1967,6 +1967,33 @@ can miss opponents. RUN taps cannot confirm escapes. Ordinary pocket
 changes are net counts across the measured segment. Missing readings
 are unknown. No counters change the battle policy.
 
+### Where Victory Road costs accumulate
+
+On current main, open `report.victory_road.legs` for a C23 success,
+`approach.victory_road.legs` for a saved C25 success or
+`victory_road.legs` on the diagnostic line of a stopped attempt.
+
+| Key | From | To |
+| --- | --- | --- |
+| `route_26` | Route 26 rest house | Victory Road entrance |
+| `cave` | Entrance | Last reading before the rival |
+| `rival` | Pre-rival reading | First observed exit after the battle |
+| `to_indigo` | Exit | Verified healed party at Indigo |
+
+For a C23 output file, inspect `jq '.report.victory_road.legs.cave' indigo.json`.
+Each leg lists elapsed frames and net item changes by item ID.
+Positive numbers mean gains. An empty object means no net change.
+The lead report separates current HP from maximum HP and includes
+levels gained. For each move, `pp_delta` is final PP minus initial PP
+and `depleted` means positive PP fell to zero. A refill can mask use
+within a leg. Compare the legs separately.
+
+Missing endpoints give a null leg. A rewind invalidates the comparison.
+Lead comparisons require the same species and DVs, unique in both
+parties, with no level regression. Unread pockets, ambiguous leads or
+changed moves leave their respective comparisons null. The controller
+does not select a policy from these measurements.
+
 ### Victory Road escape comparison
 
 On main after v0.7.0, start from a completed C22 Dragon Shrine save
