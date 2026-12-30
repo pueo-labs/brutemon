@@ -1,12 +1,15 @@
 ---
 name: pokebrute
-description: Use PokeBrute to preview and customize story nicknames for Red, Blue, Yellow, Crystal, LeafGreen or Emerald, inspect local sessions, resume a Crystal campaign, play bounded hunts, search starters or export a save. Use for requests involving the player's own games or offline nickname planning.
+description: Use PokeBrute to preview and customize story nicknames for Red, Blue, Yellow, Crystal, LeafGreen or Emerald, inspect local sessions, resume a Crystal campaign, play bounded hunts, search starters or export a save. Use for requests involving the player's own games or offline nickname planning. Also use for creating, validating or previewing a custom pixel co-player.
 ---
 
 # PokeBrute
 
 PokeBrute plays a ROM the user owns in a local emulator worker. Everything
 runs on the user's machine. It makes no network call and needs no model.
+
+For a custom avatar or name, follow [Bring a co-player](references/companion.md).
+This uses the local desktop CLI and requires no game session.
 
 There are two ways in, and they run the same code:
 

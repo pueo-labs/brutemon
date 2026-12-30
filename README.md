@@ -1,6 +1,8 @@
 # PokéBrute
 
-**Find the perfect starter or a shiny, in your own game, through play alone.** Pull the save off your cartridge, let PokéBrute play thousands of attempts for you in an emulator, and put the result back on your cartridge to keep playing.
+**Virtual couch co-op for your Pokémon games.** Play your own save, hand the controller to Brute for a task, then take it back. Search for a starter, hunt a shiny or watch a guided stretch of Crystal. You choose what to keep.
+
+The goal is to open any supported save, see where you stand and ask your co-player to train a teammate, catch a specific Pokémon, beat the next gym or finish the game under your rules. Today the available tasks depend on the [game build and current progress](docs/capabilities.md). Full campaigns from arbitrary saves and linked trades are still [planned](docs/coverage-plan.md).
 
 ![The desktop window's hunt panel: a starter search in progress with the best stats so far, and the shiny Cyndaquil it found, ready to keep](docs/images/hunt-panels.png)
 
@@ -16,7 +18,18 @@
 
 In the current source build, run `pokebrute play`. An empty library shows where PokéBrute will store your copies. Paste the path to a game file and optionally its save, then choose **Check the files**. For a different library, choose **Change folder**. This applies to the current launch. Use `pokebrute play --sessions DIRECTORY` to reopen an existing folder directly.
 
-Open the gear for **Library**, **Play** or **Appearance**. Play sets the goal and priority for this launch. **Save appearance** remembers your theme and whether Brute appears in the library.
+Open the gear for **Library**, **Play**, **Appearance** or **Reactions**. Play sets the goal and priority for this launch. In **Appearance**, rename Brute and choose Brute, Owl, Robot, Knight, Scout or Pilot. In **Reactions**, preview 56 poses for your co-player or switch motion off. **Save appearance** keeps your choices on this device.
+
+In a game with supported tasks, select **Hand over** to see what your co-player can do here. Press **T** to take control back during a task.
+
+### Bring your own co-player
+
+Customize [His Hootness](agent/skills/pokebrute/assets/companion.json), the crowned owl, or let the [co-player skill](agent/skills/pokebrute/references/companion.md) design a pixel accessory. Check your file before launching. Both commands use a desktop build.
+
+```sh
+pokebrute play --check-companion buddy.json
+pokebrute play --companion buddy.json
+```
 
 ## Achievements
 

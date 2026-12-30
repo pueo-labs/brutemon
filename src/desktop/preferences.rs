@@ -1,5 +1,8 @@
 //! Appearance belongs to this user, independent of the selected game library.
-use super::theme::ThemeKind;
+use super::{
+    companion::{CUSTOM, Companion},
+    theme::ThemeKind,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     env, fs,
@@ -13,6 +16,34 @@ use std::{
 pub struct Preferences {
     pub theme: String,
     pub show_brute: bool,
+    // Older appearance files have only theme and visibility.
+    #[serde(default = "default_buddy_name")]
+    pub buddy_name: String,
+    #[serde(default)]
+    pub avatar: i32,
+    #[serde(default)]
+    pub still_portraits: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom: Option<Companion>,
+}
+
+fn default_buddy_name() -> String {
+    "Brute".into()
+}
+
+/// Validate the trimmed name before using it alongside status text.
+pub fn valid_name(name: &str) -> bool {
+    name.chars().take(21).count() <= 20
+        && name.trim() == name
+        && name.chars().any(char::is_alphanumeric)
+        && !name.chars().any(|c| {
+            c.is_control()
+                || matches!(
+                    c,
+                    '\u{061c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+                        | '\u{2060}'..='\u{206f}' | '\u{feff}'
+                )
+        })
 }
 
 impl Default for Preferences {
@@ -20,13 +51,32 @@ impl Default for Preferences {
         Self {
             theme: ThemeKind::System(false).name().into(),
             show_brute: true,
+            buddy_name: default_buddy_name(),
+            avatar: 0,
+            still_portraits: false,
+            custom: None,
         }
     }
 }
 
 impl Preferences {
-    fn known_theme(&self) -> bool {
-        ThemeKind::ALL.iter().any(|kind| kind.name() == self.theme)
+    fn validate(&self) -> io::Result<()> {
+        if !ThemeKind::ALL.iter().any(|kind| kind.name() == self.theme) {
+            return Err(io::Error::other("Unknown theme."));
+        }
+        if !valid_name(&self.buddy_name) {
+            return Err(io::Error::other(
+                "Choose a name of up to 20 characters with at least one letter or number.",
+            ));
+        }
+        if let Some(art) = &self.custom {
+            art.compile().map_err(|e| io::Error::other(e.to_string()))?;
+        }
+        if !(0..CUSTOM).contains(&self.avatar) && !(self.avatar == CUSTOM && self.custom.is_some())
+        {
+            return Err(io::Error::other("Unknown avatar."));
+        }
+        Ok(())
     }
 }
 
@@ -106,9 +156,9 @@ fn read(dir: &Path) -> Option<Preferences> {
     if bytes.len() as u64 > LIMIT {
         return None;
     }
-    serde_json::from_slice(&bytes)
-        .ok()
-        .filter(Preferences::known_theme)
+    let settings: Preferences = serde_json::from_slice(&bytes).ok()?;
+    settings.validate().ok()?;
+    Some(settings)
 }
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -122,10 +172,13 @@ fn unique_name() -> String {
 }
 
 fn write(dir: &Path, settings: &Preferences) -> io::Result<()> {
-    if !settings.known_theme() {
-        return Err(io::Error::other("Unknown theme."));
+    settings.validate()?;
+    let bytes = serde_json::to_vec(settings)?;
+    if bytes.len() > 4096 {
+        return Err(io::Error::other(
+            "Appearance exceeds the settings size limit.",
+        ));
     }
-    let bytes = serde_json::to_vec_pretty(settings)?;
     fs::create_dir_all(dir)?;
     let target = destination(dir)?;
     let staged = dir.join(unique_name());
@@ -148,6 +201,60 @@ mod tests {
     use super::*;
 
     #[test]
+    fn names_are_bounded_and_cannot_reformat_status_text() {
+        for name in ["B", "Ray Ray", "Dr. O'Clock", "ふくろう", "Mélodie-3"] {
+            assert!(valid_name(name));
+        }
+        assert!(valid_name(&"é".repeat(20)));
+        assert!(!valid_name(&"é".repeat(21)));
+        for name in [
+            "",
+            " ",
+            " - ",
+            "---",
+            " Ace",
+            "Ace ",
+            "A\nB",
+            "A\tB",
+            "A\u{202e}B",
+            "A\u{061c}B",
+            "A\u{2066}B",
+            "A\u{2028}B",
+            "A\u{200f}B",
+        ] {
+            assert!(!valid_name(name));
+        }
+    }
+
+    #[test]
+    fn older_settings_keep_their_theme_and_visibility_when_adding_a_profile() {
+        let dir = env::temp_dir().join(unique_name());
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("preferences.json");
+        fs::write(&path, r#"{"theme":"Sea glass","show_brute":false}"#).unwrap();
+        let mut prefs = read(&dir).unwrap();
+        assert_eq!(prefs.theme, "Sea glass");
+        assert!(!prefs.show_brute);
+        assert_eq!(prefs.buddy_name, "Brute");
+        assert_eq!(prefs.avatar, 0);
+        prefs.buddy_name = "Ray Ray".into();
+        assert!(!prefs.still_portraits);
+        prefs.still_portraits = true;
+        prefs.avatar = 2;
+        write(&dir, &prefs).unwrap();
+        for (name, avatar) in [("", 1), ("Ace", -1), ("Ace", CUSTOM + 1), ("Ace", CUSTOM)] {
+            let invalid = Preferences {
+                buddy_name: name.into(),
+                avatar,
+                ..prefs.clone()
+            };
+            assert!(write(&dir, &invalid).is_err());
+            assert_eq!(read(&dir), Some(prefs.clone()));
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn loading_is_read_only_and_a_failed_update_preserves_the_previous_choice() {
         let dir = env::temp_dir().join(unique_name());
         assert_eq!(read(&dir), None);
@@ -167,6 +274,31 @@ mod tests {
     }
 
     #[test]
+    fn each_builtin_and_the_custom_slot_round_trip_independently() {
+        let dir = env::temp_dir().join(unique_name());
+        for avatar in 0..CUSTOM {
+            let prefs = Preferences {
+                avatar,
+                ..Preferences::default()
+            };
+            write(&dir, &prefs).unwrap();
+            assert_eq!(read(&dir), Some(prefs));
+        }
+        let custom = serde_json::from_str(include_str!(
+            "../../agent/skills/pokebrute/assets/companion.json"
+        ))
+        .unwrap();
+        let prefs = Preferences {
+            avatar: CUSTOM,
+            custom: Some(custom),
+            ..Preferences::default()
+        };
+        write(&dir, &prefs).unwrap();
+        assert_eq!(read(&dir), Some(prefs));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn ignore_corrupt_oversized_and_unknown_settings() {
         let dir = env::temp_dir().join(unique_name());
         fs::create_dir(&dir).unwrap();
@@ -174,6 +306,9 @@ mod tests {
         for contents in [
             "{".into(),
             r#"{"theme":"unknown","show_brute":false}"#.into(),
+            r#"{"theme":"System","show_brute":true,"buddy_name":"!"}"#.into(),
+            serde_json::json!({"theme":"System","show_brute":true,"avatar":CUSTOM}).to_string(),
+            serde_json::json!({"theme":"System","show_brute":true,"avatar":CUSTOM+1}).to_string(),
             format!(
                 "{}{}",
                 " ".repeat(4096),
