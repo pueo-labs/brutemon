@@ -56,6 +56,11 @@ and a separate autopilot action with a fresh observation of the branch.
 
 The [0.7.0 comparison](docs/development.md#comparing-league-starts)
 reached Lance on six starts but recorded zero wins in 22 attempts.
+Current source preserves the completed Victory Road report on a later
+League play failure (#284). Reserve training checks both participants
+before rotation and requires a fresh observation before departure
+(#286). Broader route and team comparisons remain open.
+
 From two earlier shrine saves, the [Victory Road comparison](docs/development.md#victory-road-escape-comparison)
 produced four reopened Hall saves in 22 opt-in attempts, including
 one with the named team. The default earned one in 22. A separate

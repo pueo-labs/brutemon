@@ -36,7 +36,8 @@ fn unchanged(expected: &Observation, o: &Observation) -> Result<()> {
             matches!(
                 k.split('.').next(),
                 Some(
-                    "party"
+                    "scene"
+                        | "party"
                         | "player"
                         | "battle"
                         | "location"
@@ -293,6 +294,9 @@ mod tests {
         unchanged(&o, &o).unwrap();
         let mut d = Script::new([], o.clone());
         assert!(step(&mut d, &o, DOWN, &o).is_err());
+        let mut bad = o.clone();
+        bad.unknown.insert("scene".into(), "unread".into());
+        assert!(unchanged(&o, &bad).is_err());
         let mut bad = o.clone();
         bad.party.as_mut().unwrap()[0].moves.pp[0] -= 1;
         assert!(unchanged(&o, &bad).is_err());

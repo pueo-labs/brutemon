@@ -3634,9 +3634,23 @@ fn campaign_budget(value: Option<&str>) -> Result<u64> {
     }
 }
 
-fn report_road_stop(error: &(dyn std::error::Error + Send + Sync + 'static)) {
-    if let Some(stop) = error.downcast_ref::<pokebrute::road_evidence::RoadStop>() {
-        eprintln!("{}", serde_json::json!({"victory_road":stop.evidence}));
+fn road_stop_diagnostic(
+    error: &(dyn std::error::Error + Send + Sync + 'static),
+    completed: Option<&pokebrute::road_evidence::RoadEvidence>,
+) -> Option<serde_json::Value> {
+    let evidence = error
+        .downcast_ref::<pokebrute::road_evidence::RoadStop>()
+        .map(|stop| &stop.evidence)
+        .or(completed)?;
+    Some(serde_json::json!({"victory_road":evidence}))
+}
+
+fn report_road_stop(
+    error: &(dyn std::error::Error + Send + Sync + 'static),
+    completed: Option<&pokebrute::road_evidence::RoadEvidence>,
+) {
+    if let Some(diagnostic) = road_stop_diagnostic(error, completed) {
+        eprintln!("{diagnostic}");
     }
 }
 
@@ -3769,7 +3783,7 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
             Ok((opening_frames, report, endpoint))
         })();
         let (opening_frames, report, endpoint) = play.map_err(|error| {
-            report_road_stop(error.as_ref());
+            report_road_stop(error.as_ref(), None);
             // A diagnostic snapshot is never proof of a completed goal.
             match driver.checkpoint("campaign-stopped") {
                 Ok(id) => {
@@ -5802,6 +5816,20 @@ mod tests {
                 .unwrap_err()
                 .to_string()
                 .contains("does not meet the requested target")
+        );
+    }
+
+    #[test]
+    fn campaign_stop_only_reports_observed_road_evidence() {
+        let error = std::io::Error::other("Campaign frame budget exhausted");
+        assert!(road_stop_diagnostic(&error, None).is_none());
+        let completed = pokebrute::road_evidence::RoadEvidence {
+            last_observed_frame: Some(123),
+            ..Default::default()
+        };
+        assert_eq!(
+            road_stop_diagnostic(&error, Some(&completed)).unwrap(),
+            serde_json::json!({"victory_road":completed})
         );
     }
 

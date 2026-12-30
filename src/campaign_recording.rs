@@ -126,12 +126,15 @@ pub(crate) fn run(
     }
     let mut d = Recorder::new(&mut worker);
     let mut record = Recording::default();
+    // A later League stop must not drop the completed approach measurements.
+    let mut approach = None;
     let play = (|| -> Result<_> {
         runner::continue_shrine(&mut d, budget)?;
         record.capture(&mut d, "C22")?;
         let left = budget.saturating_sub(d.frames());
         let (_, road) =
             runner::run_campaign(&mut d, &planner, "C23", left, |d, id| record.capture(d, id))?;
+        approach = Some(road);
         let mut before = d.flush()?;
         let mut published = None;
         let left = budget.saturating_sub(d.frames());
@@ -150,7 +153,6 @@ pub(crate) fn run(
         })?;
         let inputs = d.log().whole(None).ok_or("Unrecorded campaign inputs")?;
         Ok((
-            road,
             league,
             end,
             inputs,
@@ -158,14 +160,18 @@ pub(crate) fn run(
             published.ok_or("Missing Hall revision")?,
         ))
     })();
-    let (road, league, hall, inputs, before, published) = play.map_err(|err| {
-        crate::report_road_stop(err.as_ref());
+    let (league, hall, inputs, before, published) = play.map_err(|err| {
+        crate::report_road_stop(
+            err.as_ref(),
+            approach.as_ref().and_then(|r| r.victory_road.as_ref()),
+        );
         let stopped = d.checkpoint("campaign-stopped");
         format!(
             "{err}. Stop {stopped:?}. Checkpoints {:?}",
             record.checkpoints
         )
     })?;
+    let road = approach.ok_or("Missing C23 approach report")?;
     client.stop()?;
     let session = Session::open(branch)?;
     let proof = record.proof(&session, &bridge, &start, &inputs)?;

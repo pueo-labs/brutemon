@@ -83,6 +83,15 @@ fn door(
     Ok(next)
 }
 
+fn wait_at_nurse(d: &mut impl Driver, swapped: &Observation, delay: u16) -> Result<Observation> {
+    let ready = d.run(&[Segment {
+        keys: 0,
+        frames: 2 + delay,
+    }])?;
+    require(&ready, swapped, CENTER, (3, 9))?;
+    Ok(ready)
+}
+
 fn encounter(d: &mut impl Driver, base: &Observation) -> Result<Observation> {
     let outside = door(d, base, (CENTER, (5, 13)), (OUTSIDE, (9, 6)), DOWN, 120)?;
     let cave = door(d, &outside, (OUTSIDE, (9, 13)), (CAVE, (13, 6)), DOWN, 0)?;
@@ -160,8 +169,7 @@ pub fn run(
     }
     let i = usize::from(slot - 1);
     let party = start.party.as_ref().ok_or("Missing party")?;
-    let trainee = party.get(i).ok_or("Missing reserve")?;
-    let veteran = &party[0];
+    let (veteran, trainee) = training_switch::pair(party, slot)?;
     if party.iter().any(|p| p.egg || p.held_item != Some(0))
         || veteran.level < 40
         || trainee.level >= limits.level_cap
@@ -176,10 +184,7 @@ pub fn run(
     let begin = driver.frames();
     let d = &mut crate::skill::Budgeted::new(driver, limits.budget);
     let swapped = rotation::rotate(d, start, slot, species)?;
-    let ready = d.run(&[Segment {
-        keys: 0,
-        frames: 2 + limits.delay,
-    }])?;
+    let ready = wait_at_nurse(d, &swapped, limits.delay)?;
     rotation::verify(&swapped, &ready)?;
     let menu = encounter(d, &ready)?;
     d.driver().check_training_pair(&menu, i)?;
@@ -272,6 +277,37 @@ pub fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn departure_needs_a_fresh_sample_at_the_nurse() {
+        use crate::testkit::{Script, mon, overworld};
+
+        let mut swapped = overworld(vec![mon(60, [0x88; 2], 20), mon(154, [0x77; 2], 20)], 0);
+        swapped.game_id = crate::game::Game::Crystal.id().into();
+        swapped.frame = 100;
+        swapped.travel = Some(Travel::OnFoot);
+        let loc = swapped.location.as_mut().unwrap();
+        loc.map_group = CENTER.0;
+        loc.map_id = CENTER.1;
+        loc.map = Some("INDIGO_PLATEAU_POKECENTER_1F".into());
+        loc.x = 3;
+        loc.y = 9;
+        let mut ready = swapped.clone();
+        for frame in [99, 100] {
+            ready.frame = frame;
+            let mut d = Script::new([], ready.clone());
+            assert!(wait_at_nurse(&mut d, &swapped, 0).is_err());
+            assert!(d.presses.is_empty());
+        }
+        ready.frame = 702;
+        let mut d = Script::new([], ready.clone());
+        wait_at_nurse(&mut d, &swapped, 600).unwrap();
+        assert_eq!(d.frames, 602);
+        assert!(d.presses.is_empty());
+        ready.location.as_mut().unwrap().y += 1;
+        let mut d = Script::new([], ready);
+        assert!(wait_at_nurse(&mut d, &swapped, 600).is_err());
+    }
 
     #[test]
     fn check_xp_even_without_a_level_and_reject_unapproved_changes() {

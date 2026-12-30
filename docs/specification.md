@@ -307,6 +307,10 @@ team read or wrong position before acting. At the Indigo center
 require the visit flag, the nurse counter position, a fully healed
 party, Surf and Waterfall. A repeat must send no buttons.
 
+If a saved C25 attempt completes C23 and then stops during League
+play, emit the completed approach evidence once on stderr. Preserve the
+failure, stop checkpoint outcome and empty stdout.
+
 C24 starts with a healed party at the Indigo counter. Verify supplies
 against the ROM, stock and available money. Preserve a 5,000 reserve.
 Require exact medicine recipient and stock changes between battles.
@@ -427,6 +431,10 @@ and unchanged observed trainer, location, pockets and story facts. Preserve
 the source. Verify reversal from a remembered cursor. In trainer battles,
 reject ambiguous live identities and changed switch menus. Confirm once
 and block repeat attempts on an unexpected result.
+
+Before a training rotation, require a unique battle identity for each
+participant. A nickname alone cannot disambiguate them. Refuse an unread
+scene or a stale or displaced observation after the departure wait.
 
 For each shared Crystal win from the Indigo nurse, require explicit slot,
 species, level cap and frame budget. Require full PP for all members

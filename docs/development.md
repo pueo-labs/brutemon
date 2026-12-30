@@ -1955,6 +1955,11 @@ For the ignored native test set `POKEBRUTE_CRYSTAL_ROM`,
 `cargo test --locked --test native_training shrine_save_to_hall -- --ignored`.
 
 Read `approach.victory_road` here or `report.victory_road` on C23.
+If the saved campaign reaches Indigo and then stops during League play,
+stderr includes one JSON line with the completed `victory_road` report.
+The command still fails. Use the stop checkpoint information to inspect
+the branch. Only a successful run can establish a Hall result.
+
 An interrupted approach emits road evidence on stderr when available.
 Compare lead HP, status and move PP after the Route 26 rest, at the
 entrance, around the rival and after healing. Command menu sightings
@@ -2208,6 +2213,12 @@ brutemon train-reserve --session "$BRANCH" --checkpoint "$C23_ID" \
   --slot 6 --species Poliwag --level-cap 12 --budget 30000 > trip.json
 jq '.training, .session, .checkpoint' trip.json
 ```
+
+Before changing the lead, the game needs to distinguish each training
+partner by species, level, DVs and maximum HP. Different nicknames
+cannot separate otherwise identical partners in battle. After the
+delay, departure requires a newer observation at the same nurse
+counter with the expected party, player and pockets.
 
 Use an original-trainer lead at level 40 or higher and an original-trainer
 reserve below your cap. Restore HP, status and PP across the entire

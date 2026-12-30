@@ -52,6 +52,15 @@ fn member(team: &[Pokemon], slot: u8) -> Result<&Pokemon> {
     Ok(mon)
 }
 
+/// Both participants must be identifiable from the active battle record.
+/// Check before leaving Indigo and again after the two have traded places.
+pub(crate) fn pair(team: &[Pokemon], slot: u8) -> Result<(&Pokemon, &Pokemon)> {
+    if !(2..=6).contains(&slot) {
+        return Err("Expected a distinct training reserve".into());
+    }
+    Ok((member(team, 1)?, member(team, slot)?))
+}
+
 fn active(player: &Pokemon, expected: &Pokemon) -> bool {
     !player.egg
         && same(player, expected)
@@ -227,10 +236,11 @@ pub(crate) fn confirmed_pair(o: &Observation, slot: u8) -> Result<(&Battle, &Pok
     main_menu(o, false)?;
     let team = party(o)?;
     let battle = wild(o)?;
-    if slot == 1 || !active(&battle.player, member(team, 1)?) {
+    let (lead, reserve) = pair(team, slot)?;
+    if !active(&battle.player, lead) {
         return Err("Expected active lead and distinct training reserve".into());
     }
-    Ok((battle, member(team, slot)?))
+    Ok((battle, reserve))
 }
 
 /// Switch once and hand back on the first confirmed active reading.
@@ -493,6 +503,27 @@ mod tests {
         let mut d = Script::new(stuck, o.clone());
         assert!(switch(&mut d, o, 2).is_err());
         assert_eq!(d.presses, [RIGHT, A, DOWN, A, A]);
+    }
+
+    #[test]
+    fn preflight_needs_unique_battle_identities_only_for_the_pair() {
+        let team = opening().party.unwrap();
+        for slot in [0, 1, 3] {
+            assert!(pair(&team, slot).is_err());
+        }
+        assert!(pair(&[], 2).is_err());
+        for index in [0, 1] {
+            let mut party = team.clone();
+            let mut twin = team[index].clone();
+            twin.nickname = Some("Twin".into());
+            party.push(twin);
+            assert!(pair(&party, 2).is_err());
+            party[2].dvs = Dvs::from_packed([0x77; 2]);
+            party.push(party[2].clone());
+            assert_eq!(pair(&party, 2).unwrap(), (&team[0], &team[1]));
+            party.swap(0, 1);
+            assert_eq!(pair(&party, 2).unwrap(), (&team[1], &team[0]));
+        }
     }
 
     #[test]
