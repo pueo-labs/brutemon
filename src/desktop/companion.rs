@@ -150,7 +150,9 @@ mod gallery_tests {
                     let picture = sprite::render(avatar, index, frame, Some(&costume));
                     let visible = picture
                         .pixels
-                        .chunks_exact(4)
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
                         .filter(|p| p[3] == 255)
                         .count();
                     assert!(visible > 300, "{avatar} {name} {frame}");
