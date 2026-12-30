@@ -8,6 +8,8 @@ Implemented in source: shared achievements derived from save history, optional B
 
 ## Play priorities
 
+The [qualification plan](docs/coverage-plan.md) covers eleven classic titles and twelve target builds, including both LeafGreen revisions. Finish the admitted campaigns first. Keep Gen1Recomp #187 through #192 on hold. [Nintendo DS](docs/coverage-plan.md#optional-recreations-and-later-platforms) is a later platform candidate with its own worker, two-screen controls and save tests.
+
 Prioritize a co-player that can win under the player's rules, explain its choices and recover when the plan changes. Use the [challenge runs](#challenge-runs) to test those skills. For example, after a missed attack, should the team spend its last Potion, change leads or take a different route?
 
 Speedrunning is welcome. Faster routing, fewer unnecessary battles, better resource use and smarter move choices all help ordinary play. Compare time and frames under the same rules. Report resets, scouting and work on discarded branches separately. A fast replay of a selected branch only measures that branch.

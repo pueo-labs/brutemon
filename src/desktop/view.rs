@@ -276,6 +276,7 @@ slint::slint! {
 
         private property <bool> game-themes;
         game-appearance := PopupWindow {
+            close-policy: close-on-click-outside;
             x: root.width - 354px; y: 64px; width: 332px;
             Rectangle {
                 background: Theme.surface-popover; border-radius: 12px; border-width: 1px; border-color: Theme.line;
@@ -285,7 +286,7 @@ slint::slint! {
                     Button { text: root.game-themes ? "Back to game settings" : "Theme  ·  " + root.theme-name; clicked => { root.game-themes = !root.game-themes; } }
                     if root.game-themes: Appearance {
                         names: root.theme-names; selected: root.theme-index;
-                        choose(index) => { root.select-theme(index); root.focus-game(); }
+                        choose(index) => { root.select-theme(index); game-appearance.close(); root.focus-game(); }
                     }
                     if !root.game-themes: Button { text: root.flash-limiter-enabled ? "Flash limiter: On" : "Flash limiter: Off"; clicked => { root.toggle-flash-limiter(); } }
                     if !root.game-themes: Button { text: root.reduced-motion ? "Reduced motion: On" : "Reduced motion: Off"; clicked => { root.toggle-reduced-motion(); } }
