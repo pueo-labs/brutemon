@@ -2557,6 +2557,30 @@ timing. The early loss to Will shortens one total. Keep the default
 until a wider comparison shows a repeatable benefit. Neither start
 qualifies for the level 50 benchmark.
 
+### Three League policies on paired starts
+
+On Linux, ten additional waits per checkpoint compared all three
+policies from the same two C23 teams. Use 103, 109, 127, 151, 181,
+211, 251, 293, 337 and 389 frames. Each row includes all ten attempts
+with a 600,000 frame budget per attempt. The last column sums play
+frames including waits and losses. Each Hall save passed publication,
+fresh boot in New Bark and ordered team checks.
+
+| Lead | Policy | Koga | Bruno | Karen | Medicine short | Lance | Hall | Frames |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Meganium | Standard | 1 | 0 | 7 | 0 | 1 | 1 | 828298 |
+| Meganium | Mixed | 1 | 0 | 5 | 0 | 4 | 0 | 886096 |
+| Meganium | Coverage | 1 | 0 | 4 | 1 | 4 | 0 | 907376 |
+| Typhlosion | Standard | 0 | 0 | 0 | 0 | 8 | 2 | 1038508 |
+| Typhlosion | Mixed | 0 | 1 | 3 | 0 | 5 | 1 | 842870 |
+| Typhlosion | Coverage | 0 | 0 | 1 | 0 | 6 | 3 | 1009936 |
+
+Standard and coverage both won with Typhlosion at 109 and 151.
+Coverage and mixed won at 211. Only standard won with Meganium, at
+151. Coverage reached Lance more often with Meganium but never beat
+him. These waits share starting states. They do not estimate the
+success rate for an arbitrary team. Keep standard as the default.
+
 ### League regression cases
 
 For the level 58 Meganium C23 comparison team, keep this private
