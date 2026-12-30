@@ -73,8 +73,15 @@ a session. For a Crystal stat and prerequisite check use the CLI
 - For a requested Crystal recording, explain the CLI-only
   `campaign --session DIR --saved --until C25 --budget 600000` from a
   completed shrine save. Check challenge limits before suggesting
-  `--conserve-road`. Keep recordings private. Report the start, end,
+  `--conserve-road` or `--rest-road`. Keep recordings private. Report the start, end,
   replay and cold boot separately. A Hall save alone cannot prove credits.
+- For a Crystal checkpoint to C23 only, the campaign tool accepts
+  `rest_road` and `conserve_road` as optional booleans. Omit both by
+  default. Request the extra Route 26 house visit only with permission
+  to heal and risk more battles. Check that escape attempts are allowed
+  before using conservation. Read `report.victory_road.rival_readiness`
+  for PP and supplies. A backup slot does not prove a safe switch.
+  Report unknowns and avoid adding the detour to the route total twice.
 - A Victory Road blackout ends the attempt. Inspect the stopped branch before resuming. A healed team at the Blackthorn Center door with Surf, Whirlpool and Waterfall can retry C23 on request. Preserve the earlier shrine checkpoint.
 - For a level 50 Crystal attempt, call `league_readiness` on an overworld
   checkpoint with `assessment` set to `level-budget` and explicit `max_seconds`.

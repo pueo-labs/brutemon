@@ -62,8 +62,11 @@ before rotation and requires a fresh observation before departure
 (#286). Broader route and team comparisons remain open.
 
 The [C23 resource report](docs/development.md#where-victory-road-costs-accumulate)
-separates the cave and rival from healing at Indigo. Next compare safe
-healing detours and restricted runs before changing the default (#284).
+separates the cave and rival from healing at Indigo. Current source
+adds [one optional rest and a rival assessment](docs/development.md#route-26-recovery-and-rival-readiness)
+to CLI and checkpoint automation. Next compare more timings, including
+restricted healing and depleted attacks, before selecting a route
+automatically (#284).
 
 From two earlier shrine saves, the [Victory Road comparison](docs/development.md#victory-road-escape-comparison)
 produced four reopened Hall saves in 22 opt-in attempts, including

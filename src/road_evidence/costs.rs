@@ -10,6 +10,8 @@ use std::collections::BTreeMap;
 #[derive(Debug, Serialize)]
 pub struct Legs {
     pub route_26: Option<Leg>,
+    /// Nested in route_26. Never add this to the four main legs.
+    pub rest_detour: Option<Leg>,
     pub cave: Option<Leg>,
     pub rival: Option<Leg>,
     pub to_indigo: Option<Leg>,
@@ -101,6 +103,7 @@ impl Legs {
         (!r.interrupted).then(|| {
             Box::new(Self {
                 route_26: leg(&r.route_26_rest, &r.entrance),
+                rest_detour: leg(&r.gate_arrival, &r.gate_return),
                 cave: leg(&r.entrance, &r.before_rival),
                 rival: leg(&r.before_rival, &r.after_rival),
                 to_indigo: leg(&r.after_rival, &r.healed_indigo),

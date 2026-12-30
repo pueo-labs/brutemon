@@ -330,6 +330,7 @@ pub(crate) fn approach(
     graph: &WorldGraph,
     current: &Observation,
     habitats: &Habitats,
+    recover: bool,
 ) -> Result<Observation> {
     if !supported_start(current, false) || habitats.hm_slot(MOVE_WATERFALL) != Some(57) {
         return Err("Expected a completed shrine and HM07".into());
@@ -369,7 +370,7 @@ pub(crate) fn approach(
     }
     let home = graph.follow_route(driver, NEW_BARK, &caps, &[], 4)?;
     check(&home, NEW_BARK, healed.frame)?;
-    let gate = crate::tohjo::cross(driver, graph, &home)?;
+    let gate = crate::tohjo::cross(driver, graph, &home, recover)?;
     let indigo = crate::victory::reach(driver, graph, &gate)?;
     if !supported_start(&indigo, true) {
         return Err("Indigo Plateau checkpoint not verified".into());
