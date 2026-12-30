@@ -624,7 +624,7 @@ pub fn gamepad_names() -> Result<Vec<String>> {
 pub fn run(session: &Path, backend: &Path, checkpoint: Option<&str>) -> Result<()> {
     pokebrute::session::require_session(session)?;
     select_renderer()?;
-    play(session, backend, ThemeKind::System(false), checkpoint)
+    play(session, backend, checkpoint, &preferences::load())
 }
 
 /// Open the Library start screen on the sessions in `root`, then the window
@@ -632,7 +632,7 @@ pub fn run(session: &Path, backend: &Path, checkpoint: Option<&str>) -> Result<(
 pub fn start(root: &Path, backend: &Path) -> Result<()> {
     select_renderer()?;
     match start::choose(root)? {
-        Some((session, theme)) => play(&session, backend, theme, None),
+        Some((session, prefs)) => play(&session, backend, None, &prefs),
         None => Ok(()),
     }
 }
@@ -654,13 +654,21 @@ fn select_renderer() -> Result<()> {
     Ok(())
 }
 
-fn play(session: &Path, backend: &Path, theme: ThemeKind, checkpoint: Option<&str>) -> Result<()> {
+fn play(
+    session: &Path,
+    backend: &Path,
+    checkpoint: Option<&str>,
+    prefs: &preferences::Preferences,
+) -> Result<()> {
     // The worker and the supervisor keep the path as it was given. Only the
     // library compares it with the folders it lists, so only that gets the
     // canonical form.
     let listed_as = &pokebrute::session::require_session(session)?;
     let app = App::new()?;
-    let theme = theme.resolve(app.get_system_dark());
+    app.set_buddy_name(prefs.buddy_name.as_str().into());
+    app.set_avatar(prefs.avatar);
+    app.set_guide_visible(prefs.show_brute);
+    let theme = start::saved_theme(prefs, app.get_system_dark());
     theme::apply(&app, theme);
     // The game comes from the session manifest; the worker validates it again.
     let manifest: pokebrute::session::Manifest =

@@ -12,7 +12,7 @@ Replay audience output must label manual play and replay, suppress operator deta
 
 ## First-run and evidence contracts
 
-The empty launcher must show the active library path before import. Switching to an absolute folder must leave the previous files intact and clear stale import results on success. Failed switches must keep the previous library selected. A switch must not interrupt a pending operation or recovery review. The gear must separate storage, play and appearance. Only an explicit appearance save persists the theme and guide visibility. Missing or invalid preferences must fall back to System with Brute visible.
+The empty launcher must show the active library path before import. Switching to an absolute folder must leave the previous files intact and clear stale import results on success. Failed switches must keep the previous library selected. A switch must not interrupt a pending operation or recovery review. The gear must separate storage, play and appearance. Only an explicit appearance save persists the theme, visibility, co-player name and portrait. Existing theme and visibility settings must survive the addition of the profile fields. Allow 1 to 20 Unicode scalar values including a letter or number. Reject surrounding whitespace, controls and bidirectional overrides. Use built-in portraits. A change must leave game files, controller authority, replay audience output and achievement calculations untouched. Missing or invalid preferences must fall back to System with Brute visible.
 
 Every command must have consistent task help and build availability.
 Keep diagnostic reason codes and next steps additive. Test missing,

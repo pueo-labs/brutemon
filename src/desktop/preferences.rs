@@ -13,6 +13,30 @@ use std::{
 pub struct Preferences {
     pub theme: String,
     pub show_brute: bool,
+    // Older appearance files have only theme and visibility.
+    #[serde(default = "default_buddy_name")]
+    pub buddy_name: String,
+    #[serde(default)]
+    pub avatar: i32,
+}
+
+fn default_buddy_name() -> String {
+    "Brute".into()
+}
+
+/// Validate the trimmed name before using it alongside status text.
+pub fn valid_name(name: &str) -> bool {
+    name.chars().take(21).count() <= 20
+        && name.trim() == name
+        && name.chars().any(char::is_alphanumeric)
+        && !name.chars().any(|c| {
+            c.is_control()
+                || matches!(
+                    c,
+                    '\u{061c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+                        | '\u{2060}'..='\u{206f}' | '\u{feff}'
+                )
+        })
 }
 
 impl Default for Preferences {
@@ -20,13 +44,26 @@ impl Default for Preferences {
         Self {
             theme: ThemeKind::System(false).name().into(),
             show_brute: true,
+            buddy_name: default_buddy_name(),
+            avatar: 0,
         }
     }
 }
 
 impl Preferences {
-    fn known_theme(&self) -> bool {
-        ThemeKind::ALL.iter().any(|kind| kind.name() == self.theme)
+    fn validate(&self) -> io::Result<()> {
+        if !ThemeKind::ALL.iter().any(|kind| kind.name() == self.theme) {
+            return Err(io::Error::other("Unknown theme."));
+        }
+        if !valid_name(&self.buddy_name) {
+            return Err(io::Error::other(
+                "Choose a name of up to 20 characters with at least one letter or number.",
+            ));
+        }
+        if !(0..=2).contains(&self.avatar) {
+            return Err(io::Error::other("Unknown avatar."));
+        }
+        Ok(())
     }
 }
 
@@ -106,9 +143,9 @@ fn read(dir: &Path) -> Option<Preferences> {
     if bytes.len() as u64 > LIMIT {
         return None;
     }
-    serde_json::from_slice(&bytes)
-        .ok()
-        .filter(Preferences::known_theme)
+    let settings: Preferences = serde_json::from_slice(&bytes).ok()?;
+    settings.validate().ok()?;
+    Some(settings)
 }
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -122,9 +159,7 @@ fn unique_name() -> String {
 }
 
 fn write(dir: &Path, settings: &Preferences) -> io::Result<()> {
-    if !settings.known_theme() {
-        return Err(io::Error::other("Unknown theme."));
-    }
+    settings.validate()?;
     let bytes = serde_json::to_vec_pretty(settings)?;
     fs::create_dir_all(dir)?;
     let target = destination(dir)?;
@@ -146,6 +181,58 @@ fn write(dir: &Path, settings: &Preferences) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_are_bounded_and_cannot_reformat_status_text() {
+        for name in ["B", "Ray Ray", "Dr. O'Clock", "ふくろう", "Mélodie-3"] {
+            assert!(valid_name(name));
+        }
+        assert!(valid_name(&"é".repeat(20)));
+        assert!(!valid_name(&"é".repeat(21)));
+        for name in [
+            "",
+            " ",
+            " - ",
+            "---",
+            " Ace",
+            "Ace ",
+            "A\nB",
+            "A\tB",
+            "A\u{202e}B",
+            "A\u{061c}B",
+            "A\u{2066}B",
+            "A\u{2028}B",
+            "A\u{200f}B",
+        ] {
+            assert!(!valid_name(name));
+        }
+    }
+
+    #[test]
+    fn older_settings_keep_their_theme_and_visibility_when_adding_a_profile() {
+        let dir = env::temp_dir().join(unique_name());
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("preferences.json");
+        fs::write(&path, r#"{"theme":"Sea glass","show_brute":false}"#).unwrap();
+        let mut prefs = read(&dir).unwrap();
+        assert_eq!(prefs.theme, "Sea glass");
+        assert!(!prefs.show_brute);
+        assert_eq!(prefs.buddy_name, "Brute");
+        assert_eq!(prefs.avatar, 0);
+        prefs.buddy_name = "Ray Ray".into();
+        prefs.avatar = 2;
+        write(&dir, &prefs).unwrap();
+        for (name, avatar) in [("", 1), ("Ace", -1), ("Ace", 3)] {
+            let invalid = Preferences {
+                buddy_name: name.into(),
+                avatar,
+                ..prefs.clone()
+            };
+            assert!(write(&dir, &invalid).is_err());
+            assert_eq!(read(&dir), Some(prefs.clone()));
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn loading_is_read_only_and_a_failed_update_preserves_the_previous_choice() {
@@ -174,6 +261,8 @@ mod tests {
         for contents in [
             "{".into(),
             r#"{"theme":"unknown","show_brute":false}"#.into(),
+            r#"{"theme":"System","show_brute":true,"buddy_name":"!"}"#.into(),
+            r#"{"theme":"System","show_brute":true,"avatar":3}"#.into(),
             format!(
                 "{}{}",
                 " ".repeat(4096),

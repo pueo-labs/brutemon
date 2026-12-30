@@ -37,6 +37,15 @@ Proposed work, in dependency order. The [PokéAgent benchmark](https://arxiv.org
 4. **Qualify advice separately (#168 to #171, #288).** Split decision examples by originating run before branching. Compare scripted, search and optional offline advice on unseen starts. Validate every proposal against current legal choices. Test unavailable, malformed, late and contradictory advice. Require CPU fallback and measure throughput beside twelve workers before promotion.
 5. **Prove the campaign (#166, #167).** Freeze the level 50 Indigo checkpoint, policy and 100 starts before evaluation. Count every loss, timeout and recovery. Require at least 20 verified wins and separately replay one continuous power-on to credits recording. Corrupt one action and confirm the verifier identifies divergence. Keep practice branches, imported starts and postgame Red results separate. Repeat the method per build with its own finish criteria.
 
+## Local Link Cable trades
+
+Planned for [collection goals](https://github.com/pueo-labs/pokebrute/issues/266) that require a partner. Ordinary solo play stays independent. Until a pair qualifies, explain the missing trade and pause that goal.
+
+1. **Plan the exchange.** Start with one Red and Blue pair. Identify both builds, trainers, save revisions and exact offers. Check story access, challenge rules and whether the player wants a permanent exchange or a trade-back. Require approval for the agreed exchange on both saves.
+2. **Play both sides.** Keep backups and use isolated working copies. Synchronize two local workers through an emulated cable and ordinary in-game controls. Recheck both offers before confirming. On takeover, disconnect or uncertainty, stop automated input on both sides and preserve both copies for recovery.
+3. **Verify both results.** Cold boot both saves independently. Check the received Pokémon, trainer identities, expected evolutions and ownership on each save. Test a crash between the two saves. Withhold the pair from use until both outcomes reconcile. Never retry a possibly completed exchange blindly.
+4. **Prove a trade-back.** Return the evolved teammate to the requesting save and verify both saves again. Track Pokédex credit separately from current possession. Qualify each additional build pair, held-item evolution and Time Capsule route separately. Keep hardware writes outside this workflow.
+
 ## Optional recreations and later platforms
 
 Research checked 2026-12-29. Keep the eleven original GB, GBC and GBA games first. Neither path below is implemented or required for classic play.

@@ -50,6 +50,11 @@ slint::slint! {
     export struct GameCard { title: string, player: string, team: string, when: string, note: string, kind: int, primary: bool, reviewing: bool }
     export struct Ability { name: string, note: string, available: bool }
 
+    component Portrait inherits Image {
+        in property <int> avatar;
+        source: avatar == 1 ? @image-url("assets/owl.svg") : avatar == 2 ? @image-url("assets/robot.svg") : @image-url("assets/brute.svg");
+    }
+
     component Caption inherits Text {
         color: Theme.text-dim; font-size: 11px; letter-spacing: 1px;
     }
@@ -115,6 +120,9 @@ slint::slint! {
         background: Theme.background;
         default-font-size: 14px;
 
+        in property <string> buddy-name: "Brute";
+        in property <int> avatar;
+        in property <bool> guide-visible: true;
         in property <image> game-image;
         in property <string> game-line: "Starting your session";
         in property <string> save-line;
@@ -727,7 +735,11 @@ slint::slint! {
                                 alignment: start;
                                 spacing: 8px;
                                 Caption { text: "HAND OVER"; }
-                                Body { text: "Choose what the co-player does next. Any key takes the controller back."; }
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    if root.guide-visible: Portrait { avatar: root.avatar; width: 44px; height: 44px; }
+                                    Body { text: (root.guide-visible ? "Choose a task for " + root.buddy-name + "." : "Choose a task.") + " Press T to take the controller back."; vertical-alignment: center; wrap: char-wrap; }
+                                }
                                 for task[index] in root.tasks: VerticalLayout {
                                     spacing: 3px;
                                     Button { text: task.title; enabled: task.available; clicked => { root.choose-task(index); root.focus-game(); } }
@@ -862,6 +874,11 @@ slint::slint! {
         in property <[AchievementRow]> achievements;
         in-out property <bool> notebook-open;
         in-out property <bool> guide-visible: true;
+        in-out property <int> avatar;
+        in-out property <string> buddy-name: "Brute";
+        in-out property <string> name-input: "Brute";
+        in-out property <bool> name-valid: true;
+        callback edit-name(string);
         private property <bool> wide: root.width >= 1050px;
         // A result or a problem that belongs to no single card.
         in property <string> notice;
@@ -946,6 +963,9 @@ slint::slint! {
             root.notebook-open = false;
             root.folder-input = ""; root.attempted = false;
             root.section = 0;
+            if root.settings-open && root.name-valid { root.buddy-name = root.name-input; }
+            root.name-input = root.buddy-name;
+            root.name-valid = true;
             root.settings-open = !root.settings-open;
             start-keys.focus();
         }
@@ -1080,11 +1100,11 @@ slint::slint! {
                     Card {
                         HorizontalLayout {
                             padding: 18px; spacing: 18px;
-                            if root.guide-visible: Image { source: @image-url("assets/brute.svg"); width: 84px; height: 84px; }
+                            if root.guide-visible: Portrait { avatar: root.avatar; width: 84px; height: 84px; }
                             VerticalLayout {
                                 spacing: 6px;
                                 Text { text: "Achievements"; color: Theme.text; font-size: 22px; font-weight: 700; }
-                                Body { text: "Level " + root.guide-level + "   ·   " + root.guide-title + "   ·   " + root.guide-xp + " XP"; color: Theme.accent-bright; }
+                                Body { text: (root.guide-visible ? root.buddy-name + "   ·   " : "") + "Level " + root.guide-level + "   ·   " + root.guide-title + "   ·   " + root.guide-xp + " XP"; color: Theme.accent-bright; }
                                 Meter { fraction: root.guide-xp / 400; fill: Theme.accent; }
                                 Body { text: "25 XP per milestone across all games, including copies. Only published progress counts. Removing saves can change your level."; color: Theme.text-dim; }
                             }
@@ -1180,13 +1200,36 @@ slint::slint! {
                             }
                             HorizontalLayout {
                                 spacing: 12px;
-                                Image { source: @image-url("assets/brute.svg"); width: 48px; height: 48px; }
-                                Body { text: "Brute offers tips in your library. Achievements still count when hidden."; vertical-alignment: center; }
-                                Button { text: root.guide-visible ? "Hide Brute" : "Show Brute"; enabled: !root.saving-preferences;
+                                Portrait { avatar: root.avatar; width: 70px; height: 70px; }
+                                VerticalLayout {
+                                    spacing: 6px;
+                                    Body { text: "Co-player name"; }
+                                    LineEdit {
+                                        text <=> root.name-input; accessible-label: "Co-player name"; enabled: !root.saving-preferences;
+                                        edited => { root.edit-name(self.text); root.preference-notice = ""; }
+                                    }
+                                }
+                                Button { width: 190px; text: root.guide-visible ? "Hide name and avatar" : "Show name and avatar"; enabled: !root.saving-preferences;
                                     clicked => { root.guide-visible = !root.guide-visible; root.preference-notice = ""; } }
                             }
-                            Body { text: root.preference-notice != "" ? root.preference-notice : "Preview changes now. Save to use this appearance next time."; }
-                            Button { text: root.saving-preferences ? "Saving..." : "Save appearance"; enabled: !root.saving-preferences; clicked => { root.save-preferences(); } }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                for label[i] in ["Brute", "Owl", "Robot"]: Button {
+                                    text: label; accessible-label: label + " avatar"; primary: root.avatar == i;
+                                    icon: i == 1 ? @image-url("assets/owl.svg") : i == 2 ? @image-url("assets/robot.svg") : @image-url("assets/brute.svg");
+                                    enabled: !root.saving-preferences;
+                                    clicked => { root.avatar = i; root.preference-notice = ""; }
+                                }
+                            }
+                            Body { text: !root.name-valid ? "Use 1 to 20 characters with a letter or number and no spaces at either end." : root.preference-notice != "" ? root.preference-notice : "Your choices apply this time. Save to keep them for next time.";
+                                color: !root.name-valid ? Theme.warning : Theme.text-body; }
+                            HorizontalLayout {
+                                spacing: 12px;
+                                Button { text: "Reset co-player"; enabled: !root.saving-preferences;
+                                    clicked => { root.name-input = "Brute"; root.name-valid = true; root.buddy-name = "Brute"; root.avatar = 0; root.guide-visible = true; root.preference-notice = ""; } }
+                                Button { primary: true; text: root.saving-preferences ? "Saving..." : "Save appearance";
+                                    enabled: !root.saving-preferences && root.name-valid; clicked => { root.save-preferences(); } }
+                            }
                         }
                     }
                 }
@@ -1210,10 +1253,10 @@ slint::slint! {
                             padding: root.wide ? 28px : 12px; spacing: 18px;
                             if root.guide-visible: HorizontalLayout {
                                 alignment: start;
-                                Image { source: @image-url("assets/brute.svg"); width: 96px; height: 96px; }
+                                Portrait { avatar: root.avatar; width: 96px; height: 96px; }
                             }
                             Text { text: "Welcome to PokéBrute"; color: Theme.text; font-size: root.wide ? 30px : 23px; font-weight: 700; }
-                            Body { text: "Start with a game file or a cartridge. Bring a save to continue where you left off, or leave it blank to start fresh."; font-size: 16px; }
+                            Body { text: root.guide-visible ? "Play alongside " + root.buddy-name + ". Hand over a supported task and take the controller back whenever you like." : "Play at your pace. Hand over a supported task and take the controller back whenever you like."; font-size: 16px; }
                             Card {
                                 VerticalLayout {
                                     padding: 18px; spacing: 12px;
@@ -1232,9 +1275,9 @@ slint::slint! {
                         if root.loading: Body { text: "Reading your games."; color: Theme.text-dim; }
                         if !root.library-empty && !root.loading: HorizontalLayout {
                             spacing: 12px;
-                            if root.guide-visible: Image { source: @image-url("assets/brute.svg"); width: 48px; height: 48px; }
-                            Body { text: root.guide-visible ? "Brute   ·   " + root.guide-title + "   ·   Lv. " + root.guide-level + "   ·   " + root.guide-xp + " XP" : "Goal   ·   " + (root.lets-play-goal == 0 ? "Next badge" : "Headbutt"); vertical-alignment: center; }
-                            Button { text: "Play options"; clicked => { root.settings(); root.section = 1; } }
+                            if root.guide-visible: Portrait { avatar: root.avatar; width: 48px; height: 48px; }
+                            Body { text: root.guide-visible ? root.buddy-name + "   ·   " + root.guide-title + "   ·   Lv. " + root.guide-level + "   ·   " + root.guide-xp + " XP" : "Goal   ·   " + (root.lets-play-goal == 0 ? "Next badge" : "Headbutt"); vertical-alignment: center; }
+                            Button { text: "Play options"; width: 118px; clicked => { root.settings(); root.section = 1; } }
                         }
                         for game[index] in root.games: card := Card {
                             border-color: game.kind == 2 ? Theme.warning : Theme.line;

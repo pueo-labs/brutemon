@@ -920,7 +920,7 @@ fn capital(name: &str) -> String {
         .unwrap_or_default()
 }
 
-fn saved_theme(settings: &Preferences, dark: bool) -> ThemeKind {
+pub(super) fn saved_theme(settings: &Preferences, dark: bool) -> ThemeKind {
     ThemeKind::ALL
         .into_iter()
         .find(|kind| kind.name() == settings.theme)
@@ -928,11 +928,29 @@ fn saved_theme(settings: &Preferences, dark: bool) -> ThemeKind {
         .resolve(dark)
 }
 
+fn current_preferences(app: &StartWindow) -> Preferences {
+    Preferences {
+        theme: app.get_theme_name().into(),
+        show_brute: app.get_guide_visible(),
+        buddy_name: app.get_buddy_name().into(),
+        avatar: app.get_avatar(),
+    }
+}
+
 /// Show the screen until the player opens a game or closes it.
-pub fn choose(root: &Path) -> Result<Option<(PathBuf, ThemeKind)>> {
+pub fn choose(root: &Path) -> Result<Option<(PathBuf, Preferences)>> {
     let settings = preferences::load();
     let app = StartWindow::new()?;
     app.set_guide_visible(settings.show_brute);
+    app.set_buddy_name(settings.buddy_name.as_str().into());
+    app.set_name_input(app.get_buddy_name());
+    app.set_avatar(settings.avatar);
+    let weak = app.as_weak();
+    app.on_edit_name(move |name| {
+        if let Some(app) = weak.upgrade() {
+            app.set_name_valid(preferences::valid_name(name.as_str()));
+        }
+    });
     let (sender, events) = channel();
     let model = Rc::new(RefCell::new(Model::new(root)));
     model.borrow_mut().theme = saved_theme(&settings, app.get_system_dark());
@@ -968,7 +986,7 @@ pub fn choose(root: &Path) -> Result<Option<(PathBuf, ThemeKind)>> {
     Ok(model
         .chosen
         .clone()
-        .map(|directory| (directory, model.theme)))
+        .map(|directory| (directory, current_preferences(&app))))
 }
 
 fn tick(
@@ -1102,10 +1120,12 @@ fn connect(
             if app.get_saving_preferences() {
                 return;
             }
-            let settings = Preferences {
-                theme: app.get_theme_name().into(),
-                show_brute: app.get_guide_visible(),
-            };
+            let name = app.get_name_input();
+            if !preferences::valid_name(name.as_str()) {
+                return;
+            }
+            app.set_buddy_name(name);
+            let settings = current_preferences(&app);
             app.set_saving_preferences(true);
             app.set_preference_notice("Saving settings...".into());
             let window = app.as_weak();
