@@ -8,13 +8,13 @@ The next milestone is to complete and replay Crystal on one traceable lineage. B
 
 The six admitted English builds cover six titles. Five more titles plus a second LeafGreen revision bring the proposed matrix to twelve builds. Track each row by game, region, revision and engine. A build reference identifies a target. It grants no play, import or write privileges.
 
-Follow [#267](https://github.com/pueo-labs/pokebrute/issues/267) in dependency order. Catalog unsupported builds now so the library can explain what is missing. Finish admitted campaigns before expanding active automation. Keep every new build disabled until it passes its own checks.
+Follow [#267](https://github.com/pueo-labs/brutemon/issues/267) in dependency order. Catalog unsupported builds now so the library can explain what is missing. Finish admitted campaigns before expanding active automation. Keep every new build disabled until it passes its own checks.
 
 | Order | Scope | Next evidence needed |
 | --- | --- | --- |
 | 1 | Crystal 1.1 | Reproduce one fresh start through credits, continue the resulting Hall save after a cold boot, then qualify Kanto and Red separately. Exercise takeover during travel and recovery after a battle loss. A linked Hall save alone cannot prove that run. |
 | 2 | Red, Blue, Yellow | Extend the opening routes through one complete badge, then repeat through the League per title. Include different starters, Yellow's follower, version exclusives and recovery after a blackout. Record postgame goals separately. |
-| 3 | LeafGreen 1.0 and Emerald | Extend the wild battle loops to trainer decisions, healing, gym entry and verified badge events. Follow [#172](https://github.com/pueo-labs/pokebrute/issues/172), [#173](https://github.com/pueo-labs/pokebrute/issues/173) and [#174](https://github.com/pueo-labs/pokebrute/issues/174) through separate credits replays. |
+| 3 | LeafGreen 1.0 and Emerald | Extend the wild battle loops to trainer decisions, healing, gym entry and verified badge events. Follow [#172](https://github.com/pueo-labs/brutemon/issues/172), [#173](https://github.com/pueo-labs/brutemon/issues/173) and [#174](https://github.com/pueo-labs/brutemon/issues/174) through separate credits replays. |
 | 4 | Gold and Silver | The [build list](https://github.com/pret/pokegold#readme) identifies both English releases. Test each [save and clock path](https://github.com/pret/pokegold/blob/master/engine/menus/save.asm), including day rollover, backup recovery and game-specific prompts. Derive locations and events separately from Crystal. |
 | 5 | LeafGreen 1.1 and FireRed 1.1 | The [revision list](https://github.com/pret/pokefirered#readme) separates original, Rev 1 and Switch builds. Compare LeafGreen 1.1 with 1.0 using equivalent play decisions. Recheck [flash slot selection](https://github.com/pret/pokefirered/blob/master/src/save.c), party, map, battle and starter observations independently for both new builds. |
 | 6 | Ruby 1.2 and Sapphire 1.2 | Use the [Ruby Rev 2](https://github.com/pret/pokeruby/blob/master/ruby_rev2.sha1) and [Sapphire Rev 2](https://github.com/pret/pokeruby/blob/master/sapphire_rev2.sha1) manifests. Verify [save sections](https://github.com/pret/pokeruby/blob/master/src/save.c), clock continuity, encounter tables and distinct team events for each game. Do not assume Emerald observations apply. |
@@ -39,7 +39,7 @@ Proposed work, in dependency order. The [PokéAgent benchmark](https://arxiv.org
 
 ## Local Link Cable trades
 
-Planned for [collection goals](https://github.com/pueo-labs/pokebrute/issues/266) that require a partner. Ordinary solo play stays independent. Until a pair qualifies, explain the missing trade and pause that goal.
+Planned for [collection goals](https://github.com/pueo-labs/brutemon/issues/266) that require a partner. Ordinary solo play stays independent. Until a pair qualifies, explain the missing trade and pause that goal.
 
 1. **Plan the exchange.** Start with one Red and Blue pair. Identify both builds, trainers, save revisions and exact offers. Check story access, challenge rules and whether the player wants a permanent exchange or a trade-back. Require approval for the agreed exchange on both saves.
 2. **Play both sides.** Keep backups and use isolated working copies. Synchronize two local workers through an emulated cable and ordinary in-game controls. Recheck both offers before confirming. On takeover, disconnect or uncertainty, stop automated input on both sides and preserve both copies for recovery.

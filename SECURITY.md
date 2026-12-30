@@ -5,7 +5,7 @@
 Report suspected security vulnerabilities privately using GitHub private
 vulnerability reporting for this repository:
 
-<https://github.com/pueo-labs/pokebrute/security/advisories/new>
+<https://github.com/pueo-labs/brutemon/security/advisories/new>
 
 Do not open a public issue, pull request, or discussion for a suspected
 vulnerability before a maintainer has reviewed it and a fix or mitigation is

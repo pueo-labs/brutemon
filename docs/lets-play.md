@@ -52,12 +52,12 @@ These come first because each can change what is built.
 
 | Question | Test | If it fails |
 | --- | --- | --- |
-| Does a run joined from pieces replay? | [#142](https://github.com/pueo-labs/pokebrute/issues/142) 20 of 20 replays match | Runs must be played in one piece, so no tree |
-| Do copies really differ? | [#143](https://github.com/pueo-labs/pokebrute/issues/143) 95 of 96 battles differ at Falkner | Copies need more than a different wait |
-| Can a perfect starter be found without a long wait? | [#144](https://github.com/pueo-labs/pokebrute/issues/144) 95 percent of fair variety from short waits | The recording starts with about 18 minutes of standing still, or skips it with a label |
-| Is a tree better than whole runs? | [#145](https://github.com/pueo-labs/pokebrute/issues/145) Eight contests of one champion each, at equal cost, fixed in advance. The tree must win seven ([why not count clean runs](mathematics.md#4-the-best-of-many-runs)) | Episode 1 ships as the best of 48 whole runs |
-| Does a better battle script help? | [#149](https://github.com/pueo-labs/pokebrute/issues/149) 25 points more wins, first against the rival in Azalea, where the model expects the most | Fix the move choice directly and train more |
-| Does a model add anything? | [#168](https://github.com/pueo-labs/pokebrute/issues/168), [#170](https://github.com/pueo-labs/pokebrute/issues/170) It beats random plans by 10 points | No model in play. Commentary may stay |
+| Does a run joined from pieces replay? | [#142](https://github.com/pueo-labs/brutemon/issues/142) 20 of 20 replays match | Runs must be played in one piece, so no tree |
+| Do copies really differ? | [#143](https://github.com/pueo-labs/brutemon/issues/143) 95 of 96 battles differ at Falkner | Copies need more than a different wait |
+| Can a perfect starter be found without a long wait? | [#144](https://github.com/pueo-labs/brutemon/issues/144) 95 percent of fair variety from short waits | The recording starts with about 18 minutes of standing still, or skips it with a label |
+| Is a tree better than whole runs? | [#145](https://github.com/pueo-labs/brutemon/issues/145) Eight contests of one champion each, at equal cost, fixed in advance. The tree must win seven ([why not count clean runs](mathematics.md#4-the-best-of-many-runs)) | Episode 1 ships as the best of 48 whole runs |
+| Does a better battle script help? | [#149](https://github.com/pueo-labs/brutemon/issues/149) 25 points more wins, first against the rival in Azalea, where the model expects the most | Fix the move choice directly and train more |
+| Does a model add anything? | [#168](https://github.com/pueo-labs/brutemon/issues/168), [#170](https://github.com/pueo-labs/brutemon/issues/170) It beats random plans by 10 points | No model in play. Commentary may stay |
 
 ### Measured so far
 
@@ -94,19 +94,19 @@ Prove the parts, then one episode.
 
 | Issue | Work | Size | Needs |
 | --- | --- | --- | --- |
-| [#138](https://github.com/pueo-labs/pokebrute/issues/138) | Say that Crystal co-play exists (done) | S | nothing |
-| [#139](https://github.com/pueo-labs/pokebrute/issues/139) | Let Crystal's roads stop at each step, count every loss, and record from power-on | M | nothing |
-| [#140](https://github.com/pueo-labs/pokebrute/issues/140) | Give each ability a typed skill: what it needs, what it did, and what it cost | M | #139 |
-| [#141](https://github.com/pueo-labs/pokebrute/issues/141) | Offer only what is possible now, and let a script choose | M | #140 |
-| [#142](https://github.com/pueo-labs/pokebrute/issues/142) | Prove that a run joined from pieces replays from power-on | M | #139 |
-| [#143](https://github.com/pueo-labs/pokebrute/issues/143) | Check that copies of a run really play differently | S | #139 |
-| [#144](https://github.com/pueo-labs/pokebrute/issues/144) | Find a perfect starter without 18 minutes of standing still | S | nothing |
-| [#145](https://github.com/pueo-labs/pokebrute/issues/145) | Compare 48 whole runs with a tree of runs, before building the tree | M | #142, #143, #144 |
-| [#146](https://github.com/pueo-labs/pokebrute/issues/146) | Fan out, keep the best few, and never lose a run worth keeping | L | #145 |
-| [#147](https://github.com/pueo-labs/pokebrute/issues/147) | Give a finished run one proof, checked at every milestone | M | #142 |
-| [#148](https://github.com/pueo-labs/pokebrute/issues/148) | Hold a shiny met on the road instead of ending the run | M | #146 |
-| [#149](https://github.com/pueo-labs/pokebrute/issues/149) | Teach the co-player to fight, and measure it against the rival in Azalea and Bugsy | M | #140, #143 |
-| [#150](https://github.com/pueo-labs/pokebrute/issues/150) | Notice when a run is stuck, and get it out | M | #141 |
+| [#138](https://github.com/pueo-labs/brutemon/issues/138) | Say that Crystal co-play exists (done) | S | nothing |
+| [#139](https://github.com/pueo-labs/brutemon/issues/139) | Let Crystal's roads stop at each step, count every loss, and record from power-on | M | nothing |
+| [#140](https://github.com/pueo-labs/brutemon/issues/140) | Give each ability a typed skill: what it needs, what it did, and what it cost | M | #139 |
+| [#141](https://github.com/pueo-labs/brutemon/issues/141) | Offer only what is possible now, and let a script choose | M | #140 |
+| [#142](https://github.com/pueo-labs/brutemon/issues/142) | Prove that a run joined from pieces replays from power-on | M | #139 |
+| [#143](https://github.com/pueo-labs/brutemon/issues/143) | Check that copies of a run really play differently | S | #139 |
+| [#144](https://github.com/pueo-labs/brutemon/issues/144) | Find a perfect starter without 18 minutes of standing still | S | nothing |
+| [#145](https://github.com/pueo-labs/brutemon/issues/145) | Compare 48 whole runs with a tree of runs, before building the tree | M | #142, #143, #144 |
+| [#146](https://github.com/pueo-labs/brutemon/issues/146) | Fan out, keep the best few, and never lose a run worth keeping | L | #145 |
+| [#147](https://github.com/pueo-labs/brutemon/issues/147) | Give a finished run one proof, checked at every milestone | M | #142 |
+| [#148](https://github.com/pueo-labs/brutemon/issues/148) | Hold a shiny met on the road instead of ending the run | M | #146 |
+| [#149](https://github.com/pueo-labs/brutemon/issues/149) | Teach the co-player to fight, and measure it against the rival in Azalea and Bugsy | M | #140, #143 |
+| [#150](https://github.com/pueo-labs/brutemon/issues/150) | Notice when a run is stuck, and get it out | M | #141 |
 
 ### The Let's Play screen
 
@@ -114,15 +114,15 @@ The mockup first. The starter hunt is worth shipping alone.
 
 | Issue | Work | Size | Needs |
 | --- | --- | --- | --- |
-| [#151](https://github.com/pueo-labs/pokebrute/issues/151) | Make a clickable mockup of the Let's Play screen | S | nothing |
-| [#152](https://github.com/pueo-labs/pokebrute/issues/152) | Play a recording in the window, with picture, sound, pause, and speed | M | nothing |
-| [#153](https://github.com/pueo-labs/pokebrute/issues/153) | Draw many game screens as one image | S | nothing |
-| [#154](https://github.com/pueo-labs/pokebrute/issues/154) | Make the starter hunt a show | M | #151, #152, #153 |
-| [#155](https://github.com/pueo-labs/pokebrute/issues/155) | Play Crystal's story in the window | L | #140, #152, #151 |
-| [#156](https://github.com/pueo-labs/pokebrute/issues/156) | Take over here: play on from the moment on screen | M | #152 |
-| [#157](https://github.com/pueo-labs/pokebrute/issues/157) | Show the fan-out, the choice, and the family tree of runs | L | #145, #155, #153 |
-| [#158](https://github.com/pueo-labs/pokebrute/issues/158) | Open on Let's Play, and move the tools into a menu | M | #155, #154 |
-| [#159](https://github.com/pueo-labs/pokebrute/issues/159) | A clean window for recording, and a limit on flashing | M | #157 |
+| [#151](https://github.com/pueo-labs/brutemon/issues/151) | Make a clickable mockup of the Let's Play screen | S | nothing |
+| [#152](https://github.com/pueo-labs/brutemon/issues/152) | Play a recording in the window, with picture, sound, pause, and speed | M | nothing |
+| [#153](https://github.com/pueo-labs/brutemon/issues/153) | Draw many game screens as one image | S | nothing |
+| [#154](https://github.com/pueo-labs/brutemon/issues/154) | Make the starter hunt a show | M | #151, #152, #153 |
+| [#155](https://github.com/pueo-labs/brutemon/issues/155) | Play Crystal's story in the window | L | #140, #152, #151 |
+| [#156](https://github.com/pueo-labs/brutemon/issues/156) | Take over here: play on from the moment on screen | M | #152 |
+| [#157](https://github.com/pueo-labs/brutemon/issues/157) | Show the fan-out, the choice, and the family tree of runs | L | #145, #155, #153 |
+| [#158](https://github.com/pueo-labs/brutemon/issues/158) | Open on Let's Play, and move the tools into a menu | M | #155, #154 |
+| [#159](https://github.com/pueo-labs/brutemon/issues/159) | A clean window for recording, and a limit on flashing | M | #157 |
 
 ### Crystal to the credits
 
@@ -130,14 +130,14 @@ The mockup first. The starter hunt is worth shipping alone.
 
 | Issue | Work | Size | Needs |
 | --- | --- | --- | --- |
-| [#160](https://github.com/pueo-labs/pokebrute/issues/160) | Read every Crystal story fact, badge, and pocket | S | nothing |
-| [#161](https://github.com/pueo-labs/pokebrute/issues/161) | Walk anywhere: a map of the world read from the player's own ROM | L | #160 |
-| [#162](https://github.com/pueo-labs/pokebrute/issues/162) | Answer the game's questions by name | M | #160 |
-| [#163](https://github.com/pueo-labs/pokebrute/issues/163) | Fight with items, switches, cures, and new moves | L | #149, #160 |
-| [#164](https://github.com/pueo-labs/pokebrute/issues/164) | Shop, look after the team, and meet the fixed encounters | M | #161, #162, #163 |
-| [#165](https://github.com/pueo-labs/pokebrute/issues/165) | Surf, push boulders, slide on ice, and climb waterfalls | L | #161, #164 |
-| [#166](https://github.com/pueo-labs/pokebrute/issues/166) | Reach the Hall of Fame: Episode 2 and on | L | #165, #146 |
-| [#167](https://github.com/pueo-labs/pokebrute/issues/167) | Go on to Red | L | #166 |
+| [#160](https://github.com/pueo-labs/brutemon/issues/160) | Read every Crystal story fact, badge, and pocket | S | nothing |
+| [#161](https://github.com/pueo-labs/brutemon/issues/161) | Walk anywhere: a map of the world read from the player's own ROM | L | #160 |
+| [#162](https://github.com/pueo-labs/brutemon/issues/162) | Answer the game's questions by name | M | #160 |
+| [#163](https://github.com/pueo-labs/brutemon/issues/163) | Fight with items, switches, cures, and new moves | L | #149, #160 |
+| [#164](https://github.com/pueo-labs/brutemon/issues/164) | Shop, look after the team, and meet the fixed encounters | M | #161, #162, #163 |
+| [#165](https://github.com/pueo-labs/brutemon/issues/165) | Surf, push boulders, slide on ice, and climb waterfalls | L | #161, #164 |
+| [#166](https://github.com/pueo-labs/brutemon/issues/166) | Reach the Hall of Fame: Episode 2 and on | L | #165, #146 |
+| [#167](https://github.com/pueo-labs/brutemon/issues/167) | Go on to Red | L | #166 |
 
 ### A local model that plans
 
@@ -145,10 +145,10 @@ Each step has to be earned by measurement.
 
 | Issue | Work | Size | Needs |
 | --- | --- | --- | --- |
-| [#168](https://github.com/pueo-labs/pokebrute/issues/168) | Build a table of real decisions, each played out many times | M | #141, #149 |
-| [#169](https://github.com/pueo-labs/pokebrute/issues/169) | Measure a local model beside twelve games | S | nothing |
-| [#170](https://github.com/pueo-labs/pokebrute/issues/170) | Let a model write battle and team plans, and let play decide | M | #149, #169 |
-| [#171](https://github.com/pueo-labs/pokebrute/issues/171) | Let a model choose, if it beats the script | S | #168, #169, #141 |
+| [#168](https://github.com/pueo-labs/brutemon/issues/168) | Build a table of real decisions, each played out many times | M | #141, #149 |
+| [#169](https://github.com/pueo-labs/brutemon/issues/169) | Measure a local model beside twelve games | S | nothing |
+| [#170](https://github.com/pueo-labs/brutemon/issues/170) | Let a model write battle and team plans, and let play decide | M | #149, #169 |
+| [#171](https://github.com/pueo-labs/brutemon/issues/171) | Let a model choose, if it beats the script | S | #168, #169, #141 |
 
 ### LeafGreen and Emerald
 
@@ -156,9 +156,9 @@ After Crystal reaches the credits, so the shared skills are proven once.
 
 | Issue | Work | Size | Needs |
 | --- | --- | --- | --- |
-| [#172](https://github.com/pueo-labs/pokebrute/issues/172) | Read LeafGreen while it plays, and fight its battles | L | #166 |
-| [#173](https://github.com/pueo-labs/pokebrute/issues/173) | Play LeafGreen to the credits | L | #172 |
-| [#174](https://github.com/pueo-labs/pokebrute/issues/174) | Play Emerald to the credits | L | #173 |
+| [#172](https://github.com/pueo-labs/brutemon/issues/172) | Read LeafGreen while it plays, and fight its battles | L | #166 |
+| [#173](https://github.com/pueo-labs/brutemon/issues/173) | Play LeafGreen to the credits | L | #172 |
+| [#174](https://github.com/pueo-labs/brutemon/issues/174) | Play Emerald to the credits | L | #173 |
 
 ### A better-looking picture
 
@@ -166,16 +166,16 @@ After Crystal reaches the credits, so the shared skills are proven once.
 
 | Issue | Work | Size | Needs |
 | --- | --- | --- | --- |
-| [#187](https://github.com/pueo-labs/pokebrute/issues/187) | Connect to Gen1Recomp: a small mod that listens to the app | S | nothing |
-| [#188](https://github.com/pueo-labs/pokebrute/issues/188) | Show the real game's walk in Gen1Recomp's 3D world | M | #187, #152 |
-| [#189](https://github.com/pueo-labs/pokebrute/issues/189) | Show battles, menus, and text in the better picture | L | #188 |
-| [#190](https://github.com/pueo-labs/pokebrute/issues/190) | Choose the picture in Let's Play: original or 3D | M | #188, #155 |
-| [#191](https://github.com/pueo-labs/pokebrute/issues/191) | Play Gen1Recomp itself as its own game | L | #187, #140, #141 |
-| [#192](https://github.com/pueo-labs/pokebrute/issues/192) | Compare with a 3D view of our own | S | #188, #161 |
+| [#187](https://github.com/pueo-labs/brutemon/issues/187) | Connect to Gen1Recomp: a small mod that listens to the app | S | nothing |
+| [#188](https://github.com/pueo-labs/brutemon/issues/188) | Show the real game's walk in Gen1Recomp's 3D world | M | #187, #152 |
+| [#189](https://github.com/pueo-labs/brutemon/issues/189) | Show battles, menus, and text in the better picture | L | #188 |
+| [#190](https://github.com/pueo-labs/brutemon/issues/190) | Choose the picture in Let's Play: original or 3D | M | #188, #155 |
+| [#191](https://github.com/pueo-labs/brutemon/issues/191) | Play Gen1Recomp itself as its own game | L | #187, #140, #141 |
+| [#192](https://github.com/pueo-labs/brutemon/issues/192) | Compare with a 3D view of our own | S | #188, #161 |
 
 ### Order
 
-1. Done on 2026-12-25: the parallel wild hunts ([#113](https://github.com/pueo-labs/pokebrute/issues/113)). The tree uses their file handling and locks.
+1. Done on 2026-12-25: the parallel wild hunts ([#113](https://github.com/pueo-labs/brutemon/issues/113)). The tree uses their file handling and locks.
 2. The mockup and the roads work, side by side. They do not depend on each other.
 3. The three tests that can sink the plan: joined runs, copies that differ, short waits.
 4. The starter hunt as a show. It needs none of the run engine and can ship alone.

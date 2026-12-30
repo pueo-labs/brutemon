@@ -69,7 +69,7 @@ level, useful when a challenge caps training.
 
 ## How to compare routes
 
-Follow [the gym benchmark proposal](https://github.com/pueo-labs/pokebrute/issues/282).
+Follow [the gym benchmark proposal](https://github.com/pueo-labs/brutemon/issues/282).
 Start before the detour. Compare the current team, a trained counter
 and a recruited counter with equal budgets. Keep the same rules and
 reserve. Record badge wins, failures, blackouts, elapsed time, frames,

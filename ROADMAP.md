@@ -18,7 +18,7 @@ Aim for virtual couch co-op. Start with a status check on the player's current s
 
 Speedrunning is welcome. Faster routing, fewer unnecessary battles, better resource use and smarter move choices all help ordinary play. Compare time and frames under the same rules. Report resets, scouting and work on discarded branches separately. A fast replay of a selected branch only measures that branch.
 
-The larger goal is an optional autopilot that plays the whole game, not merely a hunt or a fast route. Choose ordinary completion, best-observed luck, legal stat or shiny collection, postgame or a challenge preset; watch the game, take over and hand back whenever safe. The [completion and capability matrix](docs/capabilities.md#completion-coverage-by-classic-title) names every target title and separates current evidence from planned proof. A lucky run is the best observed under a recorded search budget, not a guarantee of a global optimum. Preserve one continuous input lineage, the player's earned saves and all selected rare finds. [#267](https://github.com/pueo-labs/pokebrute/issues/267) owns this product goal; [#266](https://github.com/pueo-labs/pokebrute/issues/266) owns collection and nickname presets.
+The larger goal is an optional autopilot that plays the whole game, not merely a hunt or a fast route. Choose ordinary completion, best-observed luck, legal stat or shiny collection, postgame or a challenge preset; watch the game, take over and hand back whenever safe. The [completion and capability matrix](docs/capabilities.md#completion-coverage-by-classic-title) names every target title and separates current evidence from planned proof. A lucky run is the best observed under a recorded search budget, not a guarantee of a global optimum. Preserve one continuous input lineage, the player's earned saves and all selected rare finds. [#267](https://github.com/pueo-labs/brutemon/issues/267) owns this product goal; [#266](https://github.com/pueo-labs/brutemon/issues/266) owns collection and nickname presets.
 
 ### Maybe later
 
@@ -36,8 +36,8 @@ still requires case-specific review.
 ## First-run and offline advice
 
 Main after v0.7.0 adds [task help and scoped diagnostics](docs/development.md#first-run-and-recovery)
-for [289](https://github.com/pueo-labs/pokebrute/issues/289). The
-[offline evidence experiment](https://github.com/pueo-labs/pokebrute/issues/288)
+for [289](https://github.com/pueo-labs/brutemon/issues/289). The
+[offline evidence experiment](https://github.com/pueo-labs/brutemon/issues/288)
 now has an international Crystal Odd Egg reference and an independently
 read Route 46 encounter control. [Route checks](docs/development.md#offline-route-checks)
 add Red and Blue Route 1 tables, a weekday gift, a wrong-edition
@@ -48,7 +48,7 @@ comparison with optional specialist assistance. Keep all hints inert.
 
 The [replay window](docs/development.md#return-to-the-original-replay)
 keeps one manual branch in memory across a return to the recording.
-For [#156](https://github.com/pueo-labs/pokebrute/issues/156), still
+For [#156](https://github.com/pueo-labs/brutemon/issues/156), still
 qualify durable manual progress, physical controllers, worker failures
 and a separate autopilot action with a fresh observation of the branch.
 
@@ -82,14 +82,14 @@ Next test the [existing Water teammate](docs/crystal-team.md#one-free-move-slot)
 with training alone and training plus Ice coverage, then measure
 whether a safe switch outperforms the existing lead. Include the cost
 of training, PP consumption and earlier losses. Use the same discipline
-for [Victory Road](https://github.com/pueo-labs/pokebrute/issues/284)
-and [gym preparation](https://github.com/pueo-labs/pokebrute/issues/282).
+for [Victory Road](https://github.com/pueo-labs/brutemon/issues/284)
+and [gym preparation](https://github.com/pueo-labs/brutemon/issues/282).
 
 Main after v0.7.0 ranks healthy reserves and supports a
 [reversible Indigo lead swap](docs/development.md#crystal-lead-rotation).
 The [training report](docs/development.md#reserve-training-checks) flags XP, move-slot and evolution decisions.
 The opt-in battle switch checks the original team and opponent again
-before confirming. [Reserve training](https://github.com/pueo-labs/pokebrute/issues/286)
+before confirming. [Reserve training](https://github.com/pueo-labs/brutemon/issues/286)
 now supports [up to five trips](docs/development.md#one-shared-training-win)
 on one branch from the CLI or a local agent. Each win requires a fresh
 worker to verify the healed team before another trip. Krabby completed
@@ -119,10 +119,10 @@ only after the corresponding comparison.
 
 | Order | Experiment | Evidence needed |
 | ---: | --- | --- |
-| 1 | Recover the pre-rival route ([284](https://github.com/pueo-labs/pokebrute/issues/284)) | Compare HP, PP and blackouts at the intercept across starters. |
+| 1 | Recover the pre-rival route ([284](https://github.com/pueo-labs/brutemon/issues/284)) | Compare HP, PP and blackouts at the intercept across starters. |
 | 2 | Conserve PP on wild encounters | Compare fighting and escaping, including failed escapes. |
 | 3 | Check healing detours before the gate | Count time, items, losses and arrival HP against the direct route. |
-| 4 | Identify safe party rotations ([164](https://github.com/pueo-labs/pokebrute/issues/164)) | Confirm the new lead and unchanged teammates after every switch. |
+| 4 | Identify safe party rotations ([164](https://github.com/pueo-labs/brutemon/issues/164)) | Confirm the new lead and unchanged teammates after every switch. |
 | 5 | Train an existing Water teammate | Measure useful levels per battle and restore the intended lead. |
 | 6 | Protect the chosen roster during evolution | Require explicit evolution rules and verify names, species and DVs. |
 | 7 | Compare Waterfall and Surf | Check actual damage, PP and move-slot cost on the same party. |
@@ -132,18 +132,18 @@ only after the corresponding comparison.
 | 11 | Revisit Karen | Compare healing, switching and staying in against Houndoom. |
 | 12 | Budget for all three Dragonite | Track Ice PP, accuracy and HP through Lance, including failed attempts. |
 | 13 | Repeat the named-team comparison | Same two starts and delays, cash floor and independently booted saves. |
-| 14 | Qualify the level 50 route ([166](https://github.com/pueo-labs/pokebrute/issues/166)) | Run the separate 100-start test and report the 20-win threshold. |
+| 14 | Qualify the level 50 route ([166](https://github.com/pueo-labs/brutemon/issues/166)) | Run the separate 100-start test and report the 20-win threshold. |
 | 15 | Record a continuous credits run | Replay from power-on without joining checkpoint recordings. |
-| 16 | Enter Kanto ([167](https://github.com/pueo-labs/pokebrute/issues/167)) | Verify postgame flags and restart from a genuine Hall save. |
-| 17 | Compare gym detours ([282](https://github.com/pueo-labs/pokebrute/issues/282)) | Charge recruitment, shopping and training against each badge. |
+| 16 | Enter Kanto ([167](https://github.com/pueo-labs/brutemon/issues/167)) | Verify postgame flags and restart from a genuine Hall save. |
+| 17 | Compare gym detours ([282](https://github.com/pueo-labs/brutemon/issues/282)) | Charge recruitment, shopping and training against each badge. |
 | 18 | Extend solo Magikarp | Prove each permitted action through the next trainer and preserve a stop on a rule violation. |
-| 19 | Validate Yellow beach access ([281](https://github.com/pueo-labs/pokebrute/issues/281)) | Pair a qualifying party with an ineligible one and observe actual entry. |
-| 20 | Compare local decisions ([168](https://github.com/pueo-labs/pokebrute/issues/168)) | Replay held-out positions and measure wins, latency and refusals before enabling any model. |
+| 19 | Validate Yellow beach access ([281](https://github.com/pueo-labs/brutemon/issues/281)) | Pair a qualifying party with an ineligible one and observe actual entry. |
+| 20 | Compare local decisions ([168](https://github.com/pueo-labs/brutemon/issues/168)) | Replay held-out positions and measure wins, latency and refusals before enabling any model. |
 
 ## Crystal progress by revision
 
 Version 0.7.0 is a source-only development preview. <!-- current:version -->
-The earlier [0.6.0 pre-release](https://github.com/pueo-labs/pokebrute/releases/tag/v0.6.0) published on 2026-12-26 points to `b185e79`. Desktop Watch covers Episode 1. Separate headless episode tests played through the seventh badge. Those tests predate the resumable `campaign` command.
+The earlier [0.6.0 pre-release](https://github.com/pueo-labs/brutemon/releases/tag/v0.6.0) published on 2026-12-26 points to `b185e79`. Desktop Watch covers Episode 1. Separate headless episode tests played through the seventh badge. Those tests predate the resumable `campaign` command.
 
 ### Changes in 0.7.0
 
@@ -155,13 +155,13 @@ Crystal preparation can now read the latest in-game save. The [solo Magikarp che
 
 The [solo report](docs/development.md#solo-magikarp) now chooses a next step from health, status, medicine, party order and usable moves. A named hunt checks the same trainer and species question twice before accepting the prompt.
 
-The [game matrix](docs/capabilities.md) tracks [autopilot](https://github.com/pueo-labs/pokebrute/issues/267) by build. [Collection planning](https://github.com/pueo-labs/pokebrute/issues/266) uses mixed-case story names by default in [offline nickname and Crystal goal previews](docs/development.md#offline-name-and-collection-previews). New [Crystal species hunts](docs/development.md#named-crystal-catches) can catch and name one teammate per branch. PC history and hands-off collection remain open. MCP can resume a bounded Crystal checkpoint on a branch. The [League benchmark](docs/development.md#level-50-league-qualification) still needs a qualifying level 50 checkpoint.
+The [game matrix](docs/capabilities.md) tracks [autopilot](https://github.com/pueo-labs/brutemon/issues/267) by build. [Collection planning](https://github.com/pueo-labs/brutemon/issues/266) uses mixed-case story names by default in [offline nickname and Crystal goal previews](docs/development.md#offline-name-and-collection-previews). New [Crystal species hunts](docs/development.md#named-crystal-catches) can catch and name one teammate per branch. PC history and hands-off collection remain open. MCP can resume a bounded Crystal checkpoint on a branch. The [League benchmark](docs/development.md#level-50-league-qualification) still needs a qualifying level 50 checkpoint.
 
 The headless [campaign runner](docs/development.md#crystal-campaign-checkpoints) accepts goals C1 through C25. Each step needs a supported start and readable story facts. Restoring a checkpoint copies the session. It does not publish a game save to the parent or merge teams across branches.
 
 | Goals | What the runner checks |
 | --- | --- |
-| C1 through C12 | The [earlier implementation](https://github.com/pueo-labs/pokebrute/tree/fcc7eb4) reached Jasmine's Mineral Badge. The runner checks Goldenrod and Olivine purchases and uses the ROM's Surf and Strength compatibility. |
+| C1 through C12 | The [earlier implementation](https://github.com/pueo-labs/brutemon/tree/fcc7eb4) reached Jasmine's Mineral Badge. The runner checks Goldenrod and Olivine purchases and uses the ROM's Surf and Strength compatibility. |
 | C13 through C15 | The Lake of Rage, Team Rocket Base and Pryce's Glacier Badge each have a checkpoint. |
 | C16 through C18 | The runner checks the basement door, Card Key and Goldenrod Radio Tower. It counts frames per milestone and limits return trips after defeats in Goldenrod. |
 | C19 | From the cleared Radio Tower, the runner reaches [HM07 Waterfall](docs/development.md#hm07-waterfall) on Ice Path 1F. The receipt event and TM/HM pocket must agree. Teaching is a separate step at C23. |
@@ -174,24 +174,24 @@ The headless [campaign runner](docs/development.md#crystal-campaign-checkpoints)
 
 [Preparation advice](docs/development.md#crystal-preparation-advice), [team planning](docs/development.md#crystal-team-planning) and opt-in [battle search](docs/development.md#two-turn-battle-search) are also available in source. The team report compares one to six requests with one party from a checkpoint or the latest in-game save. Each non-egg member can fill at most one request.
 
-**What the team experiment proves.** In the [Linux Crystal 1.1 experiment](https://github.com/pueo-labs/pokebrute/pull/260), a copy of a kept Totodile export reached C18. The team report matched the starter family and DVs at all 17 guided checkpoints, skipping optional C11. The final party included a level 50 Feraligatr. The export stayed unchanged. This used a default name and the best of 32 attempts. Matching DVs alone cannot prove identity, and this run did not establish a perfect starter or a completed custom roster.
+**What the team experiment proves.** In the [Linux Crystal 1.1 experiment](https://github.com/pueo-labs/brutemon/pull/260), a copy of a kept Totodile export reached C18. The team report matched the starter family and DVs at all 17 guided checkpoints, skipping optional C11. The final party included a level 50 Feraligatr. The export stayed unchanged. This used a default name and the best of 32 attempts. Matching DVs alone cannot prove identity, and this run did not establish a perfect starter or a completed custom roster.
 
 The [named export check](docs/crystal-team.md#a-named-export-through-the-first-badge) followed each of the three Crystal starter families through the first badge and a second fresh boot. It also rejected a mismatched trainer ID.
 
-[Milestone saves](docs/development.md#crystal-milestone-saves) now turn eligible Crystal checkpoints into independently booted saves on sibling branches. C1 through C23 passed a named team check after reimport. The [gym strategy guide](docs/crystal-strategy.md) outlines counters for [paired trials](https://github.com/pueo-labs/pokebrute/issues/282). Yellow can [check for a party Pikachu with Surf](docs/development.md#yellow-beach-check). Live entry and scoring remain [open](https://github.com/pueo-labs/pokebrute/issues/281).
+[Milestone saves](docs/development.md#crystal-milestone-saves) now turn eligible Crystal checkpoints into independently booted saves on sibling branches. C1 through C23 passed a named team check after reimport. The [gym strategy guide](docs/crystal-strategy.md) outlines counters for [paired trials](https://github.com/pueo-labs/brutemon/issues/282). Yellow can [check for a party Pikachu with Surf](docs/development.md#yellow-beach-check). Live entry and scoring remain [open](https://github.com/pueo-labs/brutemon/issues/281).
 
 ### Challenge runs
 
-The [challenge planner](https://github.com/pueo-labs/pokebrute/issues/271) is planned. Keep the player's rules fixed, choose among legal actions from the current observation and check the result before continuing. A late save can start practice. A verified run needs evidence back to the declared start. These are reusable rule presets over the same co-player, not separate engines. The first six retain their existing implementation issues; the additional catalog is future coverage under #271, #266 and the relevant title's admission gate, not a claim of playable challenge modes.
+The [challenge planner](https://github.com/pueo-labs/brutemon/issues/271) is planned. Keep the player's rules fixed, choose among legal actions from the current observation and check the result before continuing. A late save can start practice. A verified run needs evidence back to the declared start. These are reusable rule presets over the same co-player, not separate engines. The first six retain their existing implementation issues; the additional catalog is future coverage under #271, #266 and the relevant title's admission gate, not a claim of playable challenge modes.
 
 | Challenge | Decision to demonstrate |
 | --- | --- |
-| [Sushi vs Red](https://github.com/pueo-labs/pokebrute/issues/272) | Spend Splash PP on a safe opponent, leave and pick a fresh fight. [Preparation advice and one private win](docs/development.md#solo-magikarp) only. |
-| [Hardcore Nuzlocke](https://github.com/pueo-labs/pokebrute/issues/273) | After a faint, rebuild under the cap with the encounters left. |
-| [No Centers or Marts](https://github.com/pueo-labs/pokebrute/issues/274) | Reroute for pickups when damage changes the supply budget. |
-| [No new moves](https://github.com/pueo-labs/pokebrute/issues/275) | Decide whether to wait for a higher-level catch with better moves. |
-| [No direct damage](https://github.com/pueo-labs/pokebrute/issues/276) | Compare residual damage with survival time and replan after a cure. |
-| [Professor Oak](https://github.com/pueo-labs/pokebrute/issues/277) | Recompute the obtainable Dex before each badge on one save. |
+| [Sushi vs Red](https://github.com/pueo-labs/brutemon/issues/272) | Spend Splash PP on a safe opponent, leave and pick a fresh fight. [Preparation advice and one private win](docs/development.md#solo-magikarp) only. |
+| [Hardcore Nuzlocke](https://github.com/pueo-labs/brutemon/issues/273) | After a faint, rebuild under the cap with the encounters left. |
+| [No Centers or Marts](https://github.com/pueo-labs/brutemon/issues/274) | Reroute for pickups when damage changes the supply budget. |
+| [No new moves](https://github.com/pueo-labs/brutemon/issues/275) | Decide whether to wait for a higher-level catch with better moves. |
+| [No direct damage](https://github.com/pueo-labs/brutemon/issues/276) | Compare residual damage with survival time and replan after a cure. |
+| [Professor Oak](https://github.com/pueo-labs/brutemon/issues/277) | Recompute the obtainable Dex before each badge on one save. |
 | Classic Nuzlocke and variants | Declare first eligible encounter per area, permanent faint, naming, duplicates, gifts, shiny exception, blackout and retry rules; no unreported reroll. Hardcore adds level caps, Set mode and battle-item restrictions. |
 | Magikarp across every applicable title | One unevolved Magikarp from its first eligible acquisition, or a separately named all-Magikarp party. Track earliest legal catch, pre-catch story start, moves, PP, forced partner battles and field helpers as declared rules; do not assume every title is winnable. |
 | Caterpie army / first-route roster | Six Caterpie if legitimately obtainable, or freeze the first-route species/individuals. No substitutions, evolution or late recruitment unless the preset permits it. Check version availability and mandatory battles before declaring feasibility. |
@@ -239,7 +239,7 @@ The product must deliver three modes: watching an agent play your game with cont
 
 mGBA 0.11.0, embedded through the pinned native bridge in isolated worker processes, is the production runtime for original ROMs. It already boots, plays, checkpoints, observes, and saves Yellow with deterministic replay.
 
-[Gen1Recomp](docs/gen1recomp.md) is an optional presentation and separate game project. Its random number generator differs from the cartridge's, and its GPLv3 Section 7 terms and launcher require a separate distribution decision. Keep mGBA for original games, hunts and replay proof. The owner placed [#187](https://github.com/pueo-labs/pokebrute/issues/187) through [#192](https://github.com/pueo-labs/pokebrute/issues/192) on hold. The [v0.4.21 upstream release](https://github.com/bryanthaboi/gen1recomp/releases/tag/v0.4.21) and its [import list](https://github.com/bryanthaboi/gen1recomp/blob/v0.4.21/README.md) now enumerate all eleven classic titles, including five in GBA beta. This is a research target, not a Brutémon adapter, completion claim or permission to ship linked software; the [separate-engine qualification](docs/capabilities.md#recreation-and-later-runtime-targets) remains required.
+[Gen1Recomp](docs/gen1recomp.md) is an optional presentation and separate game project. Its random number generator differs from the cartridge's, and its GPLv3 Section 7 terms and launcher require a separate distribution decision. Keep mGBA for original games, hunts and replay proof. The owner placed [#187](https://github.com/pueo-labs/brutemon/issues/187) through [#192](https://github.com/pueo-labs/brutemon/issues/192) on hold. The [v0.4.21 upstream release](https://github.com/bryanthaboi/gen1recomp/releases/tag/v0.4.21) and its [import list](https://github.com/bryanthaboi/gen1recomp/blob/v0.4.21/README.md) now enumerate all eleven classic titles, including five in GBA beta. This is a research target, not a Brutémon adapter, completion claim or permission to ship linked software; the [separate-engine qualification](docs/capabilities.md#recreation-and-later-runtime-targets) remains required.
 
 ### Observation policy
 
@@ -255,11 +255,11 @@ Brutémon is developed in a public open-source repository, not a published store
 
 ### Played hunts and proof, recorded 2026-12-16
 
-Each game needs its own identity, save checks, observation reader and tested play methods. The native bridge now supports Game Boy, Game Boy Color and Game Boy Advance. LeafGreen and Emerald have manual play and wild-battle tests. Only LeafGreen has a GBA starter search. Nintendo DS and later still require a runtime decision. See [compatibility](docs/compatibility.md) for the admitted builds and [issue 87](https://github.com/pueo-labs/pokebrute/issues/87) for the original queue. Fan games wait until the underlying retail game has a played hunt method.
+Each game needs its own identity, save checks, observation reader and tested play methods. The native bridge now supports Game Boy, Game Boy Color and Game Boy Advance. LeafGreen and Emerald have manual play and wild-battle tests. Only LeafGreen has a GBA starter search. Nintendo DS and later still require a runtime decision. See [compatibility](docs/compatibility.md) for the admitted builds and [issue 87](https://github.com/pueo-labs/brutemon/issues/87) for the original queue. Fan games wait until the underlying retail game has a played hunt method.
 
 Hunts play the encounter. A kept result is the SRAM revision from before that encounter, the revision after the in-game save, and the values the rule needs (four DVs, or the Gen 3 personality and trainer IDs). That record says what was preserved. It does not say the Pokemon is legitimate, legal, or allowed in a tournament. Unknown reads are failures, never non-shinies. Each worker reports its own attempts, distinct spreads, and repeats. A combined odds multiplier across workers is not a result. Emerald's boot seed is always 0, so repeating one soft reset is not a new trial.
 
-The [hunt guide](docs/shiny-hunting.md) and [development evidence](docs/development.md) cover the implemented methods. Crystal grass, fishing, Headbutt and Odd Egg each have a played keep. [Issue 83](https://github.com/pueo-labs/pokebrute/issues/83) remains open for other stationary gifts. Breeding is outside the current hunt scope.
+The [hunt guide](docs/shiny-hunting.md) and [development evidence](docs/development.md) cover the implemented methods. Crystal grass, fishing, Headbutt and Odd Egg each have a played keep. [Issue 83](https://github.com/pueo-labs/brutemon/issues/83) remains open for other stationary gifts. Breeding is outside the current hunt scope.
 
 Odds stay separate. Gen 2 wild, gift, and event shinies are one in 8,192 only when every DV spread is equally likely: Defense, Speed, and Special are 10, and Attack is 2, 3, 6, 7, 10, 11, 14, or 15. A spread of 15 in every stat fails that rule and is a different stop. The international Crystal Odd Egg is 14 percent shiny, and only 2/10/10/10 is shiny. Japanese Crystal is not a supported build. Shiny-parent breeding is one in 64 and is not a wild hunt. The Shiny Charm does not exist in these games. Repel changes which grass encounters appear. Neither fishing nor the headbutt script checks Repel in the pinned build, which corrects an earlier line here. On a Crystal grass trial the log uses the step counter from the game. Zero is off, and a missing read is not recorded as off. A grass hunt stops before a button on a fish, headbutt, roaming, contest, or other named battle type, and when the contest timer still has time. A fishing or headbutt hunt stops the same way on a battle from any other table.
 
@@ -267,7 +267,7 @@ The product does not write stats, personality, or RNG, and it does not include a
 
 ## The goal: Let's Play
 
-The goal is to choose a game, watch a starter search, follow parallel attempts at difficult sections and replay the winning route from power-on through the credits. The starter show, playback window, screen wall and Episode 1 watch are implemented. In the show, press `T` to take over. [Issue 156](https://github.com/pueo-labs/pokebrute/issues/156) tracks taking over at the displayed frame while preserving the original run.
+The goal is to choose a game, watch a starter search, follow parallel attempts at difficult sections and replay the winning route from power-on through the credits. The starter show, playback window, screen wall and Episode 1 watch are implemented. In the show, press `T` to take over. [Issue 156](https://github.com/pueo-labs/brutemon/issues/156) tracks taking over at the displayed frame while preserving the original run.
 
 See [development](docs/development.md) and [measurements](docs/measurements.md) for the runs behind the preview. The replay, short-wait, proof and Ilex recovery checks in #142, #144, #147 and #183 are closed.
 
@@ -275,25 +275,25 @@ The [Let's Play plan](docs/lets-play.md) holds the design, the tests that could 
 
 | Milestone | Issues | Reached when |
 | --- | --- | --- |
-| Episode 1: Crystal to badge 2 | [138 to 150](https://github.com/pueo-labs/pokebrute/issues/138) | One run found by brute force replays from power-on and verifies |
-| The Let's Play screen | [151 to 159](https://github.com/pueo-labs/pokebrute/issues/151) | The app opens on the show, and Episode 1 can be watched in it |
-| Crystal to the credits | [160 to 167](https://github.com/pueo-labs/pokebrute/issues/160) | Benchmark the League and verify a power-on recording through the credits, then continue to Red |
-| A local model that plans | [168 to 171](https://github.com/pueo-labs/pokebrute/issues/168) | A model's plans beat random ones in play, or the model is dropped |
-| LeafGreen and Emerald | [172 to 174](https://github.com/pueo-labs/pokebrute/issues/172) | One verified recording to the credits in each |
+| Episode 1: Crystal to badge 2 | [138 to 150](https://github.com/pueo-labs/brutemon/issues/138) | One run found by brute force replays from power-on and verifies |
+| The Let's Play screen | [151 to 159](https://github.com/pueo-labs/brutemon/issues/151) | The app opens on the show, and Episode 1 can be watched in it |
+| Crystal to the credits | [160 to 167](https://github.com/pueo-labs/brutemon/issues/160) | Benchmark the League and verify a power-on recording through the credits, then continue to Red |
+| A local model that plans | [168 to 171](https://github.com/pueo-labs/brutemon/issues/168) | A model's plans beat random ones in play, or the model is dropped |
+| LeafGreen and Emerald | [172 to 174](https://github.com/pueo-labs/brutemon/issues/172) | One verified recording to the credits in each |
 
 It draws on milestones 3, 5, 7, and 8 below, whose rules and acceptance checks still hold. Where the order differs, the plan's order counts for this goal.
 
 ### Battle diversity by game
 
-For the [Crystal League](https://github.com/pueo-labs/pokebrute/issues/166)
+For the [Crystal League](https://github.com/pueo-labs/brutemon/issues/166)
 dependency through #146 and #145, use the Crystal portion of
-[#143](https://github.com/pueo-labs/pokebrute/issues/143).
+[#143](https://github.com/pueo-labs/brutemon/issues/143).
 [Falkner](docs/measurements.md#14-falkners-door-96-copy-divergence-check-143)
 and Bugsy each produced 96 different battle traces in 96 attempts.
 These traces establish diversity at the tested checkpoints. Statistical
 independence remains unproven. Track separate 96-copy gym-door checks
-with [LeafGreen](https://github.com/pueo-labs/pokebrute/issues/172)
-and [Emerald](https://github.com/pueo-labs/pokebrute/issues/174).
+with [LeafGreen](https://github.com/pueo-labs/brutemon/issues/172)
+and [Emerald](https://github.com/pueo-labs/brutemon/issues/174).
 Those checks depend on their own game adapters and leave Crystal free
 to proceed. The earlier 16-wait personality samples cannot satisfy them.
 
@@ -307,12 +307,12 @@ and a fixed frame budget. Keep scripted play available throughout.
 
 ## What's next and why
 
-1. **Preserve a [chosen team on one save](docs/crystal-team.md).** The [two named catches](docs/crystal-team.md#catch-a-named-teammate) matched the Day Care save and reimported saves through C23. Both names also survived one Hall export and reimport. Extend the comparison through credits and Kanto. [Conserve resources before the Victory Road rival](https://github.com/pueo-labs/pokebrute/issues/284) and handle a full party or unread storage safely. [Team care](https://github.com/pueo-labs/pokebrute/issues/164) still needs party rotation, PC storage checks and separate evidence for level, DVs and stat experience. Level 100 alone cannot prove maximum stats. The roster report cannot perform these actions.
-2. **Continue the [Crystal story](https://github.com/pueo-labs/pokebrute/issues/166).** Measure League reliability from one level 50 checkpoint. Issue 166 requires 20 wins in 100 copies and one verified power-on to credits replay. [Issue 165](https://github.com/pueo-labs/pokebrute/issues/165) requires 20 live crossings and ten successes for each puzzle. Continue through Kanto to [Red](https://github.com/pueo-labs/pokebrute/issues/167) separately. Reopen a published game save in a fresh worker and compare the party to the request. Keep failed attempts in frame and intervention totals. Turn stalls and losses into repeatable checkpoint tests.
-3. **Connect later milestones to [Desktop Watch](https://github.com/pueo-labs/pokebrute/issues/155).** Show the current decision, preserve takeovers and make failed branches recoverable. The Library already shows published revisions. Remaining checks include windowed playback, physical gamepad input, screen-reader names, 200% scale, [recording and flash limits](https://github.com/pueo-labs/pokebrute/issues/159) and [system appearance](https://github.com/pueo-labs/pokebrute/issues/242).
-4. **Measure battle and planning changes.** [Issue 163](https://github.com/pueo-labs/pokebrute/issues/163) is closed. The [level 28 Morty comparison](https://github.com/pueo-labs/pokebrute/pull/254) is complete (14/200 wins for the default and 51/200 for search). Keep `SMOKESCREEN` as the default pending broader paired evidence. Expand the [decision table](https://github.com/pueo-labs/pokebrute/issues/168) to 300 real decisions with common horizons before promoting a local chooser. The scripted path must work without a model.
-5. **Expand other games independently.** Verify [divergence](https://github.com/pueo-labs/pokebrute/issues/143) across 96 copies at Gen 3 gym doors. Extend [LeafGreen](https://github.com/pueo-labs/pokebrute/issues/173) and [Emerald](https://github.com/pueo-labs/pokebrute/issues/174) beyond five consecutive wild battles with their own save, battle and story checks. In parallel with eligible independent checks, close the Red, Blue and Yellow campaign gap, then admit Gold, Silver, FireRed, Ruby and Sapphire with their own readers and replay evidence. Complete credits and explicitly selected postgame goals for each; see the title matrix rather than inheriting a sibling's proof.
-6. **Prove the [collection objective](https://github.com/pueo-labs/pokebrute/issues/266) and challenge catalog.** Move from previews to one named acquisition, then multiple verified caught/evolved/stored Pokémon on one save; track every requested species and its legal route, including external constraints. Measure strict and search-assisted challenges separately. Plan [local Link Cable trades](docs/coverage-plan.md#local-link-cable-trades) for targets that require a second game. Report missing partners, events, unknown state and conflicting rules as blockers.
+1. **Preserve a [chosen team on one save](docs/crystal-team.md).** The [two named catches](docs/crystal-team.md#catch-a-named-teammate) matched the Day Care save and reimported saves through C23. Both names also survived one Hall export and reimport. Extend the comparison through credits and Kanto. [Conserve resources before the Victory Road rival](https://github.com/pueo-labs/brutemon/issues/284) and handle a full party or unread storage safely. [Team care](https://github.com/pueo-labs/brutemon/issues/164) still needs party rotation, PC storage checks and separate evidence for level, DVs and stat experience. Level 100 alone cannot prove maximum stats. The roster report cannot perform these actions.
+2. **Continue the [Crystal story](https://github.com/pueo-labs/brutemon/issues/166).** Measure League reliability from one level 50 checkpoint. Issue 166 requires 20 wins in 100 copies and one verified power-on to credits replay. [Issue 165](https://github.com/pueo-labs/brutemon/issues/165) requires 20 live crossings and ten successes for each puzzle. Continue through Kanto to [Red](https://github.com/pueo-labs/brutemon/issues/167) separately. Reopen a published game save in a fresh worker and compare the party to the request. Keep failed attempts in frame and intervention totals. Turn stalls and losses into repeatable checkpoint tests.
+3. **Connect later milestones to [Desktop Watch](https://github.com/pueo-labs/brutemon/issues/155).** Show the current decision, preserve takeovers and make failed branches recoverable. The Library already shows published revisions. Remaining checks include windowed playback, physical gamepad input, screen-reader names, 200% scale, [recording and flash limits](https://github.com/pueo-labs/brutemon/issues/159) and [system appearance](https://github.com/pueo-labs/brutemon/issues/242).
+4. **Measure battle and planning changes.** [Issue 163](https://github.com/pueo-labs/brutemon/issues/163) is closed. The [level 28 Morty comparison](https://github.com/pueo-labs/brutemon/pull/254) is complete (14/200 wins for the default and 51/200 for search). Keep `SMOKESCREEN` as the default pending broader paired evidence. Expand the [decision table](https://github.com/pueo-labs/brutemon/issues/168) to 300 real decisions with common horizons before promoting a local chooser. The scripted path must work without a model.
+5. **Expand other games independently.** Verify [divergence](https://github.com/pueo-labs/brutemon/issues/143) across 96 copies at Gen 3 gym doors. Extend [LeafGreen](https://github.com/pueo-labs/brutemon/issues/173) and [Emerald](https://github.com/pueo-labs/brutemon/issues/174) beyond five consecutive wild battles with their own save, battle and story checks. In parallel with eligible independent checks, close the Red, Blue and Yellow campaign gap, then admit Gold, Silver, FireRed, Ruby and Sapphire with their own readers and replay evidence. Complete credits and explicitly selected postgame goals for each; see the title matrix rather than inheriting a sibling's proof.
+6. **Prove the [collection objective](https://github.com/pueo-labs/brutemon/issues/266) and challenge catalog.** Move from previews to one named acquisition, then multiple verified caught/evolved/stored Pokémon on one save; track every requested species and its legal route, including external constraints. Measure strict and search-assisted challenges separately. Plan [local Link Cable trades](docs/coverage-plan.md#local-link-cable-trades) for targets that require a second game. Report missing partners, events, unknown state and conflicting rules as blockers.
 7. **Qualify independent recreation and later runtimes.** Revisit the licence and local mod bridge decision with #187 to #192 before any Gen1Recomp adapter ships. Test an exact upstream title/revision as a separate game, not a replacement for cartridge proof. DS, 3DS and Switch titles need their own runtime, input/save and distribution research. No blanket support claim.
 
 Advance in independently testable waves against the latest passing main, with one integration owner for shared changes. Publish versioned releases only when exact main and release checks pass and the supported gameplay receipts are linked. Build/CI, private gameplay, physical controller, audio/video and per-game completion evidence remain distinct.
@@ -411,7 +411,7 @@ Still open: a labeled evaluation set, battle and menu state fields, a stat recom
 
 Requirements: [AI-01](docs/specification.md#ai-01-bounded-provider-decisions), [TASK-01](docs/specification.md#task-01-persistent-objectives-and-measured-coverage), [CTRL-01](docs/specification.md#ctrl-01-single-controller-owner), [VIEW-01](docs/specification.md#view-01-live-game-and-understandable-controls).
 
-**Current evidence (Windows, no model, no network):** a local scripted co-player grinds the party lead to a target level on Route 1. It walks in visible grass using map-view navigation and fights each encounter with a type-aware move policy that keeps current moves on level-up. It heals below an HP threshold, with Mom or at the Viridian Pokemon Center once the save has been to the city, and stops at the target, a battle budget, a fainted lead, or a move offer (the last two count as needing the user). On 2026-12-18 it walked the commercial ROM from Route 1 into Viridian City, healed at the Center inside a grind task, ran from wild battles under the flee policy, and handed back a wild battle under the catch policy with no Poke Ball. A CLI run continued a starter-search save out of Oak's lab: it fought the rival, grinded from level 6 to 9 over 19 won battles with one heal trip, and saved in game. The exported save holds the same Pikachu at level 9. The desktop window runs the same task live, with audio. Keyboard takeover stops it within 39 to 210 ms (as measured, including test polling), and the worker rejects anything it planned. A generated-ROM evaluation now separates decision quality, deadline fallbacks, and handback: takeover does not wait on a delayed policy, shadow advice does not press buttons, and a higher score does not earn default control when handback is worse. That evaluation does not steer Route 1 and does not time a commercial-ROM search. Still open: a commercial-ROM catch, faint, and move offer, which have scripted tests only ([issue 84](https://github.com/pueo-labs/pokebrute/issues/84)); Oak's Parcel and buying Poke Balls; trainer battles, other items, and switching; a slow UI Automation Invoke path (about 2 s at times); and an optional local model behind the same decision interface. The model is not the next route.
+**Current evidence (Windows, no model, no network):** a local scripted co-player grinds the party lead to a target level on Route 1. It walks in visible grass using map-view navigation and fights each encounter with a type-aware move policy that keeps current moves on level-up. It heals below an HP threshold, with Mom or at the Viridian Pokemon Center once the save has been to the city, and stops at the target, a battle budget, a fainted lead, or a move offer (the last two count as needing the user). On 2026-12-18 it walked the commercial ROM from Route 1 into Viridian City, healed at the Center inside a grind task, ran from wild battles under the flee policy, and handed back a wild battle under the catch policy with no Poke Ball. A CLI run continued a starter-search save out of Oak's lab: it fought the rival, grinded from level 6 to 9 over 19 won battles with one heal trip, and saved in game. The exported save holds the same Pikachu at level 9. The desktop window runs the same task live, with audio. Keyboard takeover stops it within 39 to 210 ms (as measured, including test polling), and the worker rejects anything it planned. A generated-ROM evaluation now separates decision quality, deadline fallbacks, and handback: takeover does not wait on a delayed policy, shadow advice does not press buttons, and a higher score does not earn default control when handback is worse. That evaluation does not steer Route 1 and does not time a commercial-ROM search. Still open: a commercial-ROM catch, faint, and move offer, which have scripted tests only ([issue 84](https://github.com/pueo-labs/brutemon/issues/84)); Oak's Parcel and buying Poke Balls; trainer battles, other items, and switching; a slow UI Automation Invoke path (about 2 s at times); and an optional local model behind the same decision interface. The model is not the next route.
 
 - Start with one task such as training in a specified area to a target level, including healing and a clear stopping condition.
 - Implement a scripted policy first. Plan movement with local A* over a RAM-decoded collision map and live warps. Choose battle moves from locally computed consequences (type effectiveness, PP, expected damage). Enforce safety rules in code regardless of the choice. Detect loops locally (no progress, repeated position, repeated failure) and pause.
@@ -445,7 +445,7 @@ Requirements: [START-01](docs/specification.md#start-01-correct-starter-search),
 
 Requirements: [GAME-01](docs/specification.md#game-01-exact-game-identity-and-capabilities), [OBS-01](docs/specification.md#obs-01-trustworthy-local-state), [SAVE-02](docs/specification.md#save-02-verified-export-and-cartridge-route).
 
-**Current evidence:** sessions, save validation, checkpoints with a pinned clock, exports, memory-assisted observation, ROM-backed navigation, and starter search work for Crystal 1.1 on Windows with a private pre-starter save; see [supported game builds](docs/development.md#supported-game-builds). Yellow's checks still pass. No fan game has been selected. The played wild method in [issue 82](https://github.com/pueo-labs/pokebrute/issues/82) was sealed on 2026-12-18, so a fan adapter may now be chosen; none has been. Polished Crystal does not use the retail DV shiny rule, so a Crystal shiny test must not be reused on it.
+**Current evidence:** sessions, save validation, checkpoints with a pinned clock, exports, memory-assisted observation, ROM-backed navigation, and starter search work for Crystal 1.1 on Windows with a private pre-starter save; see [supported game builds](docs/development.md#supported-game-builds). Yellow's checks still pass. No fan game has been selected. The played wild method in [issue 82](https://github.com/pueo-labs/brutemon/issues/82) was sealed on 2026-12-18, so a fan adapter may now be chosen; none has been. Polished Crystal does not use the retail DV shiny rule, so a Crystal shiny test must not be reused on it.
 
 - Keep Crystal symbols tied to the exact revision. Pin the MBC3 clock in workers and strip the 48-byte clock footer for a 32,768-byte cartridge export.
 - English LeafGreen 1.0 and Emerald have [sessions and export](docs/development.md#game-boy-advance-sessions), observation readers and five-battle wild loops. The [LeafGreen starter search](docs/development.md#leafgreen-starter-search) runs from the command line. GBA wild hunts and an Emerald starter search remain open.
@@ -461,7 +461,7 @@ Requirements: [GAME-01](docs/specification.md#game-01-exact-game-identity-and-ca
 
 Requirements: [SHINY-01](docs/specification.md#shiny-01-detection-through-acquisition), [SAVE-02](docs/specification.md#save-02-verified-export-and-cartridge-route).
 
-**Current evidence (Windows, memory-assisted):** the Crystal 1.1 starter method works end to end. `starter-search --target shiny` checks the Gen 2 DV rule (unit-tested on positive and negative cases), preserves each new best as a checkpoint before the next attempt, and stops every worker on a match. An 8-worker hunt found a shiny Cyndaquil after 16,023 attempts (14,115 distinct outcomes, no failures). The result was replayed exactly from its delay, saved in game, exported, and observed shiny with its default name after a fresh boot. Attempts without a stable reading are failures, never non-shinies. A scripted grass walker covers flee and hold, records the time of day, the Repel counter, and the battle type, and stops before a button when the battle is not a normal type or the contest timer is running. A 20000-frame commercial-ROM hunt on the saved Route 29 tile counted 17 wild flees and stopped on the frame budget. A species target on that save stopped on the first battle, named published revision 1, and handed the battle back. On 2026-12-18 the wild method was completed once ([issue 82](https://github.com/pueo-labs/pokebrute/issues/82)): a blank Crystal session was played to Route 29 with five Poke Balls, a matched level 3 Pidgey was caught with the second ball, the game was saved, and the keep was sealed against revisions 1 and 2 and observed after a fresh boot. The catch never chooses FIGHT or RUN, a break-out throws again, and a full party or an empty Balls pocket stops before a button. That keep is a species match, not a shiny. Additional checks include live hunt modifiers, catching into a box and other stationary gifts ([issue 83](https://github.com/pueo-labs/pokebrute/issues/83)). The odds and the proof a kept result must store are in [Played hunts and proof](#played-hunts-and-proof-recorded-2026-12-16). See [development](docs/development.md#crystal-starter-search-and-shiny-hunt).
+**Current evidence (Windows, memory-assisted):** the Crystal 1.1 starter method works end to end. `starter-search --target shiny` checks the Gen 2 DV rule (unit-tested on positive and negative cases), preserves each new best as a checkpoint before the next attempt, and stops every worker on a match. An 8-worker hunt found a shiny Cyndaquil after 16,023 attempts (14,115 distinct outcomes, no failures). The result was replayed exactly from its delay, saved in game, exported, and observed shiny with its default name after a fresh boot. Attempts without a stable reading are failures, never non-shinies. A scripted grass walker covers flee and hold, records the time of day, the Repel counter, and the battle type, and stops before a button when the battle is not a normal type or the contest timer is running. A 20000-frame commercial-ROM hunt on the saved Route 29 tile counted 17 wild flees and stopped on the frame budget. A species target on that save stopped on the first battle, named published revision 1, and handed the battle back. On 2026-12-18 the wild method was completed once ([issue 82](https://github.com/pueo-labs/brutemon/issues/82)): a blank Crystal session was played to Route 29 with five Poke Balls, a matched level 3 Pidgey was caught with the second ball, the game was saved, and the keep was sealed against revisions 1 and 2 and observed after a fresh boot. The catch never chooses FIGHT or RUN, a break-out throws again, and a full party or an empty Balls pocket stops before a button. That keep is a species match, not a shiny. Additional checks include live hunt modifiers, catching into a box and other stationary gifts ([issue 83](https://github.com/pueo-labs/brutemon/issues/83)). The odds and the proof a kept result must store are in [Played hunts and proof](#played-hunts-and-proof-recorded-2026-12-16). See [development](docs/development.md#crystal-starter-search-and-shiny-hunt).
 
 - Choose a shiny-capable game/build and one encounter, starter, or egg method supported by its adapter.
 - Reuse bounded deterministic search, candidate preservation, and duplicate-attempt tracking from milestone 4. A verified local hunt must not require an API account or model service.
