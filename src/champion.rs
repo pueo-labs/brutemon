@@ -1,4 +1,5 @@
 //! Crystal C24. Stop in the Champion script before the Hall of Fame.
+mod prompts;
 use crate::{
     Result,
     game::Game,
@@ -199,7 +200,7 @@ fn lead_resources(o: &Observation) -> Option<serde_json::Value> {
     if !compatible(o)
         || o.unknown
             .keys()
-            .any(|k| k == "party" || k.starts_with("party."))
+            .any(|k| k.split(['.', '[']).next() == Some("party"))
     {
         return None;
     }
@@ -264,11 +265,23 @@ fn duel(
                 let left = limit.saturating_sub(d.frames());
                 let begin = d.frames();
                 let mut plan = BattlePlan::TACTICAL;
-                if policy == Some(LeaguePp::Mixed) && index < 3 {
-                    plan.move_policy = crate::routine::MovePolicy::MixedLeague;
+                if index < 3 {
+                    plan.move_policy = match policy {
+                        Some(LeaguePp::Mixed) => crate::routine::MovePolicy::MixedLeague,
+                        Some(LeaguePp::Coverage) => crate::routine::MovePolicy::CoverageLeague,
+                        _ => plan.move_policy,
+                    };
+                }
+                let mut trace = policy.map(|_| prompts::Trace::default());
+                if let Some(trace) = &mut trace {
+                    trace.observe(&o, id);
                 }
                 let result = fight_with_plan(
-                    d,
+                    &mut prompts::Observed {
+                        driver: d,
+                        trace: trace.as_mut(),
+                        room: id,
+                    },
                     left,
                     Returns {
                         on_faint: true,
@@ -283,7 +296,7 @@ fn duel(
                     };
                     let record = serde_json::json!({
                         "policy":policy, "trainer":name, "frames":d.frames()-begin,
-                        "before":lead_resources(&o), "after":after,"outcome":outcome,
+                        "before":lead_resources(&o), "after":after,"outcome":outcome, "prompts":trace,
                     });
                     eprintln!("League PP {record}");
                     fights.push(record);
@@ -544,6 +557,36 @@ mod tests {
         );
         o.unknown.insert("party.0.moves".into(), "unread".into());
         assert!(lead_resources(&o).is_none());
+    }
+
+    #[test]
+    fn recording_a_command_leaves_the_input_and_frame_trace_unchanged() {
+        let current = sample(3, 0);
+        let mut trainer = battle(&current, mon(178, [0; 2], 20), &["\u{25b6}FIGHT PKMN"]);
+        let b = trainer.battle.as_mut().unwrap();
+        b.kind = BattleKind::Trainer;
+        b.player.moves.pp = [15, 15, 0, 0];
+        trainer.frame = 24;
+        let mut faint = trainer.clone();
+        faint.frame = 26;
+        faint.battle.as_mut().unwrap().player.hp = 0;
+        let mut reference = Script::new([trainer.clone()], faint.clone());
+        let mut measured = Script::new([trainer], faint);
+        let mut fights = Vec::new();
+        assert!(duel(&mut reference, current.clone(), 0, None, &mut Vec::new()).is_err());
+        assert!(
+            duel(
+                &mut measured,
+                current,
+                0,
+                Some(LeaguePp::Standard),
+                &mut fights
+            )
+            .is_err()
+        );
+        assert_eq!(reference.frames(), measured.frames());
+        assert_eq!(reference.presses, measured.presses);
+        assert_eq!(fights[0]["prompts"]["samples"][0]["frame"], 24);
     }
 
     #[test]

@@ -297,12 +297,13 @@ pub fn continue_shrine(driver: &mut impl Driver, budget: u64) -> Result<u64> {
     Ok(budget.min(8000) - limited.remaining)
 }
 
-/// Explicit comparisons emit the same per-room evidence for both strategies.
+/// Explicit comparisons emit the same per-room evidence for each strategy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LeaguePp {
     Standard,
     Mixed,
+    Coverage,
 }
 impl std::str::FromStr for LeaguePp {
     type Err = &'static str;
@@ -310,7 +311,8 @@ impl std::str::FromStr for LeaguePp {
         match s {
             "standard" => Ok(Self::Standard),
             "mixed" => Ok(Self::Mixed),
-            _ => Err("Choose standard or mixed for --league-pp"),
+            "coverage" => Ok(Self::Coverage),
+            _ => Err("Choose standard, mixed or coverage for --league-pp"),
         }
     }
 }
@@ -365,6 +367,9 @@ pub fn run_campaign_with_policy<D: SearchDriver>(
 ) -> Result<(Observation, RunReport)> {
     if policy.rest_road && (goal != "C23" || policy.league_pp.is_some()) {
         return Err("Route 26 recovery requires the C23 approach".into());
+    }
+    if policy.league_pp.is_some() && !matches!(goal, "C24" | "C25") {
+        return Err("League PP comparison requires C24 or C25".into());
     }
     let pp = policy.league_pp;
     let graph = planner.graph();

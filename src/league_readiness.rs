@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 // Crystal data/trainers/parties.asm. Group repeated Dragonite for PP demand.
 // Will opens at level 40. Use that as a transparent backup screening rule.
 const BACKUP_LEVEL: u8 = 40;
-const FOES: [(&str, u8, u8); 9] = [
+pub(crate) const FOES: [(&str, u8, u8); 9] = [
     ("Karen", 197, 1),
     ("Karen", 45, 1),
     ("Karen", 94, 1),
@@ -52,7 +52,7 @@ fn attacks(mon: &Pokemon) -> Result<Vec<Attack>> {
         let data = move_data(Game::Crystal, id).ok_or("Unknown Crystal move")?;
         // The live reader strips PP Up bits, leaving the current count.
         let max = data.pp + 3 * (data.pp / 5).min(7);
-        if i != out.len() || mon.moves.ids[..i].contains(&id) || pp > max {
+        if id == 0 || i != out.len() || mon.moves.ids[..i].contains(&id) || pp > max {
             return Err("Inconsistent Crystal moves or PP".into());
         }
         out.push(Attack {
@@ -76,9 +76,18 @@ struct Supplies {
     full_restore: u8,
 }
 
+pub(crate) fn unread(obs: &Observation, path: &str) -> bool {
+    obs.unknown.keys().any(|key| {
+        key == path
+            || key
+                .strip_prefix(path)
+                .is_some_and(|tail| tail.starts_with(['.', '[']))
+    })
+}
+
 fn supplies(obs: &Observation) -> Result<Option<Supplies>> {
     if obs.unknown.contains_key("pockets")
-        || obs.unknown.contains_key("pockets.items")
+        || unread(obs, "pockets.items")
         || obs
             .pockets
             .as_ref()
@@ -112,8 +121,74 @@ struct Alternative {
     alternative: usize,
 }
 
+// Route a missing use through its preferred move, target group and a
+// compatible spare move. Each group has a single preferred move. Reverse
+// edges let a later target reclaim an earlier choice of scarce spare PP.
+fn allocate(short: [u8; 4], spare: [u8; 4], attempts: u8, options: &[Alternative]) -> Vec<u8> {
+    const GROUP: usize = 4;
+    const SPARE: usize = GROUP + FOES.len();
+    const SOURCE: usize = SPARE + 4;
+    const SINK: usize = SOURCE + 1;
+    const N: usize = SINK + 1;
+    let mut capacity = [[0u8; N]; N];
+    let mut cost = [[0i64; N]; N];
+    capacity[SOURCE][..4].copy_from_slice(&short);
+    for (slot, pp) in spare.into_iter().enumerate() {
+        capacity[SPARE + slot][SINK] = pp;
+    }
+    for option in options {
+        let group = GROUP + option.group;
+        let alt = SPARE + option.alternative;
+        let limit = attempts * FOES[option.group].2;
+        capacity[option.preferred][group] = limit;
+        capacity[group][alt] = limit;
+        cost[group][alt] = i64::from(option.score_loss);
+        cost[alt][group] = -cost[group][alt];
+    }
+
+    // Successive shortest paths maximize covered uses, then minimize
+    // total score loss. Bellman-Ford handles negative reverse costs.
+    // At most 33 units across 19 nodes, independent of observed PP.
+    for _ in 0..short.iter().sum::<u8>() {
+        let mut dist = [i64::MAX; N];
+        let mut prev = [0; N];
+        dist[SOURCE] = 0;
+        for _ in 1..N {
+            let mut changed = false;
+            for (from, row) in capacity.iter().enumerate() {
+                if dist[from] == i64::MAX {
+                    continue;
+                }
+                for (to, &remaining) in row.iter().enumerate() {
+                    if remaining > 0 && dist[from] + cost[from][to] < dist[to] {
+                        dist[to] = dist[from] + cost[from][to];
+                        prev[to] = from;
+                        changed = true;
+                    }
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        if dist[SINK] == i64::MAX {
+            break;
+        }
+        let mut to = SINK;
+        while to != SOURCE {
+            let from = prev[to];
+            capacity[from][to] -= 1;
+            capacity[to][from] += 1;
+            to = from;
+        }
+    }
+    options
+        .iter()
+        .map(|o| capacity[SPARE + o.alternative][GROUP + o.group])
+        .collect()
+}
+
 fn pp_scenarios(moves: &[Attack], mut options: Vec<Alternative>) -> [Value; 3] {
-    // A greedy exchange, not a prediction of which attacks will land.
     options.sort_by_key(|option| option.score_loss);
     let foe_count: u8 = FOES.iter().map(|(_, _, count)| count).sum();
     let scored: u8 = moves.iter().map(|m| m.preferred_for).sum();
@@ -130,24 +205,19 @@ fn pp_scenarios(moves: &[Attack], mut options: Vec<Alternative>) -> [Value; 3] {
                 json!({"slot":m.slot,"move":m.name,"needed":needed,"shortfall":short[i]})
             })
             .collect();
-        let mut available = FOES.map(|(_, _, count)| count * attempts);
+        let allocation = allocate(short, spare, attempts, &options);
         let mut substitutions = vec![];
-        for &Alternative {
-            group,
-            preferred,
-            alternative,
-            ..
-        } in &options
-        {
-            let uses = short[preferred]
-                .min(spare[alternative])
-                .min(available[group]);
+        for (option, uses) in options.iter().zip(allocation) {
+            let Alternative {
+                group,
+                preferred,
+                alternative,
+                ..
+            } = *option;
             if uses == 0 {
                 continue;
             }
             short[preferred] -= uses;
-            spare[alternative] -= uses;
-            available[group] -= uses;
             let (trainer, dex, _) = FOES[group];
             substitutions.push(json!({
                 "trainer":trainer,"species":species_name(dex),
@@ -158,6 +228,46 @@ fn pp_scenarios(moves: &[Attack], mut options: Vec<Alternative>) -> [Value; 3] {
             "moves":demand,"substitutions":substitutions,
             "uncovered_uses":short.iter().sum::<u8>()})
     })
+}
+
+// Keep the live early-room policy and the read-only forecast on the
+// same score, exclusions and last-slot tie break.
+fn candidate(m: &Attack, types: [u8; 2], target: [u8; 2]) -> Option<(u32, u32)> {
+    let data = move_data(Game::Crystal, m.id)?;
+    if m.pp == 0
+        || data.power <= 1
+        || matches!(data.effect, "EFFECT_STATIC_DAMAGE" | "EFFECT_FUTURE_SIGHT")
+    {
+        return None;
+    }
+    let score = move_score(Game::Crystal, m.id, types, target);
+    (score > 0).then(|| (score, effectiveness(Game::Crystal, data.kind, target)))
+}
+
+pub(crate) fn preferred_uses(mon: &Pokemon) -> Option<[u8; 4]> {
+    if mon.egg
+        || mon.status != 0
+        || mon.hp == 0
+        || mon.hp > mon.max_hp
+        || !(1..=100).contains(&mon.level)
+    {
+        return None;
+    }
+    let types = species_types(Game::Crystal, mon.species_index)?;
+    let moves = attacks(mon).ok()?;
+    let mut counts = [0; 4];
+    for (_, dex, count) in FOES {
+        let target = species_types(Game::Crystal, dex)?;
+        if let Some((_, slot)) = moves
+            .iter()
+            .enumerate()
+            .filter_map(|(slot, m)| candidate(m, types, target).map(|(score, _)| (score, slot)))
+            .max()
+        {
+            counts[slot] += count;
+        }
+    }
+    Some(counts)
 }
 
 fn member(slot: usize, mon: &Pokemon, coverage: &mut Coverage) -> Result<Value> {
@@ -183,18 +293,9 @@ fn member(slot: usize, mon: &Pokemon, coverage: &mut Coverage) -> Result<Value> 
             .iter()
             .enumerate()
             .filter_map(|(i, m)| {
-                let data = move_data(Game::Crystal, m.id)?;
-                // Fixed, variable and delayed hits can invalidate type or power comparisons.
-                if m.pp == 0
-                    || data.power <= 1
-                    || matches!(data.effect, "EFFECT_STATIC_DAMAGE" | "EFFECT_FUTURE_SIGHT")
-                {
-                    return None;
-                }
-                let score = move_score(Game::Crystal, m.id, types, target);
-                let factor = effectiveness(Game::Crystal, data.kind, target);
-                *advantage |= screened && score > 0 && factor > 10;
-                (score > 0).then_some((score, factor, i))
+                let (score, factor) = candidate(m, types, target)?;
+                *advantage |= screened && factor > 10;
+                Some((score, factor, i))
             })
             .collect();
         let best = candidates
@@ -249,17 +350,21 @@ fn assess_party(obs: &Observation) -> Result<(Value, Vec<&'static str>)> {
         || obs.travel != Some(Travel::OnFoot)
         || obs.menu.is_some()
         || obs.battle.is_some()
+        || obs.unknown.contains_key("story_facts")
         || [
             "battle",
+            "scene",
+            "menu",
             "location",
             "party",
             "travel",
-            "story_facts",
+            "story_facts.johto_badges",
+            "story_facts.indigo_fly_unlocked",
             "johto_badges",
             "indigo_fly_unlocked",
         ]
         .iter()
-        .any(|k| obs.unknown.contains_key(*k))
+        .any(|k| unread(obs, k))
         || !obs.location.as_ref().is_some_and(|l| {
             l.map_group == Some(16)
                 && l.map_id == 2
@@ -312,7 +417,7 @@ fn assess_party(obs: &Observation) -> Result<(Value, Vec<&'static str>)> {
             "result":"league_readiness","party":members,"backup_slots":coverage.backups,"backup_level":BACKUP_LEVEL,
             "no_super_effective_attack_at_level_floor":gaps,
             "supplies":stock,"cautions":cautions,
-            "pp_assumptions":"Each scenario independently budgets one member against Karen and Lance, counting repeated foes and skipping targets with no scored move. Each attempt costs one PP. Shortfalls precede substitutions. Spare PP after preferred uses covers shortages greedily by smallest score loss. Uncovered uses reflect this allocation only. No earlier battles, PP recovery, hit or victory assumptions.",
+            "pp_assumptions":"Each scenario independently budgets one member against Karen and Lance, counting repeated foes and skipping targets with no scored move. Each attempt costs one PP. Shortfalls precede substitutions. Reserve preferred PP first, then maximize covered uses with spare PP and minimize total score loss on ties. No earlier battles, PP recovery, hit or victory assumptions.",
             "scope":"Karen and Lance only. Gaps and backup slots consider healthy members from level 40 with PP. Per-member choices compare power, accuracy and typing, even for injured members. 10 is neutral. Fixed, variable-power and delayed hits are excluded. PP pressure means at most one use per preferred foe before earlier battles, misses or extra turns. No damage, survival, switch safety or win prediction."
         }),
         gaps,
@@ -545,9 +650,7 @@ fn machine_options(
         .pockets
         .as_ref()
         .and_then(|p| p.tm_hms.as_deref())
-        .filter(|_| {
-            !o.unknown.contains_key("pockets") && !o.unknown.contains_key("pockets.tm_hms")
-        })
+        .filter(|_| !o.unknown.contains_key("pockets") && !unread(o, "pockets.tm_hms"))
     else {
         return Ok(Value::Null);
     };
@@ -670,6 +773,167 @@ mod tests {
             ..Default::default()
         });
         obs
+    }
+
+    #[test]
+    fn nested_unknowns_block_only_dependent_advice() {
+        for key in [
+            "party[1].moves.pp",
+            "party.0.hp",
+            "scene",
+            "menu.cursor_line",
+            "location.map_id",
+            "story_facts.johto_badges",
+            "story_facts.indigo_fly_unlocked",
+        ] {
+            let mut obs = center();
+            obs.unknown.insert(key.into(), "unread".into());
+            assert!(assess(&obs).is_err(), "{key}");
+        }
+        let h = crate::crystal_habitats::Habitats::synthetic(vec![], &[131]);
+        for (key, items_known) in [
+            ("pockets.items[0].count", false),
+            ("pockets.tm_hms.0.count", true),
+        ] {
+            let mut obs = center();
+            obs.pockets.as_mut().unwrap().tm_hms = Some(vec![ItemCount { item: 53, count: 1 }]);
+            obs.unknown.insert(key.into(), "unread".into());
+            let report = with_reserves(&obs, &h).unwrap();
+            assert_eq!(!report["supplies"].is_null(), items_known);
+            assert_eq!(
+                report["reserve_training"]["machine_stock_known"],
+                !items_known
+            );
+            assert_eq!(report["owned_machine_options"].is_null(), items_known);
+        }
+    }
+
+    #[test]
+    fn preferred_budget_matches_member_report_and_requires_valid_slots() {
+        let obs = center();
+        let report = assess(&obs).unwrap();
+        for (index, mon) in obs.party.as_ref().unwrap().iter().enumerate() {
+            let mut expected = [0; 4];
+            for m in report["party"][index]["moves"].as_array().unwrap() {
+                expected[m["slot"].as_u64().unwrap() as usize - 1] =
+                    m["preferred_for"].as_u64().unwrap() as u8;
+            }
+            assert_eq!(preferred_uses(mon), Some(expected));
+            assert_eq!(expected.iter().sum::<u8>(), 11);
+        }
+        let mut mon = obs.party.unwrap().remove(1);
+        for (ids, pp) in [
+            ([57, 0, 58, 0], [1, 0, 1, 0]),
+            ([57, 57, 0, 0], [1, 1, 0, 0]),
+            ([57, 0, 0, 0], [1, 1, 0, 0]),
+            ([57, 0, 0, 0], [25, 0, 0, 0]),
+        ] {
+            mon.moves = Moves { ids, pp };
+            assert!(preferred_uses(&mon).is_none());
+        }
+        mon.moves.pp[0] = 1;
+        mon.status = 8;
+        assert!(preferred_uses(&mon).is_none());
+        mon.status = 0;
+        mon.hp = 0;
+        assert!(preferred_uses(&mon).is_none());
+    }
+
+    fn exchange(
+        group: usize,
+        preferred: usize,
+        alternative: usize,
+        score_loss: u32,
+    ) -> Alternative {
+        Alternative {
+            group,
+            preferred,
+            alternative,
+            score_loss,
+        }
+    }
+
+    #[test]
+    fn reallocates_scarce_pp_to_foe_without_a_second_alternative() {
+        // Spending the cheapest point on Umbreon strands Gengar, which
+        // cannot use the second substitute. Reassign it to cover both.
+        let options = [
+            exchange(0, 0, 1, 1),
+            exchange(0, 0, 2, 2),
+            exchange(2, 0, 1, 3),
+        ];
+        assert_eq!(allocate([2, 0, 0, 0], [0, 1, 1, 0], 1, &options), [0, 1, 1]);
+    }
+
+    #[test]
+    fn pp_allocation_matches_exhaustive_search_on_small_budgets() {
+        use std::cmp::Reverse;
+
+        // Enumerate all feasible counts for each exchange independently
+        // of the graph algorithm, including the choice to leave PP unused.
+        fn oracle(
+            options: &[Alternative],
+            short: [u8; 4],
+            spare: [u8; 4],
+            left: [u8; FOES.len()],
+        ) -> (u8, Reverse<u64>) {
+            let Some((o, tail)) = options.split_first() else {
+                return (0, Reverse(0));
+            };
+            let limit = short[o.preferred]
+                .min(spare[o.alternative])
+                .min(left[o.group]);
+            (0..=limit)
+                .map(|n| {
+                    let (mut short, mut spare, mut left) = (short, spare, left);
+                    short[o.preferred] -= n;
+                    spare[o.alternative] -= n;
+                    left[o.group] -= n;
+                    let (covered, Reverse(loss)) = oracle(tail, short, spare, left);
+                    (
+                        covered + n,
+                        Reverse(loss + u64::from(n) * u64::from(o.score_loss)),
+                    )
+                })
+                .max()
+                .unwrap()
+        }
+
+        let edges = [
+            exchange(0, 0, 2, 1),
+            exchange(0, 0, 3, 2),
+            exchange(2, 0, 2, 3),
+            exchange(2, 0, 3, 11),
+            exchange(6, 1, 2, 0),
+            exchange(6, 1, 3, 2),
+        ];
+        for mask in 0..1 << edges.len() {
+            let options: Vec<_> = edges
+                .iter()
+                .enumerate()
+                .filter_map(|(i, &o)| (mask & (1 << i) != 0).then_some(o))
+                .collect();
+            for attempts in [1, 2, 3] {
+                let mut left = FOES.map(|(_, _, n)| n * attempts);
+                let mut short = [2 * attempts, 3, 0, 0];
+                let mut spare = [0, 0, 2, 3];
+                let expected = oracle(&options, short, spare, left);
+                let allocation = allocate(short, spare, attempts, &options);
+                let (mut covered, mut loss) = (0, 0);
+                for (o, n) in options.iter().zip(allocation) {
+                    short[o.preferred] = short[o.preferred].checked_sub(n).unwrap();
+                    spare[o.alternative] = spare[o.alternative].checked_sub(n).unwrap();
+                    left[o.group] = left[o.group].checked_sub(n).unwrap();
+                    covered += n;
+                    loss += u64::from(n) * u64::from(o.score_loss);
+                }
+                assert_eq!(
+                    (covered, Reverse(loss)),
+                    expected,
+                    "mask {mask} attempts {attempts}"
+                );
+            }
+        }
     }
 
     #[test]

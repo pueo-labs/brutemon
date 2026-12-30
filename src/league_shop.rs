@@ -8,6 +8,7 @@ use crate::{
         crystal_care::{ITEM_FULL_RESTORE, gym_shopping_target},
         crystal_facts::MAX_ITEMS,
     },
+    league_readiness::unread,
     observation::{Facing, ItemCount, Observation, SCHEMA_VERSION, Scene, Travel},
     preparation::Planner,
     routine::{A, B, Driver, UP},
@@ -20,6 +21,10 @@ const CENTER: MapKey = MapKey::new(16, 2);
 const CLERK: (u8, u8) = (11, 7);
 const COUNTER: (u8, u8) = (11, 9);
 
+fn items_unread(obs: &Observation) -> bool {
+    obs.unknown.contains_key("pockets") || unread(obs, "pockets.items")
+}
+
 fn center(obs: &Observation) -> bool {
     obs.game_id == Game::Crystal.id()
         && obs.schema_version == SCHEMA_VERSION
@@ -29,16 +34,22 @@ fn center(obs: &Observation) -> bool {
             Scene::OutsideMap | Scene::Unknown | Scene::Battle
         )
         && obs.battle.is_none()
+        && !items_unread(obs)
+        && !obs.unknown.contains_key("story_facts")
         && ![
             "battle",
+            "scene",
+            "menu",
             "party",
             "player",
             "location",
-            "pockets",
-            "pockets.items",
+            "story_facts.johto_badges",
+            "story_facts.indigo_fly_unlocked",
+            "johto_badges",
+            "indigo_fly_unlocked",
         ]
         .iter()
-        .any(|key| obs.unknown.contains_key(*key))
+        .any(|key| unread(obs, key))
         && obs.story_facts.as_ref().is_some_and(|facts| {
             facts.johto_badges == Some(0xff) && facts.indigo_fly_unlocked == Some(true)
         })
@@ -46,12 +57,14 @@ fn center(obs: &Observation) -> bool {
 
 fn counter(obs: &Observation) -> bool {
     center(obs)
+        && !unread(obs, "facing")
         && obs.location.as_ref().map(|l| (l.x, l.y)) == Some(COUNTER)
         && obs.facing == Some(Facing::Up)
 }
 
 fn free(obs: &Observation) -> bool {
     center(obs)
+        && !unread(obs, "travel")
         && obs.travel == Some(Travel::OnFoot)
         && obs.scene == Scene::Overworld
         && obs.menu.is_none()
@@ -64,8 +77,7 @@ pub(crate) fn checked_items(current: &Observation) -> Result<&[ItemCount]> {
         .as_ref()
         .and_then(|p| p.items.as_deref())
         .ok_or("Unread Items pocket")?;
-    if current.unknown.contains_key("pockets")
-        || current.unknown.contains_key("pockets.items")
+    if items_unread(current)
         || items.len() > MAX_ITEMS
         || items.iter().enumerate().any(|(i, item)| {
             matches!(item.item, 0 | 255)
@@ -205,6 +217,7 @@ pub(crate) fn stock(
     )?;
     if obs.frame <= current.frame
         || !free(&obs)
+        || unread(&obs, "facing")
         || obs.location.as_ref().map(|l| (l.x, l.y)) != Some(COUNTER)
     {
         return Err("Missed Indigo medicine counter".into());
@@ -403,10 +416,28 @@ mod tests {
             assert!(plan(&o, &[seller()]).is_err());
         }
         let before = at_center(25_000, vec![]);
-        for key in ["party", "player", "location", "pockets", "pockets.items"] {
+        for key in [
+            "party",
+            "party[0].level",
+            "player",
+            "player.money",
+            "location",
+            "location.map_group",
+            "pockets",
+            "pockets.items",
+            "pockets.items[0].count",
+            "pockets.items.0.item",
+            "story_facts.johto_badges",
+            "story_facts.indigo_fly_unlocked",
+            "menu.cursor_line",
+            "travel",
+        ] {
             let mut uncertain = before.clone();
             uncertain.unknown.insert(key.into(), "unstable".into());
-            assert!(plan(&uncertain, &[seller()]).is_err());
+            assert!(plan(&uncertain, &[seller()]).is_err(), "{key}");
+            if key.starts_with("pockets") {
+                assert!(checked_items(&uncertain).is_err(), "{key}");
+            }
         }
     }
 
@@ -436,6 +467,11 @@ mod tests {
         assert!(verified(&before, &after, &order).is_err());
         after.frame += 1;
         verified(&before, &after, &order).unwrap();
+        for key in ["player.money", "pockets.items[1].count", "facing"] {
+            let mut uncertain = after.clone();
+            uncertain.unknown.insert(key.into(), "unstable".into());
+            assert!(verified(&before, &uncertain, &order).is_err(), "{key}");
+        }
         let mut changed = after.clone();
         changed.party = None;
         assert!(verified(&before, &changed, &order).is_err());

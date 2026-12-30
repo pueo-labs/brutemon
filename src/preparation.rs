@@ -410,6 +410,48 @@ mod tests {
         testkit::{mon, overworld},
     };
     const MAP: MapKey = MapKey::new(1, 1);
+
+    #[test]
+    fn league_quote_requires_current_money_and_items_but_keeps_party_advice() {
+        use crate::observation::{ItemCount, Travel};
+        let (mut p, mut obs) = sample(Method::Grass);
+        let mut seller = Shop::unconditional(
+            MapKey::new(16, 2),
+            vec![(ITEM_HYPER_POTION, 1200), (ITEM_FULL_HEAL, 600)],
+        );
+        seller.clerk = (11, 7);
+        p.shops = vec![seller];
+        let loc = obs.location.as_mut().unwrap();
+        loc.map_group = Some(16);
+        loc.map_id = 2;
+        obs.travel = Some(Travel::OnFoot);
+        obs.story_facts = Some(crate::story::StoryFacts {
+            johto_badges: Some(255),
+            indigo_fly_unlocked: Some(true),
+            ..Default::default()
+        });
+        obs.player.as_mut().unwrap().money = 25_000;
+        obs.pockets.as_mut().unwrap().items = Some(vec![ItemCount {
+            item: ITEM_FULL_HEAL,
+            count: 1,
+        }]);
+        let baseline = p.league(&obs).unwrap();
+        assert_eq!(baseline["shopping"]["available"], true);
+        for (key, available, stock_known) in [
+            ("player.money", false, true),
+            ("pockets.items[0].count", false, false),
+            ("pockets.tm_hms[0].count", true, true),
+        ] {
+            let mut uncertain = obs.clone();
+            uncertain.unknown.insert(key.into(), "unread".into());
+            let report = p.league(&uncertain).unwrap();
+            assert_eq!(report["party"], baseline["party"], "{key}");
+            assert_eq!(!report["supplies"].is_null(), stock_known, "{key}");
+            assert_eq!(report["shopping"]["available"], available, "{key}");
+            assert_eq!(report["shopping"]["plan"].is_object(), available, "{key}");
+        }
+    }
+
     #[test]
     fn solo_replans_when_the_party_or_supplies_change() {
         use crate::observation::ItemCount;

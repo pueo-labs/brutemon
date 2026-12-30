@@ -40,6 +40,7 @@ impl Counts {
     fn verify(
         &mut self,
         path: &Path,
+        exe: &Path,
         backend: &Path,
         hall: &Observation,
         before: Option<u64>,
@@ -54,7 +55,7 @@ impl Counts {
                 before.ok_or("Missing C24 revision")?,
                 published.ok_or("Missing C25 revision")?,
                 hall,
-                Path::new(env!("CARGO_BIN_EXE_pokebrute")),
+                exe,
                 backend,
             )
         })();
@@ -145,7 +146,7 @@ fn twenty_hall_saves_in_one_hundred_level_fifty_starts() {
             Ok((hall, report)) => {
                 assert_eq!(report.completed, ["C24", "C25"]);
                 assert_eq!(report.frames + u64::from(wait), spent);
-                match counts.verify(&branch.0, &backend, &hall, before_hall, published) {
+                match counts.verify(&branch.0, exe, &backend, &hall, before_hall, published) {
                     Ok(()) => eprintln!("wait={wait} frames={spent} verified Hall save"),
                     Err(reason) => {
                         eprintln!("wait={wait} frames={spent} verification failed: {reason}")
@@ -182,16 +183,19 @@ fn league_timing_reaches_a_reopened_hall_save() {
         .parse()
         .unwrap();
     assert!(wait <= 600);
-    let exe = Path::new(env!("CARGO_BIN_EXE_pokebrute"));
     let root = env::temp_dir().join(format!("pokebrute-timing-{}", std::process::id()));
     let mut directory = fs::DirBuilder::new();
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut directory, 0o700);
     directory.recursive(false).create(&root).unwrap();
     let root = CopyDir(root);
+    // A parallel build can replace a target executable. Keep the same worker
+    // for the attempt and the independent reboot of its published revision.
+    let exe = root.0.join(format!("league{}", env::consts::EXE_SUFFIX));
+    fs::copy(env!("CARGO_BIN_EXE_pokebrute"), &exe).unwrap();
     let (path, copy) = session::branch(&parent, &checkpoint, &root.0).unwrap();
     let planner = Planner::from_rom(&fs::read(path.join("game.gb")).unwrap()).unwrap();
-    let mut client = Client::spawn_headless(exe, &path, &backend).unwrap();
+    let mut client = Client::spawn_headless(&exe, &path, &backend).unwrap();
     let mut driver = WorkerDriver::start(&mut client).unwrap();
     driver.restore(&copy).unwrap();
     if wait > 0 {
@@ -209,7 +213,7 @@ fn league_timing_reaches_a_reopened_hall_save() {
             .to_str()
             .expect("UTF-8 policy")
             .parse()
-            .expect("standard or mixed")
+            .expect("standard, mixed or coverage")
     });
     let result = pokebrute::runner::run_campaign_with_pp(
         &mut driver,
@@ -226,13 +230,33 @@ fn league_timing_reaches_a_reopened_hall_save() {
             Ok(())
         },
     );
-    eprintln!("wait={wait} frames={}", driver.frames());
-    assert!(driver.frames() <= 600_000);
+    let spent = driver.frames();
+    eprintln!("wait={wait} frames={spent}");
+    assert!(spent <= 600_000);
     client.stop().unwrap();
     let (hall, report) = result.expect("C25 attempt stopped");
     assert_eq!(report.completed, ["C24", "C25"]);
+    assert_eq!(report.frames + u64::from(wait), spent);
+    if let Some(policy) = policy {
+        let expected = serde_json::to_value(policy).unwrap();
+        assert_eq!(report.league_fights.len(), 5);
+        for fight in &report.league_fights {
+            assert_eq!(fight["policy"], expected);
+            let prompts = &fight["prompts"];
+            let samples = prompts["samples"].as_array().unwrap();
+            assert!((1..=96).contains(&samples.len()));
+            assert_eq!(prompts["interrupted"], false);
+            assert!(
+                samples
+                    .windows(2)
+                    .all(|w| { w[0]["frame"].as_u64().unwrap() < w[1]["frame"].as_u64().unwrap() })
+            );
+        }
+    } else {
+        assert!(report.league_fights.is_empty());
+    }
     let mut counts = Counts::default();
-    let result = counts.verify(&path, &backend, &hall, before, published);
+    let result = counts.verify(&path, &exe, &backend, &hall, before, published);
     counts.report();
     result.unwrap();
     assert_eq!(counts.roster, 1);

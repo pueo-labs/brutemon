@@ -883,8 +883,8 @@ a fresh boot and export the new revision there. Keep the original untouched.",
   --new  Start a blank cartridge with a copy of the session ROM.
   --saved  Continue a completed shrine save on a sibling. C23 or C25.
            C25 records and checks replay and a cold boot after play.
-  --league-pp MODE  Compare standard or mixed attacks from a checkpoint.
-      C24 or C25 only. Print per-battle lead HP and PP to standard error.
+  --league-pp MODE  Compare standard, mixed or coverage attacks.
+      Checkpoint C24 or C25 only. Print lead and battle menu samples.
   --rest-road  If hurt at the Route 26 gate, revisit the rest house once.
                C23 or --saved to C25. The return walk risks more battles.
   --conserve-road  Try RUN in Victory Road wild fights below full HP.

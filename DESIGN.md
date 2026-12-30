@@ -241,8 +241,9 @@ counter before walking out.
 Separate planning from live move selection. A forecast asks how far the
 current moves could stretch across Karen and Lance, including repeated
 opponents. A comparison run samples actual slot-one resources after
-each fight. Only an explicit mixed policy can change the opening attack
-when two different hits could finish within the estimated turn count.
+each fight and records changes at readable command menus. Mixed can
+open a two-hit sequence with a different move. Coverage budgets two
+preferred uses per late matchup before comparing short attack lines.
 Reconsider at the next command menu. Keep the standard route by default.
 
 Compare route policies in pairs from the same save and delay. Preserve

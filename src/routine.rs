@@ -657,6 +657,22 @@ enum MainMenuCursor {
     Run,
 }
 
+/// A complete command row is required before recording a PP sample.
+pub(crate) fn crystal_command_row(o: &Observation) -> bool {
+    let Some(menu) = o.menu.as_ref() else {
+        return false;
+    };
+    let Some((left, right)) = menu.cursor_line.split_once('\u{25b6}') else {
+        return false;
+    };
+    let mut words = left.split_whitespace().chain(right.split_whitespace());
+    main_battle_menu_cursor(o).is_some()
+        && matches!(
+            (words.next(), words.next(), words.next()),
+            (Some("FIGHT"), Some("PKMN"), None) | (Some("PACK"), Some("RUN"), None)
+        )
+}
+
 fn main_battle_menu_cursor(observation: &Observation) -> Option<MainMenuCursor> {
     let line = observation.menu.as_ref()?.cursor_line.as_str();
     if text_contains(observation, "TYPE/")
@@ -697,6 +713,8 @@ pub enum MovePolicy {
     ExpectedDamage,
     /// Opt-in early Crystal League comparison. Reassess after each hit.
     MixedLeague,
+    /// Budget direct hits against projected Karen and Lance move demand.
+    CoverageLeague,
     /// Two-turn trainer search with the expected-damage policy as fallback.
     Expectiminimax,
 }
@@ -1261,9 +1279,12 @@ fn choose_heal_item(
 
 fn switch_observed(observation: &Observation) -> bool {
     observation.scene == Scene::Battle
-        && ["battle", "battle.modifiers", "party", "menu", "screen_text"]
-            .iter()
-            .all(|key| !observation.unknown.contains_key(*key))
+        && !observation.unknown.keys().any(|key| {
+            matches!(
+                key.split(['.', '[']).next(),
+                Some("scene" | "battle" | "party" | "menu" | "screen_text")
+            )
+        })
 }
 
 fn choose_switch_slot(
@@ -1583,24 +1604,122 @@ fn heuristic_move(
         && matches!(crate::walk::map_key(observation), Some((Some(16), 3..=5)))
         && battle.kind == crate::observation::BattleKind::Trainer
         && u32::from(battle.player.hp) * 2 > u32::from(battle.player.max_hp)
-        && let Some(slot) = reserve_attack(battle, &usable, dmg_slot).or_else(|| {
-            if plan.move_policy == MovePolicy::MixedLeague
-                && state.disabled_slot.is_none()
-                && battle.player.status == 0
-                && observation
-                    .unknown
-                    .keys()
-                    .all(|k| !matches!(k.split('.').next(), Some("battle" | "location" | "party")))
-            {
-                mixed_opener(battle, &usable, dmg_slot)
-            } else {
-                None
-            }
-        })
     {
-        return Some(slot);
+        if observation.scene != Scene::Battle
+            || observation.unknown.keys().any(|k| {
+                matches!(
+                    k.split(['.', '[']).next(),
+                    Some("battle" | "location" | "party" | "scene" | "menu" | "screen_text")
+                )
+            })
+        {
+            return Some(dmg_slot);
+        }
+        if plan.move_policy == MovePolicy::CoverageLeague {
+            if state.disabled_slot.is_none() {
+                return coverage_opener(battle, &usable, dmg_slot).or(Some(dmg_slot));
+            }
+            return Some(dmg_slot);
+        }
+        return reserve_attack(battle, &usable, dmg_slot)
+            .or_else(|| {
+                if plan.move_policy == MovePolicy::MixedLeague
+                    && state.disabled_slot.is_none()
+                    && battle.player.status == 0
+                {
+                    mixed_opener(battle, &usable, dmg_slot)
+                } else {
+                    None
+                }
+            })
+            .or(Some(dmg_slot));
     }
     Some(dmg_slot)
+}
+
+// Budget two uses per preferred late-room matchup. Spend only surplus PP
+// on an opener if repeating the best move would dip into that budget.
+// Compare short lines on both average and minimum rolls, conditional on
+// hitting. Reassess every turn, including after misses and enemy healing.
+fn coverage_opener(
+    battle: &crate::observation::Battle,
+    usable: &[usize],
+    best: usize,
+) -> Option<usize> {
+    use crate::game::{Game, estimate_move, move_data};
+    let moves = &battle.player.moves;
+    let reserve = crate::league_readiness::preferred_uses(&battle.player)?.map(|n| n * 2);
+    let hp = u32::from(battle.opponent.hp);
+    if reserve[best] == 0 || hp > u32::from(battle.opponent.max_hp) {
+        return None;
+    }
+    // Keep estimates for indirect, variable, recoil and multi-hit effects
+    // out of the turn comparison.
+    let estimate = |slot: usize| {
+        let id = moves.ids[slot];
+        let data = move_data(Game::Crystal, id)?;
+        if data.power <= 1
+            || !matches!(
+                data.effect,
+                "EFFECT_NORMAL_HIT"
+                    | "EFFECT_FLINCH_HIT"
+                    | "EFFECT_BURN_HIT"
+                    | "EFFECT_FLAME_WHEEL"
+                    | "EFFECT_PARALYZE_HIT"
+                    | "EFFECT_FREEZE_HIT"
+                    | "EFFECT_POISON_HIT"
+                    | "EFFECT_CONFUSE_HIT"
+                    | "EFFECT_LEECH_HIT"
+                    | "EFFECT_SPEED_DOWN_HIT"
+                    | "EFFECT_SP_DEF_DOWN_HIT"
+                    | "EFFECT_ACCURACY_DOWN_HIT"
+                    | "EFFECT_DEFENSE_DOWN_HIT"
+                    | "EFFECT_ALWAYS_HIT"
+            )
+        {
+            return None;
+        }
+        estimate_move(Game::Crystal, id, &battle.player, &battle.opponent)
+    };
+    let first = estimate(best)?;
+    if first.two_turn
+        || first.min_damage == 0
+        || hp <= (first.average_damage * 255).div_ceil(236) + 1
+    {
+        return None;
+    }
+    let turns = hp.div_ceil(first.min_damage);
+    let average_turns = hp.div_ceil(first.average_damage);
+    if !(2..=3).contains(&turns) || u32::from(moves.pp[best]) >= u32::from(reserve[best]) + turns {
+        return None;
+    }
+    usable
+        .iter()
+        .copied()
+        .filter_map(|slot| {
+            let spare = moves.pp[slot].saturating_sub(reserve[slot]);
+            if slot == best || spare == 0 {
+                return None;
+            }
+            let alt = estimate(slot)?;
+            if alt.two_turn || alt.accuracy < 95 || alt.min_damage == 0 {
+                return None;
+            }
+            let alone = hp.div_ceil(alt.min_damage) <= turns.min(u32::from(spare))
+                && hp.div_ceil(alt.average_damage) <= average_turns;
+            let combined = u32::from(moves.pp[best]) >= turns - 1
+                && alt.min_damage + (turns - 1) * first.min_damage >= hp
+                && alt.average_damage + (average_turns - 1) * first.average_damage >= hp;
+            (alone || combined).then_some((
+                alone,
+                alt.accuracy,
+                alt.expected_score,
+                spare,
+                std::cmp::Reverse(slot),
+            ))
+        })
+        .max()
+        .map(|(_, _, _, _, slot)| slot.0)
 }
 
 // Spend one abundant move first if a single remaining use of the preferred
@@ -2978,6 +3097,9 @@ mod tests {
             .insert("battle.opponent.hp".into(), "unread".into());
         assert_eq!(pick(&o), Some(0));
         o.unknown.clear();
+        o.unknown.insert("party[0].moves".into(), "unread".into());
+        assert_eq!(pick(&o), Some(0));
+        o.unknown.clear();
         let active = &mut o.battle.as_mut().unwrap().player;
         active.hp = active.max_hp / 2;
         assert_eq!(pick(&o), Some(0));
@@ -2988,6 +3110,112 @@ mod tests {
         assert_eq!(pick(&o), Some(0));
     }
 
+    fn coverage_match() -> Observation {
+        use crate::{
+            game::Game,
+            observation::{BattleKind, Moves},
+            testkit::{battle, mon, overworld},
+        };
+        let mut lead = mon(154, [8; 2], 180);
+        lead.max_hp = lead.hp;
+        lead.level = 58;
+        lead.stats.attack = 100;
+        lead.moves = Moves {
+            ids: [29, 15, 0, 0],
+            pp: [15, 30, 0, 0],
+        };
+        let mut foe = mon(197, [9; 2], 80);
+        foe.max_hp = 100;
+        foe.stats.defense = 90;
+        let mut o = battle(&overworld(vec![lead], 0), foe, &[]);
+        o.game_id = Game::Crystal.id().into();
+        o.battle.as_mut().unwrap().kind = BattleKind::Trainer;
+        let loc = o.location.as_mut().unwrap();
+        loc.map_group = Some(16);
+        loc.map_id = 3;
+        o
+    }
+
+    const COVERAGE: BattlePlan = BattlePlan {
+        move_policy: MovePolicy::CoverageLeague,
+        ..BattlePlan::TACTICAL
+    };
+
+    #[test]
+    fn coverage_preserves_turn_counts_and_recalculates_pp_and_ko() {
+        let mut o = coverage_match();
+        let state = BattleState::default();
+        let pick = |o: &Observation| choose_move(o, &COVERAGE, &state);
+        let mixed = BattlePlan {
+            move_policy: MovePolicy::MixedLeague,
+            ..COVERAGE
+        };
+        assert_eq!(choose_move(&o, &BattlePlan::TACTICAL, &state), Some(0));
+        assert_eq!(choose_move(&o, &mixed, &state), Some(0));
+        // Headbutt deals 34 minimum, 37 average. Cut deals 24 and 26.
+        // At 80 HP Cut plus two Headbutts is enough even on minimum rolls.
+        assert_eq!(pick(&o), Some(1));
+        for (hp, slot) in [(92, 1), (93, 0), (74, 0), (39, 0), (34, 0)] {
+            o.battle.as_mut().unwrap().opponent.hp = hp;
+            assert_eq!(pick(&o), Some(slot), "opponent HP {hp}");
+        }
+        // Ten late opponents favor Headbutt. With 23 PP the current
+        // three hits fit above the reserve. With one PP the line fails.
+        o.battle.as_mut().unwrap().opponent.hp = 80;
+        for (pp, slot) in [(23, 0), (22, 1), (1, 0)] {
+            o.battle.as_mut().unwrap().player.moves.pp[0] = pp;
+            assert_eq!(pick(&o), Some(slot), "Headbutt PP {pp}");
+        }
+        let b = o.battle.as_mut().unwrap();
+        b.player.moves.pp = [15, 2, 0, 0];
+        b.opponent.hp = 48;
+        assert_eq!(pick(&o), Some(1));
+    }
+
+    #[test]
+    fn coverage_requires_current_healthy_early_trainer_state() {
+        let mut o = coverage_match();
+        let pick = |o: &Observation| choose_move(o, &COVERAGE, &BattleState::default());
+        for room in [2, 6, 7] {
+            o.location.as_mut().unwrap().map_id = room;
+            assert_eq!(pick(&o), Some(0));
+        }
+        o.location.as_mut().unwrap().map_id = 5;
+        assert_eq!(pick(&o), Some(1));
+        o.unknown.insert("party[0].moves".into(), "unread".into());
+        assert_eq!(pick(&o), Some(0));
+        o.unknown.clear();
+        let disabled = BattleState {
+            disabled_slot: Some(1),
+            ..BattleState::default()
+        };
+        assert_eq!(choose_move(&o, &COVERAGE, &disabled), Some(0));
+        o.battle.as_mut().unwrap().player.status = 8;
+        assert_eq!(pick(&o), Some(0));
+        o.battle.as_mut().unwrap().player.status = 0;
+        o.battle.as_mut().unwrap().player.hp = 90;
+        assert_eq!(pick(&o), Some(0));
+        o.battle.as_mut().unwrap().player.hp = 180;
+        o.battle.as_mut().unwrap().kind = crate::observation::BattleKind::Wild;
+        assert_eq!(pick(&o), Some(0));
+    }
+
+    #[test]
+    fn coverage_finds_special_attacks_in_reordered_slots() {
+        let mut o = coverage_match();
+        let b = o.battle.as_mut().unwrap();
+        b.player.species_index = 157;
+        b.player.moves.ids = [172, 53, 0, 0];
+        b.player.moves.pp = [25, 15, 0, 0];
+        b.player.stats.special = 100;
+        b.opponent.stats.special_defense = Some(90);
+        b.opponent.hp = 160;
+        b.opponent.max_hp = 160;
+        assert_eq!(coverage_opener(b, &[0, 1], 1), Some(0));
+        b.player.moves.pp[0] = 0;
+        assert_eq!(coverage_opener(b, &[0, 1], 1), None);
+    }
+
     #[test]
     fn voluntary_switch_requires_unique_live_party_and_matching_active() {
         let obs = switch_ready();
@@ -2995,6 +3223,22 @@ mod tests {
             choose_switch_slot(o, &BattlePlan::WITH_SWITCH, &BattleState::default())
         };
         assert_eq!(choose(&obs), Some(1));
+        for path in [
+            "party[1].moves",
+            "battle.opponent.hp",
+            "menu.current_item",
+            "screen_text[0]",
+            "scene",
+        ] {
+            let mut unread = obs.clone();
+            unread.unknown.insert(path.into(), "changed".into());
+            assert_eq!(choose(&unread), None, "{path}");
+        }
+        let mut unrelated = obs.clone();
+        unrelated
+            .unknown
+            .insert("party_size_hint".into(), "changed".into());
+        assert_eq!(choose(&unrelated), Some(1));
         let mut stale = obs.clone();
         stale.party.as_mut().unwrap().swap(0, 1);
         assert_eq!(choose(&stale), None);
@@ -3087,6 +3331,19 @@ mod tests {
         stale.screen_text.as_mut().unwrap()[3] = "\u{25b6}LEAD 20/ 20".into();
         assert_eq!(key(&stale, &mut state.clone()), u16::from(B));
         for menu in [&list, &confirm] {
+            for path in [
+                "party[1].hp",
+                "battle.player.moves[0]",
+                "screen_text[0]",
+                "menu.cursor_line",
+            ] {
+                let mut unread = menu.clone();
+                unread.unknown.insert(path.into(), "changed".into());
+                let mut aborted = state.clone();
+                assert_eq!(key(&unread, &mut aborted), u16::from(B), "{path}");
+                assert!(aborted.switch_blocked());
+                assert_eq!(key(menu, &mut aborted), u16::from(B));
+            }
             for change in 0..8 {
                 let mut stale = menu.clone();
                 match change {

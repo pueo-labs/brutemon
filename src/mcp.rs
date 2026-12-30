@@ -567,8 +567,8 @@ pub fn tools() -> Vec<Value> {
                 choices(
                     p,
                     "league_pp",
-                    "Optional C24/C25 battle report. Mixed changes early attack selection only on explicit request.",
-                    &["standard", "mixed"],
+                    "Optional C24/C25 battle report. Mixed and coverage change early attack selection only on explicit request.",
+                    &["standard", "mixed", "coverage"],
                 );
                 integer(
                     p,
@@ -1244,7 +1244,9 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
                     push(&[option]);
                 }
             }
-            if let Some(policy) = arguments.choice("league_pp", &["standard", "mixed"])? {
+            if let Some(policy) =
+                arguments.choice("league_pp", &["standard", "mixed", "coverage"])?
+            {
                 if !matches!(until, "C24" | "C25") {
                     return Err("league_pp requires C24 or C25".into());
                 }
@@ -2789,7 +2791,7 @@ mod tests {
             missing.as_object_mut().unwrap().remove(key);
             assert!(planned("campaign", missing).is_err(), "{key}");
         }
-        for mode in ["standard", "mixed"] {
+        for mode in ["standard", "mixed", "coverage"] {
             let mut request = valid.clone();
             request["league_pp"] = json!(mode);
             let args = planned("campaign", request.clone()).unwrap();
