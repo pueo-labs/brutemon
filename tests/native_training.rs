@@ -63,7 +63,7 @@ fn train_reserve_preserves_source_and_reopens_both_outcomes() {
         check_center(&fresh);
         assert_eq!(fresh.party, before.party);
     };
-    let run = |budget: &str| {
+    let run = |budget: &str, options: &[&str]| {
         Command::new(EXE)
             .args(["train-reserve", "--session"])
             .arg(&source)
@@ -81,6 +81,7 @@ fn train_reserve_preserves_source_and_reopens_both_outcomes() {
                 "--backend",
             ])
             .arg(&backend)
+            .args(options)
             .output()
             .unwrap()
     };
@@ -93,20 +94,22 @@ fn train_reserve_preserves_source_and_reopens_both_outcomes() {
         (branch, obs)
     };
 
-    let failed = run("1");
-    let stderr = String::from_utf8_lossy(&failed.stderr);
-    assert!(!failed.status.success() && failed.stdout.is_empty());
-    assert!(stderr.contains("Frame budget exceeded"), "{stderr}");
-    let stop = stderr
-        .lines()
-        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-        .find(|v| v["status"] == "stopped")
-        .expect("Missing training stop checkpoint");
+    let budget_stop = |failed: std::process::Output| {
+        let stderr = String::from_utf8_lossy(&failed.stderr);
+        assert!(!failed.status.success() && failed.stdout.is_empty());
+        assert!(stderr.contains("Frame budget exceeded"), "{stderr}");
+        stderr
+            .lines()
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .find(|v| v["status"] == "stopped")
+            .expect("Missing training stop checkpoint")
+    };
+    let stop = budget_stop(run("1", &[]));
     let (stopped_path, stopped) = reopen(&stop);
     assert_eq!(stopped.party, before.party);
     check_source();
 
-    let win = run("30000");
+    let win = run("30000", &[]);
     assert!(
         win.status.success(),
         "{}",
@@ -149,6 +152,34 @@ fn train_reserve_preserves_source_and_reopens_both_outcomes() {
     trainee.max_hp = trained[5].max_hp;
     trainee.hp = trainee.max_hp;
     assert_eq!(trained[5], trainee);
+    check_source();
+
+    // The second outing shares the original budget. Its interrupted state
+    // must be distinct from the healed checkpoint after the first win.
+    let partial = budget_stop(run("12000", &["--trips", "2"]));
+    let branch = fs::canonicalize(partial["session"].as_str().unwrap()).unwrap();
+    assert_eq!(branch.parent(), source.parent());
+    assert_ne!(branch, source);
+    assert_ne!(branch, path);
+    assert_ne!(branch, stopped_path);
+    let trips = partial["trips"].as_array().unwrap();
+    assert_eq!(trips.len(), 1);
+    let verified = partial["last_verified_checkpoint"].as_str().unwrap();
+    let interrupted = partial["checkpoint"].as_str().unwrap();
+    assert_ne!(verified, interrupted);
+    assert_eq!(trips[0]["checkpoint"], verified);
+    assert_eq!(trips[0]["frames"], trip["frames"]);
+    assert_eq!(trips[0]["shared_xp_each"], gain);
+    // The budget can expire mid-menu, so only require the stopped state to load.
+    let mut client = Client::spawn_headless(Path::new(EXE), &branch, &backend).unwrap();
+    WorkerDriver::start(&mut client)
+        .unwrap()
+        .restore(interrupted)
+        .unwrap();
+    client.stop().unwrap();
+    let recovered = read(&branch, verified, &backend);
+    check_center(&recovered);
+    assert_eq!(recovered.party, end.party);
     check_source();
 }
 

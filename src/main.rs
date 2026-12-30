@@ -140,15 +140,18 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
             option("--slot")?.parse()?,
             option("--species")?,
             if command == "train-reserve" {
-                Some(pokebrute::training::Limits {
-                    delay: options
-                        .get("--delay")
-                        .map(|s| s.parse())
-                        .transpose()?
-                        .unwrap_or(0),
-                    level_cap: option("--level-cap")?.parse()?,
-                    budget: option("--budget")?.parse()?,
-                })
+                Some((
+                    pokebrute::training::Limits {
+                        delay: options
+                            .get("--delay")
+                            .map(|s| s.parse())
+                            .transpose()?
+                            .unwrap_or(0),
+                        level_cap: option("--level-cap")?.parse()?,
+                        budget: option("--budget")?.parse()?,
+                    },
+                    options.get("--trips").map_or("1", String::as_str).parse()?,
+                ))
             } else {
                 None
             },
@@ -438,7 +441,7 @@ Play and autopilot:
   episode         Play Crystal Episode 1 and record a run proof
   campaign        Continue Crystal on a copy through a selected milestone
   rotate-lead     Change the Crystal lead on a healed Indigo copy
-  train-reserve   Train a Crystal reserve for one shared win on a copy
+  train-reserve   Train a Crystal reserve on a copy
   grind           Train the lead on Route 1
   travel          Walk between Route 1, Viridian City and its Center
 
@@ -721,17 +724,20 @@ Create and reopen a swapped checkpoint on a sibling branch. No in-game save.",
   --species NAME  Expected species in that slot.
   --level-cap N  Highest allowed reserve level, up to 100.
   --delay N  Extra neutral frames after rotating, 0 to 600. Default: 0.
-  --budget FRAMES  Trip limit after restore, 1 to 60000.
+  --budget FRAMES  Shared gameplay limit for all trips, 1 to 60000.
+  --trips N  Stop after 1 to 5 wins or upon reaching the cap. Default: 1.
   --backend LIBRARY  Native bridge. Default: beside the program or build/native.
 Start at the Indigo nurse with full HP and PP, no eggs or held items,
 and a level 40+ lead.
-One Victory Road encounter on a sibling. Stops before move or evolution levels.
+One Victory Road encounter per trip. Stop before move or evolution levels.
+Each trip applies the delay and verifies the last healed team on a sibling.
 Success heals, restores order and reopens the checkpoint. No in-game save.",
         options: &[
             value("--session"),
             value("--checkpoint"),
             value("--slot"),
             value("--level-cap"),
+            value("--trips"),
             value("--delay"),
             value("--budget"),
             value("--species"),
@@ -778,7 +784,7 @@ a fresh boot and export the new revision there. Keep the original untouched.",
     },
     CommandSpec {
         name: "mcp",
-        usage: "Usage: pokebrute mcp [--backend LIBRARY]\n  --backend LIBRARY  Native bridge for every tool. Default: as each command.\nServe the bounded commands to a local agent as Model Context Protocol\ntools, one JSON message a line on standard input and output.\nProtocol 2026-07-28, and the initialize handshake of 2025-11-25 and\n2025-06-18. No socket, no network call, no model, nothing collected.\nTools: doctor, library, session, inspect, prepare, reach, guide, name_preview,\nleague_readiness, campaign, hunt, finds, grind, travel, starter_search,\nexport. Played tools require explicit budgets. League readiness uses\nplan-prep on a temporary copy of a checkpoint.\nThere is no tool that edits a save, a DV, an item, or memory, no button\nstream, and no cartridge write. A tool call cannot choose the bridge.\nA cancelled or timed out tool stops its command and worker.",
+        usage: "Usage: pokebrute mcp [--backend LIBRARY]\n  --backend LIBRARY  Native bridge for every tool. Default: as each command.\nServe the bounded commands to a local agent as Model Context Protocol\ntools, one JSON message a line on standard input and output.\nProtocol 2026-07-28, and the initialize handshake of 2025-11-25 and\n2025-06-18. No socket, no network call, no model, nothing collected.\nTools: doctor, library, session, inspect, prepare, reach, guide, name_preview,\nleague_readiness, campaign, train_reserve, hunt, finds, grind, travel,\nstarter_search, export. Played tools require explicit budgets.\nLeague readiness uses plan-prep on a temporary copy of a checkpoint.\nThere is no tool that edits a save, a DV, an item, or memory, no button\nstream, and no cartridge write. A tool call cannot choose the bridge.\nA cancelled or timed out tool stops its command and worker.",
         options: &[value("--backend"), flag("--help"), flag("-h")],
     },
     CommandSpec {

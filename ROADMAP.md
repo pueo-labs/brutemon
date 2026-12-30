@@ -86,8 +86,11 @@ Main after v0.7.0 ranks healthy reserves and supports a
 The [training report](docs/development.md#reserve-training-checks) flags XP, move-slot and evolution decisions.
 The opt-in battle switch checks the original team and opponent again
 before confirming. [Reserve training](https://github.com/pueo-labs/pokebrute/issues/286)
-now includes [one shared win](docs/development.md#one-shared-training-win)
-with an opening damage check. Six of ten trips produced reimported
+now supports [up to five trips](docs/development.md#one-shared-training-win)
+on one branch from the CLI or a local agent. Each win requires a fresh
+worker to verify the healed team before another trip. Krabby completed
+two successive wins. Poliwag and Magikarp each stopped on their second
+encounter. In the earlier single-trip tests, six of ten trips produced reimported
 saves. Four stopped before switching. The
 [55 League trials](docs/development.md#league-after-shared-xp) at
 reserve levels 10 through 12 earned no Hall saves. Next decide how to

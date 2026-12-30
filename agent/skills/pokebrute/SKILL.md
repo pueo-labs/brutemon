@@ -15,7 +15,7 @@ There are two ways in, and they run the same code:
 
 - The `pokebrute mcp` server, when its tools are listed (`doctor`, `library`,
   `session`, `inspect`, `prepare`, `reach`, `hunt`, `finds`, `grind`, `travel`,
-  `guide`, `name_preview`, `league_readiness`, `campaign`, `starter_search`, `export`).
+  `guide`, `name_preview`, `league_readiness`, `campaign`, `train_reserve`, `starter_search`, `export`).
 - The `pokebrute` command line. The played commands and `library`,
   `inspect`, and `export` print JSON on standard output and messages on
   standard error. `doctor` prints JSON only with `--json`, and `prepare`
@@ -93,11 +93,16 @@ a session. For a Crystal stat and prerequisite check use the CLI
   or evolution decision if the next award could cross it. Unknown XP
   cannot authorize a battle. Recheck after leveling. For an approved Indigo lead change,
   explain the separate rotate-lead CLI with the exact slot and species.
-  The local server cannot rotate or train. Keep the original checkpoint.
-  For one approved shared win, explain train-reserve from the Indigo nurse
-  in the original order. Require a slot, species, level cap and frame
-  budget. Check challenge rules first. Never retry a stop automatically.
-  Review the branch and XP before recommending another trip.
+  Keep the original checkpoint. Standalone rotation is CLI only.
+- For approved Crystal reserve training, check that shared XP, switching
+  and nurse healing are allowed. Use `train_reserve` from the Indigo nurse
+  in the original order. Require session, checkpoint, slot, species,
+  level_cap, frames and max_seconds. One trip is the default. Only set
+  trips (1 to 5) with approval for a series. All trips share one frame
+  budget. The CLI uses `train-reserve` and `--budget` for frames.
+  Review each entry of `trips`. A stop can be mid-battle. Check the
+  reason and distinguish `last_verified_checkpoint` from the stop
+  checkpoint. A timeout may lack either. Never retry automatically.
   The report never buys or teaches. After a loss, compare the reported
   opponent and depleted moves before retrying. Count every loss.
 
