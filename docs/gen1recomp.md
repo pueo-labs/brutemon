@@ -23,7 +23,7 @@ So there are two uses, and they must not be confused:
 
 The 3D look comes from a mod by others, with its own licence, which has not been read. True recompilations, such as [GB Recompiled](https://github.com/arcanite24/gb-recompiled) (MIT), run the original code and should show the original picture, so they add nothing for a stream.
 
-The app never bundles or downloads any of it. The player installs it, and without it the original screen is shown. The owner decides on the licence before a mod of ours ships. The work is [#187](https://github.com/pueo-labs/pokebrute/issues/187) to [#192](https://github.com/pueo-labs/pokebrute/issues/192), and the last of these compares it with a 3D view of our own.
+The app never bundles or downloads any of it. The player installs it, and without it the original screen is shown. The owner decides on the licence before a mod of ours ships. The work is [#187](https://github.com/pueo-labs/brutemon/issues/187) to [#192](https://github.com/pueo-labs/brutemon/issues/192), and the last of these compares it with a 3D view of our own.
 
 ## Decision (2026-09-24)
 

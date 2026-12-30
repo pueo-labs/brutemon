@@ -21,3 +21,14 @@ Existing scripts can keep using `pokebrute`. To undo a launcher change, switch b
 | History | Save files, engine checkpoints, recordings, proofs, receipts and release IDs keep their original formats and identifiers. Verify with the matching lawfully obtained ROM and compatible runtime. |
 
 For example, run `brutemon verify RECORDING --rom FILE --backend LIBRARY` on a prior recording. An incompatible runtime cannot establish a replay result. Never replace the original recording to resolve a mismatch.
+
+## Existing Git checkouts
+
+The same public repository now lives at [pueo-labs/brutemon](https://github.com/pueo-labs/brutemon).
+Keep your checkout folder. For an upstream SSH clone, update the remote with
+`git remote set-url origin git@github.com:pueo-labs/brutemon.git`.
+For HTTPS use `git remote set-url origin https://github.com/pueo-labs/brutemon.git`.
+If origin is a fork, update the upstream remote instead. Use the new
+address for issue links and integrations. Keep the former repository
+name unused to preserve [GitHub redirects](https://docs.github.com/en/repositories/creating-and-managing-repositories/renaming-a-repository).
+Existing [releases](https://github.com/pueo-labs/brutemon/releases) retain their tags and original names.

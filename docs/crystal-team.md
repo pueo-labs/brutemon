@@ -163,14 +163,14 @@ and timing a safe switch remain experiments.
    before spending frames. Keep a path for required field moves.
 3. **Extend verified catches.** Test more species and later routes,
    then handle full parties and unread boxes without losing a find.
-   Track [team care and fixed encounters](https://github.com/pueo-labs/pokebrute/issues/164).
+   Track [team care and fixed encounters](https://github.com/pueo-labs/brutemon/issues/164).
 4. **Train the whole party.** Rotate healthy eligible members, preserve
    required moves and stop at individual targets. Separate inherited DVs,
    level, stat experience and actual stats. Verify each independently.
    Treat level 100 with unmeasured stat experience as incomplete for a
    max-stat request.
-5. **Finish one continuous run.** Verify the eighth badge, [Hall of Fame](https://github.com/pueo-labs/pokebrute/issues/166)
-   and [Red](https://github.com/pueo-labs/pokebrute/issues/167) separately.
+5. **Finish one continuous run.** Verify the eighth badge, [Hall of Fame](https://github.com/pueo-labs/brutemon/issues/166)
+   and [Red](https://github.com/pueo-labs/brutemon/issues/167) separately.
    After each, reopen the game save in a fresh worker without an engine
    checkpoint. Compare the party to the original request. Report missing
    members, remaining training, retries, interventions and total frames.

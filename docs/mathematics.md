@@ -39,7 +39,7 @@ Counted over all 2^30 cases, with 11 machine cycles between the routine's two cl
 
 ### The test
 
-The prediction and its pass marks were [written down first](https://github.com/pueo-labs/pokebrute/issues/184). Then the real game rolled 2,097,152 new Cyndaquils: 1,024 different arrivals in the lab, with 2,048 waits each. Nothing was read before the last one was in.
+The prediction and its pass marks were [written down first](https://github.com/pueo-labs/brutemon/issues/184). Then the real game rolled 2,097,152 new Cyndaquils: 1,024 different arrivals in the lab, with 2,048 waits each. Nothing was read before the last one was in.
 
 | Count | Even dice | Predicted | Seen | |
 | --- | --- | --- | --- | --- |

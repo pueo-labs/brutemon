@@ -10,7 +10,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::Path};
 
-const MATRIX: &str = "https://github.com/pueo-labs/pokebrute/blob/main/docs/capabilities.md";
+const MATRIX: &str = "https://github.com/pueo-labs/brutemon/blob/main/docs/capabilities.md";
 pub(crate) const GOALS: [&str; 10] = [
     "play",
     "starter-search",

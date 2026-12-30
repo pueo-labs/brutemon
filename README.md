@@ -210,7 +210,7 @@ The named Crystal team [reopened from 23 milestone saves](docs/development.md#cr
 | [Backend continuity](docs/backend-continuity.md) | The pinned mGBA engine and alternatives |
 | [Gen1Recomp](docs/gen1recomp.md) and [prototype review](docs/legacy-review.md) | Optional 3D work on hold and the historical prototype review |
 
-Engineering instructions for people and agents are in [AGENTS.md](AGENTS.md). Contribution rules are in [CONTRIBUTING.md](CONTRIBUTING.md), and vulnerability reporting is in [SECURITY.md](SECURITY.md). Development is hosted in the [public repository](https://github.com/pueo-labs/pokebrute).
+Engineering instructions for people and agents are in [AGENTS.md](AGENTS.md). Contribution rules are in [CONTRIBUTING.md](CONTRIBUTING.md), and vulnerability reporting is in [SECURITY.md](SECURITY.md). Development is hosted in the [public repository](https://github.com/pueo-labs/brutemon).
 
 ## License and scope
 

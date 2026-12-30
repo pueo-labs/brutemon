@@ -40,7 +40,7 @@ The [starter tests](../tests/native_starter.rs) and [Gen 3 results](development.
 
 ## Completion coverage by classic title
 
-This is the delivery matrix for [#267](https://github.com/pueo-labs/pokebrute/issues/267).
+This is the delivery matrix for [#267](https://github.com/pueo-labs/brutemon/issues/267).
 "Admitted" means an exact source adapter exists; the Play and search table
 above records its actual demonstrated scope. "Planned" means no admitted
 adapter here. The linked evidence does not establish a verified continuous
@@ -74,7 +74,7 @@ every platform/controller or all challenge/collection modes.
 
 ### Legal collection and stat targets
 
-For [#266](https://github.com/pueo-labs/pokebrute/issues/266), maintain one
+For [#266](https://github.com/pueo-labs/brutemon/issues/266), maintain one
 campaign/save identity and per-species/form acquisition path, eligibility,
 encounter/evolution/keep evidence, location/story gate, version, trade,
 event/clock and one-time-choice requirements. Record separate denominators
@@ -148,7 +148,7 @@ claims, not Brutémon support or proved completion.
 | FireRed, LeafGreen, Emerald | FireRed and LeafGreen 1.0/1.1; Emerald 1.0 | Upstream beta; no qualified adapter |
 | Ruby, Sapphire | Each 1.0/1.1/1.2 | Upstream beta; no qualified adapter |
 
-Use [#187 to #192](https://github.com/pueo-labs/pokebrute/issues/187) and the
+Use [#187 to #192](https://github.com/pueo-labs/brutemon/issues/187) and the
 [assessment](gen1recomp.md). Keep two lanes separate: a faithful optional
 picture of the mGBA run (fall back to the actual picture on any mismatch),
 and playing the recreation as its own game. For each title/revision pin
@@ -181,8 +181,8 @@ advertising support. Do not infer them from any GB/GBC/GBA adapter.
 - The [save reader](../src/game/collection.rs) distinguishes owned flags from Pokémon still held. Unread boxes stay unknown. The [Crystal team report](development.md#crystal-team-planning) compares one party from a checkpoint or the latest saved revision. It does not search boxes. Separate saves never count as one collection. No automated trades.
 - [Replay controls](development.md#return-to-the-original-replay) keep one manual branch until window close. T takes control or resumes it. R returns to the recording.
 - In the [Crystal takeover checks](development.md#wave-8-additions-2026-12-26), three of 20 comparisons differed in renderer cache bytes. Full manual handback with fresh observations and reliable physical controller timing remains open.
-- The shared [desktop capture layout](../src/desktop.rs) is local. Per-game streaming, sustained recording with synchronized audio and live flash limits remain unqualified. [#156](https://github.com/pueo-labs/pokebrute/issues/156) and [#290](https://github.com/pueo-labs/pokebrute/issues/290) distinguish taking over a displayed frame on an independent branch from disturbing the parent; no full handback proof yet. Require exactly one input owner, observable accepted-versus-rejected handoff, fresh game state and no replay or save corruption at handback. Measure actual handoff latency, input loss/duplication and resume reliability in each qualified mode.
-- [Recording #159](https://github.com/pueo-labs/pokebrute/issues/159): separately qualify the clean local OBS-ready window, A/V sync, dropped frames, frame pacing, sustained CPU/GPU load and flash/reduced-motion behavior. Label actual controlled game, selected replay and sampled parallel forks distinctly. Never describe a selected best-of run as a first-try live run; report frame/time and branch work separately. Publishing stays with the player; no automatic connection or upload.
+- The shared [desktop capture layout](../src/desktop.rs) is local. Per-game streaming, sustained recording with synchronized audio and live flash limits remain unqualified. [#156](https://github.com/pueo-labs/brutemon/issues/156) and [#290](https://github.com/pueo-labs/brutemon/issues/290) distinguish taking over a displayed frame on an independent branch from disturbing the parent; no full handback proof yet. Require exactly one input owner, observable accepted-versus-rejected handoff, fresh game state and no replay or save corruption at handback. Measure actual handoff latency, input loss/duplication and resume reliability in each qualified mode.
+- [Recording #159](https://github.com/pueo-labs/brutemon/issues/159): separately qualify the clean local OBS-ready window, A/V sync, dropped frames, frame pacing, sustained CPU/GPU load and flash/reduced-motion behavior. Label actual controlled game, selected replay and sampled parallel forks distinctly. Never describe a selected best-of run as a first-try live run; report frame/time and branch work separately. Publishing stays with the player; no automatic connection or upload.
 
 ## Challenges and timing
 
@@ -190,9 +190,9 @@ Crystal has [solo Magikarp preparation](development.md#solo-magikarp) and one op
 
 ## What to prove next
 
-1. **Crystal campaign.** Use the existing branch tree (#146), divergence checks (#143), comparator (#145), legal actions (#140, #141) and recovery (#150). Preserve unexpected shinies (#148). [League qualification](https://github.com/pueo-labs/pokebrute/issues/166) needs 20 wins in 100 copies from one level 50 start and a verified power-on recording through credits. Track Kanto and Red (#167) separately.
-2. **One collection.** Follow [the team plan](crystal-team.md) and [collection objective](https://github.com/pueo-labs/pokebrute/issues/266). Extend the verified named catches (#83) and team care (#164) to PC storage, evolution and external prerequisites.
+1. **Crystal campaign.** Use the existing branch tree (#146), divergence checks (#143), comparator (#145), legal actions (#140, #141) and recovery (#150). Preserve unexpected shinies (#148). [League qualification](https://github.com/pueo-labs/brutemon/issues/166) needs 20 wins in 100 copies from one level 50 start and a verified power-on recording through credits. Track Kanto and Red (#167) separately.
+2. **One collection.** Follow [the team plan](crystal-team.md) and [collection objective](https://github.com/pueo-labs/brutemon/issues/266). Extend the verified named catches (#83) and team care (#164) to PC storage, evolution and external prerequisites.
 3. **Other classic builds.** Independently finish the admitted Red, Blue, Yellow, LeafGreen (#172, #173) and Emerald (#174) campaigns, then admit Gold, Silver, FireRed, Ruby and Sapphire with their own game contracts. Record credits and postgame separately for all eleven. Gen1Recomp (#187 to #192) remains subject to the separate licence/adapter decision; qualify its exact builds independently. Later families are research, not current support.
-4. **Watching and taking over.** Connect the campaign to Desktop Watch (#155), branch selection (#157), [takeover](https://github.com/pueo-labs/pokebrute/issues/156) and [recording checks](https://github.com/pueo-labs/pokebrute/issues/159). Measure latency and playback on the selected run.
+4. **Watching and taking over.** Connect the campaign to Desktop Watch (#155), branch selection (#157), [takeover](https://github.com/pueo-labs/brutemon/issues/156) and [recording checks](https://github.com/pueo-labs/brutemon/issues/159). Measure latency and playback on the selected run.
 
-See [the umbrella issue](https://github.com/pueo-labs/pokebrute/issues/267) for acceptance and the [roadmap](../ROADMAP.md#whats-next-and-why) for implementation order. Local scripted play remains available without a model or paid service.
+See [the umbrella issue](https://github.com/pueo-labs/brutemon/issues/267) for acceptance and the [roadmap](../ROADMAP.md#whats-next-and-why) for implementation order. Local scripted play remains available without a model or paid service.
