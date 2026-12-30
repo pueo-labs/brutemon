@@ -484,15 +484,30 @@ fn data_sessions() -> PathBuf {
 
 #[cfg(not(windows))]
 fn data_sessions() -> PathBuf {
-    std::env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .filter(|path| !path.as_os_str().is_empty())
-        .or_else(|| {
-            std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local").join("share"))
-        })
-        .unwrap_or_else(|| PathBuf::from(".local").join("share"))
-        .join("pokebrute")
-        .join("sessions")
+    let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+    let xdg = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from);
+    unix_sessions(&home, xdg.as_deref(), cfg!(target_os = "macos"))
+}
+
+#[cfg(not(windows))]
+fn unix_sessions(home: &Path, xdg: Option<&Path>, macos: bool) -> PathBuf {
+    let default = home.join(".local/share");
+    let xdg = xdg.filter(|path| !path.as_os_str().is_empty());
+    if !macos || !home.is_absolute() {
+        return xdg.unwrap_or(&default).join("pokebrute/sessions");
+    }
+
+    // A Finder launch can have a different environment from a terminal.
+    // Keep both legacy locations discoverable. Only a confirmed absence lets
+    // us switch roots, so inaccessible libraries surface their original error.
+    for data in xdg.into_iter().chain([default.as_path()]) {
+        let path = data.join("pokebrute/sessions");
+        match fs::symlink_metadata(&path) {
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => (),
+            _ => return path,
+        }
+    }
+    home.join("Library/Application Support/PokéBrute/sessions")
 }
 
 #[cfg(unix)]
@@ -572,6 +587,34 @@ unsafe extern "system" {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(windows))]
+    #[test]
+    fn macos_prefers_existing_libraries_and_never_moves_them() {
+        let home = std::env::temp_dir().join(format!("pokebrute-mac-test-{}", std::process::id()));
+        fs::create_dir(&home).unwrap();
+        let xdg = home.join("custom");
+        let native = home.join("Library/Application Support/PokéBrute/sessions");
+        let legacy = home.join(".local/share/pokebrute/sessions");
+        let custom = xdg.join("pokebrute/sessions");
+        assert_eq!(unix_sessions(&home, None, false), legacy);
+        assert_eq!(unix_sessions(&home, Some(&xdg), false), custom);
+        assert_eq!(unix_sessions(&home, Some(&xdg), true), native);
+        assert_eq!(fs::read_dir(&home).unwrap().count(), 0);
+
+        fs::create_dir_all(&legacy).unwrap();
+        assert_eq!(unix_sessions(&home, None, true), legacy);
+        assert_eq!(unix_sessions(&home, Some(&xdg), true), legacy);
+        // A non-directory ancestor is an error, not a missing library.
+        fs::write(&xdg, b"blocked").unwrap();
+        assert_eq!(unix_sessions(&home, Some(&xdg), true), custom);
+        fs::remove_file(&xdg).unwrap();
+        fs::create_dir_all(&custom).unwrap();
+        assert_eq!(unix_sessions(&home, Some(&xdg), true), custom);
+        assert!(legacy.is_dir());
+        assert!(!native.exists());
+        fs::remove_dir_all(home).unwrap();
+    }
 
     #[test]
     fn abi_and_worker_failures_block_core_but_optional_devices_do_not() {

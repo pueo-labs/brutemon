@@ -6,7 +6,7 @@ PokéBrute lets you hand your own Pokémon game to a co-player, watch it make pr
 
 ## Native library and audience
 
-The library connects play, file checks, read-only cartridge backup and the field notebook. A small PB monogram identifies the app. Brute is an optional guide. Its level reflects the current library and has no effect on decisions, odds or authority. The gear selects appearance. System follows the platform until a manual override. Selecting System again restores the last observed preference for this window. Choices last for this launch.
+The library connects play, file checks, read-only cartridge backup and Achievements. The P mark pairs a directional pad with the acute accent in PokéBrute. Brute is an optional guide. Its level reflects the current library and has no effect on decisions, odds or authority. The gear opens Library, Play and Appearance. The first empty library shows its folder before import. Switching libraries leaves the old folder intact. System follows the platform until a manual override. Selecting System again restores the last observed preference for this window. Appearance can be saved per user. Library and play choices last for this launch.
 
 Replay keeps operator controls separate from the audience window. Both receive the same filtered game picture. The audience can see whether the source is replay or manual play. It cannot receive file paths, error descriptions or controller input. Text drawn by the game is visible. This is a local capture source, with no broadcasting service.
 

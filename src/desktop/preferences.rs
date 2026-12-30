@@ -1,0 +1,209 @@
+//! Appearance belongs to this user, independent of the selected game library.
+use super::theme::ThemeKind;
+use serde::{Deserialize, Serialize};
+use std::{
+    env, fs,
+    io::{self, Read, Write},
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
+};
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Preferences {
+    pub theme: String,
+    pub show_brute: bool,
+}
+
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            theme: ThemeKind::System(false).name().into(),
+            show_brute: true,
+        }
+    }
+}
+
+impl Preferences {
+    fn known_theme(&self) -> bool {
+        ThemeKind::ALL.iter().any(|kind| kind.name() == self.theme)
+    }
+}
+
+fn directory() -> Option<PathBuf> {
+    let absolute = |key: &str| {
+        env::var_os(key)
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+    };
+    if cfg!(windows) {
+        Some(absolute("LOCALAPPDATA")?.join("pokebrute"))
+    } else if cfg!(target_os = "macos") {
+        Some(absolute("HOME")?.join("Library/Application Support/PokéBrute"))
+    } else {
+        let base =
+            absolute("XDG_CONFIG_HOME").or_else(|| Some(absolute("HOME")?.join(".config")))?;
+        Some(base.join("pokebrute"))
+    }
+}
+
+pub fn load() -> Preferences {
+    directory().as_deref().and_then(read).unwrap_or_default()
+}
+
+pub fn save(settings: &Preferences) -> Result<(), String> {
+    let dir = directory().ok_or("No user settings folder is available.")?;
+    write(&dir, settings).map_err(|error| format!("Could not save settings: {error}"))
+}
+
+// Trust the user's OS config root, but reject links at both app-owned names.
+fn plain(meta: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0
+    }
+    #[cfg(not(windows))]
+    {
+        !meta.is_symlink()
+    }
+}
+
+fn destination(dir: &Path) -> io::Result<PathBuf> {
+    let folder = dir.symlink_metadata()?;
+    if !folder.is_dir() || !plain(&folder) {
+        return Err(io::Error::other("Expected a regular settings folder."));
+    }
+    let path = dir.join("preferences.json");
+    match path.symlink_metadata() {
+        Ok(meta) if meta.is_file() && plain(&meta) => Ok(path),
+        Ok(_) => Err(io::Error::other("Expected a regular settings file.")),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(path),
+        Err(error) => Err(error),
+    }
+}
+
+fn read(dir: &Path) -> Option<Preferences> {
+    const LIMIT: u64 = 4096;
+    let path = destination(dir).ok()?;
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(
+        &mut options,
+        libc::O_NONBLOCK | libc::O_NOFOLLOW,
+    );
+    #[cfg(windows)]
+    std::os::windows::fs::OpenOptionsExt::custom_flags(&mut options, 0x0020_0000); // FILE_FLAG_OPEN_REPARSE_POINT
+    let file = options.open(path).ok()?;
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() || !plain(&meta) || meta.len() > LIMIT {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    file.take(LIMIT + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 > LIMIT {
+        return None;
+    }
+    serde_json::from_slice(&bytes)
+        .ok()
+        .filter(Preferences::known_theme)
+}
+
+static NEXT: AtomicU64 = AtomicU64::new(0);
+
+fn unique_name() -> String {
+    format!(
+        ".preferences-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    )
+}
+
+fn write(dir: &Path, settings: &Preferences) -> io::Result<()> {
+    if !settings.known_theme() {
+        return Err(io::Error::other("Unknown theme."));
+    }
+    let bytes = serde_json::to_vec_pretty(settings)?;
+    fs::create_dir_all(dir)?;
+    let target = destination(dir)?;
+    let staged = dir.join(unique_name());
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut file = options.open(&staged)?;
+    let result = file.write_all(&bytes).and_then(|()| file.sync_all());
+    drop(file);
+    let result = result.and_then(|()| fs::rename(&staged, target));
+    if result.is_err() {
+        let _ = fs::remove_file(staged);
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn loading_is_read_only_and_a_failed_update_preserves_the_previous_choice() {
+        let dir = env::temp_dir().join(unique_name());
+        assert_eq!(read(&dir), None);
+        assert!(!dir.exists());
+        let mut prefs = Preferences::default();
+        assert_eq!(prefs.theme, "System");
+        assert!(prefs.show_brute);
+        write(&dir, &prefs).unwrap();
+        prefs.theme = "Sea glass".into();
+        prefs.show_brute = false;
+        write(&dir, &prefs).unwrap();
+        let mut invalid = prefs.clone();
+        invalid.theme = "missing".into();
+        assert!(write(&dir, &invalid).is_err());
+        assert_eq!(read(&dir), Some(prefs));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn ignore_corrupt_oversized_and_unknown_settings() {
+        let dir = env::temp_dir().join(unique_name());
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("preferences.json");
+        for contents in [
+            "{".into(),
+            r#"{"theme":"unknown","show_brute":false}"#.into(),
+            format!(
+                "{}{}",
+                " ".repeat(4096),
+                serde_json::to_string(&Preferences::default()).unwrap()
+            ),
+        ] {
+            fs::write(&path, contents).unwrap();
+            assert_eq!(read(&dir), None);
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn linked_folder_and_file_are_never_used() {
+        use std::os::unix::fs::symlink;
+        let dir = env::temp_dir().join(unique_name());
+        let prefs = Preferences::default();
+        write(&dir, &prefs).unwrap();
+        let link = dir.join("linked");
+        symlink(&dir, &link).unwrap();
+        assert_eq!(read(&link), None);
+        assert!(write(&link, &prefs).is_err());
+        let file = dir.join("preferences.json");
+        let old = dir.join("old");
+        fs::rename(&file, &old).unwrap();
+        symlink(&old, &file).unwrap();
+        assert_eq!(read(&dir), None);
+        assert!(write(&dir, &prefs).is_err());
+        assert!(file.is_symlink());
+        fs::remove_dir_all(dir).unwrap();
+    }
+}

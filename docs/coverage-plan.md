@@ -1,0 +1,50 @@
+# How to qualify a game for autonomous play
+
+Planning review, 2026-12-29. Use the [capability matrix](capabilities.md) for current evidence and the [roadmap](../ROADMAP.md) for implementation order. This is a test plan. A passing boot, a playable save and a continuous credits run answer different questions.
+
+The next milestone is to complete and replay Crystal on one traceable lineage. Build the recovery tests alongside that run. Use the same observations to explain why a specific save can continue, needs player help or has an unverified history. Record a new checkpoint only after verifying the expected transition. When blocked, retain the last good revision, the attempted decision and the observed discrepancy.
+
+## Eleven core games, twelve build targets
+
+The six admitted English builds cover six titles. Five more titles plus a second LeafGreen revision bring the proposed matrix to twelve builds. Track each row by game, region, revision and engine. A build reference identifies a target. It grants no play, import or write privileges.
+
+Follow [#267](https://github.com/pueo-labs/pokebrute/issues/267) in dependency order. Catalog unsupported builds now so the library can explain what is missing. Finish admitted campaigns before expanding active automation. Keep every new build disabled until it passes its own checks.
+
+| Order | Scope | Next evidence needed |
+| --- | --- | --- |
+| 1 | Crystal 1.1 | Reproduce one fresh start through credits, continue the resulting Hall save after a cold boot, then qualify Kanto and Red separately. Exercise takeover during travel and recovery after a battle loss. A linked Hall save alone cannot prove that run. |
+| 2 | Red, Blue, Yellow | Extend the opening routes through one complete badge, then repeat through the League per title. Include different starters, Yellow's follower, version exclusives and recovery after a blackout. Record postgame goals separately. |
+| 3 | LeafGreen 1.0 and Emerald | Extend the wild battle loops to trainer decisions, healing, gym entry and verified badge events. Follow [#172](https://github.com/pueo-labs/pokebrute/issues/172), [#173](https://github.com/pueo-labs/pokebrute/issues/173) and [#174](https://github.com/pueo-labs/pokebrute/issues/174) through separate credits replays. |
+| 4 | Gold and Silver | The [build list](https://github.com/pret/pokegold#readme) identifies both English releases. Test each [save and clock path](https://github.com/pret/pokegold/blob/master/engine/menus/save.asm), including day rollover, backup recovery and game-specific prompts. Derive locations and events separately from Crystal. |
+| 5 | LeafGreen 1.1 and FireRed 1.1 | The [revision list](https://github.com/pret/pokefirered#readme) separates original, Rev 1 and Switch builds. Compare LeafGreen 1.1 with 1.0 using equivalent play decisions. Recheck [flash slot selection](https://github.com/pret/pokefirered/blob/master/src/save.c), party, map, battle and starter observations independently for both new builds. |
+| 6 | Ruby 1.2 and Sapphire 1.2 | Use the [Ruby Rev 2](https://github.com/pret/pokeruby/blob/master/ruby_rev2.sha1) and [Sapphire Rev 2](https://github.com/pret/pokeruby/blob/master/sapphire_rev2.sha1) manifests. Verify [save sections](https://github.com/pret/pokeruby/blob/master/src/save.c), clock continuity, encounter tables and distinct team events for each game. Do not assume Emerald observations apply. |
+
+### Promotion checks for each additional build
+
+1. **Identify only.** Cross-check the upstream revision and register a reviewed SHA-256 identity. Exercise an altered byte, a truncated image, a sibling release and an unsupported revision. A failed match must leave no session. Version the source references used for each adapter.
+2. **Read and resume.** Start blank on a disposable copy, save in game, export and reopen in a new worker. Compare trainer, party, location, badge and storage facts. Test interrupted writes and a damaged latest save while preserving the previous valid result. Never infer the originating title from a shared save format alone.
+3. **Observe and control.** Confirm independently observed menu, overworld and battle transitions. Reject stale control epochs and conflicting observations. Test handoff during each transition. Require separate evidence before enabling starter search, wild hunts or cartridge operations.
+4. **Prove progress.** Capture reusable private saves at starter selection, first badge, midgame obstacle, League entry and first postgame control as ordinary play reaches them. Record the build, parent revision and input history. Resume each in a fresh process. Track segment success separately from a continuous credits replay. Keep external trades, hardware and event prerequisites explicit.
+5. **Publish narrowly.** Compare the launcher, CLI and bounded agent capability reports against the same matrix. Show the first unproved step and a safe next action. Keep ROMs, saves and traces private. Public CI can exercise synthetic failure cases. Hardware return needs independent destination, backup and readback checks.
+
+## Adaptive play and proof
+
+Proposed work, in dependency order. The [PokéAgent benchmark](https://arxiv.org/abs/2603.15563) evaluates battles separately from long RPG runs. The [Continual Harness experiments](https://github.com/sethkarten/continual-harness) compare several decision loops across Red and Emerald. Test each improvement against a fixed CPU policy under the same observation and search budget.
+
+1. **Resume safely (#140, #141, #150, #156).** Exercise the existing skill menu and stuck detector from a known checkpoint, an imported save, a manual detour and a worker restart. Rebuild the plan from observed map, story, prompt, party, PP, pockets and money. Bind each offered choice to the current session, branch, controller epoch and observation. Reject stale choices, stop on ambiguous state and record the missing fact. Require zero automated input after takeover. Resume only on fresh authority.
+2. **Repair the next decision (#149, #271, #282, #284, #286).** Compare healing, shopping, training, switching and continuing across matched starts. Record expected effects, actual outcomes and the rejected alternative. Inject misses, poison, depleted PP, blocked travel and lost team members. Require bounded replanning or a specific safe stop. Track completion, losses, items spent, frames across all branches and interventions. Preserve rare finds. Missing history makes strict challenge eligibility unverified.
+3. **Run the same job from every interface (#267).** Share a versioned goal, rules, budget, status, cancellation and replay receipt across desktop, CLI, future TUI and bounded local tools. Test duplicate requests, a lost client and cancellation at each milestone. Require one owner, no duplicate publication and an identical terminal result. Keep raw input, memory and save writes outside agent tools.
+4. **Qualify advice separately (#168 to #171, #288).** Split decision examples by originating run before branching. Compare scripted, search and optional offline advice on unseen starts. Validate every proposal against current legal choices. Test unavailable, malformed, late and contradictory advice. Require CPU fallback and measure throughput beside twelve workers before promotion.
+5. **Prove the campaign (#166, #167).** Freeze the level 50 Indigo checkpoint, policy and 100 starts before evaluation. Count every loss, timeout and recovery. Require at least 20 verified wins and separately replay one continuous power-on to credits recording. Corrupt one action and confirm the verifier identifies divergence. Keep practice branches, imported starts and postgame Red results separate. Repeat the method per build with its own finish criteria.
+
+## Optional recreations and later platforms
+
+Research checked 2026-12-29. Keep the eleven original GB, GBC and GBA games first. Neither path below is implemented or required for classic play.
+
+**Recreations.** Keep #187 through #192 on hold pending an explicit owner decision on distribution and local control. [Gen1Recomp v0.4.21](https://github.com/bryanthaboi/gen1recomp/releases/tag/v0.4.21) remains the reference for [supported inputs](https://github.com/bryanthaboi/gen1recomp/blob/v0.4.21/README.md). If reopened, review [the terms](https://github.com/bryanthaboi/gen1recomp/blob/v0.4.21/LICENSE.MD) and launcher first. Try a read-only view of recorded movement on one exact build. Drop the view on divergence or disconnect and keep the original game in control. Independent play needs its own engine, mod and version identities. Verify randomness and timing independently for each engine. Require an original-ROM cold boot of a converted save before claiming interoperability. Keep hunt and replay proof tied to the engine that produced it.
+
+**Nintendo DS.** Defer implementation. When prioritized, assess [melonDS 1.1](https://github.com/melonDS-emu/melonDS/releases/tag/1.1) as a separate offline worker. Recheck [licensing and firmware requirements](https://github.com/melonDS-emu/melonDS/blob/1.1/README.md) before choosing a dependency. Start with direct boot of one exact DS build. Defer DSi, networking, transfers and hardware writes.
+
+1. Exercise [keys, touch and release](https://github.com/melonDS-emu/melonDS/blob/1.1/src/NDS.h#L380-L382) on a synthetic two-screen test. Verify bottom-screen coordinates after resizing, scaling and swapping screens. Release all input on focus loss, disconnect or takeover. Reject stale events.
+2. Keep firmware, clock, engine checkpoints and cartridge data separate per worker. Treat [save notifications](https://github.com/melonDS-emu/melonDS/blob/1.1/src/Platform.h#L261) as partial writes. Stage a full image, validate the title's active save and preserve the previous revision through interrupted writes.
+3. Require a private new game, in-game save, export and cold reload with matching trainer, party and progress on each claimed platform. Measure repeatability from fixed clock and input traces before enabling automation. Manual play, deterministic replay and cartridge return each need separate evidence.
