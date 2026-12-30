@@ -885,6 +885,8 @@ a fresh boot and export the new revision there. Keep the original untouched.",
            C25 records and checks replay and a cold boot after play.
   --league-pp MODE  Compare standard or mixed attacks from a checkpoint.
       C24 or C25 only. Print per-battle lead HP and PP to standard error.
+  --rest-road  If hurt at the Route 26 gate, revisit the rest house once.
+               C23 or --saved to C25. The return walk risks more battles.
   --conserve-road  Try RUN in Victory Road wild fights below full HP.
                    C23 or --saved to C25. Failed escapes can lead to a fight.
   --starter NAME  With --new only. Cyndaquil (default), Chikorita or Totodile.
@@ -912,6 +914,7 @@ The parent save stays unchanged. If play fails, keep the branch for recovery.",
             flag("--new"),
             flag("--saved"),
             flag("--conserve-road"),
+            flag("--rest-road"),
             value("--league-pp"),
             value("--starter"),
             value("--until"),
@@ -3664,6 +3667,7 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
     let start = options.get("--checkpoint");
     let saved = options.contains_key("--saved");
     let conserve = options.contains_key("--conserve-road");
+    let rest_road = options.contains_key("--rest-road");
     let pp = options
         .get("--league-pp")
         .map(|value| value.parse::<runner::LeaguePp>())
@@ -3679,7 +3683,7 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
     {
         return Err("Choose either --new, --saved or --checkpoint, one only".into());
     }
-    if (saved || conserve) && until != "C23" && !(saved && until == "C25") {
+    if (saved || conserve || rest_road) && until != "C23" && !(saved && until == "C25") {
         return Err("Use --until C23 or --saved --until C25 for this route".into());
     }
     if saved && options.contains_key("--starter") {
@@ -3723,7 +3727,8 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
         if let Some(revision) = revision
             && until == "C25"
         {
-            let output = campaign_recording::run(&branch, &backend, revision, budget, conserve)?;
+            let output =
+                campaign_recording::run(&branch, &backend, revision, budget, conserve, rest_road)?;
             return write_out(format_args!("{output}"));
         }
         let rom = game::read_bounded(&branch.join("game.gb"), game::MAX_ROM_SIZE, "ROM")?;
@@ -3757,12 +3762,15 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
             } else {
                 None
             };
-            let (endpoint, report) = runner::run_campaign_with_pp(
+            let (endpoint, report) = runner::run_campaign_with_policy(
                 &mut driver,
                 &planner,
                 until,
                 budget - opening_frames,
-                pp,
+                runner::CampaignPolicy {
+                    league_pp: pp,
+                    rest_road,
+                },
                 |driver, step| {
                     if step == "C24" && until == "C25" {
                         initial_revision = Some(driver.flush()?);
@@ -3809,7 +3817,7 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
             "checkpoints":checkpoints,
             "total_frames":opening_frames+report.frames,
             "source_revision":revision,
-            "conserve_road":conserve,
+            "conserve_road":conserve,"rest_road":rest_road,
             "league_pp":pp,
             "report": serde_json::to_value(report)?,
         });
@@ -5857,6 +5865,9 @@ mod tests {
         assert!(error(&["--until", "C25", "--league-pp", "unknown"]).contains("standard"));
         assert!(error(&["--until", "C2", "--new"]).contains("either"));
         assert!(error(&["--until", "C23", "--saved"]).contains("either"));
+        for goal in ["C22", "C24", "C25"] {
+            assert!(error(&["--until", goal, "--rest-road"]).contains("C23"));
+        }
         assert!(error(&["--until", "C24", "--conserve-road"]).contains("C23"));
         assert!(error(&["--until", "C2", "--starter", "totodile"]).contains("leave out"));
         assert!(error(&["--until", "C24", "--budget", "0"]).contains("--budget"));

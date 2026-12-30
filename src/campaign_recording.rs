@@ -114,6 +114,7 @@ pub(crate) fn run(
     revision: u64,
     budget: u64,
     conserve: bool,
+    rest_road: bool,
 ) -> Result<serde_json::Value> {
     let rom = game::read_bounded(&branch.join("game.gb"), game::MAX_ROM_SIZE, "ROM")?;
     let planner = Planner::from_rom(&rom)?;
@@ -132,8 +133,17 @@ pub(crate) fn run(
         runner::continue_shrine(&mut d, budget)?;
         record.capture(&mut d, "C22")?;
         let left = budget.saturating_sub(d.frames());
-        let (_, road) =
-            runner::run_campaign(&mut d, &planner, "C23", left, |d, id| record.capture(d, id))?;
+        let (_, road) = runner::run_campaign_with_policy(
+            &mut d,
+            &planner,
+            "C23",
+            left,
+            runner::CampaignPolicy {
+                league_pp: None,
+                rest_road,
+            },
+            |d, id| record.capture(d, id),
+        )?;
         approach = Some(road);
         let mut before = d.flush()?;
         let mut published = None;
@@ -200,7 +210,7 @@ pub(crate) fn run(
     publish(branch, &proof, &start)?;
     Ok(serde_json::json!({
         "branch":branch,"checkpoint":record.checkpoints["C25"],"checkpoints":record.checkpoints,
-        "source_revision":revision,"conserve_road":conserve,"total_frames":proof.frames,
+        "source_revision":revision,"conserve_road":conserve,"rest_road":rest_road,"total_frames":proof.frames,
         "approach":road,"report":league,"recording":branch.join("recording"),
         "replayed":true,"fresh_boot_verified":true
     }))

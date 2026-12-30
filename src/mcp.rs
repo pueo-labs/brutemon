@@ -554,6 +554,16 @@ pub fn tools() -> Vec<Value> {
                     "maxLength": MAX_CHECKPOINT_LENGTH,
                 }));
                 choices(p, "until", "Goal to verify on the copy.", CRYSTAL_GOALS);
+                boolean(
+                    p,
+                    "rest_road",
+                    "C23 only. If the party has lost HP or has a status condition, return once from the gate to the Route 26 rest house. The detour can trigger more battles. Ask before healing.",
+                );
+                boolean(
+                    p,
+                    "conserve_road",
+                    "C23 only. Try escaping wild Victory Road encounters below full HP. Escapes can fail. Ask before using this in a challenge.",
+                );
                 choices(
                     p,
                     "league_pp",
@@ -1202,6 +1212,8 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
                 "frames",
                 "max_seconds",
                 "league_pp",
+                "rest_road",
+                "conserve_road",
             ])?;
             let session = arguments.required("session")?;
             let id = arguments.required("checkpoint")?;
@@ -1221,6 +1233,17 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
                 "--budget",
                 &frames.to_string(),
             ]);
+            for (key, option) in [
+                ("rest_road", "--rest-road"),
+                ("conserve_road", "--conserve-road"),
+            ] {
+                if until != "C23" && given.contains_key(key) {
+                    return Err(format!("{key} requires C23"));
+                }
+                if arguments.flag(key)? {
+                    push(&[option]);
+                }
+            }
             if let Some(policy) = arguments.choice("league_pp", &["standard", "mixed"])? {
                 if !matches!(until, "C24" | "C25") {
                     return Err("league_pp requires C24 or C25".into());
@@ -2680,6 +2703,54 @@ mod tests {
                 .get("structuredContent")
                 .is_none()
         );
+    }
+
+    #[test]
+    fn campaign_road_options_require_explicit_c23_booleans() {
+        let campaign = tools()
+            .into_iter()
+            .find(|t| t["name"] == "campaign")
+            .unwrap();
+        let mut request = json!({
+            "session": "s", "checkpoint": "checkpoint-1", "until": "C23",
+            "frames": 350_000, "max_seconds": 1200
+        });
+        let baseline = planned("campaign", request.clone()).unwrap();
+        for (key, option) in [
+            ("rest_road", "--rest-road"),
+            ("conserve_road", "--conserve-road"),
+        ] {
+            assert_eq!(
+                campaign["inputSchema"]["properties"][key]["type"],
+                "boolean"
+            );
+            assert!(!baseline.iter().any(|arg| arg == option));
+            let mut one = request.clone();
+            one[key] = json!(false);
+            assert_eq!(planned("campaign", one.clone()).unwrap(), baseline);
+            one[key] = json!(true);
+            let mut expected = baseline.clone();
+            expected.push(option.to_owned());
+            assert_eq!(planned("campaign", one.clone()).unwrap(), expected);
+            for invalid in [json!("true"), json!(1), json!(null), json!([]), json!({})] {
+                one[key] = invalid;
+                assert!(planned("campaign", one.clone()).is_err());
+            }
+            for until in ["C22", "C24", "C25"] {
+                one["until"] = json!(until);
+                for value in [false, true] {
+                    one[key] = json!(value);
+                    assert_eq!(
+                        planned("campaign", one.clone()).unwrap_err(),
+                        format!("{key} requires C23")
+                    );
+                }
+            }
+        }
+        request["rest_road"] = json!(true);
+        request["conserve_road"] = json!(true);
+        let args = planned("campaign", request).unwrap();
+        assert_eq!(&args[baseline.len()..], ["--rest-road", "--conserve-road"]);
     }
 
     #[test]

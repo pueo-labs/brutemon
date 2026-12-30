@@ -307,6 +307,20 @@ team read or wrong position before acting. At the Indigo center
 require the visit flag, the nurse counter position, a fully healed
 party, Surf and Waterfall. A repeat must send no buttons.
 
+For C23, require explicit permission for the optional Route 26 revisit
+and independently for early wild escape attempts. Accept either option
+on the CLI for saved C25 runs and on checkpoint C23 through MCP.
+Verify the gate position, usable lead, party and progress before the
+detour. Never repeat it on the same approach. Check trainer, roster,
+pockets and recovery inside the house and read the party again on return.
+Keep the original frame budget. Preserve the first rest and measure
+the gate round trip separately within Route 26.
+
+At the pre-rival tile, separate observed resources from assumptions
+about the rival starter. Account for immunities and shared PP across
+opponents. Keep unknown inventory distinct from an empty pocket.
+Do not infer a safe switch, permission to heal or a win from the report.
+
 Report signed resource changes between consecutive observed C23
 landmarks. Reject stale timelines and leave missing stretches unknown.
 Require an unambiguous matching lead for HP and level comparisons and

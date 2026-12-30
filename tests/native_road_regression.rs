@@ -262,3 +262,82 @@ fn typhlosion_wait_14_compares_both_road_policies() -> Result<()> {
     );
     Ok(())
 }
+
+/// The same shrine source must survive both the direct and recovery branches.
+/// This is the C22 Fire fixture used by the wait-14 comparison, without a wait.
+#[test]
+#[ignore = "Requires private Typhlosion C22 save, Crystal ROM and bridge"]
+fn gate_detour_rejoins_the_route_and_preserves_the_first_rest() -> Result<()> {
+    use std::process::Command;
+    let get = |key| PathBuf::from(env::var_os(key).unwrap());
+    let root = env::temp_dir().join(format!("brutemon-gate-{}", std::process::id()));
+    fs::create_dir(&root)?;
+    let root = Scratch(root);
+    let save = get("POKEBRUTE_C22_SAVE");
+    let original = fs::read(&save)?;
+    let source = session::prepare(&get("POKEBRUTE_CRYSTAL_ROM"), Some(&save), &root.0)?;
+    let snapshot = || fs::read(source.join("working.sav"));
+    let before = snapshot()?;
+    let run = |rest: bool| -> Result<serde_json::Value> {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_brutemon"));
+        cmd.args(["campaign", "--session"])
+            .arg(&source)
+            .args([
+                "--saved",
+                "--until",
+                "C23",
+                "--conserve-road",
+                "--budget",
+                "350000",
+                "--backend",
+            ])
+            .arg(get("POKEBRUTE_BACKEND"));
+        if rest {
+            cmd.arg("--rest-road");
+        }
+        let out = cmd.output()?;
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let result: serde_json::Value = serde_json::from_slice(&out.stdout)?;
+        assert_eq!(result["rest_road"], rest);
+        assert_eq!(result["conserve_road"], true);
+        let road = &result["report"]["victory_road"];
+        assert_eq!(road["interrupted"], false);
+        let readiness = &road["rival_readiness"];
+        assert!(readiness["frame"].is_u64());
+        assert_eq!(readiness["frame"], road["before_rival"]["frame"]);
+        assert_eq!(readiness["hp"], road["before_rival"]["hp"]);
+        assert_eq!(readiness["starter_scenarios"].as_array().unwrap().len(), 3);
+        assert!(road["healed_indigo"]["frame"].is_u64());
+        assert!(snapshot()? == before && fs::read(&save)? == original);
+        Ok(road.clone())
+    };
+    let direct = run(false)?;
+    let recovery = run(true)?;
+    for key in ["route_26_rest", "gate_arrival"] {
+        assert_eq!(direct[key], recovery[key]);
+    }
+    assert!(direct["second_rest"].is_null() && direct["gate_return"].is_null());
+    assert!(direct["legs"]["rest_detour"].is_null());
+    let frame = |key: &str| recovery[key]["frame"].as_u64().unwrap();
+    assert!(frame("route_26_rest") < frame("gate_arrival"));
+    assert!(frame("gate_arrival") < frame("second_rest"));
+    assert!(frame("second_rest") < frame("gate_return"));
+    assert!(frame("gate_return") < frame("entrance"));
+    assert_eq!(
+        recovery["legs"]["rest_detour"]["frames"],
+        frame("gate_return") - frame("gate_arrival")
+    );
+    assert_eq!(
+        recovery["legs"]["route_26"]["frames"],
+        frame("entrance") - frame("route_26_rest")
+    );
+    assert_eq!(
+        recovery["second_rest"]["hp"],
+        recovery["second_rest"]["max_hp"]
+    );
+    Ok(())
+}

@@ -335,6 +335,38 @@ pub fn run_campaign_with_pp<D: SearchDriver>(
     pp: Option<LeaguePp>,
     checkpoint: impl FnMut(&mut D, &str) -> Result<()>,
 ) -> Result<(Observation, RunReport)> {
+    run_campaign_with_policy(
+        driver,
+        planner,
+        goal,
+        budget,
+        CampaignPolicy {
+            league_pp: pp,
+            rest_road: false,
+        },
+        checkpoint,
+    )
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CampaignPolicy {
+    pub league_pp: Option<LeaguePp>,
+    pub rest_road: bool,
+}
+
+/// Explicit options survive the recording and budget wrappers around the driver.
+pub fn run_campaign_with_policy<D: SearchDriver>(
+    driver: &mut D,
+    planner: &crate::preparation::Planner,
+    goal: &str,
+    budget: u64,
+    policy: CampaignPolicy,
+    checkpoint: impl FnMut(&mut D, &str) -> Result<()>,
+) -> Result<(Observation, RunReport)> {
+    if policy.rest_road && (goal != "C23" || policy.league_pp.is_some()) {
+        return Err("Route 26 recovery requires the C23 approach".into());
+    }
+    let pp = policy.league_pp;
     let graph = planner.graph();
     let shops = Some(planner.shops());
     let settings = EcruteakSettings::default();
@@ -414,7 +446,13 @@ pub fn run_campaign_with_pp<D: SearchDriver>(
             "C22" => crate::den::earn(d, graph, current, planner.habitats()),
             "C23" => {
                 d.road = Some(Box::default());
-                let result = crate::league::approach(d, graph, current, planner.habitats());
+                let result = crate::league::approach(
+                    d,
+                    graph,
+                    current,
+                    planner.habitats(),
+                    policy.rest_road,
+                );
                 if let Some(track) = d.road.take() {
                     let evidence = track.finish(result.as_ref().ok());
                     match result {

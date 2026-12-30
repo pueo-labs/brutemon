@@ -103,6 +103,10 @@ pub struct Encounters {
 pub struct RoadEvidence {
     pub legs: Option<Box<Legs>>,
     pub route_26_rest: Option<LeadReading>,
+    pub gate_arrival: Option<LeadReading>,
+    pub second_rest: Option<LeadReading>,
+    pub gate_return: Option<LeadReading>,
+    pub rival_readiness: Option<Box<crate::road_readiness::Readiness>>,
     pub entrance: Option<LeadReading>,
     pub before_rival: Option<LeadReading>,
     pub after_rival: Option<LeadReading>,
@@ -187,6 +191,7 @@ impl Tracker {
 
     pub(crate) fn interrupt(&mut self) {
         self.evidence.interrupted = true;
+        self.evidence.rival_readiness = None;
     }
 
     pub(crate) fn observe(&mut self, segments: &[Segment], o: &Observation) {
@@ -276,13 +281,32 @@ impl Tracker {
         }
         match (map, loc.x, loc.y) {
             ((24, 10), 2, 4) if crate::rod::fully_healed(o) => {
-                self.evidence.route_26_rest = LeadReading::read(o);
-                self.inventory = items(o);
+                if self.evidence.gate_arrival.is_none() {
+                    self.evidence.route_26_rest = LeadReading::read(o);
+                    self.inventory = items(o);
+                } else if self.evidence.gate_return.is_none() {
+                    self.evidence.second_rest = LeadReading::read(o);
+                }
+            }
+            ((24, 1), 7, 6) if self.evidence.entrance.is_none() => {
+                if self.evidence.second_rest.is_some() {
+                    self.evidence.gate_return = LeadReading::read(o);
+                } else if self.evidence.gate_arrival.is_none() {
+                    self.evidence.gate_arrival = LeadReading::read(o);
+                }
             }
             ((3, 91), 9, 67) if self.evidence.entrance.is_none() => {
                 self.evidence.entrance = LeadReading::read(o)
             }
-            ((3, 91), 13, 9) => self.evidence.before_rival = LeadReading::read(o),
+            ((3, 91), 13, 9) => {
+                self.evidence.before_rival = LeadReading::read(o);
+                self.evidence.rival_readiness = self
+                    .evidence
+                    .before_rival
+                    .as_ref()
+                    .and_then(|_| crate::road_readiness::assess(o))
+                    .map(Box::new);
+            }
             ((3, 91), 13, 8)
                 if self.evidence.cave.trainer > 0 && self.evidence.after_rival.is_none() =>
             {
@@ -340,6 +364,30 @@ mod tests {
             ..Default::default()
         });
         o
+    }
+
+    #[test]
+    fn rest_detour_preserves_the_first_house_and_counts_the_round_trip_once() {
+        let mut t = Tracker::default();
+        t.observe(&[], &sample(5, (24, 10, 2, 4)));
+        let mut gate = sample(10, (24, 1, 7, 6));
+        gate.party.as_mut().unwrap()[0].hp = 3;
+        t.observe(&[], &gate);
+        gate.frame = 11;
+        t.observe(&[], &gate);
+        let mut house = sample(30, (24, 10, 2, 4));
+        house.pockets.as_mut().unwrap().items = Some(vec![]);
+        t.observe(&[], &house);
+        t.observe(&[], &sample(50, (24, 1, 7, 6)));
+        t.observe(&[], &sample(55, (3, 91, 9, 67)));
+        let r = t.finish(None);
+        assert_eq!(r.route_26_rest.unwrap().frame, 5);
+        assert_eq!(r.second_rest.unwrap().frame, 30);
+        let legs = r.legs.unwrap();
+        assert_eq!(legs.route_26.unwrap().frames, 50);
+        let detour = legs.rest_detour.unwrap();
+        assert_eq!(detour.frames, 40);
+        assert_eq!(detour.lead.unwrap().hp_delta, 17);
     }
 
     #[test]

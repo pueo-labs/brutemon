@@ -217,6 +217,13 @@ Separate inferred movement blocks from live obstacles. When a descent
 has no path, a single fresh stationary observation can retire the
 inferred blocks without opening a warp or ignoring an occupied tile.
 
+A player can allow one extra visit to the Route 26 rest house before
+entering the gate. Check the party at the gate and walk back only for
+damage or status. Check again on return because the walk can trigger
+battles. Keep the first visit visible alongside the cost of the detour.
+At the rival, explain the actual move budget, possible backups and
+recognized medicine. A move count cannot establish a safe battle plan.
+
 Show where the lead lost HP or ran out of a move. Separate the walk
 from the Route 26 rest house, the cave, the rival and the trip to
 the Indigo nurse. Healing at Indigo should never hide an earlier

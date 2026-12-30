@@ -2011,6 +2011,65 @@ had already lost 92 HP between the rest house and the entrance in
 both runs. That makes the approach worth measuring separately before
 choosing a healing detour. These examples leave the default unchanged.
 
+### Route 26 recovery and rival readiness
+
+For a completed Crystal shrine save, try a bounded run on a copy.
+
+```sh
+brutemon campaign --session "$SESSION" --saved --until C23 \
+  --rest-road --conserve-road --budget 350000 > indigo.json
+jq '.report.victory_road | {gate_arrival, second_rest, gate_return, detour: .legs.rest_detour, rival_readiness}' indigo.json
+```
+
+Choose either option independently. Both default off. The CLI accepts
+them for C23 or a saved run through C25. The MCP `campaign` tool takes
+optional booleans `rest_road` and `conserve_road` for checkpoint C23 only.
+Keep both off if challenge permissions are unclear.
+
+At the Route 26 gate, `--rest-road` checks non-egg party members for
+lost HP or status. Low PP alone does not trigger a trip. A valid hurt
+party with a living lead can return once to the house. Verify the heal
+there, then recheck on return. Extra walking can trigger battles, spend
+items or run out of frames. `legs.rest_detour` measures the round trip
+inside `legs.route_26`. A null value means no complete round trip was
+observed. The first house reading remains the original baseline.
+
+At (13,9) in Victory Road, `rival_readiness` screens the actual lead
+against the [three Crystal rival teams](https://github.com/pret/pokecrystal/blob/master/data/trainers/parties.asm#L149-L175).
+Each scenario counts how many of one or two scored attack attempts
+per foe the lead cannot cover. PP shared between targets can only
+be assigned once. This ignores damage rolls, misses and incoming
+attacks. A zero shortfall cannot predict victory. Healthy reserves
+at least level 34 with a scored opening attack are candidates for
+review. Supplies list recognized medicine and potential lead benefit.
+An unread pocket is null. The assessment sends no inputs.
+
+Eight Linux C23 trials on 2026-12-30 repeated two existing starts with
+no extra delay and a 350,000 frame limit. The four policies per
+team below use the same original save. Keep them out of the earlier
+44-attempt denominator.
+
+| Lead | Policy | HP before rival | Frames to arrival or stop | Outcome |
+| --- | --- | ---: | ---: | --- |
+| Typhlosion | Default | 54 | 172,000 | Blackthorn |
+| Typhlosion | Conserve | 85 | 196,152 | Indigo |
+| Typhlosion | Rest | 26 | 209,406 | Blackthorn |
+| Typhlosion | Both | 125 | 197,922 | Indigo |
+| Meganium | Default | 169 | 179,670 | Indigo |
+| Meganium | Conserve | 168 | 184,974 | Indigo |
+| Meganium | Rest | 190 | 169,704 | Indigo |
+| Meganium | Both | 190 | 169,704 | Indigo |
+
+The detour took 5,188 frames for Typhlosion and 5,180 for Meganium.
+Later encounters changed too. These two starts do not establish that
+either route is best. To repeat the private Fire checkpoint comparison,
+use the same environment as the [wait 14 test](#typhlosion-at-wait-14).
+
+```sh
+cargo test --locked --release --test native_road_regression \
+  gate_detour_rejoins_the_route_and_preserves_the_first_rest -- --ignored --exact
+```
+
 ### Victory Road escape comparison
 
 On main after v0.7.0, start from a completed C22 Dragon Shrine save
@@ -2027,7 +2086,7 @@ brutemon campaign --session "$(jq -r .branch indigo.json)" \
   --until C25 --budget 600000 > hall.json
 ```
 
-Both options are CLI-only. A saved C25 run can also use them together. Select exactly one start from
+Saved starts are CLI-only. A saved C25 run also accepts both road options. Select exactly one start from
 `--saved`, `--new` and `--checkpoint`. Omit `--starter` with a save.
 The sibling from `--saved` is beside the source. Check `source_revision`,
 `conserve_road` and `total_frames` in the report. `--conserve-road`
