@@ -1994,6 +1994,23 @@ parties, with no level regression. Unread pockets, ambiguous leads or
 changed moves leave their respective comparisons null. The controller
 does not select a policy from these measurements.
 
+A Linux recheck on 2026-12-30 used two completed shrine saves, no extra
+wait after Continue and a 350,000 frame C23 budget. These four runs
+repeat existing starts. Do not add them to the 44 attempts below.
+
+| Lead | Policy | Cave frames | HP at entrance and before rival | Cave PP change | Indigo |
+| --- | --- | ---: | --- | --- | --- |
+| Typhlosion | Default | 31,320 | 85 to 54 | Flame Wheel -10, Ember -1 | Returned to Blackthorn |
+| Typhlosion | Conserve | 49,772 | 85 to 85 | 0 | Healed |
+| Meganium | Default | 41,320 | 168 to 169 | Razor Leaf -16, Headbutt -1 | Healed |
+| Meganium | Conserve | 46,712 | 168 to 168 | 0 | Healed |
+
+Both default leads gained a level in the cave. Both conservation
+leads stayed at their entrance level and took longer. Typhlosion
+had already lost 92 HP between the rest house and the entrance in
+both runs. That makes the approach worth measuring separately before
+choosing a healing detour. These examples leave the default unchanged.
+
 ### Victory Road escape comparison
 
 On main after v0.7.0, start from a completed C22 Dragon Shrine save
