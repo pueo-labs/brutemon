@@ -2,6 +2,11 @@
 
 Updated 2026-12-29. Version 0.7.0 is a source-only development preview. <!-- current:version --> Review the [release notes](releases/0.7.0.md) and build it from this guide. There are no binary packages and no supported release. Source is hosted in the [public repository](https://github.com/pueo-labs/brutemon).
 
+Check `brutemon --version` against `git rev-parse --short=12 HEAD` after a
+local build. Cargo watches the active Git branch as well as HEAD so a
+commit on the same branch refreshes the displayed revision. A source
+archive without Git metadata reports an unknown revision.
+
 Current source builds both executables from the same Rust entry point. Cargo defaults to `brutemon`. For v0.7.0 and older checkouts use `pokebrute` in these examples. See [upgrading](upgrade.md) for stable identifiers and rollback. Run `python3 scripts/test_check_docs.py` before `python3 scripts/check-docs.py` to check coverage of both names.
 
 ## Native library and agent access

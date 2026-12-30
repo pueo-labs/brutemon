@@ -571,7 +571,7 @@ fn tasks(
         (format!("Not written for {} yet.", game.name()), false)
     } else if has_team {
         (
-            "This game already has a Pokémon. Start from a new game (Yellow, Blue) or a save before the starter (Crystal).".to_owned(),
+            "This game already has a Pokémon. Start from a new game (Red, Blue, Yellow) or a save before the starter (Crystal).".to_owned(),
             false,
         )
     } else {
@@ -2431,6 +2431,8 @@ mod tests {
         };
         let yellow = tasks(Game::Yellow, Some(std::slice::from_ref(&pikachu)), None);
         assert!(yellow[0].2 && !yellow[1].2);
+        let red = tasks(Game::Red, Some(std::slice::from_ref(&pikachu)), None);
+        assert!(!red[1].2 && red[1].1.contains("Red"));
         let fresh = tasks(Game::Crystal, Some(&[]), None);
         assert!(!fresh[0].2 && fresh[1].2);
         assert!(fresh[0].1.starts_with("Route 1 training"));
