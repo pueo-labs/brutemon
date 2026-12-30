@@ -1,5 +1,10 @@
 fn git(args: &[&str]) -> Option<String> {
-    let output = std::process::Command::new("git").args(args).output().ok()?;
+    // An unpacked source archive must not inherit an enclosing project's SHA.
+    let output = std::process::Command::new("git")
+        .arg("--git-dir=.git")
+        .args(args)
+        .output()
+        .ok()?;
     if !output.status.success() {
         return None;
     }
