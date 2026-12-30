@@ -3,6 +3,7 @@ mod fanout_view;
 mod gamepad;
 mod library;
 mod notify;
+mod preferences;
 pub(crate) mod replay;
 mod show;
 mod start;

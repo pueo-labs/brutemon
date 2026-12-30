@@ -8,6 +8,7 @@
 
 use super::{
     place,
+    preferences::{self, Preferences},
     theme::{self, ThemeKind},
     view::{Ability, GameCard, StartWindow},
 };
@@ -77,6 +78,7 @@ struct Checked {
 
 /// What another thread found or did.
 enum Event {
+    Folder(std::result::Result<Library, String>),
     Listed(std::result::Result<Library, String>),
     Reader(std::result::Result<(), String>),
     Checked(std::result::Result<Checked, String>),
@@ -93,6 +95,7 @@ enum Event {
 /// Work for another thread.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Job {
+    UseFolder(String),
     List,
     FindReader,
     Check(PathBuf, Option<PathBuf>),
@@ -105,6 +108,9 @@ enum Job {
 /// Everything the screen shows.
 struct Model {
     root: PathBuf,
+    generation: u64,
+    changing_folder: bool,
+    folder_problem: String,
     notebook: pokebrute::session::notebook::Notebook,
     entries: Vec<Entry>,
     loading: bool,
@@ -120,6 +126,7 @@ struct Model {
     checked: Option<Checked>,
     reader: std::result::Result<(), String>,
     theme: ThemeKind,
+    preference_writer: Option<thread::JoinHandle<()>>,
     /// The session to open; the screen then closes.
     chosen: Option<PathBuf>,
     tools_open: bool,
@@ -132,6 +139,9 @@ impl Model {
     fn new(root: &Path) -> Self {
         Self {
             root: root.into(),
+            generation: 0,
+            changing_folder: false,
+            folder_problem: String::new(),
             notebook: Default::default(),
             entries: Vec::new(),
             loading: true,
@@ -145,6 +155,7 @@ impl Model {
             checked: None,
             reader: Err(String::new()),
             theme: ThemeKind::System(false),
+            preference_writer: None,
             chosen: None,
             tools_open: false,
             lets_play_goal: 0,
@@ -208,8 +219,31 @@ impl Model {
         self.problem.clear();
     }
 
+    fn idle(&self) -> bool {
+        !self.loading && self.busy.is_none() && self.chosen.is_none()
+    }
+
+    fn use_folder(&mut self, path: String) -> Option<Job> {
+        if !self.idle() {
+            return None;
+        }
+        if self.reviewing.is_some() {
+            self.folder_problem = "Finish reviewing the recovered save first.".into();
+            return None;
+        }
+        self.folder_problem.clear();
+        self.changing_folder = true;
+        self.begin("Checking the library folder.");
+        Some(Job::UseFolder(path))
+    }
+
+    fn show_library(&mut self, library: Library, now: SystemTime) {
+        self.notebook = pokebrute::session::notebook::collect(&library);
+        self.entries = entries(&library, now);
+    }
+
     fn check(&mut self) -> Option<Job> {
-        if self.busy.is_some() {
+        if !self.idle() {
             return None;
         }
         self.edited();
@@ -225,7 +259,7 @@ impl Model {
     }
 
     fn add(&mut self, play: bool) -> Option<Job> {
-        if self.busy.is_some() {
+        if !self.idle() {
             return None;
         }
         let checked = self.checked.clone()?;
@@ -235,7 +269,7 @@ impl Model {
 
     fn open(&mut self, index: i32) -> Option<Job> {
         let entry = self.at(index)?;
-        if self.busy.is_some() || entry.kind != Kind::Ready {
+        if !self.idle() || entry.kind != Kind::Ready {
             return None;
         }
         let directory = entry.directory.clone();
@@ -248,7 +282,7 @@ impl Model {
         let Kind::Recovered(passed_over) = &entry.kind else {
             return None;
         };
-        if self.busy.is_some() || self.reviewing.as_ref() != Some(&entry.directory) {
+        if !self.idle() || self.reviewing.as_ref() != Some(&entry.directory) {
             return None;
         }
         let job = Job::Accept(entry.directory.clone(), passed_over.clone());
@@ -257,12 +291,19 @@ impl Model {
     }
 
     fn read_cartridge(&mut self) -> Option<Job> {
-        if self.busy.is_some() || self.reader.is_err() {
+        if !self.idle() || self.reader.is_err() {
             return None;
         }
         self.edited();
         self.begin("Reading the cartridge. Leave it in the reader.");
         Some(Job::ReadCartridge)
+    }
+
+    // Only reader discovery is independent of the selected folder.
+    fn current(&self, generation: u64, event: &Event) -> bool {
+        matches!(event, Event::Reader(_))
+            || (generation == self.generation
+                && self.changing_folder == matches!(event, Event::Folder(_)))
     }
 
     /// Take in what a job found. Returns the jobs that follow from it.
@@ -272,10 +313,24 @@ impl Model {
             self.busy = None;
         }
         match event {
+            Event::Folder(result) => {
+                self.changing_folder = false;
+                match result {
+                    Ok(library) => {
+                        self.generation += 1;
+                        self.root = PathBuf::from(&library.root);
+                        self.copies_shown = false;
+                        self.rom.clear();
+                        self.save.clear();
+                        self.edited();
+                        self.show_library(library, now);
+                    }
+                    Err(error) => self.folder_problem = error,
+                }
+            }
             Event::Listed(Ok(library)) => {
                 self.loading = false;
-                self.notebook = pokebrute::session::notebook::collect(&library);
-                self.entries = entries(&library, now);
+                self.show_library(library, now);
             }
             Event::Listed(Err(error)) => {
                 self.loading = false;
@@ -311,6 +366,7 @@ impl Model {
             }
             Event::Accepted(result) => {
                 self.reviewing = None;
+                self.folder_problem.clear();
                 match result {
                     Ok(revision) => self.say(
                         format!(
@@ -685,11 +741,30 @@ fn read_cartridge(root: &Path) -> Result<(PathBuf, PathBuf)> {
     Ok((game, out.join("save.sav")))
 }
 
+/// Only an explicit folder change can create a folder here. Never create
+/// missing ancestors or move sessions out of the previous library.
+fn use_folder(input: &str) -> Result<Library> {
+    let root = Path::new(input.trim());
+    if !root.is_absolute() {
+        return Err("Enter the full path to a folder.".into());
+    }
+    if !root.try_exists()? {
+        std::fs::create_dir(root).map_err(|error| {
+            format!("Cannot create the folder. Check its parent folder and permissions. {error}")
+        })?;
+    }
+    if !root.is_dir() {
+        return Err("Choose a folder instead of a file.".into());
+    }
+    library::list(root)
+}
+
 fn work(job: Job, root: &Path) -> Event {
     fn text<T>(result: Result<T>) -> std::result::Result<T, String> {
         result.map_err(|error| error.to_string())
     }
     match job {
+        Job::UseFolder(path) => Event::Folder(text(use_folder(&path))),
         // The default folder appears with the first game.
         Job::List if !root.exists() => Event::Listed(Ok(Library {
             schema_version: library::SCHEMA_VERSION,
@@ -716,11 +791,16 @@ fn work(job: Job, root: &Path) -> Event {
     }
 }
 
-fn spawn(job: Job, root: &Path, events: &Sender<Event>) {
-    let (root, events) = (root.to_owned(), events.clone());
+type Completion = (u64, Event);
+
+fn spawn(job: Job, model: &mut Model, events: &Sender<Completion>) {
+    if job == Job::List {
+        model.loading = true;
+    }
+    let (root, generation, events) = (model.root.clone(), model.generation, events.clone());
     thread::spawn(move || {
         // A closed screen no longer listens, which is fine.
-        let _ = events.send(work(job, &root));
+        let _ = events.send((generation, work(job, &root)));
     });
 }
 
@@ -788,10 +868,13 @@ fn render(app: &StartWindow, model: &Model, shown: &VecModel<GameCard>) {
         )));
     }
     app.set_loading(model.loading);
+    app.set_library_empty(model.entries.is_empty() && !model.loading);
     let copies = model.entries.iter().filter(|entry| entry.copy).count();
     app.set_copies(i32::try_from(copies).unwrap_or(i32::MAX));
     app.set_copies_shown(model.copies_shown);
-    app.set_folder_line(format!("Kept in {}", model.root.display()).into());
+    app.set_folder_line(model.root.display().to_string().into());
+    app.set_folder_problem(model.folder_problem.as_str().into());
+    app.set_changing_folder(model.changing_folder);
     let (notice, warning) = model.notice.clone().unwrap_or_default();
     app.set_notice(notice.into());
     app.set_notice_warning(warning);
@@ -837,18 +920,28 @@ fn capital(name: &str) -> String {
         .unwrap_or_default()
 }
 
+fn saved_theme(settings: &Preferences, dark: bool) -> ThemeKind {
+    ThemeKind::ALL
+        .into_iter()
+        .find(|kind| kind.name() == settings.theme)
+        .unwrap_or(ThemeKind::System(false))
+        .resolve(dark)
+}
+
 /// Show the screen until the player opens a game or closes it.
 pub fn choose(root: &Path) -> Result<Option<(PathBuf, ThemeKind)>> {
+    let settings = preferences::load();
     let app = StartWindow::new()?;
+    app.set_guide_visible(settings.show_brute);
     let (sender, events) = channel();
     let model = Rc::new(RefCell::new(Model::new(root)));
-    model.borrow_mut().theme = ThemeKind::System(app.get_system_dark());
+    model.borrow_mut().theme = saved_theme(&settings, app.get_system_dark());
     theme::apply_start(&app, model.borrow().theme);
     let shown = Rc::new(VecModel::default());
     app.set_games(ModelRc::from(Rc::clone(&shown)));
     connect(&app, &model, &shown, &sender);
-    spawn(Job::List, root, &sender);
-    spawn(Job::FindReader, root, &sender);
+    spawn(Job::List, &mut model.borrow_mut(), &sender);
+    spawn(Job::FindReader, &mut model.borrow_mut(), &sender);
     render(&app, &model.borrow(), &shown);
     let timer = Timer::default();
     {
@@ -860,8 +953,16 @@ pub fn choose(root: &Path) -> Result<Option<(PathBuf, ThemeKind)>> {
             }
         });
     }
-    app.run()?;
+    let result = app.run();
     drop(timer);
+    // Let an explicit save finish if the player closes the window immediately.
+    let writer = model.borrow_mut().preference_writer.take();
+    if let Some(writer) = writer {
+        writer
+            .join()
+            .map_err(|_| "Settings writer stopped unexpectedly.")?;
+    }
+    result?;
     let model = model.borrow();
     super::set_lets_play_prefs(model.lets_play_goal, model.lets_play_value);
     Ok(model
@@ -874,12 +975,15 @@ fn tick(
     app: &StartWindow,
     model: &RefCell<Model>,
     shown: &VecModel<GameCard>,
-    events: &Receiver<Event>,
-    sender: &Sender<Event>,
+    events: &Receiver<Completion>,
+    sender: &Sender<Completion>,
 ) {
     let mut model = model.borrow_mut();
     let mut changed = model.busy.is_some();
-    while let Ok(event) = events.try_recv() {
+    while let Ok((generation, event)) = events.try_recv() {
+        if !model.current(generation, &event) {
+            continue;
+        }
         changed = true;
         let form = (model.rom.clone(), model.save.clone());
         let jobs = model.apply(event, SystemTime::now());
@@ -888,7 +992,7 @@ fn tick(
             app.set_save_path(model.save.as_str().into());
         }
         for job in jobs {
-            spawn(job, &model.root, sender);
+            spawn(job, &mut model, sender);
         }
     }
     if changed {
@@ -908,7 +1012,7 @@ fn connect(
     app: &StartWindow,
     model: &Rc<RefCell<Model>>,
     shown: &Rc<VecModel<GameCard>>,
-    sender: &Sender<Event>,
+    sender: &Sender<Completion>,
 ) {
     // Every action changes the model, may start jobs, and redraws.
     let act = |action: Box<Action>| {
@@ -919,23 +1023,43 @@ fn connect(
                 return;
             };
             let mut model = model.borrow_mut();
+            if model.changing_folder || model.chosen.is_some() {
+                return;
+            }
             for job in action(&app, &mut model, index) {
-                spawn(job, &model.root, &sender);
+                spawn(job, &mut model, &sender);
             }
             render(&app, &model, &shown);
         }
     };
+    {
+        let (weak, model) = (app.as_weak(), Rc::clone(model));
+        let (shown, sender) = (Rc::clone(shown), sender.clone());
+        app.on_use_folder(move |path| {
+            let Some(app) = weak.upgrade() else {
+                return;
+            };
+            let mut model = model.borrow_mut();
+            if let Some(job) = model.use_folder(path.into()) {
+                spawn(job, &mut model, &sender);
+            }
+            render(&app, &model, &shown);
+        });
+    }
     let one = |job: Option<Job>| job.into_iter().collect::<Vec<_>>();
     app.on_open_game(act(Box::new(move |_, model, index| one(model.open(index)))));
     app.on_accept_game(act(Box::new(move |_, model, index| {
         one(model.accept(index))
     })));
     app.on_review_game(act(Box::new(|_, model, index| {
-        model.reviewing = model.at(index).map(|entry| entry.directory.clone());
+        if model.idle() {
+            model.reviewing = model.at(index).map(|entry| entry.directory.clone());
+        }
         Vec::new()
     })));
     let leave = act(Box::new(|_, model, _| {
         model.reviewing = None;
+        model.folder_problem.clear();
         Vec::new()
     }));
     app.on_leave_review(move || leave(0));
@@ -945,6 +1069,9 @@ fn connect(
     }));
     app.on_toggle_copies(move || copies(0));
     let refresh = act(Box::new(|_, model, _| {
+        if !model.idle() || model.reviewing.is_some() {
+            return Vec::new();
+        }
         model.notice = None;
         vec![Job::List, Job::FindReader]
     }));
@@ -966,8 +1093,46 @@ fn connect(
     app.on_add_game(move |play| add(i32::from(play)));
     let cartridge = act(Box::new(move |_, model, _| one(model.read_cartridge())));
     app.on_read_cartridge(move || cartridge(0));
+    {
+        let (weak, model) = (app.as_weak(), Rc::clone(model));
+        app.on_save_preferences(move || {
+            let Some(app) = weak.upgrade() else {
+                return;
+            };
+            if app.get_saving_preferences() {
+                return;
+            }
+            let settings = Preferences {
+                theme: app.get_theme_name().into(),
+                show_brute: app.get_guide_visible(),
+            };
+            app.set_saving_preferences(true);
+            app.set_preference_notice("Saving settings...".into());
+            let window = app.as_weak();
+            let writer = thread::Builder::new().spawn(move || {
+                let result = preferences::save(&settings);
+                let _ = window.upgrade_in_event_loop(move |app| {
+                    app.set_saving_preferences(false);
+                    app.set_preference_notice(match result {
+                        Ok(()) => "Appearance saved.".into(),
+                        Err(error) => error.into(),
+                    });
+                });
+            });
+            match writer {
+                Ok(writer) => model.borrow_mut().preference_writer = Some(writer),
+                Err(error) => {
+                    app.set_saving_preferences(false);
+                    app.set_preference_notice(format!("Could not save settings: {error}").into());
+                }
+            }
+        });
+    }
     app.on_select_theme(act(Box::new(|app, model, index| {
-        if let Some(theme) = ThemeKind::from_index(index, app.get_system_dark()) {
+        if !app.get_saving_preferences()
+            && let Some(theme) = ThemeKind::from_index(index, app.get_system_dark())
+        {
+            app.set_preference_notice("".into());
             model.theme = theme;
             theme::apply_start(app, theme);
         }
@@ -1279,6 +1444,104 @@ mod tests {
         assert_eq!(unescape("/a/%zz%4"), "/a/%zz%4");
         #[cfg(unix)]
         assert_eq!(read("~/x.gb").as_deref(), Some("/home/me/x.gb"));
+    }
+
+    #[test]
+    fn appearance_resolves_system_at_launch_and_respects_a_named_theme() {
+        let mut settings = Preferences::default();
+        assert_eq!(saved_theme(&settings, true), ThemeKind::System(true));
+        settings.theme = "Sea glass".into();
+        assert_eq!(saved_theme(&settings, true), ThemeKind::SeaGlass);
+        settings.theme = "Unknown".into();
+        assert_eq!(saved_theme(&settings, false), ThemeKind::System(false));
+    }
+
+    #[test]
+    fn switching_folders_is_exclusive_and_rejects_stale_work() {
+        let mut model = listed();
+        let target = "another".to_owned();
+        model.loading = true;
+        assert_eq!(model.use_folder(target.clone()), None);
+        model.loading = false;
+        model.reviewing = Some("games/torn".into());
+        assert_eq!(model.use_folder(target.clone()), None);
+        assert!(!model.folder_problem.is_empty());
+        model.reviewing = None;
+        model.open(0).unwrap();
+        assert_eq!(model.use_folder(target.clone()), None);
+        let opened = Event::CanOpen("games/new".into(), Ok(()));
+        model.apply(opened, now());
+        assert_eq!(model.use_folder(target.clone()), None);
+
+        let mut model = listed();
+        model.rom = "old.gb".into();
+        model.save = "old.sav".into();
+        model.checked = Some(Checked {
+            rom: model.rom.clone().into(),
+            save: Some(model.save.clone().into()),
+            title: "Crystal".into(),
+            save_line: String::new(),
+            abilities: Vec::new(),
+        });
+        model.copies_shown = true;
+        let previous = model.generation;
+        let stale = Event::CanOpen("games/new".into(), Ok(()));
+        model.use_folder(target.clone()).unwrap();
+        assert!(model.changing_folder);
+        assert_eq!(model.open(0), None);
+        assert_eq!(model.add(true), None);
+        assert_eq!(model.use_folder(target.clone()), None);
+        assert!(!model.current(previous, &stale));
+        assert!(model.current(previous, &Event::Reader(Ok(()))));
+        let mut other = library(vec![view("other", 10)]);
+        other.root = target;
+        other.sessions[0].directory = "another/other".into();
+        let event = Event::Folder(Ok(other));
+        assert!(model.current(previous, &event));
+        model.apply(event, now());
+        assert!(!model.current(previous, &stale));
+        assert!(!model.current(previous, &Event::Listed(Ok(library(vec![])))));
+        assert_eq!(model.root, Path::new("another"));
+        assert_eq!(names(&model), ["another/other"]);
+        assert!(model.idle() && !model.changing_folder && !model.copies_shown);
+        assert!(model.rom.is_empty() && model.save.is_empty() && model.checked.is_none());
+        assert_eq!(model.open(0), Some(Job::CanOpen("another/other".into())));
+    }
+
+    #[test]
+    fn folder_changes_preserve_the_library_on_failure_and_create_only_the_leaf() {
+        let parent = std::env::temp_dir().join(format!("pokebrute-library-{}", std::process::id()));
+        std::fs::create_dir(&parent).unwrap();
+        let file = parent.join("original.gb");
+        std::fs::write(&file, b"original").unwrap();
+        let mut model = listed();
+        model.rom = file.display().to_string();
+        let original = names(&model);
+        for path in [
+            PathBuf::from("relative"),
+            file.clone(),
+            parent.join("missing/leaf"),
+        ] {
+            let job = model.use_folder(path.display().to_string()).unwrap();
+            model.apply(work(job, &model.root), now());
+            assert!(model.idle() && !model.changing_folder);
+            assert!(!model.folder_problem.is_empty());
+            assert_eq!(model.root, Path::new("games"));
+            assert_eq!(names(&model), original);
+            assert_eq!(model.rom, file.display().to_string());
+        }
+        assert!(!parent.join("missing").exists());
+        let leaf = parent.join("New library");
+        for path in [&leaf, &parent] {
+            let job = model.use_folder(path.display().to_string()).unwrap();
+            model.apply(work(job, &model.root), now());
+            assert!(model.folder_problem.is_empty());
+            assert_eq!(&model.root, path);
+            assert!(model.entries.is_empty());
+        }
+        assert_eq!(std::fs::read(file).unwrap(), b"original");
+        std::fs::remove_dir(&leaf).unwrap();
+        std::fs::remove_dir_all(&parent).unwrap();
     }
 
     #[test]

@@ -4,13 +4,15 @@ Updated 2026-12-29. These are acceptance requirements. See [current capabilities
 
 This is the canonical acceptance contract. The [product design](../DESIGN.md) explains the experience, the [architecture](architecture.md) proposes implementation, and the [roadmap](../ROADMAP.md) orders delivery. “Must” defines a requirement; a candidate or experiment remains undecided until its gate passes. Requirement IDs remain stable when wording is refined.
 
-## Field notebook and capture
+## Achievements and capture
 
 The desktop library, CLI library with `--notebook` and local `library` tool with `notebook: true` must derive the same achievements for one library snapshot. Schema 1 exposes level, title, XP and 16 entries with stable IDs and earned flags. Each entry awards 25 XP once. Every four entries raise the level, up to five. Ignore revision zero, unknown builds, unresolved recovery and unreadable or damaged revisions. Copies can contribute but never combine parties. Removing history can lower the level. A milestone describes observed data, not how a player obtained it.
 
 Replay audience output must label manual play and replay, suppress operator details including errors, and release held game keys on loss of focus. Closing the audience window leaves the operator in control.
 
 ## First-run and evidence contracts
+
+The empty launcher must show the active library path before import. Switching to an absolute folder must leave the previous files intact and clear stale import results on success. Failed switches must keep the previous library selected. A switch must not interrupt a pending operation or recovery review. The gear must separate storage, play and appearance. Only an explicit appearance save persists the theme and guide visibility. Missing or invalid preferences must fall back to System with Brute visible.
 
 Every command must have consistent task help and build availability.
 Keep diagnostic reason codes and next steps additive. Test missing,
