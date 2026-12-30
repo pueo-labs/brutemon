@@ -12,7 +12,7 @@
 //! or memory, no button stream, and no cartridge write. A played tool runs
 //! the command of the same name in a child process, so it takes the session
 //! writer lock and the agent owner the way that command does. Campaign
-//! locks its new copy and reads only from the parent. A cancelled or
+//! and reserve training play on a new copy. A cancelled or
 //! timed out tool stops its child. The game worker then sees its input
 //! close and exits the way it does when its command ends. Results carry the
 //! command's own JSON, hashes, and paths. ROM and save bytes never appear.
@@ -68,7 +68,7 @@ const OUTPUT_LIMIT: u64 = 8 * 1024 * 1024;
 const LINE_LIMIT: usize = 4 * 1024 * 1024;
 const RECORD_LIMIT: usize = 65_536;
 
-const INSTRUCTIONS: &str = "PokeBrute plays the user's own Pokemon Red, Blue, Yellow, or Crystal 1.1 ROM in a local emulator, and searches LeafGreen 1.0's starter. Check guide with an exact game ID for offline goal support. Check supported before planning. Use name_preview offline for story nicknames across all six builds. For play start with doctor, then library to see the sessions. A played tool (reach, hunt, grind, travel, starter_search) needs an explicit budget, takes the session's writer lock, and is refused while a window or another worker owns the session. Campaign requires an engine checkpoint and explicit frame and time budgets. It plays and locks a new copy, leaving the parent untouched. Every result is the JSON the command of the same name prints. Read its stop reason before the next call: a stop is a handback, not a failure to retry blindly. A find of a hunt is the user's to decide: ask before catching it or setting it aside. There is no tool that edits a save, a DV, an item, or memory, no savestate frame search, no button stream, and no cartridge upload. A kept Pokemon is a record of what was preserved, not a claim that it is legitimate or tournament legal. An unread value is unknown, never a negative.";
+const INSTRUCTIONS: &str = "PokeBrute plays the user's own Pokemon Red, Blue, Yellow, or Crystal 1.1 ROM in a local emulator, and searches LeafGreen 1.0's starter. Check guide with an exact game ID for offline goal support. Check supported before planning. Use name_preview offline for story nicknames across all six builds. For play start with doctor, then library to see the sessions. A played tool (reach, hunt, grind, travel, starter_search) needs an explicit budget, takes the session's writer lock, and is refused while a window or another worker owns the session. Campaign and train_reserve require an engine checkpoint and explicit frame and time budgets. Both play and lock a new copy, leaving the parent untouched. Every result is the JSON the command of the same name prints. Read its stop reason before the next call: a stop is a handback, not a failure to retry blindly. A find of a hunt is the user's to decide: ask before catching it or setting it aside. There is no tool that edits a save, a DV, an item, or memory, no savestate frame search, no button stream, and no cartridge upload. A kept Pokemon is a record of what was preserved, not a claim that it is legitimate or tournament legal. An unread value is unknown, never a negative.";
 
 type Output = Arc<Mutex<Box<dyn Write + Send>>>;
 
@@ -563,6 +563,62 @@ pub fn tools() -> Vec<Value> {
             },
         ),
         tool(
+            "train_reserve",
+            "Train a Crystal reserve on a copy",
+            "English Crystal 1.1 only. Start at the Indigo nurse with full HP and PP, an item-free party without eggs and a level 40+ lead. Ask before shared XP, switching or healing. One Victory Road encounter per trip. Stop before a new move or evolution. Inspect the sibling checkpoint and any stop reason before further play. No in-game save.",
+            false,
+            &[
+                "session",
+                "checkpoint",
+                "slot",
+                "species",
+                "level_cap",
+                "frames",
+                "max_seconds",
+            ],
+            |p| {
+                string(p, "session", SESSION);
+                p.insert(
+                    "checkpoint".into(),
+                    json!({
+                        "type": "string",
+                        "description": "Healed Indigo Center engine checkpoint in this session.",
+                        "pattern": "^checkpoint-[0-9]+(-[0-9]+)*$",
+                        "maxLength": MAX_CHECKPOINT_LENGTH,
+                    }),
+                );
+                integer(
+                    p,
+                    "slot",
+                    "Reserve party position, counting from one.",
+                    2,
+                    6,
+                );
+                string(
+                    p,
+                    "species",
+                    "Expected Crystal species in that slot, as in the party report. No nicknames.",
+                );
+                integer(p, "level_cap", "Highest allowed reserve level.", 1, 100);
+                integer(
+                    p,
+                    "frames",
+                    "Total gameplay frame budget across all trips.",
+                    1,
+                    60_000,
+                );
+                integer(p, "trips", "Maximum trips. Defaults to one.", 1, 5);
+                integer(
+                    p,
+                    "delay",
+                    "Extra neutral frames after rotating. Defaults to zero.",
+                    0,
+                    600,
+                );
+                integer(p, "max_seconds", SECONDS, 1, MAX_SECONDS);
+            },
+        ),
+        tool(
             "hunt",
             "Hunt wild Pokemon on one Crystal map",
             "Crystal 1.1 only. On the named map, which the save must already be on, walk visible grass, or with method fish cast the rod registered on SELECT at the water the player faces, or with method headbutt use Headbutt on the tree the player faces, and return the trial log with that method's own odds. fish and headbutt do not walk: each stops before any button unless the tile in front of the player is water, or a headbutt tree. reach with until old-rod ends where a fish hunt starts, and with until headbutt where a headbutt hunt starts. A headbutt trial names tree_score (bad, good, or rare), battles_in_ten, and the table that tree uses, worked out from its tile and the trainer ID. A match stops before any further button, keeps the encounter as match_checkpoint, and hands the battle back. A shiny that is not the target stops the hunt the same way with stop other shiny, unless pass_shinies is set. Both are finds: a find is undecided until it is caught and saved, or set aside with the finds tool, and until then hunt refuses to start another hunt in that session and returns the finds best first. Ask the user which it is to be. To catch one, call hunt with the method, map, target, and frames in its catch line, its checkpoint, and catch; a catch line without a map means the checkpoint says it. hunt also refuses while a folder in branches_left may hold a find that is not in the session yet: do what its what_to_do says. A repeated hunt plays new encounters; wait plays those of an earlier one again. If the report has play_again, tell the user before anything else: a find was met and could not be written. Catching one sets aside the others of the same hunt. With workers above 1, that many copies of the save are hunted at once, each after a wait of its own; every find is kept in this session, and catch then catches the best one. Without catch nothing is saved and nothing is sealed. With catch, a match is followed by balls from the bag, an in-game save, and a keep record over the two revisions; it never chooses FIGHT or RUN. Those three play the encounter and are not a savestate frame search. Method odd-egg is the starter search's shape instead: map is DAY_CARE, the save must face the Day-Care Man with one to five in the party and the Odd Egg not yet taken, and each attempt restores a checkpoint at that spot, waits its own number of frames, talks to him, and reads the egg, until one matches or frames run out. The report lists every egg in eggs. An egg that does not match is never in the saved game. With catch, a match is followed by the rest of his talk, an in-game save, and a keep record. The Odd Egg is 14 in 100 shiny, never one in 8192.",
@@ -919,7 +975,7 @@ fn on_network(path: &Path) -> bool {
 /// Refuse a `session` or `sessions` argument outside the sessions directory.
 /// An agent may be steered by text it reads, so the folders it names are
 /// held to the one place PokeBrute keeps sessions, after symlinks resolve.
-fn confine(given: &Map<String, Value>, root: &Path) -> std::result::Result<(), String> {
+fn confine(tool: &str, given: &Map<String, Value>, root: &Path) -> std::result::Result<(), String> {
     let root = std::fs::canonicalize(root).map_err(|error| {
         format!(
             "The sessions directory {} is not usable: {error}",
@@ -973,9 +1029,12 @@ fn confine(given: &Map<String, Value>, root: &Path) -> std::result::Result<(), S
                 root.display()
             ));
         }
-        // A named hunt creates a sibling of the source session.
-        if key == "session" && given.contains_key("nickname") && resolved == root {
-            return Err("A named hunt needs a session below the sessions directory".into());
+        // These commands create siblings. The root itself has no confined sibling.
+        if key == "session"
+            && resolved == root
+            && (tool == "train_reserve" || given.contains_key("nickname"))
+        {
+            return Err("A sibling copy needs a session below the sessions directory".into());
         }
     }
     Ok(())
@@ -1147,6 +1206,55 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
                 "--budget",
                 &frames.to_string(),
             ]);
+            (arguments.budget("max_seconds", 1, MAX_SECONDS)?, None)
+        }
+        "train_reserve" => {
+            arguments.only(&[
+                "session",
+                "checkpoint",
+                "slot",
+                "species",
+                "level_cap",
+                "frames",
+                "max_seconds",
+                "trips",
+                "delay",
+            ])?;
+            let id = arguments.required("checkpoint")?;
+            check_checkpoint(id)?;
+            let expected = arguments.required("species")?;
+            let species = (1..=251)
+                .map(game::methods::species_name)
+                .find(|name| name.eq_ignore_ascii_case(expected))
+                .ok_or("Expected the Crystal species name from the party report")?;
+            let slot = arguments
+                .number("slot", 2, 6)?
+                .ok_or("'slot' is required")?;
+            let cap = arguments
+                .number("level_cap", 1, 100)?
+                .ok_or("'level_cap' is required")?;
+            let frames = arguments.budget("frames", 1, 60_000)?;
+            push(&[
+                "train-reserve",
+                "--session",
+                arguments.required("session")?,
+                "--checkpoint",
+                id,
+                "--slot",
+                &slot.to_string(),
+                "--species",
+                species,
+                "--level-cap",
+                &cap.to_string(),
+                "--budget",
+                &frames.to_string(),
+            ]);
+            if let Some(trips) = arguments.number("trips", 1, 5)? {
+                push(&["--trips", &trips.to_string()]);
+            }
+            if let Some(delay) = arguments.number("delay", 0, 600)? {
+                push(&["--delay", &delay.to_string()]);
+            }
             (arguments.budget("max_seconds", 1, MAX_SECONDS)?, None)
         }
         "hunt" => {
@@ -1590,9 +1698,9 @@ impl Server {
             // Inline data only, even before the first session exists.
             plan(name, given)
         } else if matches!(name, "library" | "session") {
-            confine(given, &root).and_then(|()| plan(name, given))
+            confine(name, given, &root).and_then(|()| plan(name, given))
         } else {
-            plan(name, given).and_then(|planned| confine(given, &root).map(|()| planned))
+            plan(name, given).and_then(|planned| confine(name, given, &root).map(|()| planned))
         };
         match checked {
             Ok(Plan::Read(value)) => {
@@ -1669,6 +1777,13 @@ impl Server {
                     stopped: Some(Stopped::Cancelled),
                     ..
                 }) => return,
+                Ok(finished)
+                    if arguments
+                        .first()
+                        .is_some_and(|name| name == "train-reserve") =>
+                {
+                    training_outcome(finished, seconds)
+                }
                 Ok(finished) => outcome(finished, seconds, line_as),
                 Err(problem) => refusal(format!("The command could not be run: {problem}")),
             };
@@ -1839,6 +1954,30 @@ fn join_within<T>(handle: thread::JoinHandle<T>, limit: Duration) -> Option<T> {
         thread::sleep(Duration::from_millis(10));
     }
     handle.join().ok()
+}
+
+/// The training CLI reports its stop checkpoint as a JSON line on
+/// standard error. Keep the command's diagnostics and the error flag.
+fn training_outcome(mut finished: Finished, seconds: u64) -> Value {
+    if !finished.success
+        && finished.stdout.is_empty()
+        && !finished.truncated
+        && finished.stopped.is_none()
+        && !finished.left_running
+        && let Some(index) = finished.stderr.iter().rposition(|line| {
+            serde_json::from_str::<Value>(line).is_ok_and(|report| {
+                report["status"] == "stopped"
+                    && report["session"].is_string()
+                    && report["checkpoint"]
+                        .as_str()
+                        .is_some_and(|id| check_checkpoint(id).is_ok())
+                    && report["reason"].is_string()
+            })
+        })
+    {
+        finished.stdout = finished.stderr.remove(index);
+    }
+    outcome(finished, seconds, None)
 }
 
 /// Turn a finished command into a tool result.
@@ -2185,6 +2324,7 @@ mod tests {
                 "name_preview",
                 "league_readiness",
                 "campaign",
+                "train_reserve",
                 "hunt",
                 "finds",
                 "grind",
@@ -2227,6 +2367,18 @@ mod tests {
             required("campaign"),
             ["session", "checkpoint", "until", "frames", "max_seconds"]
         );
+        assert_eq!(
+            required("train_reserve"),
+            [
+                "session",
+                "checkpoint",
+                "slot",
+                "species",
+                "level_cap",
+                "frames",
+                "max_seconds"
+            ]
+        );
         assert!(required("travel").contains(&"max_seconds".to_owned()));
         assert!(required("hunt").contains(&"frames".to_owned()));
         assert!(required("grind").contains(&"max_battles".to_owned()));
@@ -2247,33 +2399,35 @@ mod tests {
                 .unwrap()
                 .clone()
         };
-        assert!(confine(&given("session", &inside), &root).is_ok());
-        assert!(confine(&given("sessions", &root), &root).is_ok());
+        assert!(confine("library", &given("session", &inside), &root).is_ok());
+        assert!(confine("library", &given("sessions", &root), &root).is_ok());
+        assert!(confine("train_reserve", &given("session", &root), &root).is_err());
+        assert!(confine("train_reserve", &given("session", &inside), &root).is_ok());
         let mut named = given("session", &root);
         named.insert("nickname".into(), json!("FALKNER JR"));
-        assert!(confine(&named, &root).is_err());
+        assert!(confine("hunt", &named, &root).is_err());
         named.insert("session".into(), json!(inside));
-        assert!(confine(&named, &root).is_ok());
-        let refused = confine(&given("session", &outside), &root).unwrap_err();
+        assert!(confine("hunt", &named, &root).is_ok());
+        let refused = confine("library", &given("session", &outside), &root).unwrap_err();
         assert!(
             refused.contains("inside the sessions directory"),
             "{refused}"
         );
         let climbing = root.join("one/../../elsewhere");
-        assert!(confine(&given("session", &climbing), &root).is_err());
-        assert!(confine(&given("sessions", Path::new("/")), &root).is_err());
+        assert!(confine("library", &given("session", &climbing), &root).is_err());
+        assert!(confine("library", &given("sessions", Path::new("/")), &root).is_err());
         // The first folder does not exist, so nothing resolves the rest yet.
         let later = root.join("none/../../elsewhere/new");
-        assert!(confine(&given("sessions", &later), &root).is_err());
-        assert!(confine(&given("sessions", &root.join("none/new")), &root).is_ok());
+        assert!(confine("library", &given("sessions", &later), &root).is_err());
+        assert!(confine("library", &given("sessions", &root.join("none/new")), &root).is_ok());
         #[cfg(unix)]
         {
             let link = root.join("link");
             std::os::unix::fs::symlink(&outside, &link).unwrap();
-            assert!(confine(&given("session", &link), &root).is_err());
+            assert!(confine("library", &given("session", &link), &root).is_err());
             let nowhere = root.join("nowhere");
             std::os::unix::fs::symlink(base.join("missing"), &nowhere).unwrap();
-            assert!(confine(&given("sessions", &nowhere.join("x")), &root).is_err());
+            assert!(confine("library", &given("sessions", &nowhere.join("x")), &root).is_err());
         }
         let _ = std::fs::remove_dir_all(base);
     }
@@ -2302,7 +2456,7 @@ mod tests {
         for name in [".. ", "x.", "..."] {
             let folder = root.join("none").join(name).join("y");
             let given = json!({ "sessions": folder.to_str().unwrap() });
-            let refused = confine(given.as_object().unwrap(), &root).unwrap_err();
+            let refused = confine("library", given.as_object().unwrap(), &root).unwrap_err();
             assert!(refused.contains("ends in a dot"), "{refused}");
         }
     }
@@ -2391,6 +2545,118 @@ mod tests {
             missing.as_object_mut().unwrap().remove(key);
             assert!(planned("league_readiness", missing).is_err());
         }
+    }
+
+    #[test]
+    fn reserve_training_requires_an_identified_party_member_and_both_budgets() {
+        let valid = json!({
+            "session":"s", "checkpoint":"checkpoint-3-1", "slot":6, "species":"Poliwag",
+            "level_cap":12, "frames":60_000, "max_seconds":30
+        });
+        let Plan::Command {
+            arguments,
+            seconds,
+            line_as,
+        } = plan("train_reserve", valid.as_object().unwrap()).unwrap()
+        else {
+            panic!("training must run in a child process")
+        };
+        assert!(takes_backend(&arguments[0]));
+        assert_eq!(seconds, 30);
+        assert_eq!(line_as, None);
+        assert_eq!(
+            arguments,
+            [
+                "train-reserve",
+                "--session",
+                "s",
+                "--checkpoint",
+                "checkpoint-3-1",
+                "--slot",
+                "6",
+                "--species",
+                "Poliwag",
+                "--level-cap",
+                "12",
+                "--budget",
+                "60000"
+            ]
+        );
+        for key in valid.as_object().unwrap().keys() {
+            let mut missing = valid.clone();
+            missing.as_object_mut().unwrap().remove(key);
+            assert!(planned("train_reserve", missing).is_err(), "{key}");
+        }
+        let mut series = valid.clone();
+        series["trips"] = json!(5);
+        series["delay"] = json!(600);
+        for species in [
+            "farfetch'd",
+            "Mr.Mime",
+            "Ho-Oh",
+            "Porygon2",
+            "NidoranM",
+            "NidoranF",
+        ] {
+            series["species"] = json!(species);
+            let command = planned("train_reserve", series.clone()).unwrap();
+            assert!(command[8].eq_ignore_ascii_case(species));
+            assert_eq!(&command[13..], ["--trips", "5", "--delay", "600"]);
+        }
+        for (key, value) in [
+            ("session", json!("--new")),
+            ("checkpoint", json!("../checkpoint-1")),
+            ("species", json!("--backend")),
+            ("species", json!("Egg")),
+            ("species", json!("Torchic")),
+            ("slot", json!(1)),
+            ("slot", json!(7)),
+            ("slot", json!(2.5)),
+            ("level_cap", json!(0)),
+            ("level_cap", json!(101)),
+            ("trips", json!(0)),
+            ("trips", json!(6)),
+            ("delay", json!(-1)),
+            ("delay", json!(601)),
+            ("frames", json!(0)),
+            ("frames", json!(60001)),
+            ("max_seconds", json!(0)),
+            ("max_seconds", json!(86401)),
+            ("backend", json!("lib")),
+            ("buttons", json!("A")),
+            ("saved", json!(true)),
+        ] {
+            let mut bad = valid.clone();
+            bad[key] = value;
+            assert!(planned("train_reserve", bad).is_err(), "{key}");
+        }
+    }
+
+    #[test]
+    fn training_stop_returns_a_structured_handback_without_converting_it_to_success() {
+        let report = json!({"status":"stopped","session":"s","checkpoint":"checkpoint-3-2","reason":"Budget exceeded","last_verified_checkpoint":"checkpoint-3-1"});
+        let line = report.to_string();
+        let result = training_outcome(
+            finished(false, "", &["Rotation branch s", &line, "Budget exceeded"]),
+            30,
+        );
+        assert_eq!(result["structuredContent"], report);
+        assert_eq!(result["isError"], true);
+        assert!(said(&result).contains("Rotation branch s"));
+        let timeout = Finished {
+            stopped: Some(Stopped::TimeBudget),
+            ..finished(false, "", &[&line])
+        };
+        assert!(
+            training_outcome(timeout, 30)
+                .get("structuredContent")
+                .is_none()
+        );
+        assert!(
+            training_outcome(finished(false, "", &["{}"]), 30)
+                .get("structuredContent")
+                .is_none()
+        );
     }
 
     #[test]

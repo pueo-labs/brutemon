@@ -843,7 +843,7 @@ An agent reaches the application three ways, all over the same code and none add
 
 `pokebrute mcp` is a Model Context Protocol server over standard input and output, one JSON-RPC message a line. It is built for protocol revision 2026-07-28, which has no handshake: every request names its revision in `_meta`, and `server/discover` describes the server. A client that opens with the `initialize` handshake of 2025-11-25 or 2025-06-18 is answered in that revision, and one that asks to initialize with any other revision, the current one included, is offered 2025-11-25. Any other revision on a request is refused with code -32022 and the supported list. A request with no revision and no handshake is refused with the revisions named. The server adds no crate, opens no socket, makes no network call, starts no model, and collects nothing. It writes only protocol messages to standard output, and it exits when its input closes, stopping whatever was running.
 
-The tools are `doctor`, `library`, `session`, `inspect`, `prepare`, `reach`, `guide`, `name_preview`, `league_readiness`, `campaign`, `hunt`, `finds`, `grind`, `travel`, `starter_search`, and `export`. `library` and `session` read files in the server process and take no lock; `session` adds the keep records and export receipts to the library's view of one session. The inline `name_preview` tool needs no session or worker. Every other tool runs the command of the same name (`league_readiness` runs `plan-prep --league`, `finds` runs `hunt --finds`, or `hunt --set-aside`) as a child process with an argument list, never a shell, and returns the JSON that command printed as `structuredContent` and as text. Campaign locks only its new branch. Other played tools take the writer lock and agent ownership in their session, and a session a window or another worker owns is refused by that lock. `export` is also a new command, `pokebrute export --session DIRECTORY`: it opens the session under the writer lock and writes the newest saved revision with the same receipt the window's export writes. It refuses a session with no saved revision, and it refuses when the newest revision could not be read and the store recovered an older one, because that older save is not the newest. A refused export still leaves `writer.lock` behind, as every opening of a session does. `doctor` is not marked read only: it changes no session, but it creates the sessions directory when missing, writes and removes a probe file there, and starts a worker.
+The tools are `doctor`, `library`, `session`, `inspect`, `prepare`, `reach`, `guide`, `name_preview`, `league_readiness`, `campaign`, `train_reserve`, `hunt`, `finds`, `grind`, `travel`, `starter_search`, and `export`. `library` and `session` read files in the server process and take no lock; `session` adds the keep records and export receipts to the library's view of one session. The inline `name_preview` tool needs no session or worker. Every other tool runs the command of the same name (`league_readiness` runs `plan-prep`, `train_reserve` runs `train-reserve`, `finds` runs `hunt --finds`, or `hunt --set-aside`) as a child process with an argument list, never a shell, and returns the JSON that command printed as `structuredContent` and as text. Campaign plays on a new branch. Reserve training locks the parent to make a sibling and plays only on that sibling. Other played tools take the writer lock and agent ownership in their session, and a session a window or another worker owns is refused by that lock. `export` is also a new command, `pokebrute export --session DIRECTORY`: it opens the session under the writer lock and writes the newest saved revision with the same receipt the window's export writes. It refuses a session with no saved revision, and it refuses when the newest revision could not be read and the store recovered an older one, because that older save is not the newest. A refused export still leaves `writer.lock` behind, as every opening of a session does. `doctor` is not marked read only: it changes no session, but it creates the sessions directory when missing, writes and removes a probe file there, and starts a worker.
 
 Arguments are checked before anything starts. An unknown argument, a value that starts with a dash, a value outside its list, and a played tool without its budget (`frames`, `max_battles`, `attempts`, or `max_seconds`) are refused as a tool result the agent can read. The catch is its own argument on `hunt` and is off without it. The server cannot see whether the user agreed: "never without the user's word" in the tool descriptions and the skill is an instruction to the agent and not a guard. No tool takes buttons, an address, bytes, DVs, or the bridge path; the bridge is named only by `pokebrute mcp --backend`. Budgets are the commands' own: `frames` up to 2,000,000, and `attempts` up to 20,000 because a search lists every attempt in its result. At most four command tools run at once, and a call under the id of one still running is refused.
 
@@ -2205,7 +2205,33 @@ The command needs a full read of the party and pockets. It does not
 enforce custom challenge rules. Skip this trip if your rules forbid
 switching, shared XP or nurse healing.
 
-The command works on a sibling. It rotates the reserve to the front,
+For a series, add `--trips N` (1 to 5, default 1). A single budget of
+1 to 60000 gameplay frames covers the whole series. Each trip includes
+the requested delay. Initial and verification observations are outside
+this budget. Stop at the level cap or the trip count, whichever comes
+first. Each completed trip leaves a separate healed checkpoint on the
+same sibling. A fresh worker verifies it before the next trip.
+
+The agent tool `train_reserve` requires a session below the configured
+sessions directory, checkpoint, slot, species, level_cap, frames and
+max_seconds. The optional trips and delay match the CLI. For example,
+supply this argument object with your own session and checkpoint.
+
+```json
+{"session":"SESSION","checkpoint":"checkpoint-1","slot":5,"species":"Krabby","level_cap":16,"frames":60000,"max_seconds":120,"trips":2}
+```
+
+Read `trips` for completed wins and their checkpoint IDs. On success,
+`training` describes the last win and `frames` counts all gameplay.
+On a controller stop, the CLI exits nonzero and the agent sets
+`isError`. A complete stop report includes the reason, consumed frames,
+completed trips and `last_verified_checkpoint` (null before the first win).
+The separate `checkpoint` can be mid-trip. At exact budget exhaustion
+between trips both IDs refer to the same healed team. Cancellation,
+timeout or a worker failure may leave no structured report. Inspect the
+branch before continuing.
+
+Each trip rotates the reserve to the front,
 walks through Route 23 and searches up to sixteen short passes on
 Victory Road. The budget covers the trip after initial observation,
 including any extra neutral frames from `--delay N` (0 to 600, default
@@ -2224,7 +2250,7 @@ can still win a later turn. Both participants must have known XP.
 The projected award must keep the veteran at its current level and
 the reserve within the cap, without a possible evolution or new move.
 
-A success requires one verified switch, a win, the exact XP award on
+Each win requires one verified switch, a win, the exact XP award on
 both participants, healing, original party order and a fresh worker
 reopening the result. Check `training` for XP per participant, levels,
 frames, veteran PP spent and HP before healing. The command makes no
@@ -2240,6 +2266,19 @@ test with a known winning start and level 10 Poliwag in slot six.
 ```sh
 cargo test --locked --test native_training train_reserve_preserves -- --ignored
 ```
+
+For the two-win regression use a known two-win checkpoint with level
+10 Krabby in slot five and the same environment variables.
+
+```sh
+cargo test --locked --test native_training_series -- --ignored
+```
+
+In one Linux run with a level 58 Meganium lead, Krabby gained 344 then
+325 XP against two Graveler in 23360 gameplay frames. With a cap of
+11 the same start stopped after the first win. Poliwag stopped before
+a level 13 move decision and Magikarp before Bind on their second trips.
+These examples exercise decisions and recovery, not League performance.
 
 On Linux, two named-team checkpoints with level 58 Meganium produced
 these results at delay zero, cap 12 and budget 30,000. Each cell shows
@@ -2460,7 +2499,7 @@ of a catch or a complete Dex. These previews never start an emulator.
 
 ### Bounded campaign calls
 
-The local server exposes 16 tools. `guide` checks catalog support offline. `name_preview` takes inline JSON and
+The local server exposes 17 tools. `guide` checks catalog support offline. `name_preview` takes inline JSON and
 returns the CLI name report without needing a sessions directory.
 `campaign` requires session, checkpoint, until (C1 through C25), frames
 (1 to 10000000) and max_seconds (1 to 86400). It passes frames to the

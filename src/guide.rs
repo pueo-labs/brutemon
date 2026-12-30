@@ -79,7 +79,7 @@ fn goal(game: Game, name: &'static str) -> Goal {
         ),
         "train-reserve" => (
             crystal,
-            "One shared win from the Indigo nurse on a copy. Supply a level cap and budget.",
+            "Train from the Indigo nurse on a copy. Set a level cap and shared frame budget.",
             "train-reserve",
         ),
         "rotate-lead" => (

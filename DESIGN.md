@@ -230,7 +230,9 @@ preview share one shopping calculation. Only an explicit play request
 can spend on the campaign copy. A failed fight reports the observed
 opponent and depleted moves before handing control back.
 
-Reserve training owns one trip on a sibling checkpoint. Use the
+Reserve training owns one sibling for a bounded series of trips. Default
+to one. Retain the last verified checkpoint when a later trip stops.
+Each outing starts from a freshly opened team. Use the
 observed command menu, the verified ROM and paired trainer and trap
 readings before committing to a switch. A prediction authorizes
 only the opening turn. Verify XP on both participants, heal, restore

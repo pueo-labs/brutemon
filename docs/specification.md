@@ -410,7 +410,7 @@ the source. Verify reversal from a remembered cursor. In trainer battles,
 reject ambiguous live identities and changed switch menus. Confirm once
 and block repeat attempts on an unexpected result.
 
-For one shared Crystal win from the Indigo nurse, require explicit slot,
+For each shared Crystal win from the Indigo nurse, require explicit slot,
 species, level cap and frame budget. Require full PP for all members
 before leaving. Refuse traded participants, eggs,
 held items, trapped leads, shiny opponents, unsupported opening damage,
@@ -419,6 +419,17 @@ Verify both XP gains, unchanged bystanders, healing and restored order
 after a fresh checkpoint load. Preserve a stopped copy when possible
 and report failure separately from success. Check budget exhaustion
 and verify source preservation for both outcomes.
+
+Accept one to five trips, default one. Share one frame budget across
+gameplay on all trips, including the delay each time. Exclude the initial
+and reopening observations. After each win reopen the healed checkpoint,
+verify it and recheck the level before another trip. Stop successfully
+at the cap or trip limit. Preserve earlier checkpoints on a later stop.
+If the frame budget ends exactly at a verified checkpoint before the
+goal, report that checkpoint and stop without attempting another trip.
+The agent requires an explicit time bound and a session below the
+configured root. A controller stop must stay an error even if earlier
+trips succeeded. Never turn a timeout into proof of a completed trip.
 
 ### REL-01 Reproducible native releases
 

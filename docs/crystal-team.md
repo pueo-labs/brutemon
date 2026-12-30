@@ -115,7 +115,10 @@ reserve is ready to face them. [Try the slot-six swap](development.md#crystal-le
 on a copy to check the party. For [one shared win](development.md#one-shared-training-win),
 start in the original order with Meganium first, Poliwag sixth and
 a cap of 12. Both measured trips reached level 11 and left the free
-slot open. Check the next award before trying again.
+slot open. Check the next award before trying again. For an approved
+series, `--trips 2` reopens the healed team and checks the next encounter
+under the same budget. A second Poliwag award that would reach a new
+move stopped the series. The first healed checkpoint remained available.
 
 Compare training the existing Water teammate with the same training
 plus Icy Wind. Preserve Waterfall, respect evolution rules and keep a
