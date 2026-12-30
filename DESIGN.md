@@ -176,7 +176,21 @@ Later parallel hunts offer a session count from 1 through 16, with higher counts
 
 Requirements describe what must be delivered; roadmap status records what has actually passed. Research establishes candidates without promoting them to verified support. When a decision changes, update its requirement, implementation rationale, milestone gate, and README summary together. Keep historical notes as pointers rather than competing specifications.
 
+## Companion identity
+
+The six built-in creatures share reaction timing, with separate silhouettes,
+expressions and secondary motion. A saved index selects the same slot on
+upgrade. Version 1 accessory files accept both the original base keys and
+the current creature names in lowercase. Art and nicknames have no effect
+on controller authority or game strategy.
+
 ## Crystal preparation advice
+
+For a level 50 target, reason from observed party XP and each species'
+growth curve. Bound possible allocations of credited XP separately
+from planning fights. Flag the next move or level evolution decision
+for review. Neither a possible allocation nor a favorable opening hit
+estimate authorizes a battle.
 
 A player can inspect supplies or look for an HM user from an overworld
 checkpoint. Show the reason for each recommendation, including any stock

@@ -42,11 +42,12 @@ for ((i = 0; i < 100; i++)); do
 done
 [[ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" && -S "$SWAYSOCK" ]] || fail "headless sway startup"
 
-expect_button() {
-    local expected=$1 i
+export OMP_THREAD_LIMIT=1
+expect_label() {
+    local expected=$1 crop=$2 i
     for ((i = 0; i < 15; i++)); do
         kill -0 "$app_pid" 2>/dev/null || fail "$game desktop exited"
-        if timeout 3 grim -g '957,20 86x34' -s 3 - 2>/dev/null |
+        if timeout 3 grim -g "$crop" -s 3 - 2>/dev/null |
             timeout 3 tesseract stdin stdout --psm 7 2>/dev/null |
             grep -iw "$expected" >/dev/null; then
             return
@@ -79,14 +80,49 @@ for rom in red.gb blue.gb yellow.gb crystal.gbc leafgreen.gba emerald.gba; do
     timeout 90 "$bin" smoke --session "$session" --backend "$bridge" >/dev/null 2>&1 || fail "$game smoke"
     timeout -k 5 60 "$bin" play --session "$session" --backend "$bridge" >/dev/null 2>&1 &
     app_pid=$!
-    expect_button Pause
+    expect_label Pause '957,20 86x34'
     toggle_pause
-    expect_button Resume
+    expect_label Resume '957,20 86x34'
     toggle_pause
-    expect_button Pause
+    expect_label Pause '957,20 86x34'
     swaymsg kill >/dev/null
     wait "$app_pid" || fail "$game desktop close"
     app_pid=
     sha256sum --check --status "$work/checksums" || fail "$game fixture changed"
     echo "$game passed prepare, inspect, smoke, pause, resume, close and fixture checks"
 done
+
+# Use a separate new game. A progress save cannot authorize the Episode 1 route.
+game=crystal
+rom=.local/fixtures/crystal/crystal.gbc
+sha256sum "$rom" >"$work/checksums"
+session=$(timeout 30 "$bin" prepare --rom "$rom" --sessions "$work/episode" 2>/dev/null) ||
+    fail "$game new game prepare"
+[[ "$session" == "$work/episode/"* && -d "$session" ]] || fail "$game new game location"
+timeout -k 5 120 "$bin" play --session "$session" --backend "$bridge" >/dev/null 2>&1 &
+app_pid=$!
+controller='750,18 192x36'
+activity='930,175 330x30'
+expect_label 'Controller: You' "$controller"
+timeout 5 wtype -s 200 -k Tab -s 100 -k space -s 350
+expect_label 'Watch Crystal Episode 1' '962,368 265x22'
+# From the removed Hand over button: Pause, speed, settings, More, game,
+# Find a starter, Watch Crystal Episode 1. The route grind is unavailable.
+tabs=()
+for ((i = 0; i < 7; i++)); do
+    tabs+=(-k Tab -s 120)
+done
+timeout 5 wtype -s 250 "${tabs[@]}" -k space -s 350
+expect_label 'Watching Crystal Episode 1' "$activity"
+expect_label 'Controller: Co-player' "$controller"
+# A gameplay key must leave the episode running. Only explicit takeover ends it.
+timeout 5 wtype -s 200 -k Down -s 500
+expect_label 'Controller: Co-player' "$controller"
+timeout 5 wtype -s 200 -k t -s 350
+expect_label 'You took control' "$activity"
+expect_label 'Controller: You' "$controller"
+swaymsg kill >/dev/null
+wait "$app_pid" || fail "$game episode close"
+app_pid=
+sha256sum --check --status "$work/checksums" || fail "$game fixture changed"
+echo "$game passed new game, Episode 1 handover, retained control after Down and explicit takeover checks"

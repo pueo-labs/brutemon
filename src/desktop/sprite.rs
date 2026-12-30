@@ -81,354 +81,9 @@ impl Canvas {
     }
 }
 
-const VIOLET: [u32; 5] = [0x342351, 0x564099, 0x8752e9, 0xb382ff, 0xe9c1ff];
-const JADE: [u32; 5] = [0x153d58, 0x146478, 0x1ba197, 0x53dcb5, 0xb3f5c1];
-const CORAL: [u32; 5] = [0x712d48, 0xb2413c, 0xf56a40, 0xff9948, 0xffd278];
-const STEEL: [u32; 5] = [0x354172, 0x566fac, 0x92afe4, 0xc4e1ff, 0xf4ffff];
-const FOREST: [u32; 5] = [0x133c47, 0x15624e, 0x259456, 0x7fcf59, 0xd4f678];
-const SKY: [u32; 5] = [0x22294e, 0x2f407c, 0x386abd, 0x5ba1ec, 0x9adfff];
-
-const BRUTE: &[&str] = &[
-    "............#####",
-    ".........###nnnnn",
-    ".......##mmllllll",
-    "......#mlkk######",
-    ".....#mlk##444555",
-    "....#mlk#45554444",
-    "...#mlk#454433333",
-    "...#lk#4543333333",
-    "..#lk#44333333333",
-    "..#lk#43333333333",
-    "..###333332222333",
-    ".#mn#333322222222",
-    "#mk##33222111tttt",
-    "#k#c#32211tttuuuu",
-    "#k#b#221ttuuuuuuu",
-    "#k#b#21tuuuuuuuuu",
-    "#k#b#21tuuuuuuuuu",
-    "#k#b#11tuuuuuuuuu",
-    "#k#b#1stuuuuuuuuu",
-    "#k#a#1stpppuuuuuu",
-    "#lk##1stpppuuuuuu",
-    ".#kk##1stuuuuuuuu",
-    "..##..#1stuuuuuuu",
-    ".......##sttuuuuu",
-    ".........##sstttt",
-    "...........######",
-];
-
-const FRINGE: &[&str] = &[
-    "...........3334444443....",
-    ".........3333445544333...",
-    ".....444333345544433332..",
-    "....555443344443333.22223",
-    "..44443333333333333222133",
-    ".433333333333333322221133",
-    "3333333333333332211211233",
-    "33333333223332211tt112233",
-    "333333221332211ttuutt1233",
-    "3333221132211ttuuuuut1222",
-    "332211t1211ttuuuuuuuut111",
-    "3211tuu11ttuuuuuuuuuut11s",
-    "21ttuuuuuuuuuuuuuuuuut1ss",
-];
-
-const OWL: &[&str] = &[
-    "..##.............",
-    "..#4##...........",
-    "..#454##....#####",
-    "..#34544####44444",
-    "..#34554334445555",
-    "..#23555433444444",
-    "..#23443333333334",
-    "...#2343322332333",
-    "...#22322ggggg233",
-    "..#2232ggwwwwwgg2",
-    "..#233ghwwwwwwwgh",
-    ".#233ghwwwwwwwwwg",
-    ".#233ghwwwwwwwwwg",
-    ".#233ghwwwwwwwwwg",
-    ".#233ghwwwwwwwwwg",
-    ".#233ghwwwwwwwwwg",
-    ".#1232ghwwwwwwwgh",
-    "#43222ighwwwwwghi",
-    "#2344wwiihggghiiw",
-    ".#234wwwwiiiiiuww",
-    "..#2345wwwwwwwwww",
-    "...#22345wwwwwwww",
-    "....##233455wwwww",
-    "......##223344555",
-    "........#########",
-];
-
-const ROBOT: &[&str] = &[
-    "......###########",
-    "....##wwwwwwwwwww",
-    "...#w555544444444",
-    "...#5444443333333",
-    "..#54331111111111",
-    "..#5431##########",
-    ".##541#aaaaaaaaaa",
-    "#ml#31#addddddddd",
-    "#lk#31#addddddddd",
-    "#kg#31#addddddddd",
-    "#kg#31#addddddddd",
-    "#kh#31#addddddddd",
-    "#kh#31#addddddddd",
-    "#kk#31#addddddddd",
-    ".##321#addddddddd",
-    "..#321#addddddddd",
-    "..#321#addddddddd",
-    "...#321aaaaaaaaaa",
-    "...#2331111111111",
-    "....##22222222222",
-    "......###########",
-];
-
-const HELM: &[&str] = &[
-    "...........######",
-    ".........##54444g",
-    ".......##554433hg",
-    "......#55443333hg",
-    ".....#544333322hg",
-    "....#4433222111hg",
-    "....#32115554444g",
-    "...##15554443333h",
-    "..#45443332221111",
-    "..#32############",
-    "..#2#1k##########",
-    ".##1#k###########",
-    "#45##k###########",
-    "#43h#k###########",
-    "#3hg#k###########",
-    "#32h#k###########",
-    ".#21#k###########",
-    "..#2#1k##########",
-    "..#43#1kk########",
-    "..#432#11kk######",
-    "...#321##1111kkkk",
-    "....#3254########",
-    ".....##3344444444",
-    ".......##22223333",
-    ".........########",
-];
-
-const CREST: &[&str] = &[
-    "...........#########...",
-    "........###qppppprrr##.",
-    "......##qpprrrrrriirrr#",
-    ".....#qppprrrriii##irr#",
-    "....#pprrrriii##..####.",
-    "...#pprrrii###...#gwwg#",
-    "...#prrii##......#hggg#",
-    "..#prrrri#........####.",
-    "..#rrri##..............",
-    ".#rrii#................",
-    "#rrri#.................",
-    ".####..................",
-];
-
-const COWL: &[&str] = &[
-    ".............####",
-    "..........###4555",
-    "........##4544444",
-    "......##454443333",
-    ".....#45443333333",
-    "....#454333333222",
-    "...#4433333222111",
-    "...#4333322114445",
-    "..#43332214444444",
-    "..#43321444332111",
-    ".#43321443211ehhh",
-    ".#43314321ehhghhi",
-    ".#4321421ehhhhiit",
-    "#432142ehhiittttt",
-    "#43214ehhituuuuuu",
-    "#33213ehituuuuuuu",
-    "#33213eituuuuuuuu",
-    "#33212eituuuuuuuu",
-    "#23212eituuuuuuuu",
-    "#23212eitpppuuuuu",
-    ".#2321eittppuuuuu",
-    ".#2221ehituuuuuuu",
-    "..#221ehhittttuuu",
-    "...#2211eiisssttt",
-    "....##2111eeeeess",
-    "......###11111111",
-    ".........########",
-];
-
-const FEATHER: &[&str] = &[
-    ".........####",
-    ".......##www#",
-    ".....##wwgg#.",
-    "....#wwwggg#.",
-    "....#wwggh#..",
-    "...#wwggh#...",
-    "...#wgg##....",
-    "..#wgggh#....",
-    "..#wgh#......",
-    ".#wg##.......",
-    ".#g#.........",
-    "#h#..........",
-];
-
-const CAP: &[&str] = &[
-    "..........#######",
-    "........##oojjjjj",
-    "......##oojjjjfff",
-    ".....#oojjjfffeee",
-    "....#ojjfffeee###",
-    "...#jjfffee###ghg",
-    "...#jffee##gggggh",
-    "..#ffee##gghhhhee",
-    "..#fe##gghheee###",
-    "..#e#gghhee###k#e",
-    ".###ghhe###kk#eee",
-    "#54#he##eek###eff",
-    "#43#e#ek#ee#efjjo",
-    "#3a###e##efjooooo",
-    "#2b#e#e#fjooooooo",
-    "#2b#e##fjoooooooo",
-    "#2b#e##fjoooooooo",
-    "#2a#e##fjoooooooo",
-    "#1a#e#efjoooooooo",
-    "#11#e#efjjjjooooo",
-    ".##he#efjppjooooo",
-    "..#he##efjjoooooo",
-    "..#fe#.#efjjooooo",
-    "...##...##effjjjj",
-    "..........##eefff",
-    "............#####",
-];
-
-const GOGGLES: &[&str] = &[
-    "...######..",
-    "..#wwgggg#.",
-    ".#wg####gg#",
-    "#wg#bccca#g",
-    "#g#bwwbaa#g",
-    "#g#cwbbaa#h",
-    "#h#bbbaad#h",
-    ".#h#aaad#hh",
-    "..#h####hh#",
-    "...#hhhh##.",
-    "....####...",
-];
-
-const HOODIE: &[&str] = &[
-    "......####.......",
-    ".....#5444#######",
-    ".....#43333444422",
-    "......#223333221g",
-    ".......#12w22221g",
-    ".......#23m33gggg",
-    ".......#23w33gggg",
-    ".......#23332221g",
-    ".......#12222211g",
-    ".......#111111111",
-    "........#kkkllkk#",
-    ".......##2222111#",
-    "......#wwgggg21#.",
-    "......#gghhhhi1#.",
-    "......#nnnnnmmm#.",
-    ".......########..",
-];
-
-const PLUMAGE: &[&str] = &[
-    ".......##########",
-    "......#4444333333",
-    "......#3222211111",
-    ".......#wwwwwwwww",
-    "......#35wwuwwwww",
-    "......#34wwwuuwww",
-    "......#234wwwwwwu",
-    "......#2345wwwwww",
-    "......#1234wwuwww",
-    ".......#1235wwuww",
-    "........#12345www",
-    ".........##222344",
-    "........#gg######",
-    ".......#gghggh#..",
-    ".......#hihhih#..",
-    "........######...",
-];
-
-const CHASSIS: &[&str] = &[
-    "...........#lmmll",
-    "...........#kkkkk",
-    ".......##########",
-    "......#5554444444",
-    "......#4321111111",
-    "......#43#kccckgg",
-    "......#32#kbbbkgg",
-    "......#3221111111",
-    ".......#233333333",
-    "........#########",
-    ".........#llmmk#.",
-    ".........#kkkkk#.",
-    ".......#########.",
-    "......#mnmmmmml#.",
-    "......#llkkkkkk#.",
-    ".......########..",
-];
-
-const ARMOR: &[&str] = &[
-    "......###########",
-    ".....#qrrrrrrriii",
-    "....#prrrriiiihgg",
-    "....#rrrii133hgww",
-    "....#rii15333ihgg",
-    "....#ri#3454331hi",
-    "..#rrri#233453311",
-    "..#prri#112234433",
-    "..#pri#1222112233",
-    ".#prri#1kkkkkhggg",
-    ".#rrri##11221hhgg",
-    "#rrrii##21111111#",
-    "#ii###.#3444321#.",
-    "###...#554433321#",
-    "......#322222211#",
-    ".......#########.",
-];
-
-const TUNIC: &[&str] = &[
-    ".....############",
-    "....#444433333222",
-    "....#233444444333",
-    ".....#2233333344g",
-    "......#1122233hgw",
-    "......#34211111hg",
-    "......#3323333331",
-    "......#2322333333",
-    ".....#32222233333",
-    ".....#22221222222",
-    ".....#11111111111",
-    "......##effffffe#",
-    ".......#ejjjffe#.",
-    "......#joojjjfe#.",
-    "......#ffffffee#.",
-    ".......########..",
-];
-
-const JACKET: &[&str] = &[
-    "......###########",
-    ".....#wwwwwwwwnnn",
-    ".....#wnnnnnnnbbb",
-    "......#3mnnwwaacc",
-    "......#343mmnnaab",
-    "......#34wwww3na1",
-    "......#33ggg3321g",
-    "......#233g33221h",
-    ".......#22222211g",
-    ".......#11111111h",
-    "........#mnmnmnm#",
-    "........#1112111#",
-    ".......#eefffffe#",
-    "......#oojjjjje#.",
-    "......#fffffffe#.",
-    ".......########..",
-];
+mod earth;
+mod forge;
+mod peaks;
 
 fn expression(c: &mut Canvas, face: Face, avatar: i32) {
     let robot = avatar == 2;
@@ -488,6 +143,9 @@ fn expression(c: &mut Canvas, face: Face, avatar: i32) {
                 c.line(x - dir * 3, 18, x + dir * 2, 20, eye);
                 c.line(x - dir * 3, 19, x + dir * 2, 21, eye);
                 c.rect(x - 1, 20, 3, 3, eye);
+                if !robot && !knight {
+                    c.dot(x - dir, 20, WHITE);
+                }
             }
             Face::Look => {
                 let glance: &[&str] = if robot || knight {
@@ -538,6 +196,25 @@ fn expression(c: &mut Canvas, face: Face, avatar: i32) {
         }
         return;
     }
+    if face == Face::Focus && avatar == 0 {
+        c.stamp(
+            17,
+            23,
+            &[
+                "..........###.",
+                "..###########.",
+                "..#wwwwwwww#..",
+                "...########...",
+            ],
+            color,
+            false,
+        );
+        return;
+    }
+    if face == Face::Focus && robot {
+        c.stamp(19, 23, &["aabbaabbaa", "bccbccbccb"], color, false);
+        return;
+    }
     match face {
         Face::Shock | Face::Sleep => {
             c.stamp(22, 23, &[".11.", "1##1", "1##1", ".11."], color, false)
@@ -576,139 +253,33 @@ pub(super) fn render(
         offset: (pose.x, pose.y),
         flip: pose.flip,
     };
-    let (head, top, body, hand, ramp) = match avatar {
-        1 => (
-            OWL,
-            5,
-            PLUMAGE,
-            &[
-                "..###..", ".#454#.", "#45443#", "#34333#", "#33232#", "#22221#", ".#1#1#.",
-                "..#.#..",
-            ],
-            JADE,
-        ),
-        2 => (
-            ROBOT,
-            9,
-            CHASSIS,
-            &[
-                "..###..", ".#nnn#.", "#nwwwm#", "#nnnnm#", "#mmmlm#", ".#lll#.", "..###..",
-                ".......",
-            ],
-            CORAL,
-        ),
-        3 => (
-            HELM,
-            6,
-            ARMOR,
-            &[
-                "..###..", ".#554#.", "#54433#", "#32323#", "#13131#", ".#ghh#.", "..###..",
-                ".......",
-            ],
-            STEEL,
-        ),
-        4 => (
-            COWL,
-            4,
-            TUNIC,
-            &[
-                "..###..", ".#uuu#.", "#uwuut#", "#jjjjf#", "#jfffe#", ".#gge#.", "..###..",
-                ".......",
-            ],
-            FOREST,
-        ),
-        5 => (
-            CAP,
-            4,
-            JACKET,
-            &[
-                "..###..", ".#ooo#.", "#otooj#", "#ooooj#", "#jjjjf#", ".#ccc#.", "..###..",
-                ".......",
-            ],
-            SKY,
-        ),
-        _ => (
-            BRUTE,
-            4,
-            HOODIE,
-            &[
-                "..###..", ".#uuu#.", "#uwuut#", "#uuuut#", "#tttts#", ".#sss#.", "..###..",
-                ".......",
-            ],
-            VIOLET,
-        ),
+    // A short secondary motion following the main anticipation and release.
+    let beat = match frame {
+        3..=5 | 17..=19 => 1,
+        6..=8 | 14..=16 => 2,
+        9..=13 => 3,
+        _ => 0,
     };
-    c.stamp(7, 29, body, ramp, true);
-    let hands = [(15, pose.left), (32, pose.right)];
-    c.stamp(7, top, head, ramp, true);
-    match avatar {
-        1 => c.stamp(
-            20,
-            10,
-            &["55....55", ".54..45.", "..5445..", "...55..."],
-            ramp,
-            false,
-        ),
-        2 => {
-            c.stamp(
-                26,
-                3,
-                &[
-                    "...###..", "..#wqr#.", "..#qrr#.", "..#rr1#.", "..k###..", ".kmk....",
-                    "#mk.....",
-                ],
-                ramp,
-                false,
-            );
-            c.stamp(24, 15, &["...bb..b", "..a..ab.", ".....a.."], ramp, false);
-        }
-        3 => c.stamp(5, 3, CREST, ramp, false),
-        4 => {
-            c.stamp(31, 3, FEATHER, ramp, false);
-            c.stamp(
-                15,
-                32,
-                &[
-                    ".........#ojf#",
-                    "........#ojf#.",
-                    ".......#ojf#..",
-                    "......#ojf#...",
-                    ".....#ojf#....",
-                    "....#ojf#.....",
-                    "...#ojf#......",
-                    "..#ojf#.......",
-                ],
-                ramp,
-                false,
-            );
-        }
-        5 => c.stamp(12, 5, GOGGLES, ramp, true),
-        _ => {
-            c.stamp(12, 7, FRINGE, ramp, false);
-            c.stamp(
-                10,
-                23,
-                &[
-                    "#k#.......",
-                    ".#k#......",
-                    "..#k####..",
-                    "...#kkmm#.",
-                    "....##kk#.",
-                    "......##..",
-                ],
-                ramp,
-                false,
-            );
-        }
-    }
+    let (ramp, hand) = match avatar {
+        2 | 3 => forge::draw(&mut c, avatar, beat),
+        4 | 5 => earth::draw(&mut c, avatar, beat),
+        _ => peaks::draw(&mut c, avatar, beat),
+    };
+    let hands = [(12, pose.left), (35, pose.right)];
     if let Some(art) = costume {
         art.draw(&mut c);
     }
-    expression(&mut c, pose.face, avatar);
+    let face = match (avatar, pose.face) {
+        (4, Face::Smile) => Face::Blink,
+        (0..=3, Face::Smile) => Face::Focus,
+        (5, Face::Smile) => Face::Grin,
+        (_, face) => face,
+    };
+    expression(&mut c, face, avatar);
     for (shoulder, (x, y)) in hands {
-        // Bend the elbow away from the face when reaching above the glasses.
+        // Bend the elbow away from the face when reaching above the eyes.
         let reach = (27 - y).clamp(0, 9);
-        let bend = if shoulder == 15 {
+        let bend = if shoulder == 12 {
             -reach.min(x - 5)
         } else {
             reach.min(42 - x)
@@ -738,7 +309,14 @@ pub(super) fn render(
         }
     }
     for (_, (x, y)) in hands {
-        c.stamp(x - 3, y - 3, hand, ramp, false);
+        let x = x.clamp(6, 41);
+        c.stamp(
+            x - hand[0].len() as i32 / 2,
+            y - hand.len() as i32 / 2,
+            hand,
+            ramp,
+            false,
+        );
     }
     c.offset = (0, 0);
     c.flip = false;

@@ -4,6 +4,12 @@ Updated 2026-12-29. Version 0.7.0 is a source-only development preview. <!-- cur
 
 ## Native library and agent access
 
+In Appearance, select a portrait for a short description. Brute flexes
+a cracked mantle, Cragowl fans its wings, Ramjet vents pressure, Anvil
+opens its shears, Dozer carries a hillside and Mob has two satellite
+imps. The six original slots retain their order. Existing accessories
+still load but may need moving. See the [profile format](../agent/skills/pokebrute/references/companion.md).
+
 In Achievements use the arrow keys, Page Up, Page Down, Home or End to browse and Escape to return to the library. Opening Tools returns to the library so the listed actions refer to visible games.
 
 Linux headless compositor check, 2026-12-29. The library rendered at 1280 by 840 and 800 by 560. Pointer selection of Iris dark changed the library and notebook. End, Page Up and Escape moved through the notebook and returned focus. On two private Crystal copies, the CLI and MCP returned identical 75 XP snapshots. All 132 file digests were unchanged after both reads and refused requests. C opened a separate replay audience window and Escape closed it while the operator stayed open. Audio was unavailable. Windows and macOS interactive checks remain outstanding.
@@ -292,7 +298,7 @@ Measured on 2026-12-23 with the owner's Blue cartridge dumped by `cart-dump` (it
 
 Red was added from the owner's Red cartridge, dumped by `cart-dump` on 2026-12-23. On it, Charmander and Squirtle searches saved and exported level 5 Charmander (176) and Squirtle (177), and `grind --target-level 7 --save` won two wild battles on Route 1. The private tests `red_bulbasaur_search_saves_and_survives_a_fresh_boot` and `a_red_save_reads_as_red` cover Bulbasaur and the cartridge's save, which reads as the player on the S.S. Anne with every box read.
 
-On Linux, run `scripts/check-private-desktop.sh` with the six private fixture pairs and an existing desktop build. Set `POKEBRUTE_BIN` and `POKEBRUTE_BACKEND` to override `target/native-preview/pokebrute` and `build/native/libpokebrute_runtime.so`. The check needs Sway, grim, wtype, Tesseract with English data and GNU coreutils. It prepares temporary sessions, runs inspect and native smoke, then uses a separate headless compositor to check Pause, Resume and Pause again by keyboard and OCR. It closes each window and compares the source file digests. It does not test audio or further gameplay.
+On Linux, run `scripts/check-private-desktop.sh` with the six private fixture pairs and an existing desktop build. Set `POKEBRUTE_BIN` and `POKEBRUTE_BACKEND` to override `target/native-preview/pokebrute` and `build/native/libpokebrute_runtime.so`. The check needs Sway, grim, wtype, Tesseract with English data and GNU coreutils. It prepares temporary sessions, runs inspect and native smoke, then uses a separate headless compositor to check Pause, Resume and Pause again by keyboard and OCR. It closes each window and compares the source file digests. On a fresh Crystal session it also starts Episode 1, checks that Down leaves the co-player in control and verifies explicit takeover with T. It tests controller labels at 1280 by 840. Audio and episode completion are outside this check.
 
 The private tests `blue_squirtle_search_saves_and_survives_a_fresh_boot` and `a_finished_blue_save_reads_as_blue` (in `tests/native_starter.rs`) need `.local/fixtures/blue/blue.gb` and `progress.sav`, a finished save; the Red tests need `.local/fixtures/red/red.gb` and `progress.sav`. On the owner's cartridge that save reads as the player at Indigo Plateau with six in the party, 39 held, and 46 owned; box 11 fails its stored checksum, as does that bank's whole-bank checksum, so it is reported unread.
 
@@ -2208,7 +2214,10 @@ A changed delay can change both the encounter and the battle.
 
 At the first wild command menu it checks both trainer IDs again,
 rejects a trapped lead, and screens the veteran against the highest
-supported opening hit including critical and multi-hit damage. It
+supported opening hit including critical and multi-hit damage. For two
+types it uses the higher bound across both rounding orders. The report
+keeps `switch_damage_bound` and adds `training.switch_risk` with a bound
+per move, all tied damaging threats and the HP floor for that hit. It
 refuses shiny encounters, unsupported effects such as Bind and known
 lethal entries. The estimate covers the switch turn only. The game
 can still win a later turn. Both participants must have known XP.
@@ -2461,6 +2470,24 @@ the fixed red Gyarados on that copy. The skill uses [progressive disclosure](htt
 and the server checks arguments before dispatch per the [MCP tools guidance](https://modelcontextprotocol.io/specification/2025-11-25/server/tools).
 
 ### Level 50 League qualification
+
+Before Indigo, inspect a Crystal 1.1 overworld copy. For example, test
+a hypothetical 12000 credited XP across the whole party.
+
+```sh
+pokebrute plan-prep --session "$BRANCH" --saved --level-budget
+pokebrute plan-prep --session "$BRANCH" --checkpoint "$ID" --level-budget --projected-xp 12000
+```
+
+The agent equivalent is `league_readiness` with `assessment: "level-budget"`,
+a checkpoint, a seconds budget and optional `projected_xp`. Omitting
+the assessment preserves the Indigo check. Use total future XP after
+splitting, bonuses and rounding. For a feasible projection, subtract the
+chosen lead gain from the total to get the combined reserve gain. Both
+ranges are inclusive. Eggs and fainted reserves contribute no capacity.
+`first_review` points to a possible level evolution or new move. Recheck
+after a party change. The estimate does not model survival, participation,
+access to XP sharing or a path to Indigo.
 
 Set `POKEBRUTE_C23_SESSION`, `POKEBRUTE_C23_CHECKPOINT` and
 `POKEBRUTE_BACKEND` to a private Indigo session, its level 50 checkpoint

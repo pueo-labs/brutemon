@@ -1311,11 +1311,20 @@ slint::slint! {
                             }
                             HorizontalLayout {
                                 spacing: 8px;
-                                for label[i] in ["Brute", "Owl", "Robot", "Knight", "Scout", "Pilot"]: Button {
+                                for label[i] in ["Brute", "Cragowl", "Ramjet", "Anvil", "Dozer", "Mob"]: Button {
                                     text: label; accessible-label: label + " avatar"; primary: root.avatar == i;
                                     icon: Cast.draw(i, 0, 0);
                                     enabled: !root.saving-preferences;
-                                    clicked => { root.avatar = i; root.preference-notice = ""; }
+                                    clicked => {
+                                        root.avatar = i;
+                                        root.preference-notice =
+                                            i == 0 ? "Brute cracks geodes barehanded. Still looking for the rare one." :
+                                            i == 1 ? "Cragowl can hear a hidden item rolling under a mountain." :
+                                            i == 2 ? "Ramjet runs on failed attempts. The tank is always full." :
+                                            i == 3 ? "Anvil catches falling boulders to sharpen its horns." :
+                                            i == 4 ? "Dozer slept through three seasons. The hill grew back." :
+                                            "Mob has three votes. Every battle plan ends in a tie.";
+                                    }
                                 }
                             }
                             if root.has-custom: Button {
