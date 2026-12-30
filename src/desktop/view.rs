@@ -133,7 +133,7 @@ slint::slint! {
 
     export component App inherits Window {
         icon: @image-url("assets/mark.svg");
-        title: "PokéBrute";
+        title: "Brutémon";
         preferred-width: 1120px; preferred-height: 700px;
         min-width: 900px; min-height: 600px;
         background: Theme.background;
@@ -883,7 +883,7 @@ slint::slint! {
     // on the right. The same two columns as the session window.
     export component StartWindow inherits Window {
         icon: @image-url("assets/mark.svg");
-        title: "PokéBrute";
+        title: "Brutémon";
         preferred-width: 1120px; preferred-height: 700px;
         min-width: 760px; min-height: 480px;
         background: Theme.background;
@@ -1051,7 +1051,7 @@ slint::slint! {
                 Image { source: @image-url("assets/mark.svg"); width: 40px; height: 40px; }
                 VerticalLayout {
                     alignment: center; horizontal-stretch: 1;
-                    Text { text: "PokéBrute"; color: Theme.text; font-size: 26px; font-weight: 800; letter-spacing: -0.7px; }
+                    Text { text: "Brutémon"; color: Theme.text; font-size: 26px; font-weight: 800; letter-spacing: -0.7px; }
                 }
                 notebook-btn := Button { visible: !root.settings-open;
                     text: root.notebook-open ? "Back to library" : "Achievements";
@@ -1365,7 +1365,7 @@ slint::slint! {
                                 alignment: start;
                                 Portrait { avatar: root.avatar; width: root.wide ? 144px : 96px; height: self.width; motion: !root.still-portraits; reaction: root.library-reaction; }
                             }
-                            Text { text: "Welcome to PokéBrute"; color: Theme.text; font-size: root.wide ? 30px : 23px; font-weight: 700; }
+                            Text { text: "Welcome to Brutémon"; color: Theme.text; font-size: root.wide ? 30px : 23px; font-weight: 700; }
                             Body { text: root.guide-visible ? "Play alongside " + root.buddy-name + ". Hand over a supported task and take the controller back whenever you like." : "Play at your pace. Hand over a supported task and take the controller back whenever you like."; font-size: 16px; }
                             Card {
                                 VerticalLayout {

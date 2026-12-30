@@ -1,6 +1,10 @@
-# PokéBrute roadmap
+# Brutémon roadmap
 
 Updated 2026-12-29.
+
+## Project identity (#311)
+
+Current source builds ship Brutémon with both command names. Preserve the [compatibility contract](docs/upgrade.md) in packaging and future releases. The v0.7.0 preview retains its original name.
 
 ## Native desktop progress
 
@@ -220,12 +224,12 @@ Implemented so far (Windows gameplay evidence from 2026, and Linux headless game
 - A Crystal wild grass hunt plays from a blank cartridge to a caught, saved, and sealed keep over two save revisions. It was a species match, not a shiny.
 - English Red and Blue are admitted through the Yellow reader, with starter searches for all three Kanto starters and the Route 1 co-player.
 - Starter searches default to the game's best result (Crystal 15/10/10/10 shiny; Red, Blue, and Yellow 15/15/15/15), search up to 5,000,000 delays, and resume where the last run from the same start stopped, after Ctrl-C or a crash too. Each session keeps a ledger of what was played, so a replay is counted as a replay. Nine real hunts are analysed by `hunt-stats` and `hunt-charts` in the [hunt analysis](docs/hunt-analysis.md). The [mathematics](docs/mathematics.md) says how even the dice are, from 2,097,152 new Crystal rolls fixed in advance, and what would win the early fights.
-- A saved starter and a matched wild encounter or Odd Egg get a proof that `pokebrute verify` replays from power-on. Tested on the commercial ROMs on Linux only. The desktop window's search writes none yet.
+- A saved starter and a matched wild encounter or Odd Egg get a proof that `brutemon verify` replays from power-on. Tested on the commercial ROMs on Linux only. The desktop window's search writes none yet.
 - The GB Operator commands `cart-info`, `cart-dump`, `cart-verify`, and `cart-write` read cartridges and write a Game Boy save back after a backup, with read-back, on Linux.
-- `pokebrute mcp` serves the bounded commands to a local agent, confined to the sessions directory.
+- `brutemon mcp` serves the bounded commands to a local agent, confined to the sessions directory.
 - Measured worker admission is shared by the command line and the desktop search. It keeps one CPU for the foreground and, when the host reports memory, one worker-sized reserve measured from the newest worker.
 
-CI checks formatting, supply-chain policy, tests and lints on GitHub-hosted runners. On 2026-10-12 the Linux build and synthetic tests, including `pokebrute doctor`, passed on Omarchy 4.0.4 (Ryzen 7 7840U). Headless gameplay on Linux was verified on 2026-12-23: the private native fixture suite (Crystal, Yellow, Blue, and Red) passed on Omarchy (Ryzen 7 7840U) with cartridge dumps read by `cart-dump`. The same day the Linux desktop window was rendered in a headless Wayland compositor and played Crystal from a save with keyboard input; pointer clicks and audio output were not checked there. No supported release exists. [Development](docs/development.md) records the evidence and limits.
+CI checks formatting, supply-chain policy, tests and lints on GitHub-hosted runners. On 2026-10-12 the Linux build and synthetic tests, including `brutemon doctor`, passed on Omarchy 4.0.4 (Ryzen 7 7840U). Headless gameplay on Linux was verified on 2026-12-23: the private native fixture suite (Crystal, Yellow, Blue, and Red) passed on Omarchy (Ryzen 7 7840U) with cartridge dumps read by `cart-dump`. The same day the Linux desktop window was rendered in a headless Wayland compositor and played Crystal from a save with keyboard input; pointer clicks and audio output were not checked there. No supported release exists. [Development](docs/development.md) records the evidence and limits.
 
 The product must deliver three modes: watching an agent play your game with controller handoff, selecting strong starters, and shiny hunting. The Rust desktop interface builds on Windows, macOS and Linux. Keep dependencies deliberate and model services optional by capability. The original-ROM runtime is decided (see [runtime decision](#runtime-decision)); Slint is the first UI candidate and the toolkit decision remains pending. Fan-game support is planned per build and capability. The [product design](DESIGN.md) defines the experience and the [specification](docs/specification.md) defines acceptance requirements.
 
@@ -235,7 +239,7 @@ The product must deliver three modes: watching an agent play your game with cont
 
 mGBA 0.11.0, embedded through the pinned native bridge in isolated worker processes, is the production runtime for original ROMs. It already boots, plays, checkpoints, observes, and saves Yellow with deterministic replay.
 
-[Gen1Recomp](docs/gen1recomp.md) is an optional presentation and separate game project. Its random number generator differs from the cartridge's, and its GPLv3 Section 7 terms and launcher require a separate distribution decision. Keep mGBA for original games, hunts and replay proof. The owner placed [#187](https://github.com/pueo-labs/pokebrute/issues/187) through [#192](https://github.com/pueo-labs/pokebrute/issues/192) on hold. The [v0.4.21 upstream release](https://github.com/bryanthaboi/gen1recomp/releases/tag/v0.4.21) and its [import list](https://github.com/bryanthaboi/gen1recomp/blob/v0.4.21/README.md) now enumerate all eleven classic titles, including five in GBA beta. This is a research target, not a PokéBrute adapter, completion claim or permission to ship linked software; the [separate-engine qualification](docs/capabilities.md#recreation-and-later-runtime-targets) remains required.
+[Gen1Recomp](docs/gen1recomp.md) is an optional presentation and separate game project. Its random number generator differs from the cartridge's, and its GPLv3 Section 7 terms and launcher require a separate distribution decision. Keep mGBA for original games, hunts and replay proof. The owner placed [#187](https://github.com/pueo-labs/pokebrute/issues/187) through [#192](https://github.com/pueo-labs/pokebrute/issues/192) on hold. The [v0.4.21 upstream release](https://github.com/bryanthaboi/gen1recomp/releases/tag/v0.4.21) and its [import list](https://github.com/bryanthaboi/gen1recomp/blob/v0.4.21/README.md) now enumerate all eleven classic titles, including five in GBA beta. This is a research target, not a Brutémon adapter, completion claim or permission to ship linked software; the [separate-engine qualification](docs/capabilities.md#recreation-and-later-runtime-targets) remains required.
 
 ### Observation policy
 
@@ -243,11 +247,11 @@ Memory-assisted observation is the default for starter search and the first agen
 
 ### Local decisions and no paid services
 
-PokéBrute incurs no paid cloud spend: no paid APIs or model providers, no code-signing services, and no paid CI. Decisions come from local scripted policies first and optionally from a model the user runs on their own hardware through Ollama or llama.cpp. The earlier plan to call Jev through OpenRouter is withdrawn; its dated findings stay in [research](docs/research.md) as history.
+Brutémon incurs no paid cloud spend: no paid APIs or model providers, no code-signing services, and no paid CI. Decisions come from local scripted policies first and optionally from a model the user runs on their own hardware through Ollama or llama.cpp. The earlier plan to call Jev through OpenRouter is withdrawn; its dated findings stay in [research](docs/research.md) as history.
 
 ### Open-source distribution
 
-PokéBrute is developed in a public open-source repository, not a published store application. Distribution means building from source on each platform, with optional unsigned release archives later. Code signing, notarization, and installer-store work are out of scope. Dependencies stay current through ordinary commits informed by the read-only Freshness workflow; no bot authors commits or pull requests.
+Brutémon is developed in a public open-source repository, not a published store application. Distribution means building from source on each platform, with optional unsigned release archives later. Code signing, notarization, and installer-store work are out of scope. Dependencies stay current through ordinary commits informed by the read-only Freshness workflow; no bot authors commits or pull requests.
 
 ### Played hunts and proof, recorded 2026-12-16
 
@@ -364,7 +368,7 @@ Remaining work includes the final UI toolkit decision, keyboard and gamepad focu
 Requirements: [VIEW-01](docs/specification.md#view-01-live-game-and-understandable-controls), [CTRL-01](docs/specification.md#ctrl-01-single-controller-owner), [SAVE-01](docs/specification.md#save-01-source-protection-and-recovery), [SAVE-02](docs/specification.md#save-02-verified-export-and-cartridge-route).
 
 **Current evidence:**
-- Implemented: immutable SRAM revisions, checked directory publication, latest-valid reopen, explicit recovery acknowledgment in the window or with `pokebrute recover`, and graceful worker shutdown.
+- Implemented: immutable SRAM revisions, checked directory publication, latest-valid reopen, explicit recovery acknowledgment in the window or with `brutemon recover`, and graceful worker shutdown.
 - A test replays every disk state POSIX allows after a power cut during the store's writes. It is a model; no real filesystem or drive has been cut off, and Windows is not covered (see [power loss](docs/save-safety.md#power-loss)).
 - New-game sessions start from blank SRAM, which is never published.
 - Runtime checkpoints pair the engine state with SRAM, are bound to the session, ROM, and engine build, and replay byte-identically after a restore in a new worker. A restore advances the control epoch.
@@ -504,7 +508,7 @@ Requirements: [GAME-01](docs/specification.md#game-01-exact-game-identity-and-ca
 - Use the existing JSON and controller contracts. Treat the game's own save format separately from GB/GBC/GBA cartridge saves.
 - If OCR/templates and existing vision models fail important cases, collect labeled examples and evaluate a small trained classifier or detector.
 
-**Done when:** one identified build has repeatable task evidence, uncertainty handling, and a supported save workflow. A model improvement must win on held-out sessions and resource use before adoption. PokéBrute's platform support does not imply that every fan game runs natively on every platform.
+**Done when:** one identified build has repeatable task evidence, uncertainty handling, and a supported save workflow. A model improvement must win on held-out sessions and resource use before adoption. Brutémon's platform support does not imply that every fan game runs natively on every platform.
 
 ## Inputs for implementation
 

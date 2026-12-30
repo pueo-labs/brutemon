@@ -1,18 +1,18 @@
-# Contributing to PokéBrute
+# Contributing to Brutémon
 
 Thank you for contributing. Please follow these rules so the repository stays
 safe to host publicly, honest about its evidence, and clean to maintain.
 
 ## License
 
-Contributions to PokéBrute's original code and documentation are submitted
+Contributions to Brutémon's original code and documentation are submitted
 under the [Apache License 2.0](LICENSE). Third-party components retain their
 own licenses as recorded in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 Do not copy GPL or unlicensed source code into the repository.
 
 ## No ROMs, saves, or copyrighted assets
 
-PokéBrute is an unofficial, non-commercial hobby project with no monetization.
+Brutémon is an unofficial, non-commercial hobby project with no monetization.
 Never commit, attach, or paste any of the following in commits, issues, pull
 requests, or comments (no ROM requests or links to ROM sites are tolerated, and
 offending posts will be removed):

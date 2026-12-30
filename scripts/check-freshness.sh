@@ -13,7 +13,7 @@ report() {
     echo "outdated: $1"
     if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::warning title=Outdated::$1"; fi
 }
-fetch() { curl -fsSL -A "pokebrute-freshness-check" "$@"; }
+fetch() { curl -fsSL -A "brutemon-freshness-check" "$@"; }
 # Fail on a lookup error instead of reporting an empty version as outdated.
 need() { [ -n "$2" ] || { echo "error: could not determine the latest $1" >&2; exit 1; }; }
 

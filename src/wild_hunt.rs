@@ -238,7 +238,7 @@ impl Standing {
 
     /// The command that hunts in this session.
     fn hunt(&self) -> String {
-        format!("pokebrute hunt --session {}", shell_word(&self.session))
+        format!("brutemon hunt --session {}", shell_word(&self.session))
     }
 
     /// The command that meets a find again when its checkpoint does not open.
@@ -273,7 +273,7 @@ impl Standing {
         let session = shell_word(&self.session);
         let id = &find.checkpoint;
         if find.kind == Kind::UnplayedShiny && !find.method.is_empty() {
-            return format!("pokebrute play --session {session} --checkpoint {id}");
+            return format!("brutemon play --session {session} --checkpoint {id}");
         }
         let back = if self.past.contains(id) {
             format!(" --instead-of {}", self.head)
@@ -282,7 +282,7 @@ impl Standing {
         };
         if find.method == "odd-egg" {
             return format!(
-                "pokebrute hunt --session {session} --method odd-egg --target {} --frames {} --checkpoint {id} --catch{back}",
+                "brutemon hunt --session {session} --method odd-egg --target {} --frames {} --checkpoint {id} --catch{back}",
                 shell_word(&find.target),
                 find.frames
             );
@@ -299,7 +299,7 @@ impl Standing {
             )
         };
         format!(
-            "pokebrute hunt --session {session}{place} --target {} --frames {} --checkpoint {id} --catch{back}",
+            "brutemon hunt --session {session}{place} --target {} --frames {} --checkpoint {id} --catch{back}",
             shell_word(catch_target(find)),
             find.frames
         )
@@ -340,7 +340,7 @@ impl Standing {
         }
         if entry.state == State::Undecided {
             described["set_aside"] = json!(format!(
-                "pokebrute hunt --session {} --set-aside {}",
+                "brutemon hunt --session {} --set-aside {}",
                 shell_word(&self.session),
                 find.checkpoint
             ));
@@ -388,7 +388,7 @@ impl Standing {
             format!("{held}, or anything else saved")
         };
         format!(
-            "This goes back to revision {}. The newest save will then hold {} and not {held} after revision {}. Revision {head} stays as it is: `pokebrute export --session {} --revision {head}` writes it out. Nothing is merged.",
+            "This goes back to revision {}. The newest save will then hold {} and not {held} after revision {}. Revision {head} stays as it is: `brutemon export --session {} --revision {head}` writes it out. Nothing is merged.",
             find.base_revision,
             name(find),
             find.base_revision,
@@ -752,7 +752,7 @@ impl Standing {
 /// The command that lists what a worker's folder holds. It is a session.
 fn look_inside(folder: &Path) -> String {
     format!(
-        "pokebrute hunt --session {} --finds",
+        "brutemon hunt --session {} --finds",
         shell_word(&folder.to_string_lossy())
     )
 }
@@ -787,7 +787,7 @@ pub fn from_revision(revision: u64) -> String {
 /// played from, if any.
 pub fn hunt_command(session: &str, plan: &Plan, from: &str) -> String {
     format!(
-        "pokebrute hunt --session {} --method {} --map {} --target {} --frames {} --wait {}{}{}{from}",
+        "brutemon hunt --session {} --method {} --map {} --target {} --frames {} --wait {}{}{}{from}",
         shell_word(session),
         shell_word(&plan.method),
         shell_word(&plan.map),
@@ -898,7 +898,7 @@ pub fn settle(
                     }
                 ),
                 "export_the_other": format!(
-                    "pokebrute export --session {} --revision {before}",
+                    "brutemon export --session {} --revision {before}",
                     shell_word(&directory.to_string_lossy())
                 ),
             });
@@ -1476,7 +1476,7 @@ mod tests {
         assert_eq!(
             told["again"],
             json!([format!(
-                "pokebrute hunt --session {} --method grass --map ROUTE_29 --target species:16 --frames 60000 --wait 5 --from-revision 1",
+                "brutemon hunt --session {} --method grass --map ROUTE_29 --target species:16 --frames 60000 --wait 5 --from-revision 1",
                 shell_word("my session")
             )])
         );

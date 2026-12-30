@@ -1,8 +1,8 @@
-//! Real-ROM CLI test for `pokebrute verify` on schema-3 `RunProof` artifacts (#147).
+//! Real-ROM CLI test for `brutemon verify` on schema-3 `RunProof` artifacts (#147).
 //!
 //! Runs `pokebrute episode --until zephyr`, verifies `run-proof.json` exits 0
 //! and separates `unverified_stats`, flips one middle input run between
-//! `poke_balls` and `zephyr_badge`, confirms `pokebrute verify` exits 1 naming
+//! `poke_balls` and `zephyr_badge`, confirms `brutemon verify` exits 1 naming
 //! `zephyr_badge` as the exact first failing milestone, and checks bad JSON and
 //! unsupported schema rejection.
 //!
@@ -69,14 +69,14 @@ fn crystal_rom() -> PathBuf {
 #[ignore = "Requires the private Crystal ROM and built native bridge; run in --release"]
 fn verify_cli_accepts_zephyr_run_proof_and_names_first_failed_milestone_on_tamper() {
     let started = Instant::now();
-    let exe = Path::new(env!("CARGO_BIN_EXE_pokebrute"));
+    let exe = Path::new(env!("CARGO_BIN_EXE_brutemon"));
     let rom = crystal_rom();
     let backend = native_backend();
     let scratch = Scratch::new("zephyr");
     let session_dir = session::prepare(&rom, None, &scratch.0).unwrap();
 
     // 1. Produce a real Crystal 1.1 schema-3 RunProof through zephyr_badge.
-    let ep_out = Command::new(exe)
+    let ep_out = Command::new(env!("CARGO_BIN_EXE_pokebrute"))
         .args([
             "episode",
             "--session",
@@ -108,7 +108,7 @@ fn verify_cli_accepts_zephyr_run_proof_and_names_first_failed_milestone_on_tampe
         started.elapsed().as_secs_f64()
     );
 
-    // 2. Verify unmodified RunProof v3 via `pokebrute verify` -> exit 0.
+    // 2. Verify unmodified RunProof v3 via `brutemon verify` -> exit 0.
     let ok_out = Command::new(exe)
         .args([
             "verify",
@@ -145,7 +145,7 @@ fn verify_cli_accepts_zephyr_run_proof_and_names_first_failed_milestone_on_tampe
     );
 
     // 3. Flip ONE middle input run between poke_balls and zephyr_badge and
-    // confirm `pokebrute verify` exits 1 naming zephyr_badge as first failure.
+    // confirm `brutemon verify` exits 1 naming zephyr_badge as first failure.
     let raw = fs::read(&proof_path).unwrap();
     let parsed = RunProof::read(&raw).unwrap();
     let inputs = parsed.schedule().unwrap();

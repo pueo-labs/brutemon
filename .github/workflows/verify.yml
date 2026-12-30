@@ -71,7 +71,9 @@ jobs:
       - name: Check version constants and documentation agree
         run: bash scripts/check-versions.sh
       - name: Check local links, CLI examples and test filters
-        run: python3 scripts/check-docs.py
+        run: |
+          python3 scripts/test_check_docs.py
+          python3 scripts/check-docs.py
       - name: Check advisories, licenses, bans, and sources
         # cargo-deny 0.22.3 is the release binary that EmbarkStudios/cargo-deny-action wraps.
         # Installing the pinned release directly avoids downloading an extra musl toolchain

@@ -1,6 +1,6 @@
 # Third-party notices
 
-PokéBrute's Apache-2.0 license applies to its original code and documentation.
+Brutémon's Apache-2.0 license applies to its original code and documentation.
 It does not relicense any third-party component.
 
 The native bridge builds an unmodified mGBA 0.11.0 source tree at commit
@@ -24,6 +24,6 @@ Rust crates retain their upstream licenses in the Cargo source cache.
 Cargo package publishing is disabled (`publish = false` in `Cargo.toml`).
 
 Game memory addresses, event flag numbers, ROM hashes, and gameplay tables
-used by PokéBrute are factual references checked against public
+used by Brutémon are factual references checked against public
 documentation, including the pret disassembly repositories. No upstream
 disassembly source code or text is copied into this repository.

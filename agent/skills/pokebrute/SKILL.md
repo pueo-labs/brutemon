@@ -1,11 +1,11 @@
 ---
 name: pokebrute
-description: Use PokeBrute to preview and customize story nicknames for Red, Blue, Yellow, Crystal, LeafGreen or Emerald, inspect local sessions, resume a Crystal campaign, play bounded hunts, search starters or export a save. Use for requests involving the player's own games or offline nickname planning. Also use for creating, validating or previewing a custom pixel co-player.
+description: Use Brutémon to preview and customize story nicknames for Red, Blue, Yellow, Crystal, LeafGreen or Emerald, inspect local sessions, resume a Crystal campaign, play bounded hunts, search starters or export a save. Use for requests involving the player's own games or offline nickname planning. Also use for creating, validating or previewing a custom pixel co-player.
 ---
 
-# PokeBrute
+# Brutémon
 
-PokeBrute plays a ROM the user owns in a local emulator worker. Everything
+Brutémon plays a ROM the user owns in a local emulator worker. Everything
 runs on the user's machine. It makes no network call and needs no model.
 
 For a custom avatar or name, follow [Bring a co-player](references/companion.md).
@@ -13,13 +13,13 @@ This uses the local desktop CLI and requires no game session.
 
 There are two ways in, and they run the same code:
 
-- The `pokebrute mcp` server, when its tools are listed (`doctor`, `library`,
+- The `brutemon mcp` server, when its tools are listed (`doctor`, `library`,
   `session`, `inspect`, `prepare`, `reach`, `hunt`, `finds`, `grind`, `travel`,
   `guide`, `name_preview`, `league_readiness`, `campaign`, `train_reserve`, `starter_search`, `export`).
-- The `pokebrute` command line. The played commands and `library`,
+- The `brutemon` command line. The played commands and `library`,
   `inspect`, and `export` print JSON on standard output and messages on
   standard error. `doctor` prints JSON only with `--json`, and `prepare`
-  prints the new session's path. `pokebrute <command> --help` lists the
+  prints the new session's path. `brutemon <command> --help` lists the
   options.
 
 The names below are the server's tool arguments. On the command line most
@@ -29,7 +29,7 @@ exists only on the server.
 
 ## Field notebook
 
-For a progress question, call `library` with `{"notebook":true}` or run `pokebrute library --notebook`. Report the level, XP and earned entries. Compare stable IDs across snapshots. Progress follows published saves in the current library, including copies. Never infer who earned a milestone or use XP to authorize an action. Use ordinary `library` to inspect individual sessions.
+For a progress question, call `library` with `{"notebook":true}` or run `brutemon library --notebook`. Report the level, XP and earned entries. Compare stable IDs across snapshots. Progress follows published saves in the current library, including copies. Never infer who earned a milestone or use XP to authorize an action. Use ordinary `library` to inspect individual sessions.
 
 ## Before play
 
@@ -188,7 +188,7 @@ a session. For a Crystal stat and prerequisite check use the CLI
   every input from power-on. It shows that those inputs on that ROM and
   engine from that save give that Pokemon, and nothing about who played,
   how many tries it took, or whether it is legitimate. Do not call it
-  verified until the user has run the printed `pokebrute verify` command.
+  verified until the user has run the printed `brutemon verify` command.
   Its `start.sav` can hold the player's name: say so before it is shared.
 - `export`: writes the newest saved revision, or the one in `revision`, as
   `save.sav` with a receipt.
@@ -259,7 +259,7 @@ the user what happened.
 - No savestate frame search. A hunt plays real encounters from a saved
   game.
 - No cartridge upload. `export` writes a file. The user carries it to
-  the cartridge themselves: with `pokebrute cart-write` on their own
+  the cartridge themselves: with `brutemon cart-write` on their own
   command line, which backs up first, or with their dumper's software.
   Never run `cart-write` or any `cart-` command for them.
 - No claim that a kept Pokemon is legitimate or tournament legal. A keep

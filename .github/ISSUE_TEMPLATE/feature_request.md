@@ -5,7 +5,7 @@ title: ""
 labels: enhancement
 ---
 
-> PokéBrute is an unofficial, non-commercial hobby project. Issues containing
+> Brutémon is an unofficial, non-commercial hobby project. Issues containing
 > ROMs, BIOSes, save files, game screenshots, sprites, audio, disassembly
 > dumps, ROM requests, or links to pirated files will be removed.
 

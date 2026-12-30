@@ -8,7 +8,7 @@ in-game save. To check a named catch after reboot, use the returned
 branch and your roster file.
 
 ```sh
-pokebrute plan-prep --session "$BRANCH" --saved --team team.json
+brutemon plan-prep --session "$BRANCH" --saved --team team.json
 ```
 
 Check the trainer ID, source revision and individual matches. This
@@ -28,13 +28,13 @@ The shell example uses jq to read checkpoint IDs.
 
 ```sh
 set -e
-SESSION=$(pokebrute prepare --rom "$ROM" --save "$STARTER_SAVE" --sessions "$WORK")
-pokebrute reach --session "$SESSION" --starter totodile --until day-care > "$WORK/reach.json"
+SESSION=$(brutemon prepare --rom "$ROM" --save "$STARTER_SAVE" --sessions "$WORK")
+brutemon reach --session "$SESSION" --starter totodile --until day-care > "$WORK/reach.json"
 ID=$(jq -er '.recording.checkpoint' "$WORK/reach.json")
-pokebrute campaign --session "$SESSION" --checkpoint "$ID" --until C2 > "$WORK/run.json"
+brutemon campaign --session "$SESSION" --checkpoint "$ID" --until C2 > "$WORK/run.json"
 BRANCH=$(jq -er '.branch' "$WORK/run.json")
 C2=$(jq -er '.checkpoints.C2' "$WORK/run.json")
-pokebrute plan-prep --session "$BRANCH" --checkpoint "$C2" --team team.json
+brutemon plan-prep --session "$BRANCH" --checkpoint "$C2" --team team.json
 ```
 
 Check that the starting save matches the hunt result. Compare the
@@ -64,18 +64,18 @@ the source session and `WORK` to a private directory. In a shell with jq:
 
 ```sh
 set -e
-pokebrute name-preview --game crystal-en-1.1 --dex 16
-pokebrute hunt --session "$SESSION" --map ROUTE_29 --target species:16 \
+brutemon name-preview --game crystal-en-1.1 --dex 16
+brutemon hunt --session "$SESSION" --map ROUTE_29 --target species:16 \
   --frames 12000 --wait 1 --catch --story-name > "$WORK/caught.json"
 BRANCH=$(jq -er 'select(.nickname_verified == true) | .branch' "$WORK/caught.json")
-pokebrute export --session "$BRANCH"
+brutemon export --session "$BRANCH"
 ```
 
 For a personal choice replace `--story-name` with `--nickname "Birdie"`.
 Continue with the returned branch or reimport its exported save. The
 parent stays at the earlier revision. A different start can produce a
 different encounter. If the hunt stops, read the report and run
-`pokebrute hunt --session "$BRANCH" --finds` using the reported branch
+`brutemon hunt --session "$BRANCH" --finds` using the reported branch
 path. A regular catch from a checkpoint would skip naming and could
 spend the last ball. Never treat a held encounter as a saved teammate.
 

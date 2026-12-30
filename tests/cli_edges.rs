@@ -3,7 +3,7 @@
 use std::{fs, path::PathBuf, process::Command};
 
 fn bin() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_pokebrute"))
+    Command::new(env!("CARGO_BIN_EXE_brutemon"))
 }
 
 fn scratch() -> PathBuf {
@@ -108,13 +108,13 @@ fn smoke_on_an_ordinary_directory_does_not_write_a_lock() {
         .unwrap();
     let err = text(&output.stderr);
     assert!(!output.status.success());
-    assert!(err.contains("not a PokeBrute session directory"), "{err}");
-    assert!(err.contains("pokebrute prepare"), "{err}");
+    assert!(err.contains("not a Brutémon session directory"), "{err}");
+    assert!(err.contains("brutemon prepare"), "{err}");
     assert!(err.contains(&directory.display().to_string()), "{err}");
     assert!(!err.contains("failed to fill whole buffer"), "{err}");
     assert_eq!(
         err.lines()
-            .filter(|line| line.starts_with("PokéBrute:"))
+            .filter(|line| line.starts_with("Brutémon:"))
             .count(),
         1,
         "{err}"
@@ -138,7 +138,7 @@ fn grind_save_is_a_flag_and_a_missing_option_is_named() {
         .output()
         .unwrap();
     let err = text(&output.stderr);
-    assert!(err.contains("not a PokeBrute session directory"), "{err}");
+    assert!(err.contains("not a Brutémon session directory"), "{err}");
     assert!(!err.contains("requires a value"), "{err}");
     assert!(!directory.join("writer.lock").exists());
 
@@ -155,7 +155,7 @@ fn grind_save_is_a_flag_and_a_missing_option_is_named() {
         .output()
         .unwrap();
     let err = text(&valued.stderr);
-    assert!(err.contains("not a PokeBrute session directory"), "{err}");
+    assert!(err.contains("not a Brutémon session directory"), "{err}");
 
     let missing = bin().args(["inspect", "--rom"]).output().unwrap();
     let err = text(&missing.stderr);
@@ -185,7 +185,7 @@ fn version_and_help_describe_the_build() {
     assert!(cmd_help.status.success(), "{}", text(&cmd_help.stderr));
     let cmd_stdout = text(&cmd_help.stdout);
     assert!(
-        cmd_stdout.contains("Usage: pokebrute starter-search"),
+        cmd_stdout.contains("Usage: brutemon starter-search"),
         "{cmd_stdout}"
     );
 }
@@ -206,7 +206,7 @@ fn unknown_options_exit_1_and_a_known_option_still_parses() {
             assert_eq!(
                 err.trim(),
                 format!(
-                    "PokéBrute: Unknown option {option} for '{command}'. Run pokebrute {command} --help."
+                    "Brutémon: Unknown option {option} for '{command}'. Run brutemon {command} --help."
                 ),
                 "{err}"
             );
@@ -255,7 +255,7 @@ fn play_matches_the_desktop_feature() {
         );
         let usage = bin().args(["play", "--help"]).output().unwrap();
         assert!(usage.status.success(), "{}", text(&usage.stderr));
-        assert!(text(&usage.stdout).contains("Usage: pokebrute play"));
+        assert!(text(&usage.stdout).contains("Usage: brutemon play"));
         // Both are refused before a window opens.
         let missing = bin()
             .args(["play", "--sessions", "missing-folder"])
@@ -383,7 +383,7 @@ fn recover_reports_by_default_and_refuses_an_ordinary_directory() {
             .unwrap();
         assert!(!output.status.success());
         assert!(output.stdout.is_empty());
-        assert!(text(&output.stderr).contains("not a PokeBrute session directory"));
+        assert!(text(&output.stderr).contains("not a Brutémon session directory"));
         assert_eq!(fs::read_dir(&directory).unwrap().count(), 0);
     }
     fs::remove_dir_all(directory).unwrap();
@@ -395,7 +395,7 @@ fn unknown_command_exits_2_and_points_to_help() {
     assert_eq!(output.status.code(), Some(2));
     let err = text(&output.stderr);
     assert!(err.contains("Unknown command 'bogus'"), "{err}");
-    assert!(err.contains("Run pokebrute --help"), "{err}");
+    assert!(err.contains("Run brutemon --help"), "{err}");
 }
 
 /// A message or a report that cannot be written is an error, not a panic: on
@@ -462,7 +462,7 @@ fn an_argument_that_is_not_utf8_is_named() {
 fn a_worker_that_cannot_open_its_session_says_why() {
     let nowhere = scratch();
     let mut client = pokebrute::client::Client::spawn(
-        std::path::Path::new(env!("CARGO_BIN_EXE_pokebrute")),
+        std::path::Path::new(env!("CARGO_BIN_EXE_brutemon")),
         &nowhere,
         std::path::Path::new("none"),
     )

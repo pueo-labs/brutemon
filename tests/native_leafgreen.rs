@@ -63,7 +63,7 @@ fn backend() -> PathBuf {
         })
 }
 
-const PROGRAM: &str = env!("CARGO_BIN_EXE_pokebrute");
+const PROGRAM: &str = env!("CARGO_BIN_EXE_brutemon");
 
 fn worker(session: &Path) -> Client {
     Client::spawn_headless(Path::new(PROGRAM), session, &backend()).unwrap()
@@ -340,7 +340,7 @@ fn a_starter_saved_but_not_exported_is_exported_by_the_printed_command() {
     assert!(output["report"]["best"].is_object());
     assert!(!errors.contains("was not saved"), "{errors}");
     let note = output["note"].as_str().unwrap();
-    let (_, command) = note.split_once("pokebrute ").unwrap();
+    let (_, command) = note.split_once("brutemon ").unwrap();
     assert!(command.starts_with("export "), "{note}");
     let exported = Command::new(PROGRAM)
         .args(command.split(' '))
@@ -443,7 +443,7 @@ fn an_interrupted_search_keeps_its_best_and_the_printed_command_saves_it() {
 
     // The command the note prints saves that best, from the first session.
     let note = printed["note"].as_str().unwrap();
-    let command = note.split_once("pokebrute ").unwrap().1;
+    let command = note.split_once("brutemon ").unwrap().1;
     let command = command.split_once(". ").unwrap().0;
     let command: Vec<&str> = command
         .split(' ')

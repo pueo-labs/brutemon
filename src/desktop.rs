@@ -563,7 +563,7 @@ fn tasks(
     };
     let starter = if game == Game::LeafGreen {
         (
-            "Not in this window yet. The command pokebrute starter-search does it from a new game."
+            "Not in this window yet. The command brutemon starter-search does it from a new game."
                 .to_owned(),
             false,
         )
@@ -658,7 +658,7 @@ fn select_renderer() -> Result<()> {
         .backend_name("winit".into())
         .renderer_name("software".into())
         .select()?;
-    // Linux desktops identify a window by this ID. Without it the ID is empty.
+    // Keep the installed Linux window class so existing desktop rules still apply.
     slint::set_xdg_app_id("pokebrute")?;
     Ok(())
 }
@@ -3615,7 +3615,7 @@ mod tests {
                 "This build supports play, co-play (command line only), starter search, shiny hunt, export.".into(),
             ],
             proof_badge: Some(
-                "Run proof v3: 8 milestones, from power-on (812345 frames; run pokebrute verify)"
+                "Run proof v3: 8 milestones, from power-on (812345 frames; run brutemon verify)"
                     .into(),
             ),
             proof_note: Some(

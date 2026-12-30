@@ -2232,7 +2232,7 @@ mod tests {
     /// The whole path on the commercial ROM: search, press a pad button at the
     /// result, choose Not now, then keep the recorded result later.
     #[test]
-    #[ignore = "Requires the private Crystal fixture, the native bridge, and a built pokebrute; see docs/development.md"]
+    #[ignore = "Requires the private Crystal fixture, the native bridge, and a built brutemon; see docs/development.md"]
     fn a_result_set_aside_can_be_kept_later() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         let fixtures = root.join(".local/fixtures/crystal");
@@ -2240,7 +2240,7 @@ mod tests {
             std::env::var_os(name).map_or_else(|| root.join(fallback), std::path::PathBuf::from)
         };
         let backend = built("POKEBRUTE_BACKEND", "build/native/libpokebrute_runtime.so");
-        let program = built("POKEBRUTE_PROGRAM", "target/release/pokebrute");
+        let program = built("POKEBRUTE_PROGRAM", "target/release/brutemon");
         let scratch = std::env::temp_dir().join(format!("pokebrute-keep-{}", std::process::id()));
         let session = pokebrute::session::prepare(
             &fixtures.join("crystal.gbc"),
@@ -2343,19 +2343,19 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "Requires the private Crystal fixture, native bridge, and built pokebrute"]
+    #[ignore = "Requires the private Crystal fixture, native bridge, and built brutemon"]
     fn crystal_nickname_and_proof_round_trip() {
         named_crystal_export(search::CrystalStarter::Cyndaquil, "EMBER");
     }
 
     #[test]
-    #[ignore = "Requires the private Crystal fixture, native bridge, and built pokebrute"]
+    #[ignore = "Requires the private Crystal fixture, native bridge, and built brutemon"]
     fn crystal_nickname_and_proof_round_trip_chikorita() {
         named_crystal_export(search::CrystalStarter::Chikorita, "CLOVER");
     }
 
     #[test]
-    #[ignore = "Requires the private Crystal fixture, native bridge, and built pokebrute"]
+    #[ignore = "Requires the private Crystal fixture, native bridge, and built brutemon"]
     fn crystal_nickname_and_proof_round_trip_totodile() {
         named_crystal_export(search::CrystalStarter::Totodile, "CHOMPER");
     }
@@ -2377,7 +2377,7 @@ mod tests {
             std::env::var_os(name).map_or_else(|| root.join(fallback), std::path::PathBuf::from)
         };
         let backend = built("POKEBRUTE_BACKEND", "build/native/libpokebrute_runtime.so");
-        let program = built("POKEBRUTE_PROGRAM", "target/release/pokebrute");
+        let program = built("POKEBRUTE_PROGRAM", "target/release/brutemon");
         let scratch = std::env::temp_dir().join(format!(
             "pokebrute-nick-{}-{}",
             std::process::id(),
@@ -2546,7 +2546,7 @@ mod tests {
     /// 16 ms dot-map absorption and RGBA redraw) at 8 and 12 workers, printing
     /// per-pair rates and median delta.
     #[test]
-    #[ignore = "Requires the private Crystal fixture, native bridge, and release pokebrute"]
+    #[ignore = "Requires the private Crystal fixture, native bridge, and release brutemon"]
     fn paired_show_throughput_crystal() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         let fixtures = std::env::var_os("POKEBRUTE_CRYSTAL_FIXTURE")
@@ -2556,7 +2556,7 @@ mod tests {
             std::env::var_os(name).map_or_else(|| root.join(fallback), std::path::PathBuf::from)
         };
         let backend = built("POKEBRUTE_BACKEND", "build/native/libpokebrute_runtime.so");
-        let program = built("POKEBRUTE_PROGRAM", "target/release/pokebrute");
+        let program = built("POKEBRUTE_PROGRAM", "target/release/brutemon");
         let attempts: u32 = std::env::var("POKEBRUTE_BENCH_ATTEMPTS")
             .ok()
             .and_then(|s| s.parse().ok())

@@ -138,7 +138,7 @@ impl Client {
                     if expired {
                         // Without this line an ended worker looks the same as
                         // one that crashed or was killed from outside.
-                        eprintln!("PokéBrute: a worker did not answer in time and was ended");
+                        eprintln!("Brutémon: a worker did not answer in time and was ended");
                         let _ = child.lock().unwrap().kill();
                         break;
                     }

@@ -5,7 +5,7 @@ title: ""
 labels: bug
 ---
 
-> PokéBrute is an unofficial, non-commercial hobby project. Issues containing
+> Brutémon is an unofficial, non-commercial hobby project. Issues containing
 > ROMs, BIOSes, save files, game screenshots, sprites, audio, disassembly
 > dumps, ROM requests, or links to pirated files will be removed.
 
@@ -19,7 +19,7 @@ Describe the bug and the behavior you expected.
 
 ## Steps to reproduce
 
-Use synthetic data or `pokebrute doctor` where possible. Do not share private
+Use synthetic data or `brutemon doctor` where possible. Do not share private
 paths, dumps, or game files.
 
 ## Environment

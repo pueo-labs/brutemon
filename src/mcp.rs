@@ -1,6 +1,6 @@
 //! A local Model Context Protocol server over standard input and output.
 //!
-//! `pokebrute mcp` lets an agent use the application through the same
+//! `brutemon mcp` lets an agent use the application through the same
 //! bounded commands the command line has. It speaks protocol revision
 //! 2026-07-28: every request names its revision in `_meta`, and
 //! `server/discover` describes the server. A client that still opens with
@@ -68,7 +68,7 @@ const OUTPUT_LIMIT: u64 = 8 * 1024 * 1024;
 const LINE_LIMIT: usize = 4 * 1024 * 1024;
 const RECORD_LIMIT: usize = 65_536;
 
-const INSTRUCTIONS: &str = "PokeBrute plays the user's own Pokemon Red, Blue, Yellow, or Crystal 1.1 ROM in a local emulator, and searches LeafGreen 1.0's starter. Check guide with an exact game ID for offline goal support. Check supported before planning. Use name_preview offline for story nicknames across all six builds. For play start with doctor, then library to see the sessions. A played tool (reach, hunt, grind, travel, starter_search) needs an explicit budget, takes the session's writer lock, and is refused while a window or another worker owns the session. Campaign and train_reserve require an engine checkpoint and explicit frame and time budgets. Both play and lock a new copy, leaving the parent untouched. Every result is the JSON the command of the same name prints. Read its stop reason before the next call: a stop is a handback, not a failure to retry blindly. A find of a hunt is the user's to decide: ask before catching it or setting it aside. There is no tool that edits a save, a DV, an item, or memory, no savestate frame search, no button stream, and no cartridge upload. A kept Pokemon is a record of what was preserved, not a claim that it is legitimate or tournament legal. An unread value is unknown, never a negative.";
+const INSTRUCTIONS: &str = "Brutémon plays the user's own Pokemon Red, Blue, Yellow, or Crystal 1.1 ROM in a local emulator, and searches LeafGreen 1.0's starter. Check guide with an exact game ID for offline goal support. Check supported before planning. Use name_preview offline for story nicknames across all six builds. For play start with doctor, then library to see the sessions. A played tool (reach, hunt, grind, travel, starter_search) needs an explicit budget, takes the session's writer lock, and is refused while a window or another worker owns the session. Campaign and train_reserve require an engine checkpoint and explicit frame and time budgets. Both play and lock a new copy, leaving the parent untouched. Every result is the JSON the command of the same name prints. Read its stop reason before the next call: a stop is a handback, not a failure to retry blindly. A find of a hunt is the user's to decide: ask before catching it or setting it aside. There is no tool that edits a save, a DV, an item, or memory, no savestate frame search, no button stream, and no cartridge upload. A kept Pokemon is a record of what was preserved, not a claim that it is legitimate or tournament legal. An unread value is unknown, never a negative.";
 
 type Output = Arc<Mutex<Box<dyn Write + Send>>>;
 
@@ -130,6 +130,8 @@ fn error(id: Value, code: i64, message: &str, data: Option<Value>) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "error": error })
 }
 
+// The server name identifies existing client configurations. Only the
+// instructions use the display name.
 fn server_info() -> Value {
     json!({ "name": "pokebrute", "version": env!("CARGO_PKG_VERSION") })
 }
@@ -980,7 +982,7 @@ fn on_network(path: &Path) -> bool {
 
 /// Refuse a `session` or `sessions` argument outside the sessions directory.
 /// An agent may be steered by text it reads, so the folders it names are
-/// held to the one place PokeBrute keeps sessions, after symlinks resolve.
+/// held to the one place Brutémon keeps sessions, after symlinks resolve.
 fn confine(tool: &str, given: &Map<String, Value>, root: &Path) -> std::result::Result<(), String> {
     let root = std::fs::canonicalize(root).map_err(|error| {
         format!(
@@ -1093,7 +1095,7 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
             let directory = Path::new(arguments.required("session")?);
             if !directory.join("session.json").is_file() {
                 return Err(format!(
-                    "Not a PokeBrute session directory: {}",
+                    "Not a Brutémon session directory: {}",
                     directory.display()
                 ));
             }
@@ -2201,6 +2203,7 @@ mod tests {
         assert!(result["ttlMs"].as_u64().is_some());
         assert_eq!(result["cacheScope"], "public");
         let instructions = result["instructions"].as_str().unwrap();
+        assert!(instructions.starts_with("Brutémon "));
         for refusal in [
             "no tool that edits a save",
             "no savestate frame search",
@@ -2258,6 +2261,7 @@ mod tests {
         );
         assert_eq!(reply["result"]["protocolVersion"], "2025-06-18");
         assert_eq!(reply["result"]["serverInfo"]["name"], "pokebrute");
+        assert_eq!(reply["result"]["instructions"], INSTRUCTIONS);
         // The notification that follows gets no reply.
         server.handle(
             &json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }).to_string(),
@@ -3083,7 +3087,7 @@ mod tests {
         let refused = finished(
             false,
             "",
-            &["PokeBrute: Session is already owned by another worker"],
+            &["Brutémon: Session is already owned by another worker"],
         );
         let result = outcome(refused, 60, None);
         assert_eq!(result["isError"], true);

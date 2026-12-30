@@ -1,4 +1,4 @@
-//! `pokebrute mcp` driven over real pipes, the way a local agent runs it.
+//! `brutemon mcp` driven over real pipes, the way a local agent runs it.
 //! These do not boot a ROM. The played tools are covered here only up to
 //! their refusals; a played run through the server needs the private
 //! fixtures and is recorded in docs/development.md when it has happened.
@@ -36,8 +36,12 @@ struct Agent {
 
 impl Agent {
     fn start() -> Self {
+        Self::using(env!("CARGO_BIN_EXE_pokebrute"))
+    }
+
+    fn using(program: &str) -> Self {
         let sessions = scratch("sessions");
-        let mut child = Command::new(env!("CARGO_BIN_EXE_pokebrute"))
+        let mut child = Command::new(program)
             .arg("mcp")
             .env("POKEBRUTE_SESSIONS", &sessions)
             .stdin(Stdio::piped())
@@ -435,7 +439,16 @@ fn an_agent_discovers_lists_reads_and_is_refused_over_pipes() {
 
 #[test]
 fn an_earlier_client_still_gets_through_its_handshake() {
-    let mut agent = Agent::start();
+    for program in [
+        env!("CARGO_BIN_EXE_brutemon"),
+        env!("CARGO_BIN_EXE_pokebrute"),
+    ] {
+        earlier_handshake(program);
+    }
+}
+
+fn earlier_handshake(program: &str) {
+    let mut agent = Agent::using(program);
     agent.send(
         &json!({ "jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {
         "protocolVersion": "2025-11-25",
@@ -444,6 +457,7 @@ fn an_earlier_client_still_gets_through_its_handshake() {
     } }),
     );
     let reply = agent.next();
+    assert_eq!(reply["result"]["serverInfo"]["name"], "pokebrute");
     assert_eq!(reply["result"]["protocolVersion"], "2025-11-25");
     assert!(reply["result"]["capabilities"]["tools"].is_object());
     agent.send(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }));
@@ -459,7 +473,7 @@ fn an_earlier_client_still_gets_through_its_handshake() {
 
     // A client of both eras that opens with a handshake naming the current
     // revision is offered the newest handshake revision.
-    let mut agent = Agent::start();
+    let mut agent = Agent::using(program);
     agent.send(
         &json!({ "jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {
         "protocolVersion": PROTOCOL, "capabilities": {},

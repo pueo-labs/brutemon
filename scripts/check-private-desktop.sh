@@ -4,7 +4,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077
-bin=${POKEBRUTE_BIN:-target/native-preview/pokebrute}
+bin=${POKEBRUTE_BIN:-target/native-preview/brutemon}
+if [[ -z ${POKEBRUTE_BIN:-} && ! -e $bin ]]; then
+    bin=target/native-preview/pokebrute
+fi
 bridge=${POKEBRUTE_BACKEND:-build/native/libpokebrute_runtime.so}
 
 fail() { echo "Failed: $*" >&2; exit 1; }

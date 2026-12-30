@@ -29,7 +29,7 @@ impl Serial {
             .map_err(|error| -> Box<dyn std::error::Error + Send + Sync> {
                 if error.raw_os_error() == Some(libc::EBUSY) {
                     format!(
-                        "The reader at {} is in use by another program (another pokebrute, or Playback); close it and try again",
+                        "The reader at {} is in use by another program (another brutemon, or Playback); close it and try again",
                         path.display()
                     )
                     .into()
@@ -67,7 +67,7 @@ impl Serial {
         if unsafe { libc::tcsetattr(fd, libc::TCSANOW, &settings) } != 0 {
             return Err(format!("Could not configure {}", path.display()).into());
         }
-        // One process at a time: a second pokebrute, Playback, or a modem
+        // One process at a time: a second Brutémon process, Playback, or a modem
         // prober could otherwise interleave bytes into a save write.
         // TIOCEXCL refuses later opens; one already open is found below.
         // SAFETY: fd is open; TIOCEXCL takes no argument.

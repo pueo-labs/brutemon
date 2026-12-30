@@ -13,7 +13,7 @@ it does not preserve the current battle or every frame of unsaved play.
 | `writer.lock` | OS exclusive lock held for the session owner's lifetime |
 | `revisions/revision-N/` | Published revision: `save.sav` plus `receipt.json`; N is a zero-padded 20-digit sequence |
 | `revisions/.pending-*/` | Unfinished publication, never selected for play or automatically deleted |
-| `recovery-acknowledged.json` | Entries in `revisions/` whose recovery was accepted with `pokebrute recover --acknowledge`. The entries themselves stay |
+| `recovery-acknowledged.json` | Entries in `revisions/` whose recovery was accepted with `brutemon recover --acknowledge`. The entries themselves stay |
 | `keeps/keep-N/` | Sealed keep: `keep.json` names the save before an encounter, the published revision N after the in-game save, and the four DVs. Published once and never rewritten |
 | `exports/GAME-UNIQUE/` | Separate cartridge SRAM and receipt, named for the game (`red`, `blue`, `yellow`, `crystal`, `leafgreen`, or `emerald`) and a unique suffix; use its `save.sav` for the intended transfer workflow |
 | `checkpoints/checkpoint-ID/` | Immutable runtime checkpoint: raw engine `state.bin`, the SRAM captured with it, and a receipt binding session, ROM, engine build, model, frame, and hashes (schema 2 adds the origin of a branched copy). Never exported as a cartridge save |
@@ -199,7 +199,7 @@ nothing. Nothing is published until the game itself saves, so a catch that
 fails leaves revision N the newest. After it, the new revision continues the
 find's own save (its `parent` says which), holds that find, and does not hold
 what revision N has. Revision N is untouched, and
-`pokebrute export --revision N` writes it out. Nothing is ever merged.
+`brutemon export --revision N` writes it out. Nothing is ever merged.
 
 `src/session/crash_tests.rs` cuts the power at every point of such a hunt with
 two finds, a decision, a catch, and going back. That is a model of the disk. The
@@ -216,17 +216,17 @@ If newer revisions are invalid or unfinished publications exist, start paused
 with a recovery message. `Resume recovered save` acknowledges the rollback before
 enabling play. Damaged files stay available for inspection; future sequence
 numbers skip them. The window's acknowledgment lasts for that opening, so the same
-evidence asks again next time. Without the window, `pokebrute recover --session DIR`
+evidence asks again next time. Without the window, `brutemon recover --session DIR`
 prints the recovered revision and the entries behind the notice, and changes
 nothing. With `--acknowledge` it records those entries as accepted, and they raise
-no further notice; a new one still does. The start screen of `pokebrute play` shows
+no further notice; a new one still does. The start screen of `brutemon play` shows
 the same notice on the game's card and records the same acceptance, only for the
 entries it showed. Never delete evidence merely to dismiss
 the warning. Copy the complete session before attempting manual repair, and keep
 independent backups outside this store.
 
 The native helper is process-isolated, not sandboxed. Writer locks coordinate
-PokéBrute processes; they do not defend against another program tampering with
+Brutémon processes; they do not defend against another program tampering with
 the same files. File flushes and rename recovery have been exercised on Windows.
 Hardware failure, filesystem faults, and malicious modification are not covered by
 a guarantee of recovery. Power loss is covered only as far as the next section says.
@@ -324,7 +324,7 @@ than guesses. Details and the review that drove them are in the
 
 ## Cartridges
 
-`pokebrute cart-dump` reads a cartridge's save twice and requires the two reads
+`brutemon cart-dump` reads a cartridge's save twice and requires the two reads
 to agree, and reads the ROM until every packet agrees twice. `cart-write`
 replaces a Game Boy save only after these steps:
 
