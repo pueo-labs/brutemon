@@ -274,6 +274,31 @@ mod tests {
     }
 
     #[test]
+    fn each_builtin_and_the_custom_slot_round_trip_independently() {
+        let dir = env::temp_dir().join(unique_name());
+        for avatar in 0..CUSTOM {
+            let prefs = Preferences {
+                avatar,
+                ..Preferences::default()
+            };
+            write(&dir, &prefs).unwrap();
+            assert_eq!(read(&dir), Some(prefs));
+        }
+        let custom = serde_json::from_str(include_str!(
+            "../../agent/skills/pokebrute/assets/companion.json"
+        ))
+        .unwrap();
+        let prefs = Preferences {
+            avatar: CUSTOM,
+            custom: Some(custom),
+            ..Preferences::default()
+        };
+        write(&dir, &prefs).unwrap();
+        assert_eq!(read(&dir), Some(prefs));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn ignore_corrupt_oversized_and_unknown_settings() {
         let dir = env::temp_dir().join(unique_name());
         fs::create_dir(&dir).unwrap();
@@ -282,7 +307,8 @@ mod tests {
             "{".into(),
             r#"{"theme":"unknown","show_brute":false}"#.into(),
             r#"{"theme":"System","show_brute":true,"buddy_name":"!"}"#.into(),
-            r#"{"theme":"System","show_brute":true,"avatar":3}"#.into(),
+            serde_json::json!({"theme":"System","show_brute":true,"avatar":CUSTOM}).to_string(),
+            serde_json::json!({"theme":"System","show_brute":true,"avatar":CUSTOM+1}).to_string(),
             format!(
                 "{}{}",
                 " ".repeat(4096),
