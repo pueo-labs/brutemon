@@ -217,6 +217,12 @@ Separate inferred movement blocks from live obstacles. When a descent
 has no path, a single fresh stationary observation can retire the
 inferred blocks without opening a warp or ignoring an occupied tile.
 
+Show where the lead lost HP or ran out of a move. Separate the walk
+from the Route 26 rest house, the cave, the rival and the trip to
+the Indigo nurse. Healing at Indigo should never hide an earlier
+shortage. Treat these measurements as a record of the run. They grant
+no permission to spend items or continue a stopped route.
+
 Keep the approach separate from the League result. A failed League
 attempt can still show what it cost to reach Indigo. At the nurse,
 check that both training partners can be identified in battle before

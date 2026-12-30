@@ -1967,6 +1967,50 @@ can miss opponents. RUN taps cannot confirm escapes. Ordinary pocket
 changes are net counts across the measured segment. Missing readings
 are unknown. No counters change the battle policy.
 
+### Where Victory Road costs accumulate
+
+On current main, open `report.victory_road.legs` for a C23 success,
+`approach.victory_road.legs` for a saved C25 success or
+`victory_road.legs` on the diagnostic line of a stopped attempt.
+
+| Key | From | To |
+| --- | --- | --- |
+| `route_26` | Route 26 rest house | Victory Road entrance |
+| `cave` | Entrance | Last reading before the rival |
+| `rival` | Pre-rival reading | First observed exit after the battle |
+| `to_indigo` | Exit | Verified healed party at Indigo |
+
+For a C23 output file, inspect `jq '.report.victory_road.legs.cave' indigo.json`.
+Each leg lists elapsed frames and net item changes by item ID.
+Positive numbers mean gains. An empty object means no net change.
+The lead report separates current HP from maximum HP and includes
+levels gained. For each move, `pp_delta` is final PP minus initial PP
+and `depleted` means positive PP fell to zero. A refill can mask use
+within a leg. Compare the legs separately.
+
+Missing endpoints give a null leg. A rewind invalidates the comparison.
+Lead comparisons require the same species and DVs, unique in both
+parties, with no level regression. Unread pockets, ambiguous leads or
+changed moves leave their respective comparisons null. The controller
+does not select a policy from these measurements.
+
+A Linux recheck on 2026-12-30 used two completed shrine saves, no extra
+wait after Continue and a 350,000 frame C23 budget. These four runs
+repeat existing starts. Do not add them to the 44 attempts below.
+
+| Lead | Policy | Cave frames | HP at entrance and before rival | Cave PP change | Indigo |
+| --- | --- | ---: | --- | --- | --- |
+| Typhlosion | Default | 31,320 | 85 to 54 | Flame Wheel -10, Ember -1 | Returned to Blackthorn |
+| Typhlosion | Conserve | 49,772 | 85 to 85 | 0 | Healed |
+| Meganium | Default | 41,320 | 168 to 169 | Razor Leaf -16, Headbutt -1 | Healed |
+| Meganium | Conserve | 46,712 | 168 to 168 | 0 | Healed |
+
+Both default leads gained a level in the cave. Both conservation
+leads stayed at their entrance level and took longer. Typhlosion
+had already lost 92 HP between the rest house and the entrance in
+both runs. That makes the approach worth measuring separately before
+choosing a healing detour. These examples leave the default unchanged.
+
 ### Victory Road escape comparison
 
 On main after v0.7.0, start from a completed C22 Dragon Shrine save

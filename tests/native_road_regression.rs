@@ -128,6 +128,29 @@ impl Fixture {
         worker.stop()?;
         let road = report.victory_road.ok_or("Missing Victory Road evidence")?;
         assert!(!road.interrupted);
+        let legs = road.legs.as_ref().expect("continuous approach");
+        let start = road.route_26_rest.as_ref().expect("rest house");
+        let end = road.healed_indigo.as_ref().expect("healed at Indigo");
+        let mut frames = 0;
+        let mut hp = i32::from(start.hp);
+        let mut pp = start.moves.pp.map(i16::from);
+        for leg in [&legs.route_26, &legs.cave, &legs.rival, &legs.to_indigo] {
+            let leg = leg.as_ref().expect("all four stretches observed");
+            frames += leg.frames;
+            let lead = leg.lead.as_ref().expect("same unambiguous lead");
+            hp += lead.hp_delta;
+            let changes = lead.moves.as_ref().expect("stable moves");
+            assert_eq!(changes.len(), 4);
+            for (i, change) in changes.iter().enumerate() {
+                assert_eq!(change.id, start.moves.ids[i]);
+                let before = pp[i];
+                pp[i] += change.pp_delta;
+                assert_eq!(change.depleted, before > 0 && pp[i] == 0);
+            }
+        }
+        assert_eq!(frames, end.frame - start.frame);
+        assert_eq!(hp, i32::from(end.hp));
+        assert_eq!(pp, end.moves.pp.map(i16::from));
         assert_eq!(trace.keys.len() as u64, road_frames);
         eprintln!(
             "wait=14 conserve={conserve} road_frames={road_frames} road={}",
