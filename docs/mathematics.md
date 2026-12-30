@@ -1,4 +1,4 @@
-# The mathematics of PokeBrute
+# The mathematics of Brutémon
 
 Why do these games feel lucky, what does a hunt really prove, and which copy of a run deserves to go on? This page answers with the games' own code, 2.3 million real rolls, and 30 recorded runs. It was written for people who love these games first and the maths second.
 

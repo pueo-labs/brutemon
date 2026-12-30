@@ -91,16 +91,16 @@ fn goal(game: Game, name: &'static str) -> Goal {
     };
     let next_step = if supported && name == "route-checks" {
         format!(
-            "pokebrute guide --game {} --goal route-checks --json",
+            "brutemon guide --game {} --goal route-checks --json",
             game.id()
         )
     } else if supported {
-        format!("pokebrute help {command}")
+        format!("brutemon help {command}")
     } else if name == "play" && !cfg!(feature = "desktop") {
         "Rebuild with cargo build --locked --features desktop.".into()
     } else {
         format!(
-            "Check available goals with pokebrute guide --game {}",
+            "Check available goals with brutemon guide --game {}",
             game.id()
         )
     };
@@ -239,7 +239,7 @@ fn route_checks(game: Game, rom: Option<&[u8]>) -> Result<Value> {
     }))
 }
 
-const SCOPE: &str = "Command support only. Run pokebrute doctor to check the installation.";
+const SCOPE: &str = "Command support only. Run brutemon doctor to check the installation.";
 const UNKNOWN: &str = "Unknown build. Check the exact edition before preparing a session.";
 
 #[derive(Serialize)]
@@ -308,7 +308,7 @@ pub(crate) fn run(options: &BTreeMap<String, String>) -> Result<()> {
     let get = |k: &str| options.get(k).map(String::as_str);
     let requested = get("--goal");
     if requested.is_some_and(|g| !GOALS.contains(&g)) {
-        return Err("Unknown goal. Run pokebrute help guide for the goal list.".into());
+        return Err("Unknown goal. Run brutemon help guide for the goal list.".into());
     }
     let map = get("--map");
     let dex = if requested == Some("habitat") {
@@ -335,7 +335,7 @@ pub(crate) fn run(options: &BTreeMap<String, String>) -> Result<()> {
         }
         _ => {
             return Err(
-                "Supply exactly one of --game ID or --rom FILE. Run pokebrute help guide.".into(),
+                "Supply exactly one of --game ID or --rom FILE. Run brutemon help guide.".into(),
             );
         }
     };

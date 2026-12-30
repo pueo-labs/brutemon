@@ -1,4 +1,4 @@
-//! Original Game Boy image used by `pokebrute doctor` and the native probe test.
+//! Original Game Boy image used by `brutemon doctor` and the native probe test.
 //!
 //! The program is a few dozen bytes of project code. The image is padded to 1 MiB
 //! because the native bridge accepts only power-of-two ROMs of at least that size.

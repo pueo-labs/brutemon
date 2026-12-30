@@ -81,11 +81,13 @@ impl Preferences {
 }
 
 fn directory() -> Option<PathBuf> {
-    let absolute = |key: &str| {
-        env::var_os(key)
-            .map(PathBuf::from)
-            .filter(|p| p.is_absolute())
-    };
+    directory_from(|key| env::var_os(key).map(PathBuf::from))
+}
+
+// Both executable names deliberately share the original per-user directory.
+// Keep path selection independent of the display name and of library changes.
+fn directory_from(get: impl Fn(&str) -> Option<PathBuf>) -> Option<PathBuf> {
+    let absolute = |key: &str| get(key).filter(|p| p.is_absolute());
     if cfg!(windows) {
         Some(absolute("LOCALAPPDATA")?.join("pokebrute"))
     } else if cfg!(target_os = "macos") {
@@ -199,6 +201,53 @@ fn write(dir: &Path, settings: &Preferences) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn existing_and_fresh_installs_use_the_same_appearance_file() {
+        let base = env::temp_dir().join(unique_name());
+        let home = base.join("user");
+        let local = base.join("local");
+        let xdg = base.join("config");
+        let get = |key: &str| match key {
+            "LOCALAPPDATA" => Some(local.clone()),
+            "HOME" => Some(home.clone()),
+            "XDG_CONFIG_HOME" => Some(xdg.clone()),
+            _ => None,
+        };
+        let original = if cfg!(windows) {
+            local.join("pokebrute")
+        } else if cfg!(target_os = "macos") {
+            home.join("Library/Application Support/PokéBrute")
+        } else {
+            let fallback = directory_from(|key| match key {
+                "XDG_CONFIG_HOME" => Some(PathBuf::from("relative")),
+                "HOME" => Some(home.clone()),
+                _ => None,
+            });
+            assert_eq!(fallback, Some(home.join(".config/pokebrute")));
+            xdg.join("pokebrute")
+        };
+        assert_eq!(directory_from(|_| None), None);
+        let selected = directory_from(get).unwrap();
+        assert_eq!(selected, original);
+        assert_eq!(read(&selected), None);
+        assert!(!base.exists());
+
+        fs::create_dir_all(&original).unwrap();
+        let path = original.join("preferences.json");
+        let old = r#"{"theme":"Sea glass","show_brute":false,"buddy_name":"Basalt","avatar":4}"#;
+        fs::write(&path, old).unwrap();
+        let mut prefs = read(&selected).unwrap();
+        assert_eq!(prefs.theme, "Sea glass");
+        assert!(!prefs.show_brute);
+        assert_eq!(prefs.buddy_name, "Basalt");
+        assert_eq!(prefs.avatar, 4);
+        assert_eq!(fs::read_to_string(&path).unwrap(), old);
+        prefs.show_brute = true;
+        write(&selected, &prefs).unwrap();
+        assert_eq!(read(&original), Some(prefs));
+        fs::remove_dir_all(base).unwrap();
+    }
 
     #[test]
     fn names_are_bounded_and_cannot_reformat_status_text() {

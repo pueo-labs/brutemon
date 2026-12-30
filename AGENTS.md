@@ -1,6 +1,6 @@
 # Repository instructions
 
-Pokebrute is a native Rust co-player and automated starter-hunting desktop app
+Brutémon is a native Rust co-player and automated starter-hunting desktop app
 with process-isolated game workers and experimental Slint/mGBA integration.
 Start with `README.md` and `DESIGN.md` for the product vision, `ROADMAP.md` for
 dependency order, `docs/specification.md` for acceptance requirements, and

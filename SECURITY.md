@@ -21,7 +21,7 @@ Never attach, paste, or upload any of the following in a security report:
 - Credentials or private machine paths.
 
 Provide a minimal reproduction using synthetic data, generated test images
-(such as `pokebrute doctor`), byte lengths, hashes, redacted logs, or steps
+(such as `brutemon doctor`), byte lengths, hashes, redacted logs, or steps
 that do not depend on sharing game files.
 
 ## Scope
@@ -32,7 +32,7 @@ Security reports are most relevant for these boundaries:
   `src/game/`): writer locks, immutable revision publication, backup handling,
   export validation, and recovery behavior that could corrupt or silently
   overwrite saved data.
-- **Cartridge access** (`pokebrute cart-write`, GB Operator serial protocol):
+- **Cartridge access** (`brutemon cart-write`, GB Operator serial protocol):
   issues that could bypass backup creation, confirmation codes, progress
   guards, destination identification, or read-back verification.
 - **IPC and worker isolation** (`src/protocol.rs`, `src/client.rs`,
@@ -47,7 +47,7 @@ Security reports are most relevant for these boundaries:
   or inject raw buttons.
 
 Issues in upstream dependencies such as mGBA or Slint should generally be
-reported upstream as well; report them here if PokéBrute's integration or
+reported upstream as well; report them here if Brutémon's integration or
 pinning exposes the risk.
 
 Expected design behavior, such as read-only observation of the user's own
@@ -55,7 +55,7 @@ running game session, is not a vulnerability.
 
 ## Supported versions
 
-PokéBrute is a source-only development preview (`main` branch and current
+Brutémon is a source-only development preview (`main` branch and current
 version tag). There are no binary releases or supported production packages.
 Security fixes are applied to `main` as ordinary commits and noted in release
 tags when cut.

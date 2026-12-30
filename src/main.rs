@@ -44,7 +44,7 @@ fn main() {
         Err(argument) => {
             // Debug escapes what the terminal could take for a command.
             eprintln!(
-                "PokéBrute: the argument {argument:?} is not valid UTF-8, so it cannot be used. Rename the file or folder, or give a path without it."
+                "Brutémon: the argument {argument:?} is not valid UTF-8, so it cannot be used. Rename the file or folder, or give a path without it."
             );
             std::process::exit(2);
         }
@@ -56,7 +56,7 @@ fn main() {
             return;
         };
         if command != "help" || args.next().is_some() {
-            eprintln!("Usage: pokebrute help [command]");
+            eprintln!("Usage: brutemon help [command]");
             std::process::exit(2);
         }
         command = target;
@@ -64,18 +64,18 @@ fn main() {
     }
     if matches!(command.as_str(), "--version" | "version") {
         if args.next().is_some() {
-            eprintln!("Usage: pokebrute --version");
+            eprintln!("Usage: brutemon --version");
             std::process::exit(2);
         }
         if let Err(error) = print_version(&BTreeMap::new()) {
-            eprintln!("PokéBrute: {}", printable(&error.to_string()));
+            eprintln!("Brutémon: {}", printable(&error.to_string()));
             std::process::exit(1);
         }
         return;
     }
     if command_spec(&command).is_none() {
         eprintln!(
-            "Unknown command '{}'. Run pokebrute --help.",
+            "Unknown command '{}'. Run brutemon --help.",
             printable(&command)
                 .replace('\n', "\\n")
                 .replace('\t', "\\t")
@@ -89,11 +89,11 @@ fn main() {
         std::process::exit(2);
     }
     if args.len() > 1 && args.clone().any(|a| matches!(a.as_str(), "--help" | "-h")) {
-        eprintln!("Usage: pokebrute {command} --help");
+        eprintln!("Usage: brutemon {command} --help");
         std::process::exit(2);
     }
     if let Err(error) = run(&command, args) {
-        eprintln!("PokéBrute: {}", printable(&error.to_string()));
+        eprintln!("Brutémon: {}", printable(&error.to_string()));
         std::process::exit(1);
     }
 }
@@ -109,7 +109,7 @@ fn write_out(text: std::fmt::Arguments) -> Result<()> {
 
 fn out(text: std::fmt::Arguments) {
     if let Err(error) = write_out(text) {
-        eprintln!("PokéBrute: {error}");
+        eprintln!("Brutémon: {error}");
         std::process::exit(1);
     }
 }
@@ -342,7 +342,7 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
             // newest one written. That is not exported as if it were.
             if let Some(recovery) = session.recovery() {
                 return Err(format!(
-                    "The newest saved revision could not be read, so nothing is exported: {recovery} Run `pokebrute recover --session DIRECTORY` to see what was found and accept it."
+                    "The newest saved revision could not be read, so nothing is exported: {recovery} Run `brutemon recover --session DIRECTORY` to see what was found and accept it."
                 )
                 .into());
             }
@@ -422,7 +422,7 @@ const PLAY_SUMMARY: &str = "  play            Desktop window; rebuild with --fea
 fn top_help() -> String {
     format!(
         "\
-PokéBrute {version}
+Brutémon {version}
 Native Pokémon sessions, observation, and controller handoff
 
 Start and library:
@@ -474,12 +474,12 @@ Expert and agent:
   mcp             Serve bounded tools over standard input and output
 
 Safe examples:
-  pokebrute doctor --json
-  pokebrute guide --game crystal-en-1.1 --goal campaign
-  pokebrute help prepare
+  brutemon doctor --json
+  brutemon guide --game crystal-en-1.1 --goal campaign
+  brutemon help prepare
 
 Sessions default to POKEBRUTE_SESSIONS or the application data folder.
-Use --version for the build. Run 'pokebrute <command> --help' for options.",
+Use --version for the build. Run 'brutemon <command> --help' for options.",
         version = env!("CARGO_PKG_VERSION"),
         play = PLAY_SUMMARY,
     )
@@ -511,7 +511,7 @@ const fn value(name: &'static str) -> OptionSpec {
 const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "guide",
-        usage: "Usage: pokebrute guide (--game ID | --rom FILE) [--goal NAME] [--json]
+        usage: "Usage: brutemon guide (--game ID | --rom FILE) [--goal NAME] [--json]
   --game ID    Look up an exact adapter ID without opening any files.
   --rom FILE   Identify a local ROM by its exact hash. Never import it.
   --goal NAME  Check one goal. Default: show all goals for the game.
@@ -520,7 +520,7 @@ Goals: play, starter-search, hunt, odd-egg, habitat, campaign,
        rotate-lead, train-reserve, route-checks, export.
   --dex N      Habitat only. Required species number from 1 through 251.
   --map NAME   Habitat only. Optional exact Crystal map such as ROUTE_46.
-Example: pokebrute guide --game crystal-en-1.1 --goal odd-egg --json
+Example: brutemon guide --game crystal-en-1.1 --goal odd-egg --json
 Check command support only. Run doctor separately for this installation.",
         options: &[
             value("--game"),
@@ -535,7 +535,7 @@ Check command support only. Run doctor separately for this installation.",
     },
     CommandSpec {
         name: "name-preview",
-        usage: "Usage: pokebrute name-preview --game ID --dex NUMBERS [options]
+        usage: "Usage: brutemon name-preview --game ID --dex NUMBERS [options]
   --game ID     Exact game ID from inspect or library
   --dex NUMBERS Comma-separated national Dex numbers in request order
   --names FILE  Private names JSON, defaults to story names for this game
@@ -552,14 +552,14 @@ Each file is limited to 64 KiB. Preview only. No save or ROM access.",
     },
     CommandSpec {
         name: "collection-preview",
-        usage: "Usage: pokebrute collection-preview --preset FILE
+        usage: "Usage: brutemon collection-preview --preset FILE
   --preset FILE  Private Crystal 1.1 collection JSON, up to 64 KiB.
 Print proposed names and known prerequisites. Reads no game or save.",
         options: &[value("--preset"), flag("--help"), flag("-h")],
     },
     CommandSpec {
         name: "plan-prep",
-        usage: "Usage: pokebrute plan-prep --session DIR (--checkpoint ID | --saved) [options]
+        usage: "Usage: brutemon plan-prep --session DIR (--checkpoint ID | --saved) [options]
   --session DIRECTORY  English Crystal 1.1 session. Required.
   --checkpoint ID  Overworld checkpoint to inspect on a copy.
   --saved  Inspect the latest saved revision on a separate copy.
@@ -600,7 +600,7 @@ Print preparation advice as JSON. No travel, teaching or purchases.",
     },
     CommandSpec {
         name: "replay",
-        usage: "Usage: pokebrute replay PROOF_DIR --rom FILE [--backend LIBRARY]
+        usage: "Usage: brutemon replay PROOF_DIR --rom FILE [--backend LIBRARY]
 Play a proof recording in a window with picture, sound at 1x, pause, speed
 control (1x to 8x), and marker jumps. --proof PROOF_DIR is accepted too.
 Accepts find and run recordings. Playback starts in REPLAY mode.
@@ -615,7 +615,7 @@ Use verify separately to check the recorded observations.",
     },
     CommandSpec {
         name: "verify",
-        usage: "Usage: pokebrute verify PROOF_PATH --rom FILE [--backend LIBRARY]
+        usage: "Usage: brutemon verify PROOF_PATH --rom FILE [--backend LIBRARY]
 Play a proof again from power-on and compare it with what it says. Detects
 schema_version automatically:
   v1/v2 (proof::Proof): directory holding proof.json and start.sav (or path
@@ -638,8 +638,8 @@ this engine, which says nothing about the proof.",
     },
     CommandSpec {
         name: "model-eval",
-        usage: "Usage: pokebrute model-eval --table FILE --qualify-only [--seed N] [--margin P]
-       pokebrute model-eval --table FILE --url URL --model NAME [options]
+        usage: "Usage: brutemon model-eval --table FILE --qualify-only [--seed N] [--margin P]
+       brutemon model-eval --table FILE --url URL --model NAME [options]
   --table FILE  DecisionTable JSON file to evaluate on its sealed split.
   --qualify-only  Print offline Crystal checks and maximum possible gain.
                   No server options. Read qualified and blockers in the JSON.
@@ -672,7 +672,7 @@ Without --strict, model scores are exploratory. Illegal outputs veto promotion."
     },
     CommandSpec {
         name: "doctor",
-        usage: "Usage: pokebrute doctor [--json] [--verbose] [--backend LIBRARY]\nCheck native bridge, worker, and session environment.\nCreates the session folder if needed and probes it with a temporary file.\nNo game required. Use guide for game and goal support.",
+        usage: "Usage: brutemon doctor [--json] [--verbose] [--backend LIBRARY]\nCheck native bridge, worker, and session environment.\nCreates the session folder if needed and probes it with a temporary file.\nNo game required. Use guide for game and goal support.",
         options: &[
             flag("--json"),
             flag("--verbose"),
@@ -683,7 +683,7 @@ Without --strict, model scores are exploratory. Illegal outputs veto promotion."
     },
     CommandSpec {
         name: "library",
-        usage: "Usage: pokebrute library [--sessions DIRECTORY] [--notebook]\n  --notebook  Show shared levels and achievements from published saves instead.\n  --sessions DIRECTORY  Where the sessions are. Default: the app's sessions.\nList sessions, their saved revisions, and what each holds, as JSON.\nReads only: no session lock, no file written, no save edited.\nOnly an identified ROM is counted. An unread box leaves a count incomplete.",
+        usage: "Usage: brutemon library [--sessions DIRECTORY] [--notebook]\n  --notebook  Show shared levels and achievements from published saves instead.\n  --sessions DIRECTORY  Where the sessions are. Default: the app's sessions.\nList sessions, their saved revisions, and what each holds, as JSON.\nReads only: no session lock, no file written, no save edited.\nOnly an identified ROM is counted. An unread box leaves a count incomplete.",
         options: &[
             flag("--notebook"),
             value("--sessions"),
@@ -693,7 +693,7 @@ Without --strict, model scores are exploratory. Illegal outputs veto promotion."
     },
     CommandSpec {
         name: "rotate-lead",
-        usage: "Usage: pokebrute rotate-lead --session DIR --checkpoint ID
+        usage: "Usage: brutemon rotate-lead --session DIR --checkpoint ID
            --slot N --species NAME [options]
   --session DIR  English Crystal 1.1 source session.
   --checkpoint ID  Healed Indigo Center overworld checkpoint.
@@ -713,7 +713,7 @@ Create and reopen a swapped checkpoint on a sibling branch. No in-game save.",
     },
     CommandSpec {
         name: "train-reserve",
-        usage: "Usage: pokebrute train-reserve --session DIR --checkpoint ID
+        usage: "Usage: brutemon train-reserve --session DIR --checkpoint ID
            --slot N --species NAME --level-cap N --budget FRAMES [options]
   --session DIR  English Crystal 1.1 source session.
   --checkpoint ID  Healed Indigo Center overworld checkpoint.
@@ -745,7 +745,7 @@ Success heals, restores order and reopens the checkpoint. No in-game save.",
     },
     CommandSpec {
         name: "milestone-save",
-        usage: "Usage: pokebrute milestone-save --session DIR --checkpoint ID [options]
+        usage: "Usage: brutemon milestone-save --session DIR --checkpoint ID [options]
   --session DIR  English Crystal 1.1 source session.
   --checkpoint ID  Stable overworld checkpoint in that session.
   --backend LIBRARY  Native bridge. Default: beside the program or build/native.
@@ -761,7 +761,7 @@ a fresh boot and export the new revision there. Keep the original untouched.",
     },
     CommandSpec {
         name: "export",
-        usage: "Usage: pokebrute export --session DIRECTORY [--revision N]\n  --session DIRECTORY  Session to export. Required.\n  --revision N  An older saved revision instead. Default: the newest.\nAn import alone has no revision. Save in the game before exporting.\nWrite a saved revision as exports/NAME/save.sav with a receipt\nthat names the game, its length (32768 bytes, or 131072 for a Game Boy\nAdvance game), and the clock handling, and print both as JSON. Earlier\nexports are kept. Refused while a window or a worker owns the session,\nwhen no revision has been saved yet, and when the newest revision could\nnot be read and an older one was recovered. This does not write a cartridge.",
+        usage: "Usage: brutemon export --session DIRECTORY [--revision N]\n  --session DIRECTORY  Session to export. Required.\n  --revision N  An older saved revision instead. Default: the newest.\nAn import alone has no revision. Save in the game before exporting.\nWrite a saved revision as exports/NAME/save.sav with a receipt\nthat names the game, its length (32768 bytes, or 131072 for a Game Boy\nAdvance game), and the clock handling, and print both as JSON. Earlier\nexports are kept. Refused while a window or a worker owns the session,\nwhen no revision has been saved yet, and when the newest revision could\nnot be read and an older one was recovered. This does not write a cartridge.",
         options: &[
             value("--session"),
             value("--revision"),
@@ -771,7 +771,7 @@ a fresh boot and export the new revision there. Keep the original untouched.",
     },
     CommandSpec {
         name: "recover",
-        usage: "Usage: pokebrute recover --session DIRECTORY [--acknowledge]\n  --session DIRECTORY  Session to look at. Required.\n  --acknowledge  Accept the recovered revision and remember that for the\n                 entries listed. Default: off, only report.\nAfter a power cut or a full disk, a session can hold an unfinished save\nor a revision that does not read back. It then opens at the newest valid\nrevision and waits for you to accept that. This prints that revision and\nthe entries behind the notice, as JSON. Nothing is deleted or moved, and\nanything found later needs its own acknowledgment. Refused while a window\nor a worker owns the session.",
+        usage: "Usage: brutemon recover --session DIRECTORY [--acknowledge]\n  --session DIRECTORY  Session to look at. Required.\n  --acknowledge  Accept the recovered revision and remember that for the\n                 entries listed. Default: off, only report.\nAfter a power cut or a full disk, a session can hold an unfinished save\nor a revision that does not read back. It then opens at the newest valid\nrevision and waits for you to accept that. This prints that revision and\nthe entries behind the notice, as JSON. Nothing is deleted or moved, and\nanything found later needs its own acknowledgment. Refused while a window\nor a worker owns the session.",
         options: &[
             value("--session"),
             flag("--acknowledge"),
@@ -781,12 +781,12 @@ a fresh boot and export the new revision there. Keep the original untouched.",
     },
     CommandSpec {
         name: "mcp",
-        usage: "Usage: pokebrute mcp [--backend LIBRARY]\n  --backend LIBRARY  Native bridge for every tool. Default: as each command.\nServe the bounded commands to a local agent as Model Context Protocol\ntools, one JSON message a line on standard input and output.\nProtocol 2026-07-28, and the initialize handshake of 2025-11-25 and\n2025-06-18. No socket, no network call, no model, nothing collected.\nTools: doctor, library, session, inspect, prepare, reach, guide, name_preview,\nleague_readiness, campaign, train_reserve, hunt, finds, grind, travel,\nstarter_search, export. Played tools require explicit budgets.\nLeague readiness uses plan-prep on a temporary copy of a checkpoint.\nThere is no tool that edits a save, a DV, an item, or memory, no button\nstream, and no cartridge write. A tool call cannot choose the bridge.\nA cancelled or timed out tool stops its command and worker.",
+        usage: "Usage: brutemon mcp [--backend LIBRARY]\n  --backend LIBRARY  Native bridge for every tool. Default: as each command.\nServe the bounded commands to a local agent as Model Context Protocol\ntools, one JSON message a line on standard input and output.\nProtocol 2026-07-28, and the initialize handshake of 2025-11-25 and\n2025-06-18. No socket, no network call, no model, nothing collected.\nTools: doctor, library, session, inspect, prepare, reach, guide, name_preview,\nleague_readiness, campaign, train_reserve, hunt, finds, grind, travel,\nstarter_search, export. Played tools require explicit budgets.\nLeague readiness uses plan-prep on a temporary copy of a checkpoint.\nThere is no tool that edits a save, a DV, an item, or memory, no button\nstream, and no cartridge write. A tool call cannot choose the bridge.\nA cancelled or timed out tool stops its command and worker.",
         options: &[value("--backend"), flag("--help"), flag("-h")],
     },
     CommandSpec {
         name: "prepare",
-        usage: "Usage: pokebrute prepare --rom FILE [--save FILE] --sessions DIRECTORY\nCreate a new session workspace from a ROM and optional save.",
+        usage: "Usage: brutemon prepare --rom FILE [--save FILE] --sessions DIRECTORY\nCreate a new session workspace from a ROM and optional save.",
         options: &[
             value("--rom"),
             value("--save"),
@@ -797,7 +797,7 @@ a fresh boot and export the new revision there. Keep the original untouched.",
     },
     CommandSpec {
         name: "play",
-        usage: "Usage: pokebrute play [--session DIRECTORY | --sessions DIRECTORY]\n       [--checkpoint ID] [--backend LIBRARY] [--companion FILE]\n       pokebrute play --check-companion FILE\n  --companion FILE  Preview a local co-player profile on launch.\n  --check-companion FILE  Validate a profile without opening a window.\n  --session DIRECTORY  Open this game. Default: choose one in the window.\n  --checkpoint ID  With --session, start paused at this\n                   checkpoint, such as a hunt's match.\n  --sessions DIRECTORY  Folder of games to choose from. Default: the app's\n                        sessions.\nRun the desktop window with live game view and controller handoff. Without\n--session it opens on your games, where you can add one from files or read\none from a cartridge in a GB Operator. The cartridge is only read.",
+        usage: "Usage: brutemon play [--session DIRECTORY | --sessions DIRECTORY]\n       [--checkpoint ID] [--backend LIBRARY] [--companion FILE]\n       brutemon play --check-companion FILE\n  --companion FILE  Preview a local co-player profile on launch.\n  --check-companion FILE  Validate a profile without opening a window.\n  --session DIRECTORY  Open this game. Default: choose one in the window.\n  --checkpoint ID  With --session, start paused at this\n                   checkpoint, such as a hunt's match.\n  --sessions DIRECTORY  Folder of games to choose from. Default: the app's\n                        sessions.\nRun the desktop window with live game view and controller handoff. Without\n--session it opens on your games, where you can add one from files or read\none from a cartridge in a GB Operator. The cartridge is only read.",
         options: &[
             value("--companion"),
             value("--check-companion"),
@@ -811,12 +811,12 @@ a fresh boot and export the new revision there. Keep the original untouched.",
     },
     CommandSpec {
         name: "hunt-stats",
-        usage: "Usage: pokebrute hunt-stats --report FILE\n  --report FILE  A starter-search report, as it printed it.\nSpeed, luck, and whether the rolled DVs look like fair dice.\nAttempts count from 1. Delays, and a report's own index, count from 0.",
+        usage: "Usage: brutemon hunt-stats --report FILE\n  --report FILE  A starter-search report, as it printed it.\nSpeed, luck, and whether the rolled DVs look like fair dice.\nAttempts count from 1. Delays, and a report's own index, count from 0.",
         options: &[value("--report"), flag("--help"), flag("-h")],
     },
     CommandSpec {
         name: "hunt-charts",
-        usage: "Usage: pokebrute hunt-charts --reports LIST --out DIRECTORY\n  --reports LIST  LABEL=FILE pairs, comma separated: starter-search\n                  reports and the label to show for each. A file name\n                  may hold a comma.\n  --out DIRECTORY  Where to write the SVG charts, summary.json, table.md.\nCharts of time to target, luck, speed, repeated DVs, and DV values.",
+        usage: "Usage: brutemon hunt-charts --reports LIST --out DIRECTORY\n  --reports LIST  LABEL=FILE pairs, comma separated: starter-search\n                  reports and the label to show for each. A file name\n                  may hold a comma.\n  --out DIRECTORY  Where to write the SVG charts, summary.json, table.md.\nCharts of time to target, luck, speed, repeated DVs, and DV values.",
         options: &[
             value("--reports"),
             value("--out"),
@@ -826,7 +826,7 @@ a fresh boot and export the new revision there. Keep the original untouched.",
     },
     CommandSpec {
         name: "starter-search",
-        usage: "Usage: pokebrute starter-search --session DIRECTORY [options]\n  --session DIRECTORY  Session to search. Required.\n  --backend LIBRARY  Native bridge. Default: beside the program or build/native.\n  --attempts N  Attempts to run. Default: until the target is met, through\n                5000000 delays; 64 with --target best. Not with --delay.\n  --target SPEC  perfect, shiny, best, ATK,DEF,SPD,SPC (0-15 each), or\n                 shiny:ATK,DEF,SPD,SPC (at least these DVs and shiny).\n                 perfect is the game's best: Crystal 15/10/10/10 shiny,\n                 Red, Blue, and Yellow 15/15/15/15. best keeps the best in\n                 the budget. Default: perfect.\n                 LeafGreen: shiny, a nature, total:N (the least the six\n                 IVs add up to), several of them with commas\n                 (shiny,timid), or best. Default: shiny.\n  --starter NAME  Crystal: chikorita, cyndaquil, or totodile (default\n                  cyndaquil). Red, Blue, LeafGreen: charmander, squirtle,\n                  bulbasaur (default charmander).\n  --checkpoint ID  Checkpoint to replay. Default: walk to the starter first.\n  --from-delay N  First delay to try. Default: the first one no earlier\n                  run from the same start has played.\n  --another  Look for one more: go on after the delays already played, and\n             leave out the starter an earlier run found.\n  --fresh  Play from delay 0 again. Attempts already in the ledger are\n           counted as repeated.\n  --delay N  Replay one delay. Requires --checkpoint. Default: none.\n  --workers N  Parallel workers, 1 to 64. Default: 1.\n  --admission MODE  measured or fixed. Default: measured.\n  --short-wait  Crystal only: 256x256 arrival and wait split (<= 8.54 s).\n  --save VALUE  Only best writes the starter into the game. Default: off.\nSearch starter DVs, or LeafGreen's IVs, nature, and shininess, across\nparallel worker sessions. LeafGreen needs a new game, and --save best also\ncontinues the save from power-on to check it.\nEvery attempt is kept in the session's ledger directory, so running the\nsame command again goes on where it stopped, after Ctrl-C or a crash too.\nThe first Ctrl-C stops the search and prints its report.",
+        usage: "Usage: brutemon starter-search --session DIRECTORY [options]\n  --session DIRECTORY  Session to search. Required.\n  --backend LIBRARY  Native bridge. Default: beside the program or build/native.\n  --attempts N  Attempts to run. Default: until the target is met, through\n                5000000 delays; 64 with --target best. Not with --delay.\n  --target SPEC  perfect, shiny, best, ATK,DEF,SPD,SPC (0-15 each), or\n                 shiny:ATK,DEF,SPD,SPC (at least these DVs and shiny).\n                 perfect is the game's best: Crystal 15/10/10/10 shiny,\n                 Red, Blue, and Yellow 15/15/15/15. best keeps the best in\n                 the budget. Default: perfect.\n                 LeafGreen: shiny, a nature, total:N (the least the six\n                 IVs add up to), several of them with commas\n                 (shiny,timid), or best. Default: shiny.\n  --starter NAME  Crystal: chikorita, cyndaquil, or totodile (default\n                  cyndaquil). Red, Blue, LeafGreen: charmander, squirtle,\n                  bulbasaur (default charmander).\n  --checkpoint ID  Checkpoint to replay. Default: walk to the starter first.\n  --from-delay N  First delay to try. Default: the first one no earlier\n                  run from the same start has played.\n  --another  Look for one more: go on after the delays already played, and\n             leave out the starter an earlier run found.\n  --fresh  Play from delay 0 again. Attempts already in the ledger are\n           counted as repeated.\n  --delay N  Replay one delay. Requires --checkpoint. Default: none.\n  --workers N  Parallel workers, 1 to 64. Default: 1.\n  --admission MODE  measured or fixed. Default: measured.\n  --short-wait  Crystal only: 256x256 arrival and wait split (<= 8.54 s).\n  --save VALUE  Only best writes the starter into the game. Default: off.\nSearch starter DVs, or LeafGreen's IVs, nature, and shininess, across\nparallel worker sessions. LeafGreen needs a new game, and --save best also\ncontinues the save from power-on to check it.\nEvery attempt is kept in the session's ledger directory, so running the\nsame command again goes on where it stopped, after Ctrl-C or a crash too.\nThe first Ctrl-C stops the search and prints its report.",
         options: &[
             value("--session"),
             value("--backend"),
@@ -848,7 +848,7 @@ a fresh boot and export the new revision there. Keep the original untouched.",
     },
     CommandSpec {
         name: "hunt",
-        usage: "Usage: pokebrute hunt --session DIRECTORY --map NAME [options]\n       pokebrute hunt --session DIRECTORY --finds\n       pokebrute hunt --session DIRECTORY --set-aside ID\n  --session DIRECTORY  English Crystal 1.1 session. Required.\n  --backend LIBRARY  Native bridge. Default: beside the program or build/native.\n  --map NAME  Observation map, such as ROUTE_29. Required, except odd-egg.\n  --method NAME  grass, fish, headbutt, or odd-egg. Default: grass.\n  --target SPEC  perfect, shiny, perfect-dvs, species:N, or item:N.\n                 perfect is the best shiny, 15/10/10/10; shiny is any;\n                 perfect-dvs is 15/15/15/15. Default: perfect (shiny\n                 for odd-egg).\n  --frames N  Frames after the continue screen. Default: 20000.\n  --story-name  Use the bundled Crystal nickname for the target species.\n  --nickname NAME  With --catch and species:N, hunt on a new copy.\n      One wild worker. Reserve the last ball and verify the name on reboot.\n  --catch  On a match, throw balls from the bag, save in the game, and seal.\n  --checkpoint ID  Start at a find, to catch it later.\n  --workers N  Hunt with up to N workers on copies of the save, 1 to 64.\n               Not for odd-egg. Default: 1.\n  --wait N  Frames the first worker waits before its first step. Default:\n            the lowest free number no hunt from this save has planned.\n            A number that was used plays the same encounters again.\n  --admission MODE  measured adds workers while they help; fixed starts\n                    all of them. Default: measured.\n  --ask-if-several  With --catch: if several are found, catch none and\n                    list them.\n  --instead-of N  Go back past revision N, the newest, to catch a find\n                  from before it. The newest save then holds that find\n                  and nothing saved since.\n  --from-revision N  Hunt from the save of revision N instead of the newest,\n                     to meet again what an earlier hunt could not write.\n                     On copies: nothing is saved here. Not with --catch.\n  --finds  List every find, best first, with its state. No hunt.\n  --set-aside ID  Decide not to catch a find now, or, with the ID of a\n                  hunt, let go of what it lost, was cut short in, or\n                  left in missing folders. Nothing is deleted.\n  --pass-shinies  Also run from a shiny that is not the target. Without\n                  this, any shiny stops the hunt.\n  --fresh  Odd Egg: play from delay 0 again. Default: go on after the\n           delays earlier runs from this save played.\n  --trace  Write scene, place, battle, and text changes to standard error.\nWalk visible grass on that map and print each trial. A match stops\nbefore any further button, and its state is kept as a checkpoint.\nThe report names the published save revision the hunt started from.\nWithout --catch this does not save and does not seal.\nWith --catch a match is followed by balls from the Balls pocket. It never\nchooses FIGHT or RUN. A catch is saved in the game, and the keep record\nnames the revision before the encounter, the revision after that save,\nand the four DVs. A Pokemon that breaks out of every ball is not a keep.\nThe save must already be on that map.\nfish casts the rod registered on SELECT at the water the player faces.\nheadbutt answers YES at the tree the player faces. Neither walks, and\neach stops before a button unless the tile in front is water, or a\nheadbutt tree. A headbutt trial names the tree's score and its table.\nThe reach command's old-rod and headbutt stops are where they start.\nodd-egg starts in the Day Care facing the Day-Care Man, where the reach\ncommand's day-care stop ends. Each attempt restores that point, waits its\nown number of frames, talks to him, and reads the egg. An egg that does not\nmatch is never saved. --catch keeps a match: it lets him finish, saves in\nthe game, and seals. Without it a match is kept as a find: the point in\nfront of him and the wait, to catch it later.\nThe Odd Egg is 14 in 100 shiny, not one in 8192.\nTrials are kept in the session's ledger directory. The same save and the\nsame wait play the same trials, so ledger in the report counts new ones\nand repeats.\nA match, and a shiny that stops a hunt, is a find. It is undecided until\nit is caught and saved, or set aside, and until then no other hunt\nstarts in the session. Catching one sets aside the others of its hunt.\nA hunt that was cut short or lost an encounter is named until it is played\nagain or set aside, and nothing is caught from that save before.\nEach worker waits its own number of frames before its first step. The\nfirst hunt from a save starts at 0 and each later one takes free numbers,\nso the same command plays new encounters. Every find is kept in this\nsession before another worker stops. --catch then catches the best one:\nthe target before another shiny, then the DV total.",
+        usage: "Usage: brutemon hunt --session DIRECTORY --map NAME [options]\n       brutemon hunt --session DIRECTORY --finds\n       brutemon hunt --session DIRECTORY --set-aside ID\n  --session DIRECTORY  English Crystal 1.1 session. Required.\n  --backend LIBRARY  Native bridge. Default: beside the program or build/native.\n  --map NAME  Observation map, such as ROUTE_29. Required, except odd-egg.\n  --method NAME  grass, fish, headbutt, or odd-egg. Default: grass.\n  --target SPEC  perfect, shiny, perfect-dvs, species:N, or item:N.\n                 perfect is the best shiny, 15/10/10/10; shiny is any;\n                 perfect-dvs is 15/15/15/15. Default: perfect (shiny\n                 for odd-egg).\n  --frames N  Frames after the continue screen. Default: 20000.\n  --story-name  Use the bundled Crystal nickname for the target species.\n  --nickname NAME  With --catch and species:N, hunt on a new copy.\n      One wild worker. Reserve the last ball and verify the name on reboot.\n  --catch  On a match, throw balls from the bag, save in the game, and seal.\n  --checkpoint ID  Start at a find, to catch it later.\n  --workers N  Hunt with up to N workers on copies of the save, 1 to 64.\n               Not for odd-egg. Default: 1.\n  --wait N  Frames the first worker waits before its first step. Default:\n            the lowest free number no hunt from this save has planned.\n            A number that was used plays the same encounters again.\n  --admission MODE  measured adds workers while they help; fixed starts\n                    all of them. Default: measured.\n  --ask-if-several  With --catch: if several are found, catch none and\n                    list them.\n  --instead-of N  Go back past revision N, the newest, to catch a find\n                  from before it. The newest save then holds that find\n                  and nothing saved since.\n  --from-revision N  Hunt from the save of revision N instead of the newest,\n                     to meet again what an earlier hunt could not write.\n                     On copies: nothing is saved here. Not with --catch.\n  --finds  List every find, best first, with its state. No hunt.\n  --set-aside ID  Decide not to catch a find now, or, with the ID of a\n                  hunt, let go of what it lost, was cut short in, or\n                  left in missing folders. Nothing is deleted.\n  --pass-shinies  Also run from a shiny that is not the target. Without\n                  this, any shiny stops the hunt.\n  --fresh  Odd Egg: play from delay 0 again. Default: go on after the\n           delays earlier runs from this save played.\n  --trace  Write scene, place, battle, and text changes to standard error.\nWalk visible grass on that map and print each trial. A match stops\nbefore any further button, and its state is kept as a checkpoint.\nThe report names the published save revision the hunt started from.\nWithout --catch this does not save and does not seal.\nWith --catch a match is followed by balls from the Balls pocket. It never\nchooses FIGHT or RUN. A catch is saved in the game, and the keep record\nnames the revision before the encounter, the revision after that save,\nand the four DVs. A Pokemon that breaks out of every ball is not a keep.\nThe save must already be on that map.\nfish casts the rod registered on SELECT at the water the player faces.\nheadbutt answers YES at the tree the player faces. Neither walks, and\neach stops before a button unless the tile in front is water, or a\nheadbutt tree. A headbutt trial names the tree's score and its table.\nThe reach command's old-rod and headbutt stops are where they start.\nodd-egg starts in the Day Care facing the Day-Care Man, where the reach\ncommand's day-care stop ends. Each attempt restores that point, waits its\nown number of frames, talks to him, and reads the egg. An egg that does not\nmatch is never saved. --catch keeps a match: it lets him finish, saves in\nthe game, and seals. Without it a match is kept as a find: the point in\nfront of him and the wait, to catch it later.\nThe Odd Egg is 14 in 100 shiny, not one in 8192.\nTrials are kept in the session's ledger directory. The same save and the\nsame wait play the same trials, so ledger in the report counts new ones\nand repeats.\nA match, and a shiny that stops a hunt, is a find. It is undecided until\nit is caught and saved, or set aside, and until then no other hunt\nstarts in the session. Catching one sets aside the others of its hunt.\nA hunt that was cut short or lost an encounter is named until it is played\nagain or set aside, and nothing is caught from that save before.\nEach worker waits its own number of frames before its first step. The\nfirst hunt from a save starts at 0 and each later one takes free numbers,\nso the same command plays new encounters. Every find is kept in this\nsession before another worker stops. --catch then catches the best one:\nthe target before another shiny, then the DV total.",
         options: &[
             value("--session"),
             value("--backend"),
@@ -877,7 +877,7 @@ a fresh boot and export the new revision there. Keep the original untouched.",
     },
     CommandSpec {
         name: "campaign",
-        usage: "Usage: pokebrute campaign --session DIRECTORY --until GOAL [options]
+        usage: "Usage: brutemon campaign --session DIRECTORY --until GOAL [options]
   --session DIRECTORY  English Crystal 1.1 session. Required.
   --checkpoint ID  Resume an engine checkpoint in that session.
   --new  Start a blank cartridge with a copy of the session ROM.
@@ -923,7 +923,7 @@ The parent save stays unchanged. If play fails, keep the branch for recovery.",
     },
     CommandSpec {
         name: "episode",
-        usage: "Usage: pokebrute episode --session DIRECTORY [options]\n  --session DIRECTORY  English Crystal 1.1 session. Required.\n  --backend LIBRARY  Native bridge. Default: beside the program or build/native.\n  --starter NAME  chikorita, cyndaquil, or totodile. Default: cyndaquil.\n  --until MILESTONE  poke-balls, zephyr, old-rod, hive, or headbutt.\n      Default: headbutt.\n  --budget N  Frame budget per milestone. Default: 1600000.\n  --fanout N  Fork N copies at Azalea Gym door (hive/headbutt, 1 to 64).\n  --workers W  Parallel workers for --fanout (1 to 64). Default: 1.\nPlay Crystal Episode 1 milestones from a blank or current save through\nthe typed skill layer and write run-proof.json (schema 3) plus\nfanout-plan.json atomically into the session directory. Badge milestones\nalso save a side-branch checkpoint inside session/episode-branches.",
+        usage: "Usage: brutemon episode --session DIRECTORY [options]\n  --session DIRECTORY  English Crystal 1.1 session. Required.\n  --backend LIBRARY  Native bridge. Default: beside the program or build/native.\n  --starter NAME  chikorita, cyndaquil, or totodile. Default: cyndaquil.\n  --until MILESTONE  poke-balls, zephyr, old-rod, hive, or headbutt.\n      Default: headbutt.\n  --budget N  Frame budget per milestone. Default: 1600000.\n  --fanout N  Fork N copies at Azalea Gym door (hive/headbutt, 1 to 64).\n  --workers W  Parallel workers for --fanout (1 to 64). Default: 1.\nPlay Crystal Episode 1 milestones from a blank or current save through\nthe typed skill layer and write run-proof.json (schema 3) plus\nfanout-plan.json atomically into the session directory. Badge milestones\nalso save a side-branch checkpoint inside session/episode-branches.",
         options: &[
             value("--session"),
             value("--backend"),
@@ -938,7 +938,7 @@ The parent save stays unchanged. If play fails, keep the branch for recovery.",
     },
     CommandSpec {
         name: "reach",
-        usage: "Usage: pokebrute reach --session DIRECTORY [options]\n  --session DIRECTORY  English Crystal 1.1 session. Required.\n  --backend LIBRARY  Native bridge. Default: beside the program or build/native.\n  --starter NAME  chikorita, cyndaquil, or totodile. Default: cyndaquil.\n  --until STOP  grass, poke-balls, old-rod, headbutt, or day-care.\n      Default: grass.\n  --gym-level N  The lead challenges Falkner at this level, 1 to 30.\n      Default: 14.\n  --heal-below PERCENT  Go back to heal below this share of HP. Default: 50.\n      With less than 40, the lead also runs from wild battles later,\n      but not on the way to the grass and the Poke Balls.\n  --checkpoint ID  Go on from the recording an earlier reach ended with.\n      Keeps that run's starter, so not with --starter, and, unless\n      given, its settings.\n  --trace  Write scene, place, battle, and text changes to standard error.\nPlay from a new game, or the current save, to Route 29.\nStop on land once grass is visible, then save in the game.\nWith poke-balls, first carry the Mystery Egg from Route 30 to Elm,\nwhich is how the game hands over its first five Poke Balls.\nWith old-rod, play on from there: train on Route 31, win Falkner's badge,\ntake the egg from Elm's aide, cross Route 32, accept the Old Rod, put it\non SELECT, and stop on Route 32 facing water. It fights trainers and wild\nPokemon with the local move policy and heals at the Pokemon Centers.\nWith headbutt, play on again: Union Cave, Azalea Town, Kurt and the\nSlowpoke Well, Bugsy's badge, the rival, the Farfetch'd in Ilex Forest,\nHM01, and TM02. For Cut and then for Headbutt the lead forgets a move:\nits first with no power, or else its weakest. The game does not let\nCut be forgotten. The stop is in Ilex Forest facing a tree.\nWith day-care, play on north through the gate and up Route 34 into the\nDay Care, and stop facing the Day-Care Man without talking to him.\nThe report counts faints, lost battles, and blackouts, and names the\nrecording: every input from power-on to the save, kept in the session.\nThe recording is not replayed here. Without --checkpoint, a save that was\nplayed before counts losses only since this power-on.\nThis does not hunt and does not seal a result.",
+        usage: "Usage: brutemon reach --session DIRECTORY [options]\n  --session DIRECTORY  English Crystal 1.1 session. Required.\n  --backend LIBRARY  Native bridge. Default: beside the program or build/native.\n  --starter NAME  chikorita, cyndaquil, or totodile. Default: cyndaquil.\n  --until STOP  grass, poke-balls, old-rod, headbutt, or day-care.\n      Default: grass.\n  --gym-level N  The lead challenges Falkner at this level, 1 to 30.\n      Default: 14.\n  --heal-below PERCENT  Go back to heal below this share of HP. Default: 50.\n      With less than 40, the lead also runs from wild battles later,\n      but not on the way to the grass and the Poke Balls.\n  --checkpoint ID  Go on from the recording an earlier reach ended with.\n      Keeps that run's starter, so not with --starter, and, unless\n      given, its settings.\n  --trace  Write scene, place, battle, and text changes to standard error.\nPlay from a new game, or the current save, to Route 29.\nStop on land once grass is visible, then save in the game.\nWith poke-balls, first carry the Mystery Egg from Route 30 to Elm,\nwhich is how the game hands over its first five Poke Balls.\nWith old-rod, play on from there: train on Route 31, win Falkner's badge,\ntake the egg from Elm's aide, cross Route 32, accept the Old Rod, put it\non SELECT, and stop on Route 32 facing water. It fights trainers and wild\nPokemon with the local move policy and heals at the Pokemon Centers.\nWith headbutt, play on again: Union Cave, Azalea Town, Kurt and the\nSlowpoke Well, Bugsy's badge, the rival, the Farfetch'd in Ilex Forest,\nHM01, and TM02. For Cut and then for Headbutt the lead forgets a move:\nits first with no power, or else its weakest. The game does not let\nCut be forgotten. The stop is in Ilex Forest facing a tree.\nWith day-care, play on north through the gate and up Route 34 into the\nDay Care, and stop facing the Day-Care Man without talking to him.\nThe report counts faints, lost battles, and blackouts, and names the\nrecording: every input from power-on to the save, kept in the session.\nThe recording is not replayed here. Without --checkpoint, a save that was\nplayed before counts losses only since this power-on.\nThis does not hunt and does not seal a result.",
         options: &[
             value("--session"),
             value("--backend"),
@@ -954,7 +954,7 @@ The parent save stays unchanged. If play fails, keep the branch for recovery.",
     },
     CommandSpec {
         name: "grind",
-        usage: "Usage: pokebrute grind --session DIRECTORY --target-level N [options]\n  --session DIRECTORY  Red, Blue, or Yellow session to continue. Required.\n  --backend LIBRARY  Native bridge. Default: beside the program or build/native.\n  --target-level N  Party-lead level to reach. Required.\n  --heal-below PERCENT  Heal below this HP percent. Default: 40.\n  --heal-at PLACE  auto, home, or center. Default: auto.\n  --wild POLICY  fight, flee, or catch. Default: fight.\n  --max-battles N  Stop after this many battles. Default: 100.\n  --save  Save in the game afterwards. Default: off. Also accepts true.\n    Nothing is saved when the controller comes back.\nLocal scripted co-player raising the party lead on Route 1.\nauto heals at the Viridian Pokemon Center once the save has been to\nViridian City, and with Mom until then.\nA battle or text that is open when the run is over is played to its\nend first, which can be one battle more than --max-battles.\nThe controller comes back when the lead faints, a move that does not\nfit is offered, a catch cannot be made, or what is open does not end.\n\"handback\" then says why.",
+        usage: "Usage: brutemon grind --session DIRECTORY --target-level N [options]\n  --session DIRECTORY  Red, Blue, or Yellow session to continue. Required.\n  --backend LIBRARY  Native bridge. Default: beside the program or build/native.\n  --target-level N  Party-lead level to reach. Required.\n  --heal-below PERCENT  Heal below this HP percent. Default: 40.\n  --heal-at PLACE  auto, home, or center. Default: auto.\n  --wild POLICY  fight, flee, or catch. Default: fight.\n  --max-battles N  Stop after this many battles. Default: 100.\n  --save  Save in the game afterwards. Default: off. Also accepts true.\n    Nothing is saved when the controller comes back.\nLocal scripted co-player raising the party lead on Route 1.\nauto heals at the Viridian Pokemon Center once the save has been to\nViridian City, and with Mom until then.\nA battle or text that is open when the run is over is played to its\nend first, which can be one battle more than --max-battles.\nThe controller comes back when the lead faints, a move that does not\nfit is offered, a catch cannot be made, or what is open does not end.\n\"handback\" then says why.",
         options: &[
             value("--session"),
             value("--backend"),
@@ -970,7 +970,7 @@ The parent save stays unchanged. If play fails, keep the branch for recovery.",
     },
     CommandSpec {
         name: "travel",
-        usage: "Usage: pokebrute travel --session DIRECTORY --to PLACE [options]\n  --session DIRECTORY  Red, Blue, or Yellow session to continue. Required.\n  --backend LIBRARY  Native bridge. Default: beside the program or build/native.\n  --to PLACE  viridian-city, center, or route-1. Required.\n  --wild POLICY  fight, flee, or catch. Default: flee.\n  --save  Save in the game afterwards. Default: off.\n  --trace  Write scene, place, battle, and text changes to standard error.\nLocal scripted co-player walking one segment of Red, Blue, or Yellow.\nStart on Route 1, in Viridian City, or in its Pokemon Center.\ncenter heals at the Viridian Pokemon Center and stops at its door.\nroute-1 stops on the nearest Route 1 grass.\nThe controller comes back when the lead faints or a move is offered.",
+        usage: "Usage: brutemon travel --session DIRECTORY --to PLACE [options]\n  --session DIRECTORY  Red, Blue, or Yellow session to continue. Required.\n  --backend LIBRARY  Native bridge. Default: beside the program or build/native.\n  --to PLACE  viridian-city, center, or route-1. Required.\n  --wild POLICY  fight, flee, or catch. Default: flee.\n  --save  Save in the game afterwards. Default: off.\n  --trace  Write scene, place, battle, and text changes to standard error.\nLocal scripted co-player walking one segment of Red, Blue, or Yellow.\nStart on Route 1, in Viridian City, or in its Pokemon Center.\ncenter heals at the Viridian Pokemon Center and stops at its door.\nroute-1 stops on the nearest Route 1 grass.\nThe controller comes back when the lead faints or a move is offered.",
         options: &[
             value("--session"),
             value("--backend"),
@@ -984,17 +984,17 @@ The parent save stays unchanged. If play fails, keep the branch for recovery.",
     },
     CommandSpec {
         name: "cart-info",
-        usage: "Usage: pokebrute cart-info [--port DEVICE]\n  --port DEVICE  Serial device of the reader.\n                 Default: the GB Operator found on USB (Linux).\nAsk a GB Operator for its firmware and the inserted cartridge.\nRead only.",
+        usage: "Usage: brutemon cart-info [--port DEVICE]\n  --port DEVICE  Serial device of the reader.\n                 Default: the GB Operator found on USB (Linux).\nAsk a GB Operator for its firmware and the inserted cartridge.\nRead only.",
         options: &[value("--port"), flag("--help"), flag("-h")],
     },
     CommandSpec {
         name: "cart-dump",
-        usage: "Usage: pokebrute cart-dump --out DIRECTORY [--port DEVICE]\n  --out DIRECTORY  New directory for game.gb, save.sav, and receipt.json.\n                   It must not exist.\n  --port DEVICE  Serial device of the reader.\n                 Default: the GB Operator found on USB (Linux).\nRead the ROM, save, and clock of a Game Boy cartridge in a GB Operator.\nThe save is read twice and must agree. Nothing is written to the cartridge.",
+        usage: "Usage: brutemon cart-dump --out DIRECTORY [--port DEVICE]\n  --out DIRECTORY  New directory for game.gb, save.sav, and receipt.json.\n                   It must not exist.\n  --port DEVICE  Serial device of the reader.\n                 Default: the GB Operator found on USB (Linux).\nRead the ROM, save, and clock of a Game Boy cartridge in a GB Operator.\nThe save is read twice and must agree. Nothing is written to the cartridge.",
         options: &[value("--out"), value("--port"), flag("--help"), flag("-h")],
     },
     CommandSpec {
         name: "cart-write",
-        usage: "Usage: pokebrute cart-write --save FILE --backup DIRECTORY [--confirm CODE]\n  --save FILE  Save to put on the cartridge, such as an export.\n  --backup DIRECTORY  New directory for the cartridge's current save.\n  --confirm CODE  The code a run without it printed. Without it,\n                  nothing is written: the plan and the code are shown.\n  --replace-progress  Write even though the cartridge has moved on from\n                  the save the file was made from. Default: refuse.\n  --port DEVICE  Serial device of the reader.\nReplace a cartridge's save. The cartridge ROM must be the save's game,\nthe current save is backed up first, and the result is read back.\nThe clock and the ROM are never written.",
+        usage: "Usage: brutemon cart-write --save FILE --backup DIRECTORY [--confirm CODE]\n  --save FILE  Save to put on the cartridge, such as an export.\n  --backup DIRECTORY  New directory for the cartridge's current save.\n  --confirm CODE  The code a run without it printed. Without it,\n                  nothing is written: the plan and the code are shown.\n  --replace-progress  Write even though the cartridge has moved on from\n                  the save the file was made from. Default: refuse.\n  --port DEVICE  Serial device of the reader.\nReplace a cartridge's save. The cartridge ROM must be the save's game,\nthe current save is backed up first, and the result is read back.\nThe clock and the ROM are never written.",
         options: &[
             value("--save"),
             value("--backup"),
@@ -1007,12 +1007,12 @@ The parent save stays unchanged. If play fails, keep the branch for recovery.",
     },
     CommandSpec {
         name: "cart-verify",
-        usage: "Usage: pokebrute cart-verify --save FILE [--port DEVICE]\n  --save FILE  Save file the cartridge should now hold, such as an export.\n  --port DEVICE  Serial device of the reader.\n                 Default: the GB Operator found on USB (Linux).\nRead the cartridge save twice and compare it with FILE, byte for byte.\nA clock footer in FILE is not cartridge memory and is not compared.\nUse it after writing a save with Playback. Nothing is written.",
+        usage: "Usage: brutemon cart-verify --save FILE [--port DEVICE]\n  --save FILE  Save file the cartridge should now hold, such as an export.\n  --port DEVICE  Serial device of the reader.\n                 Default: the GB Operator found on USB (Linux).\nRead the cartridge save twice and compare it with FILE, byte for byte.\nA clock footer in FILE is not cartridge memory and is not compared.\nUse it after writing a save with Playback. Nothing is written.",
         options: &[value("--save"), value("--port"), flag("--help"), flag("-h")],
     },
     CommandSpec {
         name: "inspect",
-        usage: "Usage: pokebrute inspect --rom FILE --save FILE [--beach]\nRead ROM and save files, emitting JSON summary.\n  --beach  List Yellow party slots with Pikachu and Surf. No access claim.",
+        usage: "Usage: brutemon inspect --rom FILE --save FILE [--beach]\nRead ROM and save files, emitting JSON summary.\n  --beach  List Yellow party slots with Pikachu and Surf. No access claim.",
         options: &[
             value("--rom"),
             value("--save"),
@@ -1023,7 +1023,7 @@ The parent save stays unchanged. If play fails, keep the branch for recovery.",
     },
     CommandSpec {
         name: "smoke",
-        usage: "Usage: pokebrute smoke --session DIRECTORY [--backend LIBRARY]\nExercise basic title, menu, and save cycles in a worker.\nThe session needs a save: one prepared with a save file, or a new game that\nwas saved in the game. A new game without one fails at the export.",
+        usage: "Usage: brutemon smoke --session DIRECTORY [--backend LIBRARY]\nExercise basic title, menu, and save cycles in a worker.\nThe session needs a save: one prepared with a save file, or a new game that\nwas saved in the game. A new game without one fails at the export.",
         options: &[
             value("--session"),
             value("--backend"),
@@ -1033,7 +1033,7 @@ The parent save stays unchanged. If play fails, keep the branch for recovery.",
     },
     CommandSpec {
         name: "worker",
-        usage: "Usage: pokebrute worker --session DIRECTORY [--backend LIBRARY]\n       [--video on|off] [--probe]\nRun one game session. --probe checks the native bridge without a session.",
+        usage: "Usage: brutemon worker --session DIRECTORY [--backend LIBRARY]\n       [--video on|off] [--probe]\nRun one game session. --probe checks the native bridge without a session.",
         options: &[
             value("--session"),
             value("--backend"),
@@ -1595,7 +1595,7 @@ fn command_spec(command: &str) -> Option<&'static CommandSpec> {
 }
 
 fn command_help(command: &str) -> &'static str {
-    command_spec(command).map_or("Run pokebrute --help.", |spec| spec.usage)
+    command_spec(command).map_or("Run brutemon --help.", |spec| spec.usage)
 }
 
 fn parse_options(
@@ -1603,7 +1603,7 @@ fn parse_options(
     args: impl Iterator<Item = String>,
 ) -> Result<BTreeMap<String, String>> {
     let spec = command_spec(command)
-        .ok_or_else(|| format!("Unknown command '{command}'. Run pokebrute --help."))?;
+        .ok_or_else(|| format!("Unknown command '{command}'. Run brutemon --help."))?;
     let args: Vec<String> = args.collect();
     let mut options = BTreeMap::new();
     let mut index = 0;
@@ -1612,7 +1612,7 @@ fn parse_options(
         let Some(known) = spec.options.iter().find(|option| option.name == key) else {
             if key.starts_with("--") || key == "-h" {
                 return Err(format!(
-                    "Unknown option {key} for '{command}'. Run pokebrute {command} --help."
+                    "Unknown option {key} for '{command}'. Run brutemon {command} --help."
                 )
                 .into());
             }
@@ -1659,7 +1659,7 @@ fn video_option(options: &BTreeMap<String, String>) -> Result<bool> {
 
 fn print_version(options: &BTreeMap<String, String>) -> Result<()> {
     println!(
-        "pokebrute {} commit {}",
+        "brutemon {} commit {}",
         env!("CARGO_PKG_VERSION"),
         env!("POKEBRUTE_COMMIT")
     );
@@ -2261,7 +2261,7 @@ fn episode(options: &BTreeMap<String, String>) -> Result<()> {
 
     let opened = session::Session::open(directory)?;
     if opened.game != Game::Crystal {
-        return Err("pokebrute episode currently supports English Crystal 1.1 only".into());
+        return Err("brutemon episode currently supports English Crystal 1.1 only".into());
     }
     let start_save = opened.save.clone();
     drop(opened);
@@ -3267,7 +3267,7 @@ fn search_starters<V: pokebrute::search::Roll>(
     };
     let keep = |delay: u32| {
         format!(
-            "pokebrute starter-search --session {} --checkpoint {} --delay {delay}{replay} --target best --save best",
+            "brutemon starter-search --session {} --checkpoint {} --delay {delay}{replay} --target best --save best",
             shell_word(&directory.to_string_lossy()),
             report.base_checkpoint
         )
@@ -3415,7 +3415,7 @@ fn tell_of_save(
                 Keep::Export(session) => (
                     "its best, which was saved in the game, was not exported",
                     format!(
-                        "The best was saved in the game. To export it: pokebrute export --session {}",
+                        "The best was saved in the game. To export it: brutemon export --session {}",
                         shell_word(&session.to_string_lossy())
                     ),
                 ),
@@ -4010,7 +4010,7 @@ fn backend(options: &BTreeMap<String, String>) -> Result<PathBuf> {
         }
     }
     // No path relative to the working directory: a library planted in the
-    // folder pokebrute is run from would otherwise be loaded and run.
+    // folder brutemon is run from would otherwise be loaded and run.
     if let Some(manifest_dir) = option_env!("CARGO_MANIFEST_DIR") {
         let base = Path::new(manifest_dir);
         candidates.push(base.join("build/native/Release").join(&name));
@@ -4311,7 +4311,7 @@ fn hunt_map(name: &str) -> Result<String> {
         // A name no map has would end the hunt with "the save is elsewhere".
         if game::methods::map_key(name).is_none() {
             return Err(format!(
-                "No map of Crystal is called {name}. The names are the game's own, such as ROUTE_29 or ILEX_FOREST; `pokebrute library --sessions DIRECTORY` shows where a save is"
+                "No map of Crystal is called {name}. The names are the game's own, such as ROUTE_29 or ILEX_FOREST; `brutemon library --sessions DIRECTORY` shows where a save is"
             )
             .into());
         }
@@ -5487,7 +5487,7 @@ fn hunt_report(options: &BTreeMap<String, String>) -> Result<(serde_json::Value,
         let session = shell_word(&directory.to_string_lossy());
         if !hunted.saved {
             report["open"] = serde_json::json!(format!(
-                "pokebrute play --session {session} --checkpoint {id}"
+                "brutemon play --session {session} --checkpoint {id}"
             ));
         }
         if hunted.played.stop == hunt::UNPLAYED_SHINY {
@@ -5505,7 +5505,7 @@ fn hunt_report(options: &BTreeMap<String, String>) -> Result<(serde_json::Value,
                 "match_checkpoint holds the engine state at the encounter in this session; it is not a save and not a sealed keep. The next line catches it."
             });
             report["next"] = serde_json::json!(format!(
-                "pokebrute hunt --session {session} --method {chosen} --map {map} --target {} --frames {frames}{} --checkpoint {id} --catch",
+                "brutemon hunt --session {session} --method {chosen} --map {map} --target {} --frames {frames}{} --checkpoint {id} --catch",
                 if shiny {
                     "shiny".to_owned()
                 } else {
@@ -5522,12 +5522,12 @@ fn hunt_report(options: &BTreeMap<String, String>) -> Result<(serde_json::Value,
             wild_hunt::hunt_command(&session, &plan, "")
         } else if let Some(id) = from {
             format!(
-                "pokebrute hunt --session {} --method {chosen} --map {map} --target {target_name} --frames {frames} --checkpoint {id} --catch",
+                "brutemon hunt --session {} --method {chosen} --map {map} --target {target_name} --frames {frames} --checkpoint {id} --catch",
                 shell_word(&session)
             )
         } else {
             format!(
-                "pokebrute hunt --session {} --method odd-egg --target {target_name} --frames {frames}",
+                "brutemon hunt --session {} --method odd-egg --target {target_name} --frames {frames}",
                 shell_word(&session)
             )
         }]);
@@ -5911,7 +5911,7 @@ mod tests {
                 .to_string();
             assert_eq!(
                 err,
-                format!("Unknown option {key} for '{command}'. Run pokebrute {command} --help.")
+                format!("Unknown option {key} for '{command}'. Run brutemon {command} --help.")
             );
             let err = parse_options(command, [key.to_string(), "1".to_string()].into_iter())
                 .unwrap_err()
@@ -6247,7 +6247,7 @@ mod tests {
     /// when the worker is told to stop.
     #[cfg(unix)]
     #[test]
-    #[ignore = "Requires the private Yellow fixtures, the native bridge, and a built pokebrute; see docs/development.md"]
+    #[ignore = "Requires the private Yellow fixtures, the native bridge, and a built brutemon; see docs/development.md"]
     fn a_save_that_only_the_stop_publishes_is_told_by_grind_and_travel() {
         use std::{fs, os::unix::fs::PermissionsExt};
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -6255,7 +6255,7 @@ mod tests {
             std::env::var_os(name).map_or_else(|| root.join(fallback), std::path::PathBuf::from)
         };
         let backend = built("POKEBRUTE_BACKEND", "build/native/libpokebrute_runtime.so");
-        let program = built("POKEBRUTE_PROGRAM", "target/release/pokebrute");
+        let program = built("POKEBRUTE_PROGRAM", "target/release/brutemon");
         let fixtures = root.join(".local/fixtures/yellow");
         let scratch = std::env::temp_dir().join(format!("pokebrute-late-{}", std::process::id()));
         let session = session::prepare(
@@ -6328,7 +6328,7 @@ done | '{program}' "$@"
 
     #[test]
     fn a_failed_save_and_a_failed_cold_boot_are_told_apart() {
-        let again = "pokebrute starter-search --delay 7 --save best";
+        let again = "brutemon starter-search --delay 7 --save best";
         let saved = |cold_boot| {
             Ok(Finished {
                 export: "/s/save.sav".into(),
@@ -6356,14 +6356,14 @@ done | '{program}' "$@"
         let held = Keep::Export(Path::new("/s/one"));
         let (output, error) = told(Err("disk full".into()), &held);
         let note = output["note"].as_str().unwrap();
-        assert!(note.ends_with("pokebrute export --session /s/one"));
+        assert!(note.ends_with("brutemon export --session /s/one"));
         assert!(!error.contains("not saved") && !error.contains("--delay"));
 
         let (output, error) = told(saved(Some(Err("no control".into()))), &keep);
         assert_eq!(output["export"], "/s/save.sav");
         assert_eq!(output["cold_boot_error"], "no control");
         assert!(output.get("export_error").is_none() && output.get("cold_boot").is_none());
-        assert!(!output["note"].as_str().unwrap().contains("pokebrute"));
+        assert!(!output["note"].as_str().unwrap().contains("brutemon"));
         assert!(error.contains("was saved and exported to /s/save.sav"));
         assert!(!error.contains("not saved"), "{error}");
 

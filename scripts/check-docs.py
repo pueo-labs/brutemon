@@ -86,7 +86,7 @@ def harness_names(exe, ignored):
 def check_commands(name, text, commands):
     for number, section, sample in examples(text):
         at = f"{name}:{number}"
-        for match in re.finditer(r"(?<![\w-])pokebrute(?:\.exe)?\s+([\w-]+)", sample):
+        for match in re.finditer(r"(?<![\w-])(?:brutemon|pokebrute)(?:\.exe)?['\"]?\s+([\w-]+)", sample):
             command = match[1]
             prefix = sample[:match.start()]
             if prefix.endswith("--bin "):
@@ -129,6 +129,8 @@ def check():
     recipes = []
     source = (ROOT / "src/main.rs").read_text()
     commands = set(re.findall(r'CommandSpec\s*\{\s*name: "([\w-]+)"', source))
+    if not commands:
+        return ["src/main.rs: no CLI command definitions found"]
     commands.add("help")
     for path in [ROOT / "README.md", ROOT / "ROADMAP.md", *sorted((ROOT / "docs").glob("*.md"))]:
         text = path.read_text()

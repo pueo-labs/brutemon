@@ -50,7 +50,7 @@ slint::slint! {
     // Only the filtered picture and two flags cross into the capture window.
     // Never pass operator text, paths, markers or diagnostic strings.
     export component AudienceWindow inherits Window {
-        title: "PokéBrute Audience";
+        title: "Brutémon Audience";
         icon: @image-url("assets/mark.svg");
         preferred-width: 1280px; preferred-height: 720px;
         min-width: 320px; min-height: 240px;
@@ -82,7 +82,7 @@ slint::slint! {
     }
 
     export component ReplayApp inherits Window {
-        title: "PokéBrute Replay";
+        title: "Brutémon Replay";
         icon: @image-url("assets/mark.svg");
         preferred-width: 960px; preferred-height: 680px;
         min-width: 720px; min-height: 520px;
@@ -311,7 +311,7 @@ slint::slint! {
                 spacing: 8px;
                 Text {
                     text: root.audience-failed ? "Audience window unavailable" :
-                          root.audience-open ? "Capture PokéBrute Audience. Game pixels may include names." : root.note-text;
+                          root.audience-open ? "Capture Brutémon Audience. Game pixels may include names." : root.note-text;
                     color: root.secondary;
                     font-size: 12px; overflow: elide; vertical-alignment: center;
                     horizontal-stretch: 1;

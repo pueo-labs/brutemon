@@ -13,11 +13,7 @@ fn command(text: &str) -> Option<(&'static str, Vec<String>)> {
     if cfg!(target_os = "linux") {
         Some((
             "notify-send",
-            vec![
-                "--app-name=PokéBrute".into(),
-                "PokéBrute".into(),
-                text.into(),
-            ],
+            vec!["--app-name=Brutémon".into(), "Brutémon".into(), text.into()],
         ))
     } else if cfg!(target_os = "macos") {
         Some((
@@ -26,7 +22,7 @@ fn command(text: &str) -> Option<(&'static str, Vec<String>)> {
                 "-e".into(),
                 "on run argv".into(),
                 "-e".into(),
-                "display notification (item 1 of argv) with title \"PokéBrute\"".into(),
+                "display notification (item 1 of argv) with title \"Brutémon\"".into(),
                 "-e".into(),
                 "end run".into(),
                 text.into(),
@@ -67,6 +63,7 @@ mod tests {
     #[test]
     fn the_text_is_one_argument() {
         if let Some((_, arguments)) = command("A shiny; $(true) \"x\"") {
+            assert!(arguments.iter().any(|arg| arg.contains("Brutémon")));
             assert_eq!(arguments.last().unwrap(), "A shiny; $(true) \"x\"");
         }
     }

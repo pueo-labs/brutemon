@@ -5,7 +5,11 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
-$application = Join-Path $projectRoot 'target/release/pokebrute.exe'
+$application = Join-Path $projectRoot 'target/release/brutemon.exe'
+if (-not (Test-Path -LiteralPath $application)) {
+    # An existing build made before the rename still has the original executable.
+    $application = Join-Path $projectRoot 'target/release/pokebrute.exe'
+}
 $backend = Join-Path $projectRoot 'build/native/Release/pokebrute_runtime.dll'
 if (-not (Test-Path -LiteralPath $application) -or -not (Test-Path -LiteralPath $backend)) {
     throw 'Run scripts/build.ps1 first.'

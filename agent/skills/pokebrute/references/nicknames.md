@@ -3,7 +3,7 @@
 Use the exact game ID and national Dex number. For a preview alone, skip
 doctor and session setup. Ask `name_preview` with inline data, for example
 `{"game":"crystal-en-1.1","dex":[152,19,175]}`. With a shell, use
-`pokebrute name-preview --game crystal-en-1.1 --dex 152,19,175`.
+`brutemon name-preview --game crystal-en-1.1 --dex 152,19,175`.
 
 ## Make the joke belong to the character
 

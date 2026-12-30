@@ -1,20 +1,20 @@
-# How PokeBrute hunts a shiny, with numbers
+# How Brutémon hunts a shiny, with numbers
 
-This page explains what a PokeBrute shiny hunt does, the math behind the odds, and what real hunts measured. Every number in the tables comes from a saved report and can be recomputed with `pokebrute hunt-stats --report FILE`. Every hunt so far, Gen 1 and Gen 2, perfect and shiny, is charted on the [hunt analysis](hunt-analysis.md) page.
+This page explains what a Brutémon shiny hunt does, the math behind the odds, and what real hunts measured. Every number in the tables comes from a saved report and can be recomputed with `brutemon hunt-stats --report FILE`. Every hunt so far, Gen 1 and Gen 2, perfect and shiny, is charted on the [hunt analysis](hunt-analysis.md) page.
 
 ## The method: the same thing a player does, many times at once
 
 A player soft-resets for a shiny starter. They save before the choice, take the starter, check its stats, and reset if it is not shiny. The game decides the starter's DVs from its random number generator at the moment the starter is given. Crystal mixes the hardware divider into that generator every frame, so what the player gets depends on exactly when they pressed the buttons.
 
-PokeBrute does the same, played by the real game in an emulator:
+Brutémon does the same, played by the real game in an emulator:
 
-1. Load the player's own save at Elm's prompt, read from their cartridge with `pokebrute cart-dump`. Play on through the dialogue to the last button press before the game rolls the starter, and keep that moment.
+1. Load the player's own save at Elm's prompt, read from their cartridge with `brutemon cart-dump`. Play on through the dialogue to the last button press before the game rolls the starter, and keep that moment.
 2. Attempt `n` waits `n` frames there, then presses through the rest like a player would, and reads the starter's DVs from game memory. Two samples must agree.
 3. Many workers run at once, each taking the next delay. Each attempt is still one complete, ordinary play of the game; nothing in memory is written.
 4. When an attempt meets the target, that attempt is replayed and saved through the in-game Start menu, the save is exported, and the export is checked after a fresh boot.
-5. `pokebrute cart-write` puts the save back on the cartridge, after a backup, and reads it back to confirm.
+5. `brutemon cart-write` puts the save back on the cartridge, after a backup, and reads it back to confirm.
 
-No value is edited into the save. The Pokemon in the exported save is the one the game itself gave at that moment of play. The same delay always gives the same DVs, so any result can be replayed and checked. A saved starter comes with a proof, the starting save and every button from power-on, and `pokebrute verify` plays it again and compares the result. [Proofs of a find](development.md#proofs-of-a-find) says what that shows and what it does not: not where the starting save came from, not how many attempts were made, and not that a person played it.
+No value is edited into the save. The Pokemon in the exported save is the one the game itself gave at that moment of play. The same delay always gives the same DVs, so any result can be replayed and checked. A saved starter comes with a proof, the starting save and every button from power-on, and `brutemon verify` plays it again and compares the result. [Proofs of a find](development.md#proofs-of-a-find) says what that shows and what it does not: not where the starting save came from, not how many attempts were made, and not that a person played it.
 
 ## The odds
 
@@ -26,7 +26,7 @@ Gen 2 stores four DVs (Attack, Defense, Speed, Special), each 0 to 15, so there 
 | Any shiny | `shiny` | 1 in 8,192 | 8,192 |
 | Perfect DVs (never shiny) | `15,15,15,15` | 1 in 65,536 | 65,536 |
 
-PokeBrute hunts for the perfect starter by default and keeps going until it finds it, even when that takes hours; `--target shiny` settles for any shiny. What perfect means depends on the game: in Crystal it is the best shiny, in Yellow (no shinies) it is 15 in all four DVs, and for the Odd Egg, whose only shiny is 2/10/10/10, it is that egg.
+Brutémon hunts for the perfect starter by default and keeps going until it finds it, even when that takes hours; `--target shiny` settles for any shiny. What perfect means depends on the game: in Crystal it is the best shiny, in Yellow (no shinies) it is 15 in all four DVs, and for the Odd Egg, whose only shiny is 2/10/10/10, it is that egg.
 
 Gen 1 games show no shinies, but they roll the same four DVs, and the Time Capsule carries DVs unchanged into Gold, Silver, and Crystal, where the Gen 2 rule applies. So `--target shiny` and `--target shiny:15,10,10,10` work in Yellow too: they find a Pikachu that is shiny once traded to Gen 2.
 
@@ -50,7 +50,7 @@ Every export was replayed from a fresh boot: the strongest Totodile's save reope
 
 ### Against resetting by hand
 
-A soft reset by hand, from reset through the title screen, Elm's dialogue and the stats screen, takes a player roughly 30 to 60 seconds (the owner's estimate, not a measurement). At 53 attempts per second, PokeBrute covers what a player would do in 1,600 to 3,200 seconds every second: about 26 to 53 minutes of resetting in each second of hunting. An average shiny, 8,192 attempts, is 68 to 137 hours of resetting by hand, and about 2.6 minutes here.
+A soft reset by hand, from reset through the title screen, Elm's dialogue and the stats screen, takes a player roughly 30 to 60 seconds (the owner's estimate, not a measurement). At 53 attempts per second, Brutémon covers what a player would do in 1,600 to 3,200 seconds every second: about 26 to 53 minutes of resetting in each second of hunting. An average shiny, 8,192 attempts, is 68 to 137 hours of resetting by hand, and about 2.6 minutes here.
 
 Each attempt is cheaper than a player's because a worker does not reboot the game. It keeps the pre-starter state in memory and waits only the extra frames to its next delay, so an attempt in the hunts above cost about 414 emulated frames (6.9 seconds of game time) instead of a full reset. Since 2026-12-23 the kept moment is the last press before the roll, and an attempt costs 5 to 16 frames: about 1,100 to 1,500 Crystal attempts per second on the Linux laptop. The hunts on this page were made before that. See [attempt cost](development.md#attempt-cost) for how that is done without changing any outcome.
 
@@ -83,6 +83,6 @@ Crystal does have one favor. Its two stat bytes come up equal 1.73 times as ofte
 ## Reproduce
 
 ```text
-pokebrute starter-search --session DIR --starter cyndaquil --target shiny --workers 12 --save best > hunt.json
-pokebrute hunt-stats --report hunt.json
+brutemon starter-search --session DIR --starter cyndaquil --target shiny --workers 12 --save best > hunt.json
+brutemon hunt-stats --report hunt.json
 ```

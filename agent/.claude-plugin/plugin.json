@@ -1,7 +1,7 @@
 {
   "name": "pokebrute",
   "version": "0.7.0",
-  "description": "Preview story nicknames across six games, resume Crystal campaigns and run bounded local hunts through PokeBrute.",
+  "description": "Preview story nicknames across six games, resume Crystal campaigns and run bounded local hunts through Brutémon.",
   "license": "Apache-2.0",
   "keywords": ["pokemon", "emulator", "mcp", "local"]
 }

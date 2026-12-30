@@ -368,7 +368,7 @@ pub fn observe(
 /// Why nothing that plays by itself accepts `game`.
 pub fn unread(game: Game) -> Box<dyn std::error::Error + Send + Sync> {
     if game == Game::LeafGreen {
-        return "Only the starter search plays LeafGreen by itself so far (pokebrute starter-search, from a new game). Everything else in it is played by hand".into();
+        return "Only the starter search plays LeafGreen by itself so far (brutemon starter-search, from a new game). Everything else in it is played by hand".into();
     }
     format!(
         "There is no reading of {}'s memory yet, so it can only be played by hand",

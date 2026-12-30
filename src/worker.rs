@@ -251,7 +251,7 @@ impl<R: CoreRuntime> Worker<R> {
         match command {
             Command::Control { owner } => {
                 if owner != Owner::Paused && self.session.recovery().is_some() {
-                    out.error = Some("Acknowledge recovered progress before taking control: in the window, or with `pokebrute recover --session DIRECTORY`".into());
+                    out.error = Some("Acknowledge recovered progress before taking control: in the window, or with `brutemon recover --session DIRECTORY`".into());
                 } else {
                     self.control.transition(owner);
                 }
@@ -413,7 +413,7 @@ impl<R: CoreRuntime> Worker<R> {
                     }
                     self.session.persist(&bytes)?;
                     if exporting && self.session.gone_back() {
-                        return Err("The game went back to an older save and has not saved since. Save in the game first, or export a revision with `pokebrute export --revision N`".into());
+                        return Err("The game went back to an older save and has not saved since. Save in the game first, or export a revision with `brutemon export --revision N`".into());
                     }
                     if exporting {
                         out.export =

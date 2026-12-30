@@ -2,6 +2,8 @@
 
 Updated 2026-12-29. Version 0.7.0 is a source-only development preview. <!-- current:version --> Review the [release notes](releases/0.7.0.md) and build it from this guide. There are no binary packages and no supported release. Source is hosted in the [public repository](https://github.com/pueo-labs/pokebrute).
 
+Current source builds both executables from the same Rust entry point. Cargo defaults to `brutemon`. For v0.7.0 and older checkouts use `pokebrute` in these examples. See [upgrading](upgrade.md) for stable identifiers and rollback. Run `python3 scripts/test_check_docs.py` before `python3 scripts/check-docs.py` to check coverage of both names.
+
 ## Native library and agent access
 
 In Appearance, select a portrait for a short description. Brute flexes
@@ -14,7 +16,7 @@ In Achievements use the arrow keys, Page Up, Page Down, Home or End to browse an
 
 Linux headless compositor check, 2026-12-29. The library rendered at 1280 by 840 and 800 by 560. Pointer selection of Iris dark changed the library and notebook. End, Page Up and Escape moved through the notebook and returned focus. On two private Crystal copies, the CLI and MCP returned identical 75 XP snapshots. All 132 file digests were unchanged after both reads and refused requests. C opened a separate replay audience window and Escape closed it while the operator stayed open. Audio was unavailable. Windows and macOS interactive checks remain outstanding.
 
-Launch the desktop with `pokebrute play`. With no explicit sessions folder or `POKEBRUTE_SESSIONS`, Windows uses `%LOCALAPPDATA%\pokebrute\sessions`, Linux uses `$XDG_DATA_HOME/pokebrute/sessions` (normally `~/.local/share/pokebrute/sessions`) and new macOS libraries use `~/Library/Application Support/PokéBrute/sessions`. Existing macOS XDG or default Linux-style libraries retain precedence. The empty launcher shows the active path. In Settings > Library, Use folder accepts an absolute path and can create one directory under an existing parent. The change applies to this launch. It never relocates a game or reconfigures an agent.
+Launch the desktop with `brutemon play`. With no explicit sessions folder or `POKEBRUTE_SESSIONS`, Windows uses `%LOCALAPPDATA%\pokebrute\sessions`, Linux uses `$XDG_DATA_HOME/pokebrute/sessions` (normally `~/.local/share/pokebrute/sessions`) and new macOS libraries use `~/Library/Application Support/PokéBrute/sessions`. Existing macOS XDG or default Linux-style libraries retain precedence. The empty launcher shows the active path. In Settings > Library, Use folder accepts an absolute path and can create one directory under an existing parent. The change applies to this launch. It never relocates a game or reconfigures an agent.
 
 Settings > Play sets the goal and priority for this launch. Settings > Appearance previews a theme, co-player name, portrait and visibility. The launcher passes that profile into Hand over. Direct session launches read the saved profile. Reset co-player restores the Brute name, headset portrait and visibility while preserving the selected theme. Save appearance writes `preferences.json` under the user's config directory (`$XDG_CONFIG_HOME/pokebrute` or `~/.config/pokebrute`, `%LOCALAPPDATA%\pokebrute` or `~/Library/Application Support/PokéBrute`). Missing or invalid settings use System and show Brute. Earlier two-field preferences retain their theme and visibility.
 
@@ -24,9 +26,9 @@ Settings > Reactions previews 56 short performances on any of the six avatars. E
 
 The Achievements view recomputes from the library snapshot on refresh. A qualifying published revision in a healthy, identified session can earn each milestone once across all copies. A prior import alone earns nothing. XP is cosmetic and follows available history. Brute can be hidden from the gear menu. System accepts late platform updates until the first manual override. Selecting System again restores the last observed preference for that window. Iris, Golden hour, Sea glass, Plum ink and Graphite coexist with the original palettes.
 
-Use `pokebrute library --notebook` or pass `{"notebook":true}` to the local MCP `library` tool. Both return schema 1, including stable entry IDs. Omitting the option retains the ordinary session listing. Existing path restrictions apply. No game worker, model or display is needed.
+Use `brutemon library --notebook` or pass `{"notebook":true}` to the local MCP `library` tool. Both return schema 1, including stable entry IDs. Omitting the option retains the ordinary session listing. Existing path restrictions apply. No game worker, model or display is needed.
 
-In replay, press C to toggle PokéBrute Audience. Capture only that window. Game text remains visible. Check replay and manual labels, release held keys by changing focus, and close the audience with Escape. Inline clean capture has its own exit. Validate these behaviors with local recordings. Offscreen tests do not establish hardware capture support.
+In replay, press C to toggle Brutémon Audience. Capture only that window. Game text remains visible. Check replay and manual labels, release held keys by changing focus, and close the audience with Escape. Inline clean capture has its own exit. Validate these behaviors with local recordings. Offscreen tests do not establish hardware capture support.
 
 ## What works now
 
@@ -49,10 +51,10 @@ Source after v0.7.0. Start with a trusted local build. A successful
 player's current progress are separate questions.
 
 ```sh
-pokebrute doctor --json
-pokebrute help prepare
-pokebrute guide --game crystal-en-1.1 --goal campaign
-pokebrute guide --rom "$ROM" --goal hunt --json
+brutemon doctor --json
+brutemon help prepare
+brutemon guide --game crystal-en-1.1 --goal campaign
+brutemon guide --rom "$ROM" --goal hunt --json
 ```
 
 Use `help COMMAND`, `COMMAND --help` or `COMMAND -h` alone. Extra words
@@ -95,8 +97,8 @@ The tool accepts no paths, input commands or backend. It can describe
 habitat support. Only the CLI can read a ROM for encounter evidence.
 
 ```sh
-pokebrute guide --game crystal-en-1.1 --goal odd-egg --json
-pokebrute guide --rom "$ROM" --goal habitat --dex 231 --map ROUTE_46
+brutemon guide --game crystal-en-1.1 --goal odd-egg --json
+brutemon guide --rom "$ROM" --goal habitat --dex 231 --map ROUTE_46
 ```
 
 The [international Odd Egg weights](https://github.com/pret/pokecrystal/blob/96e5274b540c3b7f82be6622c18b6c419ea81f72/data/events/odd_eggs.asm#L5-L35)
@@ -127,11 +129,11 @@ exclude human reading time. Import alone correctly refused export.
 The fresh route below produces an in-game save.
 
 ```sh
-session=$(pokebrute prepare --rom "$ROM" --sessions "$SESSIONS")
-pokebrute reach --session "$session" --until grass
-pokebrute export --session "$session" > export.json
-copy=$(pokebrute prepare --rom "$ROM" --save "$(jq -r .export export.json)" --sessions "$SESSIONS")
-pokebrute plan-prep --session "$copy" --saved --item POTION
+session=$(brutemon prepare --rom "$ROM" --sessions "$SESSIONS")
+brutemon reach --session "$session" --until grass
+brutemon export --session "$session" > export.json
+copy=$(brutemon prepare --rom "$ROM" --save "$(jq -r .export export.json)" --sessions "$SESSIONS")
+brutemon plan-prep --session "$copy" --saved --item POTION
 ```
 
 With `POKEBRUTE_CRYSTAL_ROM` and `POKEBRUTE_BACKEND` set locally,
@@ -147,7 +149,7 @@ games, revisions or routes. No model was involved.
 
 Use Rust/Cargo and CMake for shared implementation, builds, and tests. PowerShell helpers are optional Windows conveniences. Install a C/C++ toolchain, Git, CMake, Rust, and the [Slint desktop prerequisites](https://docs.slint.dev/latest/docs/slint/guide/backends-and-renderers/backend_winit/) for the host. Debian and Ubuntu desktop builds need ALSA and udev development headers (`libasound2-dev` and `libudev-dev`) for audio and gamepads. On Arch Linux, `pacman -S cmake` is the package this tree needed; ALSA and udev headers are already present through `alsa-lib` and `systemd-libs`. Rust is pinned to 1.101.0 with rustfmt and Clippy. <!-- current:rust_toolchain --> The locally verified Windows native toolchain is Visual Studio 2022 Build Tools with Windows SDK and CMake 4.3.2.
 
-On 2026-10-12 an Omarchy 4.0.4 laptop (Ryzen 7 7840U, Radeon 780M) configured the native bridge in 45 s, built it in 9 s, and finished `cargo build --locked --release --features desktop` in 9 min 31 s. `cargo fmt --all -- --check` was clean. Desktop tests passed with the private-fixture tests ignored, and the headless suite did the same. `pokebrute doctor` is the install check that does not need a commercial ROM. Headless gameplay on Linux was verified on 2026-12-23: the private native fixture suite (23 tests across Crystal, Yellow, Blue, and Red) passed on Omarchy (Ryzen 7 7840U) with cartridge dumps read by `cart-dump`. The same day a release desktop build ran in a headless sway compositor (`WLR_BACKENDS=headless`), so the owner's screen was not used: it rendered Crystal's intro and title screen and, with keyboard input from `wtype` loaded a save and showed the shiny Cyndaquil in the team panel. The README's images leave the game out: they come from the ignored `render_panels_offscreen` test, which draws the window's screens from sample data with a plain game view into `.local/renders`. Audio was not checked. Pointer clicks sent through sway's seat commands did not reach the window's buttons, so Hand over and More were not exercised there. Pointer input through the virtual pointer protocol does work, and was used for the [start screen](#start-screen). See [GB Operator cartridge reader](#gb-operator-cartridge-reader) for the dump and the shiny round trip.
+On 2026-10-12 an Omarchy 4.0.4 laptop (Ryzen 7 7840U, Radeon 780M) configured the native bridge in 45 s, built it in 9 s, and finished `cargo build --locked --release --features desktop` in 9 min 31 s. `cargo fmt --all -- --check` was clean. Desktop tests passed with the private-fixture tests ignored, and the headless suite did the same. `brutemon doctor` is the install check that does not need a commercial ROM. Headless gameplay on Linux was verified on 2026-12-23: the private native fixture suite (23 tests across Crystal, Yellow, Blue, and Red) passed on Omarchy (Ryzen 7 7840U) with cartridge dumps read by `cart-dump`. The same day a release desktop build ran in a headless sway compositor (`WLR_BACKENDS=headless`), so the owner's screen was not used: it rendered Crystal's intro and title screen and, with keyboard input from `wtype` loaded a save and showed the shiny Cyndaquil in the team panel. The README's images leave the game out: they come from the ignored `render_panels_offscreen` test, which draws the window's screens from sample data with a plain game view into `.local/renders`. Audio was not checked. Pointer clicks sent through sway's seat commands did not reach the window's buttons, so Hand over and More were not exercised there. Pointer input through the virtual pointer protocol does work, and was used for the [start screen](#start-screen). See [GB Operator cartridge reader](#gb-operator-cartridge-reader) for the dump and the shiny round trip.
 
 From the project root, on all three platforms:
 
@@ -172,31 +174,31 @@ Toolchain, crates, lockfile, actions, runner images, and pinned native sources a
 ## Commands and verification
 
 ```text
-pokebrute inspect --rom FILE --save FILE
-pokebrute library [--sessions DIRECTORY] [--notebook]
-pokebrute prepare --rom FILE [--save FILE] --sessions DIRECTORY
-pokebrute doctor [--json] [--verbose] [--backend LIBRARY]
-pokebrute guide (--game ID | --rom FILE) [--goal NAME] [--dex N] [--map NAME] [--json]
-pokebrute smoke --session DIRECTORY [--backend LIBRARY]
-pokebrute starter-search --session DIRECTORY [--backend LIBRARY] [--attempts N] [--target perfect|shiny|best|ATK,DEF,SPD,SPC|shiny:ATK,DEF,SPD,SPC|LeafGreen: shiny,NATURE,total:N] [--starter cyndaquil|totodile|chikorita|charmander|squirtle|bulbasaur] [--checkpoint ID [--delay N]] [--from-delay N | --another | --fresh] [--workers N [--admission measured|fixed]] [--save best]
-pokebrute grind --session DIRECTORY [--backend LIBRARY] --target-level N [--heal-below PERCENT] [--heal-at auto|home|center] [--wild fight|flee|catch] [--max-battles N] [--save]
-pokebrute travel --session DIRECTORY [--backend LIBRARY] --to viridian-city|center|route-1 [--wild fight|flee|catch] [--save] [--trace]
-pokebrute hunt --session DIRECTORY [--map NAME] [--backend LIBRARY] [--method grass|fish|headbutt|odd-egg] [--target perfect|shiny|perfect-dvs|species:N|item:N] [--frames N] [--catch [--ask-if-several]] [--checkpoint ID [--instead-of N]] [--wait N] [--from-revision N] [--workers N [--admission measured|fixed]] [--pass-shinies] [--fresh] [--trace]
-pokebrute hunt --session DIRECTORY --finds | --set-aside ID|hunt-ID [--backend LIBRARY]
-pokebrute reach --session DIRECTORY [--backend LIBRARY] [--starter cyndaquil|totodile|chikorita] [--until grass|poke-balls|old-rod|headbutt|day-care] [--gym-level N] [--heal-below PERCENT] [--checkpoint ID] [--trace]
-pokebrute play [--session DIRECTORY | --sessions DIRECTORY] [--backend LIBRARY] [--companion FILE]
-pokebrute play --check-companion FILE
-pokebrute export --session DIRECTORY [--revision N]
-pokebrute recover --session DIRECTORY [--acknowledge]
-pokebrute verify PROOF_DIR --rom FILE [--backend LIBRARY]
-pokebrute hunt-stats --report FILE
-pokebrute hunt-charts --reports LIST --out DIRECTORY
-pokebrute cart-info [--port DEVICE]
-pokebrute cart-dump --out DIRECTORY [--port DEVICE]
-pokebrute cart-verify --save FILE [--port DEVICE]
-pokebrute cart-write --save FILE --backup DIRECTORY [--confirm CODE] [--replace-progress] [--port DEVICE]
-pokebrute mcp [--backend LIBRARY]
-pokebrute --version
+brutemon inspect --rom FILE --save FILE
+brutemon library [--sessions DIRECTORY] [--notebook]
+brutemon prepare --rom FILE [--save FILE] --sessions DIRECTORY
+brutemon doctor [--json] [--verbose] [--backend LIBRARY]
+brutemon guide (--game ID | --rom FILE) [--goal NAME] [--dex N] [--map NAME] [--json]
+brutemon smoke --session DIRECTORY [--backend LIBRARY]
+brutemon starter-search --session DIRECTORY [--backend LIBRARY] [--attempts N] [--target perfect|shiny|best|ATK,DEF,SPD,SPC|shiny:ATK,DEF,SPD,SPC|LeafGreen: shiny,NATURE,total:N] [--starter cyndaquil|totodile|chikorita|charmander|squirtle|bulbasaur] [--checkpoint ID [--delay N]] [--from-delay N | --another | --fresh] [--workers N [--admission measured|fixed]] [--save best]
+brutemon grind --session DIRECTORY [--backend LIBRARY] --target-level N [--heal-below PERCENT] [--heal-at auto|home|center] [--wild fight|flee|catch] [--max-battles N] [--save]
+brutemon travel --session DIRECTORY [--backend LIBRARY] --to viridian-city|center|route-1 [--wild fight|flee|catch] [--save] [--trace]
+brutemon hunt --session DIRECTORY [--map NAME] [--backend LIBRARY] [--method grass|fish|headbutt|odd-egg] [--target perfect|shiny|perfect-dvs|species:N|item:N] [--frames N] [--catch [--ask-if-several]] [--checkpoint ID [--instead-of N]] [--wait N] [--from-revision N] [--workers N [--admission measured|fixed]] [--pass-shinies] [--fresh] [--trace]
+brutemon hunt --session DIRECTORY --finds | --set-aside ID|hunt-ID [--backend LIBRARY]
+brutemon reach --session DIRECTORY [--backend LIBRARY] [--starter cyndaquil|totodile|chikorita] [--until grass|poke-balls|old-rod|headbutt|day-care] [--gym-level N] [--heal-below PERCENT] [--checkpoint ID] [--trace]
+brutemon play [--session DIRECTORY | --sessions DIRECTORY] [--backend LIBRARY] [--companion FILE]
+brutemon play --check-companion FILE
+brutemon export --session DIRECTORY [--revision N]
+brutemon recover --session DIRECTORY [--acknowledge]
+brutemon verify PROOF_DIR --rom FILE [--backend LIBRARY]
+brutemon hunt-stats --report FILE
+brutemon hunt-charts --reports LIST --out DIRECTORY
+brutemon cart-info [--port DEVICE]
+brutemon cart-dump --out DIRECTORY [--port DEVICE]
+brutemon cart-verify --save FILE [--port DEVICE]
+brutemon cart-write --save FILE --backup DIRECTORY [--confirm CODE] [--replace-progress] [--port DEVICE]
+brutemon mcp [--backend LIBRARY]
+brutemon --version
 ```
 
 Without `--backend`, the native bridge is found next to the executable, or in `build/native/Release` or `build/native` when running from `target/<profile>/`. Otherwise the command stops with the paths it searched. `inspect` reads files and emits JSON. Missing paths name the role and the file. `prepare` writes new session copies. `doctor` loads the bridge, boots a generated test ROM in a worker (no commercial game data), checks a frame hash and a WRAM byte, and reports the session directory. With the desktop feature it also names the default audio device and connected gamepads; a missing device or gamepad is a warning. `smoke` boots a child worker, exercises bounded title/menu input, verifies ROM/frame output, rejects stale/paused actions, and writes a checked export plus a PPM frame into that private session. It does not prove full gameplay or hardware compatibility. `play` requires the `desktop` Cargo feature and reopens the latest valid saved revision. `prepare` always creates a separate session; give it the private ROM/save paths you want to copy, or omit `--save` to start a new game from blank SRAM. `grind --save` is a flag. `hunt` continues one English Crystal 1.1 session already on the named map and prints each trial. Without `--catch` it does not save or seal; a match writes an engine checkpoint at the encounter and names it as `match_checkpoint`. A catch error or a failed worker stop is reported with the match, and the command still fails. With `--catch` a match is followed by balls from the bag, an in-game save, and a sealed keep. `reach` plays one English Crystal 1.1 session from a new game, or from the house, Elm's lab, New Bark Town, or Route 29, stops on land once grass is visible, and saves in the game. With `--until poke-balls` it first plays the Mystery Egg errand. It does not hunt and does not seal. `--trace` on either command writes each change of scene, place, battle, and text to standard error. `worker` is an internal child-process mode and is not an interactive entry point. `--version` prints the crate version, the git commit compiled into the binary, and the mGBA revision the bridge reports.
@@ -226,11 +228,11 @@ cargo test --locked --release --no-default-features --test native_journey -- --i
 cargo test --locked --release --no-default-features --test native_roads -- --ignored --nocapture
 cargo test --locked --release --no-default-features --test native_coplay -- --ignored
 cargo test --locked --release --no-default-features --test native_cart_write -- --ignored
-cargo test --locked --no-default-features --bin pokebrute -- --ignored
+cargo test --locked --no-default-features --bin brutemon -- --ignored
 cargo test --locked --release --no-default-features --test bench_throughput -- --ignored --nocapture
 ```
 
-`native_gba` requires only `.local/fixtures/{leafgreen,emerald}/`, each with `NAME.gba` and `progress.sav`. `native_leafgreen` requires only `.local/fixtures/leafgreen/leafgreen.gba`: it starts from blank flash. The other portable Rust tests require user-owned `.local/fixtures/yellow/{yellow.gb,progress.sav,early.sav}`. `native_hunt`, `native_finds`, and `native_roads` require only `.local/fixtures/crystal/crystal.gbc`: they start from blank SRAM. `native_coplay` also needs `yellow/progress.sav`. The ignored test in the program itself needs it too, and a program built before (`POKEBRUTE_PROGRAM`, by default `target/release/pokebrute`). `native_cart_write` (Linux and macOS) writes to a synthetic reader on a pseudo terminal, never to a device. `native_journey` and the `native_starter` grind test require only `.local/fixtures/yellow/yellow.gb` for the same reason. The native recovery test additionally requires the built bridge at the platform path above, or an explicit `POKEBRUTE_BACKEND` environment override. The storage test covers sixteen independent session directories, writer exclusion, latest-save reopen, exports, lock release, and unchanged fixtures. It does not run sixteen emulators or establish hunt throughput.
+`native_gba` requires only `.local/fixtures/{leafgreen,emerald}/`, each with `NAME.gba` and `progress.sav`. `native_leafgreen` requires only `.local/fixtures/leafgreen/leafgreen.gba`: it starts from blank flash. The other portable Rust tests require user-owned `.local/fixtures/yellow/{yellow.gb,progress.sav,early.sav}`. `native_hunt`, `native_finds`, and `native_roads` require only `.local/fixtures/crystal/crystal.gbc`: they start from blank SRAM. `native_coplay` also needs `yellow/progress.sav`. The ignored test in the program itself needs it too, and a program built before (`POKEBRUTE_PROGRAM`, by default `target/release/brutemon`). `native_cart_write` (Linux and macOS) writes to a synthetic reader on a pseudo terminal, never to a device. `native_journey` and the `native_starter` grind test require only `.local/fixtures/yellow/yellow.gb` for the same reason. The native recovery test additionally requires the built bridge at the platform path above, or an explicit `POKEBRUTE_BACKEND` environment override. The storage test covers sixteen independent session directories, writer exclusion, latest-save reopen, exports, lock release, and unchanged fixtures. It does not run sixteen emulators or establish hunt throughput.
 
 The native recovery test forces a publication failure, checks pause and stale-control rejection, verifies that failed shutdown keeps the worker usable, retries successfully, terminates/reopens a worker, corrupts a revision outside the main checksum, and verifies explicit recovery plus source protection. All modifications occur in a newly created temporary session. No physical cartridge or original library file is written.
 
@@ -298,7 +300,7 @@ Measured on 2026-12-23 with the owner's Blue cartridge dumped by `cart-dump` (it
 
 Red was added from the owner's Red cartridge, dumped by `cart-dump` on 2026-12-23. On it, Charmander and Squirtle searches saved and exported level 5 Charmander (176) and Squirtle (177), and `grind --target-level 7 --save` won two wild battles on Route 1. The private tests `red_bulbasaur_search_saves_and_survives_a_fresh_boot` and `a_red_save_reads_as_red` cover Bulbasaur and the cartridge's save, which reads as the player on the S.S. Anne with every box read.
 
-On Linux, run `scripts/check-private-desktop.sh` with the six private fixture pairs and an existing desktop build. Set `POKEBRUTE_BIN` and `POKEBRUTE_BACKEND` to override `target/native-preview/pokebrute` and `build/native/libpokebrute_runtime.so`. The check needs Sway, grim, wtype, Tesseract with English data and GNU coreutils. It prepares temporary sessions, runs inspect and native smoke, then uses a separate headless compositor to check Pause, Resume and Pause again by keyboard and OCR. It closes each window and compares the source file digests. On a fresh Crystal session it also starts Episode 1, checks that Down leaves the co-player in control and verifies explicit takeover with T. It tests controller labels at 1280 by 840. Audio and episode completion are outside this check.
+On Linux, run `scripts/check-private-desktop.sh` with the six private fixture pairs and an existing desktop build. Set `POKEBRUTE_BIN` and `POKEBRUTE_BACKEND` to override `target/native-preview/brutemon` and `build/native/libpokebrute_runtime.so`. The check needs Sway, grim, wtype, Tesseract with English data and GNU coreutils. It prepares temporary sessions, runs inspect and native smoke, then uses a separate headless compositor to check Pause, Resume and Pause again by keyboard and OCR. It closes each window and compares the source file digests. On a fresh Crystal session it also starts Episode 1, checks that Down leaves the co-player in control and verifies explicit takeover with T. It tests controller labels at 1280 by 840. Audio and episode completion are outside this check.
 
 The private tests `blue_squirtle_search_saves_and_survives_a_fresh_boot` and `a_finished_blue_save_reads_as_blue` (in `tests/native_starter.rs`) need `.local/fixtures/blue/blue.gb` and `progress.sav`, a finished save; the Red tests need `.local/fixtures/red/red.gb` and `progress.sav`. On the owner's cartridge that save reads as the player at Indigo Plateau with six in the party, 39 held, and 46 owned; box 11 fails its stored checksum, as does that bank's whole-bank checksum, so it is reported unread.
 
@@ -431,7 +433,7 @@ Evidence on 2026-12-23 (Linux, release build, English Crystal 1.1, `tests/native
 
 - **Files.** `proofs/proof-ID/` in the searched session holds `proof.json` and `start.sav`, the save the console was switched on with. `proof.json` holds the hashes of the ROM and that save, the engine string, bridge ABI and bridge file hash, the console model, the clock epoch, every input as `KEYS:FRAMES` pairs, the frame the Pokemon was read at with its species, DVs, and a hash of memory there, and, when it was saved, the hashes of memory and SRAM at the last frame. A proof starts at power-on because an engine checkpoint could be edited to hold anything.
 - **Recording.** `Recorder` wraps a worker's driver. Going back to a checkpoint or a mark goes back in the inputs too, so discarded attempts are not in the proof. After a failed run it records nothing until a known point is restored. `routes/CHECKPOINT/` keeps the way from power-on to a search's base and to a hunt's match, so `--checkpoint` runs can be proven later. Checkpoints made before this exist without a route, and finds from them have no proof.
-- **`pokebrute verify PROOF_DIR --rom FILE`** plays it in its own process, with no session, and compares everything above. It also decodes the final save's party. It fails when the starting save's party already held the Pokemon, and when the starting save is neither blank nor readable: a game can load a backup copy that is not read here. It exits 0 when all of it matches, 1 when anything differs, and 3 when the engine string, bridge ABI, or clock differs: that proof cannot be checked here, which is not a failure. Another build of the same engine is played, and the result says so. The hunt itself does not verify its proof.
+- **`brutemon verify PROOF_DIR --rom FILE`** plays it in its own process, with no session, and compares everything above. It also decodes the final save's party. It fails when the starting save's party already held the Pokemon, and when the starting save is neither blank nor readable: a game can load a backup copy that is not read here. It exits 0 when all of it matches, 1 when anything differs, and 3 when the engine string, bridge ABI, or clock differs: that proof cannot be checked here, which is not a failure. Another build of the same engine is played, and the result says so. The hunt itself does not verify its proof.
 
 What a verified proof shows: these inputs, on this ROM and engine, from this starting save, give this Pokemon. What it does not show: where the starting save came from, that a person or a real console played it, how many attempts were made, or that the Pokemon is legitimate or allowed anywhere. `method` is a label and is not checked. A changed proof can still verify when the change does not matter, such as a text box dismissed a frame earlier: its statement is then also true.
 
@@ -526,7 +528,7 @@ On 2026-12-17 a release build ran `starter-search --attempts 1 --admission fixed
 
 The search presses A once for the decision (the Poke Ball in Yellow, YES in Crystal) and advances all later text with B. B declines the nickname prompt; mashing A had opened the naming screen and named the hunted starter "AAAAAAAAAA". A and B close text on the same frame, and a replay with B reproduced the hunted DVs exactly.
 
-`pokebrute hunt-stats --report FILE` analyzes a saved starter-search report: speed, every shiny, luck against the 1 in 8,192 and 1 in 65,536 odds, a chi-square per DV, repeated combinations against fair dice, and equal rolls at neighboring delays, up to 64 delays apart (`near_repeats`), and at multiples of 4,096 (`clock_repeats`), where the game's clock is back at the same point. The z score takes the attempts as independent, which one save's are not. `first_shiny_attempt`, `first_strongest_attempt`, and the `attempt` of each find count from 1, as the ledger does (until 2026-12-25 they counted from 0, with the same odds). The `index` and `delay` inside a report still count from 0, so older reports read the same. [How PokeBrute hunts a shiny](shiny-hunting.md) explains the method and the odds, with measured hunts.
+`brutemon hunt-stats --report FILE` analyzes a saved starter-search report: speed, every shiny, luck against the 1 in 8,192 and 1 in 65,536 odds, a chi-square per DV, repeated combinations against fair dice, and equal rolls at neighboring delays, up to 64 delays apart (`near_repeats`), and at multiples of 4,096 (`clock_repeats`), where the game's clock is back at the same point. The z score takes the attempts as independent, which one save's are not. `first_shiny_attempt`, `first_strongest_attempt`, and the `attempt` of each find count from 1, as the ledger does (until 2026-12-25 they counted from 0, with the same odds). The `index` and `delay` inside a report still count from 0, so older reports read the same. [How Brutémon hunts a shiny](shiny-hunting.md) explains the method and the odds, with measured hunts.
 
 The default target is `perfect`, the best starter the game can give, and the search runs until it is found, through as many as 5,000,000 delays, unless `--attempts` sets a smaller budget. At 1 in 65,536 odds 5,000,000 independent rolls miss a combination with a chance of about e^-76. The waits of one save are not independent, so a target still unmet there may be one that this save does not give, and another save may. A hunt that misses its target saves nothing but still prints its report, with the best DVs and the command that replays and saves them. A later run goes on after the delays earlier ones played (see [the hunt ledger](#the-hunt-ledger)); `--from-delay N` names the first delay instead. In Crystal, perfect is the best shiny, 15/10/10/10; in Yellow, which has no shinies, it is 15 in all four DVs. `--target best` keeps the old behavior: the best candidate within the budget, 64 attempts by default. The desktop window's goals follow the same order: the perfect starter first and selected, then any shiny (Crystal), then the best within the budget, with the largest budget selected. `--target shiny` stops at the first candidate that meets the Gen 2 rule: Defense, Speed, and Special DVs of 10 and an Attack DV with bit 1 set, one in 8,192 combinations. Shininess ranks first, then the DV total. `--target shiny:ATK,DEF,SPD,SPC` also requires those minimums: the rule fixes Defense, Speed, and Special at 10, so the strongest shiny is `shiny:15,10,10,10` (Attack 15, HP 8), one in 65,536 combinations, and a shiny target above 10 in those three is refused because it can never be met. A perfect 15/15/15/15 spread is never shiny. In Yellow a shiny target means Pikachu DVs that are shiny once traded to Gold, Silver, or Crystal through the Time Capsule, which keeps DVs as they are; Yellow itself shows no shinies, and the output says so in a `note`. Crystal outcomes keep changing far past Yellow's attempt range; each worker advances from its previous delay instead of waiting the whole delay (see [attempt cost](#attempt-cost)). `--checkpoint ID --delay N` replays one attempt, for example a hunt report's best, and `--save best` then saves and exports it. Reports name the searched game; reports made before this fix said `yellow-en-canonical` for Crystal.
 
@@ -537,7 +539,7 @@ Evidence on 2026-09-24 (Windows laptop, release build):
 - The `native_starter` Crystal test routes to Totodile, runs 12 attempts with more than six distinct outcomes, and repeats one ladder delay after another rung was built and used in between; both give the same DVs. It saves in game and verifies the export's DVs and shininess and the default nickname. The shiny test imports the hunted save into a fresh session, boots it, and observes the shiny Cyndaquil, with its name, in Elm's lab.
 - A one-off frame-by-frame experiment (not a kept test) found that restoring a rung replays identical memory regardless of what the worker ran before.
 
-This is one method with a commercial-ROM result: a gift starter with a checkpoint before generation. The pre-starter save is a private fixture. Wild grass has a step machine in `src/hunt.rs`. On 2026-12-17 a release `hunt --map ROUTE_29 --frames 20000` on the saved Route 29 session counted 17 flees, every one on Route 29, with no failed reads, and stopped because the frame budget ended. The first was morning at (53, 13). The screen on that battle was a level 2 Sentret, and the battle struct before the player was sent out had Attack 15, Defense 7, Speed 10, and Special 7, which is not shiny. The other 16 were during the day. Repel was off on every trial. The session still has the one save revision from `reach`. This is not a sealed keep. On 2026-12-17 a release `hunt --map ROUTE_29 --target species:161 --frames 8000` on that same session stopped on the first battle. The trial was a keep: morning at (53, 13), species 161 (Sentret), Attack 15, Defense 7, Speed 10, Special 7, held item 0. That spread is not shiny. The report named `save_revision` 1, the reach save, and `sealed` stayed false. No later revision was written, and `working.sav` stayed blank. The match leaves the wild battle open. A seal still needs a newer in-game save after that battle ends. `play` admits the call only for English Crystal 1.1, and it stops before any button when the observation's game id is anything else. It walks toward visible grass on the named map, waits through a short redraw when the map view is blank, and waits out a Crystal script that is still moving. A location that changed between the two sampled frames is waited out, up to eight times: a step can commit its tile on one of those frames, and that unread place is not another map. A place that still has no location stops as unreadable. A stable reading of a different map stops as wrong map. A battle scene whose monster record is not ready is waited out, up to forty times. Crystal reports the battle mode before the player is sent out, and the wild text still waits on a button, so that text is dismissed with B. Until the lead is copied into the battle struct, the party lead stands in for the player side, and the opponent is read as soon as its own record passes the checks. A record that never passes the species, level, and HP checks stops as unreadable. After a flee, the fade leaves the map engine. That is waited out, up to twenty times. If the named map does not return, the hunt stops as outside map. A scene that changed between the two sampled frames is waited out, up to eight times. A scene that stays unknown stops as unreadable. A text box that is waiting for a button is dismissed with B. A YES/NO prompt stops the hunt. In a wild battle it reads the opponent once. A match, an unreadable field, a trainer, a faint, or text that says the player cannot escape presses nothing in the battle menu. A flee is counted only after RUN is confirmed and the battle ends. A perfect 15/15/15/15 spread is fled when the target is shiny. The stop `match` is the decision to hand the encounter back. It is not the sealed keep, which still needs the newer save revision. Each counted trial names the map, the coordinates, the morning, day, or night, the Repel count, the battle type, and whether the contest timer was running. When the species is on pret's flee list, the trial also names how readily it leaves: some species sometimes flee, some often flee, and Raikou and Entei always flee. Suicune is not on that list. The name is not a catch and it is not a sealed keep. A species target stops as unreadable unless the map is named, the time was read, the battle type is normal, and the contest timer is off. A shiny target still uses the DV rule when the time was not read, and the trial says the time was unknown. Repel is the remaining step count. Zero is off. A missing read is not treated as off. When the count is above zero, the odds line says wild Pokemon below the level of the first conscious party Pokemon do not appear. The caller does not pass a Repel flag. The odds line is the counter on the last wild battle, and each trial keeps its own count. A fish, headbutt, roaming, contest, or other named battle type stops the grass hunt before a button when a battle is up or a script is running, and it does not become a grass trial. On the overworld, with no battle, a leftover battle type does not block the next step. A failed encounter check in the game writes that byte back to normal. A contest timer that still has time stops before the next step. If the battle type or the contest timer was not read, a DV match is handed back and any other reading stops as unreadable. Nothing is pressed in either case. A normal battle type is also how surf starts, so the adapter reads how the player is moving from `wPlayerState` (`travel`: on foot, bike, or surf). The game itself decides water from the tile under the player (`CheckOnWater`), and the player state stands in for that here, since only a surfing player can be on a water tile. A surfing player stops the grass hunt as `surfing` before any step, and so does a battle met on water, because the game then uses the water table. A player whose state was not read is waited out up to eight times and then stops as unreadable. Each trial names `travel`, `grass_swarm`, and `rate_music`. `grass_swarm` is true when the Dunsparce or Yanma swarm flag in `wSwarmFlags` is set and its stored map is the current map, which is when the game replaces that map's grass table (pret `_SwarmWildmonCheck`). A species target stops as unreadable when the swarm was not read. `rate_music` is `doubled` for Pokemon March and the Ruins of Alph signal, `halved` for Pokemon Lullaby, and `normal` otherwise (pret `ApplyMusicEffectOnEncounterRate`). In Crystal the radio changes only the chance of a battle per step. It does not replace a species slot, which corrects the wording of [issue 90](https://github.com/pueo-labs/pokebrute/issues/90). Each trial also has an `outcome`: `matched`, `fled_by_us` once RUN was confirmed and the battle ended, `fled_by_pokemon` when the game's own text said the wild Pokemon fled or that Teleport, Roar, or Whirlwind ended the battle, `fainted` when the wild Pokemon's HP reached zero, and `unreadable`. A trial finishes only when the battle scene is read as gone: two frames that disagree in the middle of a battle are waited out, and that Pokemon is not judged twice. A Pokemon that leaves on its own is one counted reading and the hunt goes on. A battle that ends with neither our RUN nor that text stops the hunt as battle ended and is not counted. A wild Pokemon that faints is one counted reading and the hunt stops as battle ended, because the hunt never attacks. A scripted driver covers these reads. On 2026-12-18 the private `native_hunt` run on the commercial ROM read on foot, no swarm, and normal music on every Route 29 trial, with each outcome named. A surfing player, an active swarm, and the radio have synthetic tests only: reaching them needs a save further into the game. `pokebrute hunt --session DIRECTORY --map NAME` continues a Crystal session that is already on that map, walks visible grass, and prints the trial log. A match stops before another button. The command names that published revision as `save_revision`. A shiny that is not the target stops the hunt too (see [nothing found is lost](#nothing-found-is-lost)). Without `--catch` it does not save, so it does not seal the two revisions. The catch and the seal are described under [sealed wild keep](#sealed-wild-keep). Box storage and eggs are not implemented. Fishing, headbutt, and the Odd Egg are described under [fishing, headbutt, and the Odd Egg](#fishing-headbutt-and-the-odd-egg). Stationary gifts are not built. English Red, Blue, Yellow, and Crystal 1.1 are the admitted games. Gold, Silver, and the five Game Boy Advance games are the later queue, each as its own adapter.
+This is one method with a commercial-ROM result: a gift starter with a checkpoint before generation. The pre-starter save is a private fixture. Wild grass has a step machine in `src/hunt.rs`. On 2026-12-17 a release `hunt --map ROUTE_29 --frames 20000` on the saved Route 29 session counted 17 flees, every one on Route 29, with no failed reads, and stopped because the frame budget ended. The first was morning at (53, 13). The screen on that battle was a level 2 Sentret, and the battle struct before the player was sent out had Attack 15, Defense 7, Speed 10, and Special 7, which is not shiny. The other 16 were during the day. Repel was off on every trial. The session still has the one save revision from `reach`. This is not a sealed keep. On 2026-12-17 a release `hunt --map ROUTE_29 --target species:161 --frames 8000` on that same session stopped on the first battle. The trial was a keep: morning at (53, 13), species 161 (Sentret), Attack 15, Defense 7, Speed 10, Special 7, held item 0. That spread is not shiny. The report named `save_revision` 1, the reach save, and `sealed` stayed false. No later revision was written, and `working.sav` stayed blank. The match leaves the wild battle open. A seal still needs a newer in-game save after that battle ends. `play` admits the call only for English Crystal 1.1, and it stops before any button when the observation's game id is anything else. It walks toward visible grass on the named map, waits through a short redraw when the map view is blank, and waits out a Crystal script that is still moving. A location that changed between the two sampled frames is waited out, up to eight times: a step can commit its tile on one of those frames, and that unread place is not another map. A place that still has no location stops as unreadable. A stable reading of a different map stops as wrong map. A battle scene whose monster record is not ready is waited out, up to forty times. Crystal reports the battle mode before the player is sent out, and the wild text still waits on a button, so that text is dismissed with B. Until the lead is copied into the battle struct, the party lead stands in for the player side, and the opponent is read as soon as its own record passes the checks. A record that never passes the species, level, and HP checks stops as unreadable. After a flee, the fade leaves the map engine. That is waited out, up to twenty times. If the named map does not return, the hunt stops as outside map. A scene that changed between the two sampled frames is waited out, up to eight times. A scene that stays unknown stops as unreadable. A text box that is waiting for a button is dismissed with B. A YES/NO prompt stops the hunt. In a wild battle it reads the opponent once. A match, an unreadable field, a trainer, a faint, or text that says the player cannot escape presses nothing in the battle menu. A flee is counted only after RUN is confirmed and the battle ends. A perfect 15/15/15/15 spread is fled when the target is shiny. The stop `match` is the decision to hand the encounter back. It is not the sealed keep, which still needs the newer save revision. Each counted trial names the map, the coordinates, the morning, day, or night, the Repel count, the battle type, and whether the contest timer was running. When the species is on pret's flee list, the trial also names how readily it leaves: some species sometimes flee, some often flee, and Raikou and Entei always flee. Suicune is not on that list. The name is not a catch and it is not a sealed keep. A species target stops as unreadable unless the map is named, the time was read, the battle type is normal, and the contest timer is off. A shiny target still uses the DV rule when the time was not read, and the trial says the time was unknown. Repel is the remaining step count. Zero is off. A missing read is not treated as off. When the count is above zero, the odds line says wild Pokemon below the level of the first conscious party Pokemon do not appear. The caller does not pass a Repel flag. The odds line is the counter on the last wild battle, and each trial keeps its own count. A fish, headbutt, roaming, contest, or other named battle type stops the grass hunt before a button when a battle is up or a script is running, and it does not become a grass trial. On the overworld, with no battle, a leftover battle type does not block the next step. A failed encounter check in the game writes that byte back to normal. A contest timer that still has time stops before the next step. If the battle type or the contest timer was not read, a DV match is handed back and any other reading stops as unreadable. Nothing is pressed in either case. A normal battle type is also how surf starts, so the adapter reads how the player is moving from `wPlayerState` (`travel`: on foot, bike, or surf). The game itself decides water from the tile under the player (`CheckOnWater`), and the player state stands in for that here, since only a surfing player can be on a water tile. A surfing player stops the grass hunt as `surfing` before any step, and so does a battle met on water, because the game then uses the water table. A player whose state was not read is waited out up to eight times and then stops as unreadable. Each trial names `travel`, `grass_swarm`, and `rate_music`. `grass_swarm` is true when the Dunsparce or Yanma swarm flag in `wSwarmFlags` is set and its stored map is the current map, which is when the game replaces that map's grass table (pret `_SwarmWildmonCheck`). A species target stops as unreadable when the swarm was not read. `rate_music` is `doubled` for Pokemon March and the Ruins of Alph signal, `halved` for Pokemon Lullaby, and `normal` otherwise (pret `ApplyMusicEffectOnEncounterRate`). In Crystal the radio changes only the chance of a battle per step. It does not replace a species slot, which corrects the wording of [issue 90](https://github.com/pueo-labs/pokebrute/issues/90). Each trial also has an `outcome`: `matched`, `fled_by_us` once RUN was confirmed and the battle ended, `fled_by_pokemon` when the game's own text said the wild Pokemon fled or that Teleport, Roar, or Whirlwind ended the battle, `fainted` when the wild Pokemon's HP reached zero, and `unreadable`. A trial finishes only when the battle scene is read as gone: two frames that disagree in the middle of a battle are waited out, and that Pokemon is not judged twice. A Pokemon that leaves on its own is one counted reading and the hunt goes on. A battle that ends with neither our RUN nor that text stops the hunt as battle ended and is not counted. A wild Pokemon that faints is one counted reading and the hunt stops as battle ended, because the hunt never attacks. A scripted driver covers these reads. On 2026-12-18 the private `native_hunt` run on the commercial ROM read on foot, no swarm, and normal music on every Route 29 trial, with each outcome named. A surfing player, an active swarm, and the radio have synthetic tests only: reaching them needs a save further into the game. `brutemon hunt --session DIRECTORY --map NAME` continues a Crystal session that is already on that map, walks visible grass, and prints the trial log. A match stops before another button. The command names that published revision as `save_revision`. A shiny that is not the target stops the hunt too (see [nothing found is lost](#nothing-found-is-lost)). Without `--catch` it does not save, so it does not seal the two revisions. The catch and the seal are described under [sealed wild keep](#sealed-wild-keep). Box storage and eggs are not implemented. Fishing, headbutt, and the Odd Egg are described under [fishing, headbutt, and the Odd Egg](#fishing-headbutt-and-the-odd-egg). Stationary gifts are not built. English Red, Blue, Yellow, and Crystal 1.1 are the admitted games. Gold, Silver, and the five Game Boy Advance games are the later queue, each as its own adapter.
 
 ### Fishing, headbutt, and the Odd Egg
 
@@ -693,7 +695,7 @@ Measured on 2026-12-24 (Linux, 16-thread development laptop held at 1.4 GHz and 
 
 The load of other programs was not controlled, so these are not the limits of an idle machine.
 
-One hunt with `--target shiny --workers 12 --catch` ran the same day on the same laptop with less other work (load average 7.5 at the start, 22.6 at the end). Admission measured 4.1, 7.1, 10.9, 13.2, and 15.5 trials per second at 1, 2, 4, 8, and 12 workers. It met a shiny Sentret (Attack 6, Defense, Speed, and Special 10) on trial 10,347 after 12 min 56 s, 13.3 trials per second, with no repeat found. Its worker had waited 7 frames. It was kept, then caught with one ball and saved as revision 2; the fresh boot held it, `pokebrute verify` replayed its 945,232 frames from power-on with every check passing, and revision 1 was unchanged. One hunt says nothing about the odds.
+One hunt with `--target shiny --workers 12 --catch` ran the same day on the same laptop with less other work (load average 7.5 at the start, 22.6 at the end). Admission measured 4.1, 7.1, 10.9, 13.2, and 15.5 trials per second at 1, 2, 4, 8, and 12 workers. It met a shiny Sentret (Attack 6, Defense, Speed, and Special 10) on trial 10,347 after 12 min 56 s, 13.3 trials per second, with no repeat found. Its worker had waited 7 frames. It was kept, then caught with one ball and saved as revision 2; the fresh boot held it, `brutemon verify` replayed its 945,232 frames from power-on with every check passing, and revision 1 was unchanged. One hunt says nothing about the odds.
 
 Measured again on 2026-12-25 with the finished build, twice each, 150,000 frames per worker, `--admission fixed`, on the same laptop at a load average of 5 to 18, part of it from these runs:
 
@@ -747,13 +749,13 @@ Still open: naming opponents in battle events, the Library, Saves, and Sessions 
 
 ### Library and saved revisions
 
-`pokebrute library` and the Library screen (More, then Library and saves) are one read-only view of the sessions in a folder (`src/session/library.rs`, `src/game/collection.rs`). The reader takes no writer lock, creates no file, and edits nothing. That is safe beside a running session, because a revision directory appears by one rename and is never rewritten. There is no action in the view that changes a party, a DV, an item, a box, or a nickname, and nothing generates or converts a Pokemon.
+`brutemon library` and the Library screen (More, then Library and saves) are one read-only view of the sessions in a folder (`src/session/library.rs`, `src/game/collection.rs`). The reader takes no writer lock, creates no file, and edits nothing. That is safe beside a running session, because a revision directory appears by one rename and is never rewritten. There is no action in the view that changes a party, a DV, an item, a box, or a nickname, and nothing generates or converts a Pokemon.
 
 A session is listed with its game, and its revisions are read only when the manifest names an identified build and `game.gb` hashes to that build. Any other session is listed with the reason and is not counted. Each revision is read only when its receipt and its save fingerprint agree, the same check the store makes on open. A revision shows the player's name, the map, the party, and the modification time of its receipt file. That time is the file's own, so a copied session shows the time of the copy. The identified build also lists what it supports here, with a reason for what it does not: Red, Blue, and Yellow hunt starter DVs that are shiny once traded to Gen 2 through the Time Capsule. What works only as a command says so: Crystal's co-play (`reach`, as far as the Day Care) and LeafGreen's starter search. `CRYSTAL_STOPS` in `src/game.rs` is the one list of stops behind `reach`, the agent tools, and that label.
 
 The counts come from the newest readable revision of one session, and the output names that revision. Sessions are never added together. `held` is the species in the party and the PC boxes. `shiny` is the species held with shiny DVs, which only Crystal can show. Yellow reports `shiny_read` false, which means unknown and not zero. `owned` is the game's own Pokedex flags. Eggs, in the party or a box, are counted as eggs and not as a species. The Crystal save check used to refuse any save with an egg in the party, because the game lists an egg as `0xfd` over the species that will hatch; it now accepts that one difference and marks the member as an egg. A Yellow party member whose species index has no Pokedex entry is listed by its index and counted in `unnamed`, not as a species. When a revision newer than the counted one could not be read, `newer_unread` says how many, and the screen says the counts are older than the newest save and names the revision instead of saying "now". With a box unread, the shiny count carries the same "in the boxes that were read" as the held count. A sessions folder that does not exist is an error that names the path, not an empty library. Reopening the Library screen replaces the last reading with a reading line at once. A box is read only when its count, its terminator, every listed species, and every level pass. Crystal's open box is read from its place in bank 1, because its numbered slot is stale until the player changes boxes. Yellow's other boxes are empty until the game first formats them (bit 7 of the current box number), and after that each needs its own checksum. A box that fails is listed in `boxes_unread`, `complete` is false, and the screen says a species missing from the count may still be held. Addresses are from the pinned pret symbol files. The Yellow Pokedex numbers are from pret/pokeyellow commit `f8a7ac34b90acb71122d71c89aa8e95b4346cf20`.
 
-The Library screen also carries the cartridge steps: back up the cartridge's save in the dumper's own software (Epilogue Playback for a GB Operator), export here, then upload the exported `save.sav`, which replaces the save on the cartridge. The window does not write a cartridge and never saves onto one; with a GB Operator, `pokebrute cart-write` on the command line can do the backup and the upload instead (see [GB Operator cartridge reader](#gb-operator-cartridge-reader)). A runtime checkpoint is not offered as that file.
+The Library screen also carries the cartridge steps: back up the cartridge's save in the dumper's own software (Epilogue Playback for a GB Operator), export here, then upload the exported `save.sav`, which replaces the save on the cartridge. The window does not write a cartridge and never saves onto one; with a GB Operator, `brutemon cart-write` on the command line can do the backup and the upload instead (see [GB Operator cartridge reader](#gb-operator-cartridge-reader)). A runtime checkpoint is not offered as that file.
 
 Evidence on 2026-12-18 (Windows, release build):
 
@@ -766,7 +768,7 @@ Not built: a per-session list of every revision on screen (the command prints al
 
 ### Start screen
 
-`pokebrute play` without `--session` opens on the player's games (`src/desktop/start.rs`). They come from `POKEBRUTE_SESSIONS` or the application's data folder, or from `--sessions DIRECTORY`, which must exist. Cards are ordered by the last save, or by when the game was added if it has none here, and games that cannot be opened go last with the reason. Sessions that a search branched off are behind a button.
+`brutemon play` without `--session` opens on the player's games (`src/desktop/start.rs`). They come from `POKEBRUTE_SESSIONS` or the application's data folder, or from `--sessions DIRECTORY`, which must exist. Cards are ordered by the last save, or by when the game was added if it has none here, and games that cannot be opened go last with the reason. Sessions that a search branched off are behind a button.
 
 Add a game takes typed or pasted paths: quoted, starting with `~`, or a `file://` address from a file manager. Check the files identifies the ROM and checks the save, and creates nothing. Add then runs the same `prepare` as the command line. Read the cartridge runs the same code as `cart-dump` and puts the dump in `cartridges/` inside the sessions folder, then shows it in the same form. No file dialog is offered: it would add a dependency.
 
@@ -784,7 +786,7 @@ Not checked: a full read of a Game Boy cartridge from this screen (the command l
 
 ### Hunt charts
 
-`pokebrute hunt-charts --reports LABEL=FILE,... --out DIR` reads starter-search reports and writes SVG charts (time to target, luck, speed, repeats against fair dice, and per-hunt DV counts for hunts of 5,000 attempts or more), `summary.json`, and a Markdown table. A file name in LIST may hold a comma, and labels that give the same chart file name get a number (`dvs-red-2.svg`). Odds are counted exactly over all 65,536 DV combinations. The [hunt analysis](hunt-analysis.md) page is generated this way from nine real hunt reports; the reports stay out of the repository. Unit tests cover the odds, the fair repeat range, and the chart output.
+`brutemon hunt-charts --reports LABEL=FILE,... --out DIR` reads starter-search reports and writes SVG charts (time to target, luck, speed, repeats against fair dice, and per-hunt DV counts for hunts of 5,000 attempts or more), `summary.json`, and a Markdown table. A file name in LIST may hold a comma, and labels that give the same chart file name get a number (`dvs-red-2.svg`). Odds are counted exactly over all 65,536 DV combinations. The [hunt analysis](hunt-analysis.md) page is generated this way from nine real hunt reports; the reports stay out of the repository. Unit tests cover the odds, the fair repeat range, and the chart output.
 
 ### Never losing a save
 
@@ -808,7 +810,7 @@ Flushing a file keeps its contents, not its name. POSIX promises a new or rename
 
 What it does not prove: it is a model, not a power cut. It cannot find a bug in a real filesystem or kernel, a drive that ignores or reorders flushes, damage to data already flushed, or a mistake in the model. The power is cut between operations, so a write torn in the middle appears only as those four contents. Windows is not covered, because directories are not flushed there. The block-level replay on a real filesystem in issue 118 would still add evidence.
 
-`pokebrute recover --session DIR` shows what an interrupted save or a damaged revision left, and the revision the session opened at, as JSON. It changes nothing unless `--acknowledge` is given. That writes the names of those entries to `recovery-acknowledged.json` in the session, so the command line can use the session again; the entries stay where they are, and anything found later raises the notice again. The window's Resume still accepts a recovery for that one opening. The agent server has no such tool: accepting an older save is the player's decision.
+`brutemon recover --session DIR` shows what an interrupted save or a damaged revision left, and the revision the session opened at, as JSON. It changes nothing unless `--acknowledge` is given. That writes the names of those entries to `recovery-acknowledged.json` in the session, so the command line can use the session again; the entries stay where they are, and anything found later raises the notice again. The window's Resume still accepts a recovery for that one opening. The agent server has no such tool: accepting an older save is the player's decision.
 
 ### Bug hunt, 2026-12-25
 
@@ -828,7 +830,7 @@ Unit tests cover each of these; the handback, a prepare that cannot write, the u
 
 A security review on 2026-12-23 found no memory-safety defect and no network code, and six issues that each need an attacker to plant a file or steer the agent. They are fixed:
 
-- The native bridge was also looked for under `build/native` relative to the working directory, so a library planted in the folder pokebrute or an agent was started from would have been loaded and run. It is now looked for only beside the program, in the build tree next to it, in the source tree it was built from, through `POKEBRUTE_BACKEND`, or at `--backend`.
+- The native bridge was also looked for under `build/native` relative to the working directory, so a library planted in the folder brutemon or an agent was started from would have been loaded and run. It is now looked for only beside the program, in the build tree next to it, in the source tree it was built from, through `POKEBRUTE_BACKEND`, or at `--backend`.
 - The agent server accepted any folder as `session` or `sessions`. They must now resolve, after symlinks, inside the sessions directory (`POKEBRUTE_SESSIONS` or the platform default); a played tool's arguments are checked first, so a missing budget is still named.
 - `smoke`, the `doctor` probe, and the desktop's starter-result record could follow a symlink planted at their file name. They now refuse links or create a new file under a fresh name.
 - `cart-write` treated any receipt with a backup's fields as a restore, which skipped the save checks and the progress guard. A backup is now a restore only while the cartridge still holds the save that replaced it. A file with no receipt, or from a new game, replaces a valid cartridge save only with `--replace-progress`. Receipts are read with a size limit.
@@ -839,13 +841,13 @@ Hardening: file reads refuse anything but a regular file, so a named pipe at a s
 
 ### Agent surface
 
-An agent reaches the application three ways, all over the same code and none adding a game capability: the skill file `agent/skills/pokebrute/SKILL.md`, the local server `pokebrute mcp` (`src/mcp.rs`), and the plugin in `agent/` that bundles the skill with the server entry `agent/.mcp.json`. The server entry runs `pokebrute mcp`, so the program must be on the path or the entry edited to name it.
+An agent reaches the application three ways, all over the same code and none adding a game capability: the skill file `agent/skills/pokebrute/SKILL.md`, the local server `brutemon mcp` (`src/mcp.rs`), and the plugin in `agent/` that bundles the skill with the server entry `agent/.mcp.json`. The server entry runs `brutemon mcp`, so the program must be on the path or the entry edited to name it.
 
-`pokebrute mcp` is a Model Context Protocol server over standard input and output, one JSON-RPC message a line. It is built for protocol revision 2026-07-28, which has no handshake: every request names its revision in `_meta`, and `server/discover` describes the server. A client that opens with the `initialize` handshake of 2025-11-25 or 2025-06-18 is answered in that revision, and one that asks to initialize with any other revision, the current one included, is offered 2025-11-25. Any other revision on a request is refused with code -32022 and the supported list. A request with no revision and no handshake is refused with the revisions named. The server adds no crate, opens no socket, makes no network call, starts no model, and collects nothing. It writes only protocol messages to standard output, and it exits when its input closes, stopping whatever was running.
+`brutemon mcp` is a Model Context Protocol server over standard input and output, one JSON-RPC message a line. It is built for protocol revision 2026-07-28, which has no handshake: every request names its revision in `_meta`, and `server/discover` describes the server. A client that opens with the `initialize` handshake of 2025-11-25 or 2025-06-18 is answered in that revision, and one that asks to initialize with any other revision, the current one included, is offered 2025-11-25. Any other revision on a request is refused with code -32022 and the supported list. A request with no revision and no handshake is refused with the revisions named. The server adds no crate, opens no socket, makes no network call, starts no model, and collects nothing. It writes only protocol messages to standard output, and it exits when its input closes, stopping whatever was running.
 
-The tools are `doctor`, `library`, `session`, `inspect`, `prepare`, `reach`, `guide`, `name_preview`, `league_readiness`, `campaign`, `train_reserve`, `hunt`, `finds`, `grind`, `travel`, `starter_search`, and `export`. `library` and `session` read files in the server process and take no lock; `session` adds the keep records and export receipts to the library's view of one session. The inline `name_preview` tool needs no session or worker. Every other tool runs the command of the same name (`league_readiness` runs `plan-prep`, `train_reserve` runs `train-reserve`, `finds` runs `hunt --finds`, or `hunt --set-aside`) as a child process with an argument list, never a shell, and returns the JSON that command printed as `structuredContent` and as text. Campaign plays on a new branch. Reserve training locks the parent to make a sibling and plays only on that sibling. Other played tools take the writer lock and agent ownership in their session, and a session a window or another worker owns is refused by that lock. `export` is also a new command, `pokebrute export --session DIRECTORY`: it opens the session under the writer lock and writes the newest saved revision with the same receipt the window's export writes. It refuses a session with no saved revision, and it refuses when the newest revision could not be read and the store recovered an older one, because that older save is not the newest. A refused export still leaves `writer.lock` behind, as every opening of a session does. `doctor` is not marked read only: it changes no session, but it creates the sessions directory when missing, writes and removes a probe file there, and starts a worker.
+The tools are `doctor`, `library`, `session`, `inspect`, `prepare`, `reach`, `guide`, `name_preview`, `league_readiness`, `campaign`, `train_reserve`, `hunt`, `finds`, `grind`, `travel`, `starter_search`, and `export`. `library` and `session` read files in the server process and take no lock; `session` adds the keep records and export receipts to the library's view of one session. The inline `name_preview` tool needs no session or worker. Every other tool runs the command of the same name (`league_readiness` runs `plan-prep`, `train_reserve` runs `train-reserve`, `finds` runs `hunt --finds`, or `hunt --set-aside`) as a child process with an argument list, never a shell, and returns the JSON that command printed as `structuredContent` and as text. Campaign plays on a new branch. Reserve training locks the parent to make a sibling and plays only on that sibling. Other played tools take the writer lock and agent ownership in their session, and a session a window or another worker owns is refused by that lock. `export` is also a new command, `brutemon export --session DIRECTORY`: it opens the session under the writer lock and writes the newest saved revision with the same receipt the window's export writes. It refuses a session with no saved revision, and it refuses when the newest revision could not be read and the store recovered an older one, because that older save is not the newest. A refused export still leaves `writer.lock` behind, as every opening of a session does. `doctor` is not marked read only: it changes no session, but it creates the sessions directory when missing, writes and removes a probe file there, and starts a worker.
 
-Arguments are checked before anything starts. An unknown argument, a value that starts with a dash, a value outside its list, and a played tool without its budget (`frames`, `max_battles`, `attempts`, or `max_seconds`) are refused as a tool result the agent can read. The catch is its own argument on `hunt` and is off without it. The server cannot see whether the user agreed: "never without the user's word" in the tool descriptions and the skill is an instruction to the agent and not a guard. No tool takes buttons, an address, bytes, DVs, or the bridge path; the bridge is named only by `pokebrute mcp --backend`. Budgets are the commands' own: `frames` up to 2,000,000, and `attempts` up to 20,000 because a search lists every attempt in its result. At most four command tools run at once, and a call under the id of one still running is refused.
+Arguments are checked before anything starts. An unknown argument, a value that starts with a dash, a value outside its list, and a played tool without its budget (`frames`, `max_battles`, `attempts`, or `max_seconds`) are refused as a tool result the agent can read. The catch is its own argument on `hunt` and is off without it. The server cannot see whether the user agreed: "never without the user's word" in the tool descriptions and the skill is an instruction to the agent and not a guard. No tool takes buttons, an address, bytes, DVs, or the bridge path; the bridge is named only by `brutemon mcp --backend`. Budgets are the commands' own: `frames` up to 2,000,000, and `attempts` up to 20,000 because a search lists every attempt in its result. At most four command tools run at once, and a call under the id of one still running is refused.
 
 A request that gives a progress token gets the command's standard error as progress notifications, at most five a second, and a line every five seconds while the command is quiet. `notifications/cancelled` stops the command and sends nothing more for that request. `max_seconds` (3,600 when a tool does not require it, at most 86,400) stops it the same way and returns an error result that says so, with the command's last messages. The command's own result is lost in that case, and a step that was saving or sealing may be incomplete: a catch can be saved without its keep record. Output past 8 MiB is reported as too large, not as a failure of the command.
 
@@ -854,7 +856,7 @@ Stopping relies on the worker, and that has limits. The game worker reads its co
 Evidence on 2026-12-18 (Windows):
 
 - Unit tests in `src/mcp.rs` cover discovery, the refusals of another revision and of a missing one, the handshake, malformed lines, the fixed tool list, the mapping from arguments to command lines, and results. One starts a real child process the way a tool call does and checks that its standard error arrives as progress with increasing counts, that a second call under the same id is refused, that a cancellation notification stops it and nothing more is sent for it, and that a two second budget stops it and answers with the last messages. Others cover the limit of four, the budgets, and results that are late, too large, or left a process behind.
-- `tests/mcp_pipe.rs` starts `pokebrute mcp` and talks to it over pipes: discover, list, `library` and `session` on a synthetic session, a mistyped folder, `hunt` without a budget, a value that is an option, a refused `export`, `doctor`, an unknown tool, another revision, a line that is not JSON, the handshake, and a clean exit at end of input. It boots no ROM, gives the server its own sessions directory, and fails on a stalled reply instead of hanging. `doctor` there runs the real command, with or without a bridge. No test sends a cancellation over the pipe, because no command runs long enough without a ROM; the unit test above sends it through the same handler.
+- `tests/mcp_pipe.rs` starts `brutemon mcp` and talks to it over pipes: discover, list, `library` and `session` on a synthetic session, a mistyped folder, `hunt` without a budget, a value that is an option, a refused `export`, `doctor`, an unknown tool, another revision, a line that is not JSON, the handshake, and a clean exit at end of input. It boots no ROM, gives the server its own sessions directory, and fails on a stalled reply instead of hanging. `doctor` there runs the real command, with or without a bridge. No test sends a cancellation over the pipe, because no command runs long enough without a ROM; the unit test above sends it through the same handler.
 - A release build was driven the same way against copies of sessions written by the commercial ROMs. `doctor` reported ready. `hunt` on Crystal's Route 29 with 6,000 frames returned four trials and no match, with no process left behind. `travel` walked Yellow from Route 1 to Viridian City and reported arrival. A `grind` to level 40 was cancelled after six seconds: while it ran, two child processes existed and `export` on that session was refused as already owned; after the cancel there was no reply for the request, no child process, and `export` wrote revision 4 with its receipt. A `grind` with `max_seconds` 5 came back after 5.1 seconds as an error naming the time budget, again with no process left. The server then exited with code 0 at end of input.
 - The first such run let one progress line through after the cancel. Progress now checks the cancel first, a unit test holds that, and the run above is the repeat after the change, with no line after the cancel.
 - The same pipe run was repeated on a release build after the review hardening and the `method` argument were added, with the same results: four hunt trials, the walk arrived, the cancelled and the timed out grind left no process, and the server exited with status 0.
@@ -920,7 +922,7 @@ A concurrency flake in the native tests was traced to scratch directories and se
 
 ### GB Operator cartridge reader
 
-`pokebrute cart-info` and `pokebrute cart-dump --out DIRECTORY` read a Game Boy, Game Boy Color, or Game Boy Advance cartridge in an Epilogue GB Operator directly, without Playback. Both are read only. `src/cart.rs` builds the read commands (signature, ROM, save, and clock) and one write, the save write behind `cart-write` below. A cartridge's clock or flash and the reader's own settings cannot be written through it, and a unit test checks that no read command produces a write or firmware-update opcode.
+`brutemon cart-info` and `brutemon cart-dump --out DIRECTORY` read a Game Boy, Game Boy Color, or Game Boy Advance cartridge in an Epilogue GB Operator directly, without Playback. Both are read only. `src/cart.rs` builds the read commands (signature, ROM, save, and clock) and one write, the save write behind `cart-write` below. A cartridge's clock or flash and the reader's own settings cannot be written through it, and a unit test checks that no read command produces a write or firmware-update opcode.
 
 The protocol was read statically from Epilogue Playback 1.10.0 for Linux; nothing from Playback is linked or shipped. The reader is a USB CDC-ACM serial device (16d0:123d). Each command is 64 bytes: opcode, flag, two little-endian u32 parameters, and a CRC-32/MPEG-2 of bytes 0 to 59 at bytes 60 to 63. Each reply is a 512-byte ready packet, the data in 512-byte packets, and a done packet. The unit tests pin the CRC trailers Playback sends for the signature, the clock, and the Crystal and Yellow save reads. Firmware older than 9.5.1 answers in an older form, a 64-byte zero header and then the data, with no ready or done packet; the reader is recognized from its first reply and both forms are read. The clock is read only on firmware 9.5 and later, as Playback does. A data packet carrying the reader's unstable-contact marker cancels the read and drains it to the done packet.
 
@@ -940,9 +942,9 @@ Dump the current contents to a new directory before recovery. A blank or
 damaged backup can only be restored when the cartridge still holds the
 exact replacement recorded in that backup's receipt.
 
-`pokebrute cart-write --save FILE --backup DIRECTORY` replaces a cartridge's save memory and nothing else. It reads the ROM and refuses unless it is a supported build and FILE is a valid save for that game; an export's receipt must name the same ROM. It reads the current save twice. A run without `--confirm` writes nothing: it prints what the cartridge holds now, what it will hold, and a confirm code derived from both saves. With `--confirm CODE` the code is recomputed, so a cartridge or file that changed in between stops the write. The current save, with the clock footer when the clock reads, is then written to the new backup directory before any byte goes to the cartridge. `write_save` reads the cartridge twice more and requires the backed-up bytes, sends the save write, and reads the result back twice; it must equal FILE. The clock, the ROM, and the reader's settings are never written, and legacy firmware is refused for writes. Restore with `cart-write --save DIRECTORY/cart-before.sav`.
+`brutemon cart-write --save FILE --backup DIRECTORY` replaces a cartridge's save memory and nothing else. It reads the ROM and refuses unless it is a supported build and FILE is a valid save for that game; an export's receipt must name the same ROM. It reads the current save twice. A run without `--confirm` writes nothing: it prints what the cartridge holds now, what it will hold, and a confirm code derived from both saves. With `--confirm CODE` the code is recomputed, so a cartridge or file that changed in between stops the write. The current save, with the clock footer when the clock reads, is then written to the new backup directory before any byte goes to the cartridge. `write_save` reads the cartridge twice more and requires the backed-up bytes, sends the save write, and reads the result back twice; it must equal FILE. The clock, the ROM, and the reader's settings are never written, and legacy firmware is refused for writes. Restore with `cart-write --save DIRECTORY/cart-before.sav`.
 
-`pokebrute cart-verify --save FILE` closes the cartridge round trip after a save is written with Playback: it reads the cartridge save twice and compares it with the first 32,768 bytes of FILE, byte for byte, and fails when any byte differs. A clock footer in FILE is not compared, because it is not cartridge memory.
+`brutemon cart-verify --save FILE` closes the cartridge round trip after a save is written with Playback: it reads the cartridge save twice and compares it with the first 32,768 bytes of FILE, byte for byte, and fails when any byte differs. A clock footer in FILE is not compared, because it is not cartridge memory.
 
 Evidence on 2026-12-23 (Linux, release build, the owner's GB Operator with a Crystal 1.1 cartridge):
 
@@ -956,11 +958,11 @@ For a Game Boy Advance cartridge, `cart-dump` writes `game.gba` instead and chec
 
 Evidence for GBA on 2026-12-23 (Linux, firmware 10.1.2):
 
-- An Emerald cartridge returned a signature with no logo, a zero key, a save size of 0, and a 32 MiB ROM where the game is 16 MiB; its first ROM packet began with the reader's unstable-contact marker. Reseating did not help, and pokebrute now refuses such a read. After the owner cleaned its contacts the signature showed the logo, a 16 MiB ROM, and 128 KiB of save (`FLASH1M_V103`); two ROM reads agreed on every packet, the ROM matched the 2025 dump, and both save slots carry 14 sections with valid checksums (33 s).
+- An Emerald cartridge returned a signature with no logo, a zero key, a save size of 0, and a 32 MiB ROM where the game is 16 MiB; its first ROM packet began with the reader's unstable-contact marker. Reseating did not help, and brutemon now refuses such a read. After the owner cleaned its contacts the signature showed the logo, a 16 MiB ROM, and 128 KiB of save (`FLASH1M_V103`); two ROM reads agreed on every packet, the ROM matched the 2025 dump, and both save slots carry 14 sections with valid checksums (33 s).
 - A Mystery Dungeon: Red Rescue Team (US) cartridge, 32 MiB with `FLASH1M_V102`: the save read twice equal and matched a 2025 Playback dump, but single ROM reads did not. Within the first 128 KiB, each read lost bits (a 1 read as 0, never the reverse), differently each time, with no unstable marker and a valid header; the rest of the ROM matched. `cart-dump` therefore no longer trusts one ROM read: `read_game_agreed` reads until every 512-byte packet has come back the same twice, at most four reads, and otherwise fails. On this cartridge it failed: 221 packets never agreed in four reads. After the owner cleaned the contacts, two reads agreed on every packet (65 s), and the ROM and the save matched the 2025 dump byte for byte. Dirty contacts can therefore drop bits without tripping the reader's marker. Agreement between two reads is a check against noise, not proof of a correct dump; a supported game build is also identified by its hash.
 - A LeafGreen (US) cartridge in the same reader: signature with the logo, a 16 MiB ROM, and 128 KiB of save; header `POKEMON LEAF`, `BPGE`, checksum valid; save library `FLASH1M_V103`. `cart-dump` read the ROM and the save twice in 17.7 s. The ROM and the save matched a dump made with Playback in 2025 byte for byte, and both save slots carry 14 sections with valid checksums.
 
-Hardening after a review of these commands, 2026-12-23. The port is opened for one process alone: on Linux, pokebrute refuses a reader another program already has open (found through `/proc`, checked on the reader with a second process holding it), and `TIOCEXCL` refuses programs that try to open it afterwards, so a second pokebrute or Playback cannot interleave bytes. Anything left on the line from an earlier run is dropped. The udev rule above also tells ModemManager not to probe the reader. A signature that reports more than 32 MiB of ROM or 128 KiB of save is refused. The unstable marker is also found when it spans two packets. ROM packets settle only on a value two reads agree on that no read has a bit beyond, since dirty contacts were seen to drop bits. For a save write, legacy firmware and a size mismatch are refused before a confirm code is printed. The confirm code also covers the ROM hash and the reader's key for the cartridge. The backup and its directory are synced before the write, and Ctrl-C, SIGTERM, and SIGHUP are held during it. If the clock does not read, the write stops before the backup. After the write command, a failure no longer sends a cancel into the data stream, which Playback also avoids: it stops sending, drains the line, and says to unplug the reader, then to verify or restore. A backup made by `cart-write` can be restored even when its save fails the save checks, because its receipt names its hash. A second review round fixed a confirmed write that failed when `--backup` was a bare name (nothing was written, but a backup directory was left behind); every failure before the write command now ends in "nothing was written to the cartridge", the backup file is read back from disk before the write, a failure to send the write command whole stops with the unplug instruction, a read-back failure after a confirmed write says the save was written and to run `cart-verify`, Ctrl-Z and Ctrl-\ are held too, and the result is printed before held signals are let through. Unit tests cover a refused write, a write cut off partway, an unconfirmed write, a split marker, two reads that lost the same bit, and an oversized signature.
+Hardening after a review of these commands, 2026-12-23. The port is opened for one process alone: on Linux, brutemon refuses a reader another program already has open (found through `/proc`, checked on the reader with a second process holding it), and `TIOCEXCL` refuses programs that try to open it afterwards, so a second brutemon or Playback cannot interleave bytes. Anything left on the line from an earlier run is dropped. The udev rule above also tells ModemManager not to probe the reader. A signature that reports more than 32 MiB of ROM or 128 KiB of save is refused. The unstable marker is also found when it spans two packets. ROM packets settle only on a value two reads agree on that no read has a bit beyond, since dirty contacts were seen to drop bits. For a save write, legacy firmware and a size mismatch are refused before a confirm code is printed. The confirm code also covers the ROM hash and the reader's key for the cartridge. The backup and its directory are synced before the write, and Ctrl-C, SIGTERM, and SIGHUP are held during it. If the clock does not read, the write stops before the backup. After the write command, a failure no longer sends a cancel into the data stream, which Playback also avoids: it stops sending, drains the line, and says to unplug the reader, then to verify or restore. A backup made by `cart-write` can be restored even when its save fails the save checks, because its receipt names its hash. A second review round fixed a confirmed write that failed when `--backup` was a bare name (nothing was written, but a backup directory was left behind); every failure before the write command now ends in "nothing was written to the cartridge", the backup file is read back from disk before the write, a failure to send the write command whole stops with the unplug instruction, a read-back failure after a confirmed write says the save was written and to run `cart-verify`, Ctrl-Z and Ctrl-\ are held too, and the result is printed before held signals are let through. Unit tests cover a refused write, a write cut off partway, an unconfirmed write, a split marker, two reads that lost the same bit, and an oversized signature.
 
 Round trip after both review rounds, 2026-12-23, on the owner's Crystal cartridge holding the shiny Cyndaquil save: `cart-verify` matched it; a dry run with the strongest shiny Totodile export showed the plan and created nothing; the confirmed write, with the bare backup name `write-test-1`, backed up the cartridge save with its clock footer (hash equal to the Cyndaquil export), wrote, and read back twice equal, and `cart-verify` found 0 differing bytes. Restoring with `cart-write --save write-test-1/cart-before.sav` (dry run, then confirmed) put the Cyndaquil save back; `cart-verify` found 0 differing bytes, and a new `cart-dump` (two agreeing ROM reads) decoded the shiny Cyndaquil with the clock running.
 
@@ -1037,7 +1039,7 @@ Reproduce counts with `cargo tree --target x86_64-pc-windows-msvc --features des
 - `src/client.rs`: child-process ownership, a narrow OS/locale/temp environment allowlist, five-second watchdog, graceful stop, and forced termination fallback. Provider credentials are not inherited as environment variables; the process is still not a filesystem sandbox.
 - `src/worker.rs`: controller checks, schedule execution, observation sampling, checkpoint capture/restore, stable-save sampling, persistence, and failed-save pause.
 - `src/desktop.rs`: native rendering, manual input, latest-frame delivery, and a background supervisor. No UI mutex is held during a worker request.
-- `src/wall.rs` and `src/replay.rs` (with `src/desktop/replay.rs`): multi-screen RGBA wall composition (`TileSlots` using `try_lock` only on UI) and video-on proof replay window (`pokebrute replay PROOF_DIR --rom FILE`).
+- `src/wall.rs` and `src/replay.rs` (with `src/desktop/replay.rs`): multi-screen RGBA wall composition (`TileSlots` using `try_lock` only on UI) and video-on proof replay window (`brutemon replay PROOF_DIR --rom FILE`).
 - `src/skill.rs`, `src/world.rs`, `src/story.rs`, `src/prompt.rs`, and `src/care.rs`: typed skills and deterministic chooser, Crystal 1.1 ROM world graph and cross-map planner, game-neutral story/pocket and fail-closed prompt contracts, and shopping/readiness/care/fixed-encounter contracts.
 - `src/game/crystal_facts.rs`, `src/game/crystal_prompts.rs`, and `src/game/crystal_care.rs`: English Crystal 1.1 factual tables kept separate from the game-neutral contracts above.
 
@@ -1327,8 +1329,8 @@ or `--saved` to boot the latest in-game save on a temporary sibling.
 The latter includes `source_revision` and `trainer_id` in the JSON.
 
 ```sh
-pokebrute plan-prep --session "$SESSION" --checkpoint "$ID" --move Surf
-pokebrute plan-prep --session "$SESSION" --checkpoint "$ID" \
+brutemon plan-prep --session "$SESSION" --checkpoint "$ID" --move Surf
+brutemon plan-prep --session "$SESSION" --checkpoint "$ID" \
   --item Potion --count 5 --money-floor 500
 ```
 
@@ -1385,9 +1387,9 @@ teammate.
 ```
 
 ```sh
-pokebrute plan-prep --session "$SESSION" --checkpoint "$ID" --team team.json
+brutemon plan-prep --session "$SESSION" --checkpoint "$ID" --team team.json
 # Or boot a copy of the latest game save.
-pokebrute plan-prep --session "$SESSION" --saved --team team.json
+brutemon plan-prep --session "$SESSION" --saved --team team.json
 ```
 
 Use one to six requests in a file of at most 16 KiB. Give the English
@@ -1428,7 +1430,7 @@ Use the campaign's returned branch and one of its overworld checkpoint
 IDs. Close other workers on that session first. This command is CLI only.
 
 ```sh
-pokebrute milestone-save --session "$BRANCH" --checkpoint "$CHECKPOINT" > milestone.json
+brutemon milestone-save --session "$BRANCH" --checkpoint "$CHECKPOINT" > milestone.json
 jq '{branch,source_checkpoint,revision,location,fresh_boot_verified,export}' milestone.json
 ```
 
@@ -1467,7 +1469,7 @@ These timings are related trials and the leads exceed the
 
 
 ```sh
-pokebrute inspect --rom "$YELLOW_ROM" --save "$SAVE" --beach
+brutemon inspect --rom "$YELLOW_ROM" --save "$SAVE" --beach
 ```
 
 For the supported Game Boy Yellow build, `beach.candidate_slots`
@@ -1495,7 +1497,7 @@ cartridge toward the Hall of Fame. Use an English Crystal 1.1 session and the
 native bridge. The example starts a separate game from the session ROM.
 
 ```sh
-pokebrute campaign --session "$SESSION" --new --starter cyndaquil --until C2
+brutemon campaign --session "$SESSION" --new --starter cyndaquil --until C2
 ```
 
 Use `--until C1` for Whitney's Plain Badge or `--until C2` for the
@@ -1507,7 +1509,7 @@ engine checkpoint in `checkpoint` and intermediate IDs in `checkpoints`.
 To resume from Whitney, use the returned path and its C1 checkpoint.
 
 ```sh
-pokebrute campaign --session "$BRANCH" --checkpoint "$C1_ID" --until C2
+brutemon campaign --session "$BRANCH" --checkpoint "$C1_ID" --until C2
 ```
 
 Resume makes another copy. The input must be a compatible overworld engine
@@ -1551,7 +1553,7 @@ timeout was increased.
 Resume with the path and checkpoint ID from a previous successful run.
 
 ```sh
-pokebrute campaign --session "$BRANCH" --checkpoint "$C2_ID" --until C8
+brutemon campaign --session "$BRANCH" --checkpoint "$C2_ID" --until C8
 ```
 
 | Goal | New work when the earlier goals are complete |
@@ -1588,7 +1590,7 @@ cargo test --locked --release --test native_episode3 campaign_resume_ecruteak --
 ### Cianwood and the Mineral Badge
 
 ```sh
-pokebrute campaign --session "$BRANCH" --checkpoint "$C8_ID" --until C12
+brutemon campaign --session "$BRANCH" --checkpoint "$C8_ID" --until C12
 ```
 
 | Goal | Action and resume boundary |
@@ -1626,7 +1628,7 @@ cargo test --locked --release --test native_episode4 -- --ignored
 To continue from Jasmine, use the session and checkpoint returned for C12.
 
 ```sh
-pokebrute campaign --session "$BRANCH" --checkpoint "$C12_ID" --until C15
+brutemon campaign --session "$BRANCH" --checkpoint "$C12_ID" --until C15
 ```
 
 **C13 defeats the fixed red Gyarados on the campaign copy.** Stop at C12
@@ -1676,7 +1678,7 @@ only in `total_frames`.
 ### Underground switches and Radio Tower
 
 ```sh
-pokebrute campaign --session "$BRANCH" --checkpoint "$C16_ID" --until C18
+brutemon campaign --session "$BRANCH" --checkpoint "$C16_ID" --until C18
 ```
 
 C17 starts at the opened underground door. It takes the rival battle,
@@ -1706,7 +1708,7 @@ totals. Keep the session and its checkpoints local.
 ### HM07 Waterfall
 
 ```sh
-pokebrute campaign --session "$BRANCH" --checkpoint "$C18_ID" --until C19
+brutemon campaign --session "$BRANCH" --checkpoint "$C18_ID" --until C19
 ```
 
 Start at the cleared Radio Tower on 5F with a party member that knows
@@ -1730,7 +1732,7 @@ checks the receipt, pocket and map on both arrival and restore.
 ### Crossing Ice Path
 
 ```sh
-pokebrute campaign --session "$BRANCH" --checkpoint "$C19_ID" --until C20
+brutemon campaign --session "$BRANCH" --checkpoint "$C19_ID" --until C20
 ```
 
 Use the branch containing the Waterfall checkpoint and a party member
@@ -1757,7 +1759,7 @@ undelayed result in another worker took two frames and no new milestone.
 ### Blackthorn Gym
 
 ```sh
-pokebrute campaign --session "$BRANCH" --checkpoint "$C20_ID" --until C21
+brutemon campaign --session "$BRANCH" --checkpoint "$C20_ID" --until C21
 ```
 
 The runner heals in Blackthorn and takes the west stairs to 2F.
@@ -1779,7 +1781,7 @@ took two frames with no new milestone.
 ### Dragons Den
 
 ```sh
-pokebrute campaign --session "$BRANCH" --checkpoint "$C21_ID" --until C22
+brutemon campaign --session "$BRANCH" --checkpoint "$C21_ID" --until C22
 ```
 
 Use the branch containing the Clair victory checkpoint. The runner
@@ -1805,7 +1807,7 @@ C22 took two frames and replayed no milestone.
 ### Indigo Plateau
 
 ```sh
-pokebrute campaign --session "$BRANCH" --checkpoint "$C22_ID" --until C23
+brutemon campaign --session "$BRANCH" --checkpoint "$C22_ID" --until C23
 ```
 
 Start inside the shrine after the clean quiz. The runner crosses back
@@ -1852,7 +1854,7 @@ On main after v0.7.0, inspect a private schema 1 table offline.
 Only the table, seed and margin options apply to this mode.
 
 ```sh
-pokebrute model-eval --table "$TABLE" --qualify-only --seed 7 --margin 3
+brutemon model-eval --table "$TABLE" --qualify-only --seed 7 --margin 3
 ```
 
 Exit zero means the report was produced. Check `qualified` and
@@ -1877,7 +1879,7 @@ command. This checks the table before contacting the server. Keep
 the margin at least three points and the timeout at most 2000 ms.
 
 ```sh
-pokebrute model-eval --table "$TABLE" --strict --allow-local-server \
+brutemon model-eval --table "$TABLE" --strict --allow-local-server \
   --url http://127.0.0.1:11434/api/generate --model "$MODEL" --seed 7
 ```
 
@@ -1887,7 +1889,7 @@ small table is exploratory. Neither command enables a live chooser.
 
 ### Offline route checks
 
-On main after v0.7.0, use `pokebrute guide --game red-en --goal route-checks --json`
+On main after v0.7.0, use `brutemon guide --game red-en --goal route-checks --json`
 or select `blue-en` or `crystal-en-1.1`. The local guide exposes the
 same goal. Inspect `evidence.source` and each check's state, prerequisites,
 confidence and source locations. Supplying the corresponding Red or
@@ -1899,7 +1901,7 @@ and receipts remain unknown. No check sends input.
 
 ### Return to the original replay
 
-On main after v0.7.0, open a recording with `pokebrute replay`.
+On main after v0.7.0, open a recording with `brutemon replay`.
 Space pauses playback and S changes speed. Wait for a picture, then
 press T or choose **Take control here**. Check for the **YOU** badge.
 The first takeover uses the frame presented by the window, even if
@@ -1923,11 +1925,11 @@ completed Dragon Shrine save described below. Allow time for a
 second pass over the entire recording.
 
 ```sh
-pokebrute campaign --session "$SESSION" --saved --until C25 \
+brutemon campaign --session "$SESSION" --saved --until C25 \
   --conserve-road --budget 600000 > run.json
 recording=$(jq -er .recording run.json)
-pokebrute verify "$recording" --rom "$ROM"
-pokebrute replay "$recording" --rom "$ROM"
+brutemon verify "$recording" --rom "$ROM"
+brutemon replay "$recording" --rom "$ROM"
 ```
 
 Keep the sibling private. Its `recording` directory includes the
@@ -1969,9 +1971,9 @@ stops the run. The Continue sequence counts against the frame budget.
 Use the returned branch and checkpoint together for the League.
 
 ```sh
-pokebrute campaign --session "$SESSION" --saved --until C23 \
+brutemon campaign --session "$SESSION" --saved --until C23 \
   --conserve-road --budget 350000 > indigo.json
-pokebrute campaign --session "$(jq -r .branch indigo.json)" \
+brutemon campaign --session "$(jq -r .branch indigo.json)" \
   --checkpoint "$(jq -r .checkpoint indigo.json)" \
   --until C25 --budget 600000 > hall.json
 ```
@@ -2097,8 +2099,8 @@ Use an Indigo Center checkpoint or an independently booted C23 save.
 The report runs on a temporary copy without entering the League.
 
 ```sh
-pokebrute plan-prep --session "$BRANCH" --checkpoint "$C23_ID" --league > readiness.json
-pokebrute plan-prep --session "$IMPORTED" --saved --league
+brutemon plan-prep --session "$BRANCH" --checkpoint "$C23_ID" --league > readiness.json
+brutemon plan-prep --session "$IMPORTED" --saved --league
 jq '{backup_slots, cautions, shopping, owned_machine_options}' readiness.json
 ```
 
@@ -2159,9 +2161,9 @@ report again after training.
 ```sh
 jq '.reserve_training' readiness.json
 # Only if this team has Poliwag in slot six and the player wants it leading.
-pokebrute rotate-lead --session "$BRANCH" --checkpoint "$C23_ID" \
+brutemon rotate-lead --session "$BRANCH" --checkpoint "$C23_ID" \
   --slot 6 --species Poliwag > rotated.json
-pokebrute plan-prep --session "$(jq -r .session rotated.json)" \
+brutemon plan-prep --session "$(jq -r .session rotated.json)" \
   --checkpoint "$(jq -r .checkpoint rotated.json)" --league
 ```
 
@@ -2202,7 +2204,7 @@ the Indigo nurse, facing the counter at (3, 9). Choose a reserve by
 one-based slot and species, even if it has a nickname.
 
 ```sh
-pokebrute train-reserve --session "$BRANCH" --checkpoint "$C23_ID" \
+brutemon train-reserve --session "$BRANCH" --checkpoint "$C23_ID" \
   --slot 6 --species Poliwag --level-cap 12 --budget 30000 > trip.json
 jq '.training, .session, .checkpoint' trip.json
 ```
@@ -2349,8 +2351,8 @@ starting point and retain failed runs. Each invocation starts a separate
 campaign copy. C25 can spend money on medicine and save on that copy.
 
 ```sh
-pokebrute campaign --session "$BRANCH" --checkpoint "$C23_ID" --until C25 --budget 600000 --league-pp standard > standard.json 2> standard.log
-pokebrute campaign --session "$BRANCH" --checkpoint "$C23_ID" --until C25 --budget 600000 --league-pp mixed > mixed.json 2> mixed.log
+brutemon campaign --session "$BRANCH" --checkpoint "$C23_ID" --until C25 --budget 600000 --league-pp standard > standard.json 2> standard.log
+brutemon campaign --session "$BRANCH" --checkpoint "$C23_ID" --until C25 --budget 600000 --league-pp mixed > mixed.json 2> mixed.log
 ```
 
 Use either C24 or C25. Omitting the flag preserves the standard policy
@@ -2451,8 +2453,8 @@ first command attempts all five fights. The second continues from Lance
 through the Hall of Fame. You can also request C25 directly from C23.
 
 ```sh
-pokebrute campaign --session "$BRANCH" --checkpoint "$C23_ID" --until C24 > league.json
-pokebrute campaign --session "$(jq -er .branch league.json)" \
+brutemon campaign --session "$BRANCH" --checkpoint "$C23_ID" --until C24 > league.json
+brutemon campaign --session "$(jq -er .branch league.json)" \
   --checkpoint "$(jq -er .checkpoints.C24 league.json)" --until C25
 ```
 
@@ -2513,7 +2515,7 @@ With the private Crystal 1.1 fixture directory, native bridge and built
 worker configured, run the ignored desktop tests without opening a window.
 
 ```sh
-cargo test --locked --features desktop --bin pokebrute crystal_nickname_and_proof_round_trip -- --ignored
+cargo test --locked --features desktop --bin brutemon crystal_nickname_and_proof_round_trip -- --ignored
 ```
 
 Each test hunts four attempts, types a nickname and keeps the selected
@@ -2534,10 +2536,10 @@ The [skill guide](../agent/skills/pokebrute/references/nicknames.md) describes
 the two editable JSON formats. For example, try the same species in two builds.
 
 ```sh
-pokebrute name-preview --game red-en --dex 1,4,6
-pokebrute name-preview --game yellow-en-canonical --dex 1,4,6
-pokebrute name-preview --game crystal-en-1.1 --dex 155,175,98,60
-pokebrute name-preview --game emerald-en --dex 258,384
+brutemon name-preview --game red-en --dex 1,4,6
+brutemon name-preview --game yellow-en-canonical --dex 1,4,6
+brutemon name-preview --game crystal-en-1.1 --dex 155,175,98,60
+brutemon name-preview --game emerald-en --dex 258,384
 ```
 
 The default lookup uses exact build ID and national Dex number. It never
@@ -2551,7 +2553,7 @@ case-sensitive matches in the supplied history. It cannot verify that
 history. Reset or edit the private input to change the selection.
 
 For Crystal, save the following example as a private goals file and run
-`pokebrute collection-preview --preset goals.json`. Add `names` for either
+`brutemon collection-preview --preset goals.json`. Add `names` for either
 nickname format and `used_names` for a private history list.
 
 ```json
@@ -2586,8 +2588,8 @@ Before Indigo, inspect a Crystal 1.1 overworld copy. For example, test
 a hypothetical 12000 credited XP across the whole party.
 
 ```sh
-pokebrute plan-prep --session "$BRANCH" --saved --level-budget
-pokebrute plan-prep --session "$BRANCH" --checkpoint "$ID" --level-budget --projected-xp 12000
+brutemon plan-prep --session "$BRANCH" --saved --level-budget
+brutemon plan-prep --session "$BRANCH" --checkpoint "$ID" --level-budget --projected-xp 12000
 ```
 
 The agent equivalent is `league_readiness` with `assessment: "level-budget"`,
@@ -2705,10 +2707,10 @@ Magikarp in battle, allow items, keep helpers for field moves and prevent
 evolution. Track the League and Red separately.
 
 ```sh
-pokebrute hunt --session "$SESSION" --method fish --map ROUTE_32 \
+brutemon hunt --session "$SESSION" --method fish --map ROUTE_32 \
   --target species:129 --catch --story-name --wait 0 --frames 30000
 # Use the verified catch branch and the actual one-based party slot.
-pokebrute plan-prep --session "$BRANCH" --saved --solo-magikarp 4
+brutemon plan-prep --session "$BRANCH" --saved --solo-magikarp 4
 ```
 
 A level 10 catch has Splash. Spend its PP in safe encounters and

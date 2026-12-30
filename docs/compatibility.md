@@ -47,7 +47,7 @@ Gen 1 starter DVs vary and can be optimized independently of shiny hunting. A Ge
 
 These examples cover different engineering requirements. The priority is integration feasibility and useful coverage, not a ranking of game quality. Pin a release/commit and the user's resulting ROM hash before implementation; do not use an unqualified latest release as an adapter identity.
 
-| Candidate and primary source | Kind | Implication for PokéBrute |
+| Candidate and primary source | Kind | Implication for Brutémon |
 | --- | --- | --- |
 | [Gen1Recomp](https://github.com/bryanthaboi/gen1recomp) | Native Lua/LÖVE recreation with its own mod system | Planned optional 3D picture and separate game, nothing built: non-cartridge Gen 1/2 RNG, control through a mod, GPLv3 plus additional terms. See the [assessment](gen1recomp.md). |
 | [Crystal Legacy](https://github.com/cRz-Shadows/Pokemon_Crystal_Legacy) | Crystal ROM hack with public source | Candidate for the first GBC fan adapter. Build-specific symbols and rules can be investigated. |
@@ -96,7 +96,7 @@ New patches invalidate the prior compatibility claim until regression checks pas
 
 | Destination | Expected workflow | Boundary |
 | --- | --- | --- |
-| Matching retail GB/GBC/GBA game | Export a validated `.sav`, then write it with `pokebrute cart-write` (Game Boy, Linux) or upload it through Playback | Preserve the destination backup and verify actual game progress after boot. |
+| Matching retail GB/GBC/GBA game | Export a validated `.sav`, then write it with `brutemon cart-write` (Game Boy, Linux) or upload it through Playback | Preserve the destination backup and verify actual game progress after boot. |
 | Compatible rewritable cartridge containing the same hack build | Separately validate game flashing, save type, hardware features, and save upload | A retail game cartridge's writable save does not make its game ROM rewritable. |
 | SD-based game loader | Copy the matching ROM/save using that device's own supported storage workflow | GB Operator does not support playing or rewriting loaders such as Everdrive or EZ Flash Omega. |
 | Gen1Recomp result intended for matching retail game | Convert native state to cartridge `.sav`, validate in the original-ROM emulator, then use Playback | Conversion exists upstream; mod content and the physical round trip require separate evidence. See [native save assessment](gen1recomp.md#cartridge-save-route). |
@@ -104,7 +104,7 @@ New patches invalidate the prior compatibility claim until regression checks pas
 
 Epilogue documents both ordinary save transfer and rewriting compatible flashcarts, with explicit limitations for SD game loaders. A cartridge save and an emulator save state serve different purposes, and only the save goes to a cartridge. A fan game's save needs the matching game build, and a save from a ROM hack does not turn a retail cartridge into that hack. Separate hunts produce separate save branches: exporting one does not merge their collections.
 
-Epilogue publishes no headless GB Operator control API. PokéBrute's `cart-info`, `cart-dump`, `cart-verify`, and `cart-write` speak the reader's serial protocol directly, read statically from Playback 1.10.0 for Linux; see the [cartridge reader guide](development.md#gb-operator-cartridge-reader). [Save transfers](https://www.epilogue.co/support/playing-games/transfer-saves), [flashcart support](https://www.epilogue.co/support/hardware/flashcart-support)
+Epilogue publishes no headless GB Operator control API. Brutémon's `cart-info`, `cart-dump`, `cart-verify`, and `cart-write` speak the reader's serial protocol directly, read statically from Playback 1.10.0 for Linux; see the [cartridge reader guide](development.md#gb-operator-cartridge-reader). [Save transfers](https://www.epilogue.co/support/playing-games/transfer-saves), [flashcart support](https://www.epilogue.co/support/hardware/flashcart-support)
 
 A hack save cannot be assumed compatible with its retail base or another hack. A concrete example is Emerald Legacy Enhanced: its project documents one-way compatibility for newer saves, with only an older release supporting reverse transfer. The export validator must allow directional compatibility rules. [Project release notes](https://github.com/Exclsior/Pokemon_Emerald_Legacy_Enhanced/releases)
 

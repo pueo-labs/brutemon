@@ -111,7 +111,7 @@ impl Report {
             Scope::new(
                 "ready",
                 "probe_passed",
-                "Use pokebrute help to choose a goal.",
+                "Use brutemon help to choose a goal.",
             )
         } else {
             Scope::new(
@@ -136,14 +136,14 @@ impl Report {
             Scope::new(
                 "not_tested",
                 "window_not_opened",
-                "Use pokebrute help play to try a window and input.",
+                "Use brutemon help play to try a window and input.",
             )
         };
         let cartridge = if cfg!(unix) {
             Scope::new(
                 "not_tested",
                 "reader_not_probed",
-                "Use pokebrute cart-info for a read-only reader check.",
+                "Use brutemon cart-info for a read-only reader check.",
             )
         } else {
             Scope::new(
@@ -155,7 +155,7 @@ impl Report {
         let game = Scope::new(
             "not_tested",
             "no_game_checked",
-            "Run pokebrute guide --rom FILE to check supported goals for your own game.",
+            "Run brutemon guide --rom FILE to check supported goals for your own game.",
         );
         Self {
             ok,
@@ -463,7 +463,8 @@ fn sessions_check(root: &Path) -> Check {
 }
 
 /// Where sessions live: `POKEBRUTE_SESSIONS`, or the application's data
-/// directory.
+/// directory. Both command names use the original directories even on
+/// fresh installs, so switching binaries never splits an existing library.
 pub(crate) fn session_root() -> PathBuf {
     if let Some(path) = std::env::var_os("POKEBRUTE_SESSIONS")
         && !path.is_empty()
@@ -475,9 +476,14 @@ pub(crate) fn session_root() -> PathBuf {
 
 #[cfg(windows)]
 fn data_sessions() -> PathBuf {
-    std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."))
+    let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+    windows_sessions(local.as_deref())
+}
+
+#[cfg(any(windows, test))]
+fn windows_sessions(local: Option<&Path>) -> PathBuf {
+    local
+        .unwrap_or(Path::new("."))
         .join("pokebrute")
         .join("sessions")
 }
@@ -588,6 +594,38 @@ unsafe extern "system" {
 mod tests {
     use super::*;
 
+    fn assert_existing_library(root: &Path) {
+        // An unreadable session must still be listed for recovery. This
+        // only tests discovery and preservation, never a real game.
+        let old = root.join("existing");
+        fs::create_dir_all(&old).unwrap();
+        let manifest = old.join("session.json");
+        fs::write(&manifest, b"preserve").unwrap();
+        let view = pokebrute::session::library::list(root).unwrap();
+        assert_eq!(view.sessions.len(), 1);
+        assert_eq!(view.sessions[0].directory, old.display().to_string());
+        assert!(view.sessions[0].problem.is_some());
+        assert_eq!(fs::read(manifest).unwrap(), b"preserve");
+        assert_eq!(fs::read_dir(&old).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn windows_uses_the_original_library_for_new_and_existing_installs() {
+        let local = std::env::temp_dir().join(format!("brutemon-win-test-{}", std::process::id()));
+        fs::create_dir(&local).unwrap();
+        let legacy = local.join("pokebrute").join("sessions");
+        assert_eq!(windows_sessions(Some(&local)), legacy);
+        assert!(!legacy.exists());
+        assert_existing_library(&legacy);
+        assert_eq!(windows_sessions(Some(&local)), legacy);
+        assert_eq!(
+            windows_sessions(None),
+            Path::new(".").join("pokebrute").join("sessions")
+        );
+        assert!(!local.join("brutemon").exists());
+        fs::remove_dir_all(local).unwrap();
+    }
+
     #[cfg(not(windows))]
     #[test]
     fn macos_prefers_existing_libraries_and_never_moves_them() {
@@ -613,6 +651,17 @@ mod tests {
         assert_eq!(unix_sessions(&home, Some(&xdg), true), custom);
         assert!(legacy.is_dir());
         assert!(!native.exists());
+        assert_existing_library(&unix_sessions(&home, None, false));
+        assert_existing_library(&unix_sessions(&home, Some(&xdg), false));
+        let finder = home.join("finder");
+        let support = finder.join("Library/Application Support/PokéBrute/sessions");
+        assert_existing_library(&support);
+        assert_eq!(unix_sessions(&finder, None, true), support);
+        assert_eq!(unix_sessions(&home, Some(&xdg), true), custom);
+        assert_eq!(unix_sessions(&home, None, true), legacy);
+        assert!(!home.join("Library/Application Support/Brutémon").exists());
+        assert!(!home.join(".local/share/brutemon").exists());
+        assert!(!xdg.join("brutemon").exists());
         fs::remove_dir_all(home).unwrap();
     }
 
@@ -645,6 +694,12 @@ mod tests {
         ]);
         assert!(report.ok);
         assert_eq!(report.readiness["core"].status, "ready");
+        assert!(report.readiness["core"].next_step.contains("brutemon help"));
+        assert!(
+            report.readiness["game"]
+                .next_step
+                .contains("brutemon guide")
+        );
         assert_eq!(
             report.readiness["desktop"].status,
             if cfg!(feature = "desktop") {

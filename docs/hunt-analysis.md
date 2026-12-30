@@ -84,8 +84,8 @@ Each chart counts how often each value of each stat came up in one hunt. A fair 
 ## Recompute it
 
 ```sh
-pokebrute starter-search --session DIR --starter cyndaquil --target perfect --workers 12 --save best > hunt.json
-pokebrute hunt-charts --reports "Crystal Cyndaquil (perfect shiny)=hunt.json" --out charts
+brutemon starter-search --session DIR --starter cyndaquil --target perfect --workers 12 --save best > hunt.json
+brutemon hunt-charts --reports "Crystal Cyndaquil (perfect shiny)=hunt.json" --out charts
 ```
 
 `hunt-charts` takes any number of `LABEL=FILE` pairs and writes the SVG charts, `summary.json` with every figure, and `table.md`. The reports themselves hold save-derived values and are kept out of the repository.

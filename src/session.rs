@@ -818,7 +818,7 @@ pub struct Session {
 pub fn require_session(directory: &Path) -> Result<PathBuf> {
     if !directory.join("session.json").is_file() {
         return Err(format!(
-            "not a PokeBrute session directory: {}; create one with `pokebrute prepare`",
+            "not a Brutémon session directory: {}; create one with `brutemon prepare`",
             directory.display()
         )
         .into());
@@ -1073,7 +1073,7 @@ impl Session {
             "clock": clock_note(&import, branch.is_some(), file),
             "save": summary,
             "kind": "cartridge_sram",
-            "note": "This file is cartridge SRAM. Exporting does not write a cartridge; pokebrute cart-write does, only when asked, after a backup.",
+            "note": "This file is cartridge SRAM. Exporting does not write a cartridge; brutemon cart-write does, only when asked, after a backup.",
         }))?;
         Ok(store::publish(
             &directory,
@@ -1630,8 +1630,8 @@ pub(crate) mod tests {
             Err(error) => error.to_string(),
             Ok(_) => panic!("opened a missing directory"),
         };
-        assert!(error.contains("not a PokeBrute session directory"));
-        assert!(error.contains("pokebrute prepare"));
+        assert!(error.contains("not a Brutémon session directory"));
+        assert!(error.contains("brutemon prepare"));
         assert!(!missing.join("writer.lock").exists());
         let error = match Session::open(&directory) {
             Err(error) => error.to_string(),

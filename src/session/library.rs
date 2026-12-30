@@ -326,7 +326,7 @@ fn fill(view: &mut SessionView, directory: &Path, manifest: &Manifest, game: Gam
 pub fn list(root: &Path) -> Result<Library> {
     if !root.is_dir() {
         return Err(format!(
-            "No sessions folder at {}; create a session with `pokebrute prepare`",
+            "No sessions folder at {}; create a session with `brutemon prepare`",
             root.display()
         )
         .into());

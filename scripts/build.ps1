@@ -14,5 +14,5 @@ try {
     if (-not $Headless) { $cargoArguments += @('--features', 'desktop') }
     & cargo @cargoArguments
     if ($LASTEXITCODE -ne 0) { throw 'Rust build failed' }
-    Write-Output 'Built target/release/pokebrute.exe and build/native/Release/pokebrute_runtime.dll'
+    Write-Output 'Built target/release/brutemon.exe, target/release/pokebrute.exe and build/native/Release/pokebrute_runtime.dll'
 } finally { Pop-Location }

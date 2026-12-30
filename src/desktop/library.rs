@@ -39,7 +39,7 @@ pub struct Shown {
 /// How a save gets to a cartridge. The application takes no part in the
 /// transfer itself.
 pub const CARTRIDGE: [&str; 5] = [
-    "This window does not write to a cartridge and never saves onto one. You carry the file yourself, or with a GB Operator run pokebrute cart-write, which backs up the cartridge's save first and reads the result back.",
+    "This window does not write to a cartridge and never saves onto one. You carry the file yourself, or with a GB Operator run brutemon cart-write, which backs up the cartridge's save first and reads the result back.",
     "1. In your dumper's own software, back up the save that is on the cartridge now. For a GB Operator that is Epilogue Playback.",
     "2. Choose Export saved progress in More. The export is a save.sav with a receipt that names the game, its length (32,768 bytes, or 131,072 bytes for a Game Boy Advance game), and what happened to any clock data. Clock data from an imported save stays on the source backup and is left out of this file.",
     "3. In the dumper's software, upload that save.sav. The upload replaces the save on the cartridge.",

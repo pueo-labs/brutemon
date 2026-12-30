@@ -209,7 +209,7 @@ pub struct OptionDisplayRow {
 
 /// Read-only summary extracted from a schema-3 `run-proof.json` file.
 /// Reading metadata on disk does NOT verify the replay; the badge explicitly
-/// tells the user to run `pokebrute verify` and separates `unverified_stats`.
+/// tells the user to run `brutemon verify` and separates `unverified_stats`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunProofBadge {
     pub milestone_count: usize,
@@ -229,7 +229,7 @@ impl RunProofBadge {
             "from saved start"
         };
         format!(
-            "Run proof v3: {} milestones, {origin} ({} frames; run pokebrute verify)",
+            "Run proof v3: {} milestones, {origin} ({} frames; run brutemon verify)",
             self.milestone_count, self.frames
         )
     }
@@ -1493,7 +1493,7 @@ mod tests {
         assert_eq!(badge.milestone_count, 2);
         assert!(badge.from_power_on);
         assert!(badge.headline().contains("from power-on"));
-        assert!(badge.headline().contains("pokebrute verify"));
+        assert!(badge.headline().contains("brutemon verify"));
         assert!(badge.unverified_stats_line().contains("12 copies"));
 
         let mut saved_start = proof.clone();

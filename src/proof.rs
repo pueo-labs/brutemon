@@ -3,7 +3,7 @@
 //! A proof is the save the console was switched on with and every button
 //! pressed from then until the Pokemon was met, and saved when it was. It
 //! starts at power-on and not at a checkpoint, because engine state can be
-//! edited to hold anything. `pokebrute verify` plays the inputs again and
+//! edited to hold anything. `brutemon verify` plays the inputs again and
 //! compares memory, species, DVs, and the final save.
 
 use crate::{

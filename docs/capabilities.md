@@ -139,9 +139,9 @@ was the upstream latest release when checked on 2026-12-29. Its
 [pinned README import list](https://github.com/bryanthaboi/gen1recomp/blob/v0.4.21/README.md)
 enumerates eleven canonical US English titles and 18 title/revision rows.
 The five GBA titles are explicitly beta upstream. These are upstream import
-claims, not PokéBrute support or proved completion.
+claims, not Brutémon support or proved completion.
 
-| Native recreation targets | Upstream input revisions | PokéBrute status |
+| Native recreation targets | Upstream input revisions | Brutémon status |
 | --- | --- | --- |
 | Red, Blue, Yellow | Canonical listed build for each | Separate engine/presentation research only |
 | Gold, Silver, Crystal | Gold and Silver listed builds; Crystal 1.0 and 1.1 | Separate engine/presentation research only |

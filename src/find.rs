@@ -154,7 +154,7 @@ pub fn describe(
             output["proof"] = serde_json::json!({
                 "directory": path.display().to_string(),
                 "verify": format!(
-                    "pokebrute verify {} --rom ROM",
+                    "brutemon verify {} --rom ROM",
                     crate::shell_word(&path.to_string_lossy())
                 ),
                 "note": "Not played again yet; the verify command does that. start.sav can hold the player's name, so look before sharing it.",
@@ -347,7 +347,7 @@ mod tests {
         super::describe(&mut output, Ok::<_, String>(proof.clone()));
         let word = crate::shell_word(proof.to_str().unwrap());
         assert_ne!(word, proof.to_str().unwrap());
-        let wanted = format!("pokebrute verify {word} --rom ROM");
+        let wanted = format!("brutemon verify {word} --rom ROM");
         assert_eq!(output["proof"]["verify"], wanted);
     }
 
@@ -464,7 +464,7 @@ mod tests {
         let proof_dir = match std::env::var_os("POKEBRUTE_PROOF") {
             Some(path) => PathBuf::from(path),
             None => {
-                let exe = root.join("target/release/pokebrute");
+                let exe = root.join("target/release/brutemon");
                 let session = pokebrute::session::prepare(&rom, None, &scratch).unwrap();
                 let output = std::process::Command::new(&exe)
                     .args([
