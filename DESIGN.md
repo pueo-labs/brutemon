@@ -217,6 +217,12 @@ Separate inferred movement blocks from live obstacles. When a descent
 has no path, a single fresh stationary observation can retire the
 inferred blocks without opening a warp or ignoring an occupied tile.
 
+Keep the approach separate from the League result. A failed League
+attempt can still show what it cost to reach Indigo. At the nurse,
+check that both training partners can be identified in battle before
+changing the lead. Wait for a fresh view of the same party at the
+counter before walking out.
+
 ## Planning at Indigo Plateau
 
 Separate planning from live move selection. A forecast asks how far the

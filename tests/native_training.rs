@@ -326,24 +326,18 @@ fn shrine_save_to_hall_replays_all_milestones_and_detects_tampering() {
         );
         serde_json::from_slice(&output.stdout).unwrap()
     };
-    let result = parse(
+    let campaign = |budget: u64| {
         Command::new(&exe)
             .args(["campaign", "--session"])
             .arg(&source)
-            .args([
-                "--saved",
-                "--until",
-                "C25",
-                "--budget",
-                "600000",
-                "--conserve-road",
-                "--backend",
-            ])
+            .args(["--saved", "--until", "C25", "--budget"])
+            .arg(budget.to_string())
+            .args(["--conserve-road", "--backend"])
             .arg(&backend)
             .output()
-            .unwrap(),
-        0,
-    );
+            .unwrap()
+    };
+    let result = parse(campaign(600_000), 0);
     assert_eq!(result["source_revision"], 0);
     assert_eq!(result["conserve_road"], true);
     assert_eq!(result["replayed"], true);
@@ -409,6 +403,35 @@ fn shrine_save_to_hall_replays_all_milestones_and_detects_tampering() {
         assert_eq!(saved.memory_sha256, hall.memory_sha256);
         assert_eq!(saved.sram_sha256, sha256(session.newest_save()));
     }
+    let stop = |budget| {
+        let stopped = campaign(budget);
+        let stderr = String::from_utf8_lossy(&stopped.stderr);
+        assert!(
+            !stopped.status.success() && stopped.stdout.is_empty(),
+            "{stderr}"
+        );
+        assert!(
+            stderr.contains("Campaign frame budget exhausted"),
+            "{stderr}"
+        );
+        assert!(stderr.contains("Stop Ok("), "{stderr}");
+        assert!(snapshot() == before);
+        let mut diagnostics = stderr
+            .lines()
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .filter(|v| v.get("victory_road").is_some());
+        let diagnostic = diagnostics.next().expect("Missing Victory Road diagnostic");
+        assert_eq!(diagnostics.next(), None);
+        diagnostic
+    };
+    // Stop early in C23, then repeat with just one frame left for the
+    // two-frame League observation. Only the latter reached Indigo.
+    let partial = stop(proof.milestones[0].frame + 256);
+    assert!(partial["victory_road"]["last_observed_frame"].is_u64());
+    assert!(partial["victory_road"]["healed_indigo"].is_null());
+    let completed = stop(proof.milestones[1].frame + 1);
+    assert_eq!(completed, serde_json::json!({"victory_road": road}));
+
     let verify = |path: &Path, code| {
         parse(
             Command::new(&exe)
