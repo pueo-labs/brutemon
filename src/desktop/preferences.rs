@@ -1,5 +1,8 @@
 //! Appearance belongs to this user, independent of the selected game library.
-use super::theme::ThemeKind;
+use super::{
+    companion::{CUSTOM, Companion},
+    theme::ThemeKind,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     env, fs,
@@ -18,6 +21,10 @@ pub struct Preferences {
     pub buddy_name: String,
     #[serde(default)]
     pub avatar: i32,
+    #[serde(default)]
+    pub still_portraits: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom: Option<Companion>,
 }
 
 fn default_buddy_name() -> String {
@@ -46,6 +53,8 @@ impl Default for Preferences {
             show_brute: true,
             buddy_name: default_buddy_name(),
             avatar: 0,
+            still_portraits: false,
+            custom: None,
         }
     }
 }
@@ -60,7 +69,11 @@ impl Preferences {
                 "Choose a name of up to 20 characters with at least one letter or number.",
             ));
         }
-        if !(0..=2).contains(&self.avatar) {
+        if let Some(art) = &self.custom {
+            art.compile().map_err(|e| io::Error::other(e.to_string()))?;
+        }
+        if !(0..CUSTOM).contains(&self.avatar) && !(self.avatar == CUSTOM && self.custom.is_some())
+        {
             return Err(io::Error::other("Unknown avatar."));
         }
         Ok(())
@@ -160,7 +173,12 @@ fn unique_name() -> String {
 
 fn write(dir: &Path, settings: &Preferences) -> io::Result<()> {
     settings.validate()?;
-    let bytes = serde_json::to_vec_pretty(settings)?;
+    let bytes = serde_json::to_vec(settings)?;
+    if bytes.len() > 4096 {
+        return Err(io::Error::other(
+            "Appearance exceeds the settings size limit.",
+        ));
+    }
     fs::create_dir_all(dir)?;
     let target = destination(dir)?;
     let staged = dir.join(unique_name());
@@ -220,9 +238,11 @@ mod tests {
         assert_eq!(prefs.buddy_name, "Brute");
         assert_eq!(prefs.avatar, 0);
         prefs.buddy_name = "Ray Ray".into();
+        assert!(!prefs.still_portraits);
+        prefs.still_portraits = true;
         prefs.avatar = 2;
         write(&dir, &prefs).unwrap();
-        for (name, avatar) in [("", 1), ("Ace", -1), ("Ace", 3)] {
+        for (name, avatar) in [("", 1), ("Ace", -1), ("Ace", CUSTOM + 1), ("Ace", CUSTOM)] {
             let invalid = Preferences {
                 buddy_name: name.into(),
                 avatar,

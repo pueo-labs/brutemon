@@ -12,6 +12,10 @@ Launch the desktop with `pokebrute play`. With no explicit sessions folder or `P
 
 Settings > Play sets the goal and priority for this launch. Settings > Appearance previews a theme, co-player name, portrait and visibility. The launcher passes that profile into Hand over. Direct session launches read the saved profile. Reset co-player restores the Brute name, headset portrait and visibility while preserving the selected theme. Save appearance writes `preferences.json` under the user's config directory (`$XDG_CONFIG_HOME/pokebrute` or `~/.config/pokebrute`, `%LOCALAPPDATA%\pokebrute` or `~/Library/Application Support/PokéBrute`). Missing or invalid settings use System and show Brute. Earlier two-field preferences retain their theme and visibility.
 
+A desktop build accepts `play --check-companion FILE` by itself for read-only JSON validation without a window or backend. `play --companion FILE` previews a [version 1 profile](../agent/skills/pokebrute/references/companion.md) in the launcher or a direct session. Save appearance embeds a copy in the settings file. The profile carries no actions or paths. Both switches are outside MCP.
+
+Settings > Reactions previews 56 short performances on any of the six avatars. Each uses 24 frames on a 48 by 48 pixel grid at ten frames per second. With motion off, the preview holds a representative pose. The game also respects Reduced motion. The preview cannot send game input. Library checks, opening achievements, the task chooser, starter setup, controller changes and low HP on the first displayed party member, visible shiny team changes, level gains and a return to full party health can trigger reactions. The other poses are available to preview. A pose such as Trade or Hall of Fame does not establish game support or progress.
+
 The Achievements view recomputes from the library snapshot on refresh. A qualifying published revision in a healthy, identified session can earn each milestone once across all copies. A prior import alone earns nothing. XP is cosmetic and follows available history. Brute can be hidden from the gear menu. System accepts late platform updates until the first manual override. Selecting System again restores the last observed preference for that window. Iris, Golden hour, Sea glass, Plum ink and Graphite coexist with the original palettes.
 
 Use `pokebrute library --notebook` or pass `{"notebook":true}` to the local MCP `library` tool. Both return schema 1, including stable entry IDs. Omitting the option retains the ordinary session listing. Existing path restrictions apply. No game worker, model or display is needed.
@@ -174,7 +178,8 @@ pokebrute travel --session DIRECTORY [--backend LIBRARY] --to viridian-city|cent
 pokebrute hunt --session DIRECTORY [--map NAME] [--backend LIBRARY] [--method grass|fish|headbutt|odd-egg] [--target perfect|shiny|perfect-dvs|species:N|item:N] [--frames N] [--catch [--ask-if-several]] [--checkpoint ID [--instead-of N]] [--wait N] [--from-revision N] [--workers N [--admission measured|fixed]] [--pass-shinies] [--fresh] [--trace]
 pokebrute hunt --session DIRECTORY --finds | --set-aside ID|hunt-ID [--backend LIBRARY]
 pokebrute reach --session DIRECTORY [--backend LIBRARY] [--starter cyndaquil|totodile|chikorita] [--until grass|poke-balls|old-rod|headbutt|day-care] [--gym-level N] [--heal-below PERCENT] [--checkpoint ID] [--trace]
-pokebrute play [--session DIRECTORY | --sessions DIRECTORY] [--backend LIBRARY]
+pokebrute play [--session DIRECTORY | --sessions DIRECTORY] [--backend LIBRARY] [--companion FILE]
+pokebrute play --check-companion FILE
 pokebrute export --session DIRECTORY [--revision N]
 pokebrute recover --session DIRECTORY [--acknowledge]
 pokebrute verify PROOF_DIR --rom FILE [--backend LIBRARY]
@@ -286,6 +291,8 @@ Measured on 2026-12-23 with the owner's Blue cartridge dumped by `cart-dump` (it
 `grind` and `travel` admit Blue sessions, because Route 1, Viridian City, and its Pokemon Center are the same maps and the memory is read in Yellow's layout. On a Blue save made by a Squirtle search, `grind --target-level 7 --save` continued from Oak's lab, won two wild battles on Route 1, and saved at level 7, and `travel --to center` then walked to the Viridian Pokemon Center door.
 
 Red was added from the owner's Red cartridge, dumped by `cart-dump` on 2026-12-23. On it, Charmander and Squirtle searches saved and exported level 5 Charmander (176) and Squirtle (177), and `grind --target-level 7 --save` won two wild battles on Route 1. The private tests `red_bulbasaur_search_saves_and_survives_a_fresh_boot` and `a_red_save_reads_as_red` cover Bulbasaur and the cartridge's save, which reads as the player on the S.S. Anne with every box read.
+
+On Linux, run `scripts/check-private-desktop.sh` with the six private fixture pairs and an existing desktop build. Set `POKEBRUTE_BIN` and `POKEBRUTE_BACKEND` to override `target/native-preview/pokebrute` and `build/native/libpokebrute_runtime.so`. The check needs Sway, grim, wtype, Tesseract with English data and GNU coreutils. It prepares temporary sessions, runs inspect and native smoke, then uses a separate headless compositor to check Pause, Resume and Pause again by keyboard and OCR. It closes each window and compares the source file digests. It does not test audio or further gameplay.
 
 The private tests `blue_squirtle_search_saves_and_survives_a_fresh_boot` and `a_finished_blue_save_reads_as_blue` (in `tests/native_starter.rs`) need `.local/fixtures/blue/blue.gb` and `progress.sav`, a finished save; the Red tests need `.local/fixtures/red/red.gb` and `progress.sav`. On the owner's cartridge that save reads as the player at Indigo Plateau with six in the party, 39 held, and 46 owned; box 11 fails its stored checksum, as does that bank's whole-bank checksum, so it is reported unread.
 

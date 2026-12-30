@@ -50,9 +50,28 @@ slint::slint! {
     export struct GameCard { title: string, player: string, team: string, when: string, note: string, kind: int, primary: bool, reviewing: bool }
     export struct Ability { name: string, note: string, available: bool }
 
+    export global Cast {
+        pure callback draw(int, int, int) -> image;
+    }
+
+    // Each event plays once. Hidden panels have no timer and no queued animation.
     component Portrait inherits Image {
         in property <int> avatar;
-        source: avatar == 1 ? @image-url("assets/owl.svg") : avatar == 2 ? @image-url("assets/robot.svg") : @image-url("assets/brute.svg");
+        in property <int> reaction: 1;
+        in property <int> replay;
+        in property <bool> motion: true;
+        private property <int> frame;
+        changed reaction => { root.frame = 0; }
+        changed avatar => { root.frame = 0; }
+        changed replay => { root.frame = 0; }
+        changed motion => { root.frame = 0; }
+        Timer {
+            interval: 100ms;
+            running: root.motion && root.frame < 23;
+            triggered => { root.frame += 1; }
+        }
+        image-rendering: pixelated;
+        source: Cast.draw(root.avatar, root.reaction, root.motion ? root.frame : 12);
     }
 
     component Caption inherits Text {
@@ -123,6 +142,13 @@ slint::slint! {
         in property <string> buddy-name: "Brute";
         in property <int> avatar;
         in property <bool> guide-visible: true;
+        in property <bool> still-portraits;
+        private property <bool> low-hp: root.team.length > 0 && root.team[0].max-hp > 0
+            && root.team[0].hp > 0 && root.team[0].hp * 5 <= root.team[0].max-hp;
+        in property <int> team-reaction: -1;
+        private property <int> play-reaction: root.failed ? 4 : root.panel == "result" ? 2
+            : root.low-hp ? 40 : root.team-reaction >= 0 ? root.team-reaction : root.panel == "search-setup" ? 32
+            : root.owner-kind == 1 ? 6 : root.owner-kind == 2 ? 13 : 0;
         in property <image> game-image;
         in property <string> game-line: "Starting your session";
         in property <string> save-line;
@@ -325,7 +351,9 @@ slint::slint! {
 
             if !root.clean-capture: HorizontalLayout {
                 height: 44px; spacing: 12px;
-                Image { source: @image-url("assets/mark.svg"); width: 38px; height: 38px; }
+                if !root.guide-visible: Image { source: @image-url("assets/mark.svg"); width: 40px; height: 40px; }
+                if root.guide-visible: Portrait { avatar: root.avatar; width: 44px; height: 44px;
+                    motion: !root.still-portraits && !root.reduced-motion; reaction: root.play-reaction; }
                 VerticalLayout {
                     alignment: center; horizontal-stretch: 1;
                     Text { text: root.game-line; color: Theme.text; font-size: 16px; font-weight: 600; overflow: elide; }
@@ -737,7 +765,7 @@ slint::slint! {
                                 Caption { text: "HAND OVER"; }
                                 HorizontalLayout {
                                     spacing: 10px;
-                                    if root.guide-visible: Portrait { avatar: root.avatar; width: 44px; height: 44px; }
+                                    if root.guide-visible: Portrait { avatar: root.avatar; width: 48px; height: 48px; motion: !root.still-portraits && !root.reduced-motion; reaction: 5; }
                                     Body { text: (root.guide-visible ? "Choose a task for " + root.buddy-name + "." : "Choose a task.") + " Press T to take the controller back."; vertical-alignment: center; wrap: char-wrap; }
                                 }
                                 for task[index] in root.tasks: VerticalLayout {
@@ -874,10 +902,18 @@ slint::slint! {
         in property <[AchievementRow]> achievements;
         in-out property <bool> notebook-open;
         in-out property <bool> guide-visible: true;
+        in property <bool> has-custom;
         in-out property <int> avatar;
         in-out property <string> buddy-name: "Brute";
         in-out property <string> name-input: "Brute";
         in-out property <bool> name-valid: true;
+        in-out property <bool> still-portraits;
+        in property <[string]> reactions;
+        private property <int> preview-index: 1;
+        private property <int> preview-page: Math.floor(root.preview-index / 8);
+        private property <int> replay;
+        private property <int> library-reaction: root.add-problem != "" || root.notice-warning ? 4
+            : root.busy != "" || root.loading ? 3 : root.found-title != "" ? 7 : 1;
         callback edit-name(string);
         private property <bool> wide: root.width >= 1050px;
         // A result or a problem that belongs to no single card.
@@ -1100,7 +1136,7 @@ slint::slint! {
                     Card {
                         HorizontalLayout {
                             padding: 18px; spacing: 18px;
-                            if root.guide-visible: Portrait { avatar: root.avatar; width: 84px; height: 84px; }
+                            if root.guide-visible: Portrait { avatar: root.avatar; width: 96px; height: 96px; motion: !root.still-portraits; reaction: root.guide-xp > 0 ? 2 : 0; }
                             VerticalLayout {
                                 spacing: 6px;
                                 Text { text: "Achievements"; color: Theme.text; font-size: 22px; font-weight: 700; }
@@ -1135,7 +1171,7 @@ slint::slint! {
                     Text { text: "Settings"; color: Theme.text; font-size: 26px; font-weight: 700; }
                     HorizontalLayout {
                         spacing: 8px;
-                        for label[i] in ["Library", "Play", "Appearance"]: Button {
+                        for label[i] in ["Library", "Play", "Appearance", "Reactions"]: Button {
                             text: label; primary: root.section == i; height: 38px;
                             enabled: !root.changing-folder;
                             clicked => { root.section = i; }
@@ -1189,6 +1225,67 @@ slint::slint! {
                             }
                         }
 
+                    if root.section == 3: Card {
+                        VerticalLayout {
+                            padding: 18px; spacing: 10px;
+                            HorizontalLayout {
+                                spacing: 20px;
+                                Portrait { avatar: root.avatar; width: 192px; height: 192px; motion: !root.still-portraits;
+                                    reaction: root.preview-index; replay: root.replay; }
+                                VerticalLayout {
+                                    alignment: center; spacing: 10px;
+                                    Text { text: root.buddy-name + "   ·   " + (root.preview-index + 1) + " / " + root.reactions.length;
+                                        color: Theme.text; font-weight: 700; font-size: 17px; overflow: elide; }
+                                    ComboBox { model: root.reactions; current-index <=> root.preview-index; accessible-label: "Preview a reaction"; }
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        Button { text: "Previous"; clicked => { root.preview-index = root.preview-index == 0 ? root.reactions.length - 1 : root.preview-index - 1; } }
+                                        Button { text: "Replay"; enabled: !root.still-portraits; clicked => { root.replay += 1; } }
+                                        Button { text: "Next"; clicked => { root.preview-index = root.preview-index + 1 == root.reactions.length ? 0 : root.preview-index + 1; } }
+                                    }
+                                    Body { text: "Preview only. A reaction here never changes your game."; color: Theme.text-dim; }
+                                }
+                            }
+                            if root.height >= 680px: VerticalLayout {
+                                spacing: 6px;
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    Button { text: "Previous set"; enabled: root.preview-page > 0;
+                                        clicked => { root.preview-index = (root.preview-page - 1) * 8; } }
+                                    Text { text: root.preview-page < 4 ? "Expressions   " + (root.preview-page + 1) + " / 4"
+                                            : "Game moments   " + (root.preview-page - 3) + " / 3";
+                                        color: Theme.text-dim; horizontal-alignment: center; vertical-alignment: center; }
+                                    Button { text: "Next set"; enabled: root.preview-page < 6;
+                                        clicked => { root.preview-index = (root.preview-page + 1) * 8; } }
+                                }
+                                for row in 2: HorizontalLayout {
+                                    spacing: 6px;
+                                    for col in 4: Rectangle {
+                                        property <int> pick: root.preview-page * 8 + row * 4 + col;
+                                        height: 78px; horizontal-stretch: 1;
+                                        Button {
+                                            width: parent.width; height: parent.height;
+                                            accessible-label: root.reactions[parent.pick];
+                                            clicked => { root.preview-index = parent.pick; root.replay += 1; }
+                                        }
+                                        Image { x: (parent.width - self.width) / 2; y: 3px; width: 48px; height: 48px;
+                                            image-rendering: pixelated; source: Cast.draw(root.avatar, parent.pick, 12); }
+                                        Text { y: 53px; width: parent.width; text: root.reactions[parent.pick]; horizontal-alignment: center;
+                                            font-size: 12px; font-weight: parent.pick == root.preview-index ? 700 : 400;
+                                            color: parent.pick == root.preview-index ? Theme.accent-bright : Theme.text; overflow: elide; }
+                                    }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 12px;
+                                Button { text: root.still-portraits ? "Motion off" : "Motion on"; enabled: !root.saving-preferences;
+                                    clicked => { root.still-portraits = !root.still-portraits; root.preference-notice = ""; } }
+                                Button { text: "Save appearance"; primary: true; enabled: !root.saving-preferences && root.name-valid;
+                                    clicked => { root.save-preferences(); } }
+                            }
+                            if root.preference-notice != "": Body { text: root.preference-notice; }
+                        }
+                    }
                     if root.section == 2: Card {
                         VerticalLayout {
                             padding: 20px; spacing: 14px;
@@ -1200,7 +1297,7 @@ slint::slint! {
                             }
                             HorizontalLayout {
                                 spacing: 12px;
-                                Portrait { avatar: root.avatar; width: 70px; height: 70px; }
+                                Portrait { avatar: root.avatar; width: 76px; height: 76px; motion: !root.still-portraits; }
                                 VerticalLayout {
                                     spacing: 6px;
                                     Body { text: "Co-player name"; }
@@ -1214,12 +1311,16 @@ slint::slint! {
                             }
                             HorizontalLayout {
                                 spacing: 8px;
-                                for label[i] in ["Brute", "Owl", "Robot"]: Button {
+                                for label[i] in ["Brute", "Owl", "Robot", "Knight", "Scout", "Pilot"]: Button {
                                     text: label; accessible-label: label + " avatar"; primary: root.avatar == i;
-                                    icon: i == 1 ? @image-url("assets/owl.svg") : i == 2 ? @image-url("assets/robot.svg") : @image-url("assets/brute.svg");
+                                    icon: Cast.draw(i, 0, 0);
                                     enabled: !root.saving-preferences;
                                     clicked => { root.avatar = i; root.preference-notice = ""; }
                                 }
+                            }
+                            if root.has-custom: Button {
+                                text: "Custom portrait"; icon: Cast.draw(6, 0, 0); primary: root.avatar == 6; enabled: !root.saving-preferences;
+                                clicked => {root.avatar = 6; root.preference-notice = "";}
                             }
                             Body { text: !root.name-valid ? "Use 1 to 20 characters with a letter or number and no spaces at either end." : root.preference-notice != "" ? root.preference-notice : "Your choices apply this time. Save to keep them for next time.";
                                 color: !root.name-valid ? Theme.warning : Theme.text-body; }
@@ -1253,7 +1354,7 @@ slint::slint! {
                             padding: root.wide ? 28px : 12px; spacing: 18px;
                             if root.guide-visible: HorizontalLayout {
                                 alignment: start;
-                                Portrait { avatar: root.avatar; width: 96px; height: 96px; }
+                                Portrait { avatar: root.avatar; width: root.wide ? 144px : 96px; height: self.width; motion: !root.still-portraits; reaction: root.library-reaction; }
                             }
                             Text { text: "Welcome to PokéBrute"; color: Theme.text; font-size: root.wide ? 30px : 23px; font-weight: 700; }
                             Body { text: root.guide-visible ? "Play alongside " + root.buddy-name + ". Hand over a supported task and take the controller back whenever you like." : "Play at your pace. Hand over a supported task and take the controller back whenever you like."; font-size: 16px; }
@@ -1275,7 +1376,7 @@ slint::slint! {
                         if root.loading: Body { text: "Reading your games."; color: Theme.text-dim; }
                         if !root.library-empty && !root.loading: HorizontalLayout {
                             spacing: 12px;
-                            if root.guide-visible: Portrait { avatar: root.avatar; width: 48px; height: 48px; }
+                            if root.guide-visible: Portrait { avatar: root.avatar; width: 48px; height: 48px; motion: !root.still-portraits; reaction: root.library-reaction; }
                             Body { text: root.guide-visible ? root.buddy-name + "   ·   " + root.guide-title + "   ·   Lv. " + root.guide-level + "   ·   " + root.guide-xp + " XP" : "Goal   ·   " + (root.lets-play-goal == 0 ? "Next badge" : "Headbutt"); vertical-alignment: center; }
                             Button { text: "Play options"; width: 118px; clicked => { root.settings(); root.section = 1; } }
                         }

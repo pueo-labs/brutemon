@@ -127,6 +127,7 @@ struct Model {
     reader: std::result::Result<(), String>,
     theme: ThemeKind,
     preference_writer: Option<thread::JoinHandle<()>>,
+    custom: Option<super::companion::Companion>,
     /// The session to open; the screen then closes.
     chosen: Option<PathBuf>,
     tools_open: bool,
@@ -156,6 +157,7 @@ impl Model {
             reader: Err(String::new()),
             theme: ThemeKind::System(false),
             preference_writer: None,
+            custom: None,
             chosen: None,
             tools_open: false,
             lets_play_goal: 0,
@@ -928,23 +930,30 @@ pub(super) fn saved_theme(settings: &Preferences, dark: bool) -> ThemeKind {
         .resolve(dark)
 }
 
-fn current_preferences(app: &StartWindow) -> Preferences {
+fn current_preferences(app: &StartWindow, model: &Model) -> Preferences {
     Preferences {
         theme: app.get_theme_name().into(),
         show_brute: app.get_guide_visible(),
         buddy_name: app.get_buddy_name().into(),
+        custom: model.custom.clone(),
         avatar: app.get_avatar(),
+        still_portraits: app.get_still_portraits(),
     }
 }
 
 /// Show the screen until the player opens a game or closes it.
-pub fn choose(root: &Path) -> Result<Option<(PathBuf, Preferences)>> {
-    let settings = preferences::load();
+pub fn choose(root: &Path, settings: Preferences) -> Result<Option<(PathBuf, Preferences)>> {
     let app = StartWindow::new()?;
     app.set_guide_visible(settings.show_brute);
     app.set_buddy_name(settings.buddy_name.as_str().into());
     app.set_name_input(app.get_buddy_name());
     app.set_avatar(settings.avatar);
+    app.set_still_portraits(settings.still_portraits);
+    super::portraits(app.global::<super::view::Cast>(), &settings)?;
+    app.set_has_custom(settings.custom.is_some());
+    app.set_reactions(ModelRc::new(VecModel::from(
+        super::acting::NAMES.map(slint::SharedString::from).to_vec(),
+    )));
     let weak = app.as_weak();
     app.on_edit_name(move |name| {
         if let Some(app) = weak.upgrade() {
@@ -954,6 +963,7 @@ pub fn choose(root: &Path) -> Result<Option<(PathBuf, Preferences)>> {
     let (sender, events) = channel();
     let model = Rc::new(RefCell::new(Model::new(root)));
     model.borrow_mut().theme = saved_theme(&settings, app.get_system_dark());
+    model.borrow_mut().custom = settings.custom;
     theme::apply_start(&app, model.borrow().theme);
     let shown = Rc::new(VecModel::default());
     app.set_games(ModelRc::from(Rc::clone(&shown)));
@@ -986,7 +996,7 @@ pub fn choose(root: &Path) -> Result<Option<(PathBuf, Preferences)>> {
     Ok(model
         .chosen
         .clone()
-        .map(|directory| (directory, current_preferences(&app))))
+        .map(|directory| (directory, current_preferences(&app, &model))))
 }
 
 fn tick(
@@ -1125,7 +1135,7 @@ fn connect(
                 return;
             }
             app.set_buddy_name(name);
-            let settings = current_preferences(&app);
+            let settings = current_preferences(&app, &model.borrow());
             app.set_saving_preferences(true);
             app.set_preference_notice("Saving settings...".into());
             let window = app.as_weak();

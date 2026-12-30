@@ -1,4 +1,7 @@
+mod acting;
 mod audio;
+mod companion;
+mod effects;
 mod fanout_view;
 mod gamepad;
 mod library;
@@ -6,6 +9,7 @@ mod notify;
 mod preferences;
 pub(crate) mod replay;
 mod show;
+mod sprite;
 mod start;
 mod story_view;
 mod tasks;
@@ -621,17 +625,22 @@ pub fn gamepad_names() -> Result<Vec<String>> {
 }
 
 /// Open one session's window, paused at `checkpoint` if one is named.
-pub fn run(session: &Path, backend: &Path, checkpoint: Option<&str>) -> Result<()> {
+pub fn run(
+    session: &Path,
+    backend: &Path,
+    checkpoint: Option<&str>,
+    profile: Option<&Path>,
+) -> Result<()> {
     pokebrute::session::require_session(session)?;
     select_renderer()?;
-    play(session, backend, checkpoint, &preferences::load())
+    play(session, backend, checkpoint, &appearance(profile)?)
 }
 
 /// Open the Library start screen on the sessions in `root`, then the window
 /// of the session the player opens there.
-pub fn start(root: &Path, backend: &Path) -> Result<()> {
+pub fn start(root: &Path, backend: &Path, profile: Option<&Path>) -> Result<()> {
     select_renderer()?;
-    match start::choose(root)? {
+    match start::choose(root, appearance(profile)?)? {
         Some((session, prefs)) => play(&session, backend, None, &prefs),
         None => Ok(()),
     }
@@ -654,6 +663,49 @@ fn select_renderer() -> Result<()> {
     Ok(())
 }
 
+pub fn check_companion(path: &Path) -> Result<()> {
+    let data = companion::Companion::load(path)?;
+    println!(
+        "{}",
+        serde_json::json!({"valid":true,"version":1,"name":data.name,"reactions":acting::NAMES.len()})
+    );
+    Ok(())
+}
+
+fn appearance(profile: Option<&Path>) -> Result<preferences::Preferences> {
+    let mut prefs = preferences::load();
+    if let Some(path) = profile {
+        let data = companion::Companion::load(path)?;
+        prefs.buddy_name = data.name.clone();
+        prefs.avatar = companion::CUSTOM;
+        prefs.show_brute = true;
+        prefs.custom = Some(data);
+    }
+    Ok(prefs)
+}
+
+fn portraits(cast: view::Cast<'_>, prefs: &preferences::Preferences) -> Result<()> {
+    let costume = prefs
+        .custom
+        .as_ref()
+        .map(companion::Companion::compile)
+        .transpose()?;
+    cast.on_draw(move |avatar, reaction, frame| {
+        portrait(avatar, reaction, frame, costume.as_ref())
+    });
+    Ok(())
+}
+
+fn portrait(avatar: i32, reaction: i32, frame: i32, costume: Option<&companion::Costume>) -> Image {
+    let sprite = sprite::render(avatar, reaction as usize, frame.clamp(0, 23) as u8, costume);
+    let side = sprite::SIZE as u32;
+    Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(
+        &sprite.pixels,
+        side,
+        side,
+    ))
+}
+
 fn play(
     session: &Path,
     backend: &Path,
@@ -667,6 +719,8 @@ fn play(
     let app = App::new()?;
     app.set_buddy_name(prefs.buddy_name.as_str().into());
     app.set_avatar(prefs.avatar);
+    app.set_still_portraits(prefs.still_portraits);
+    portraits(app.global::<view::Cast>(), prefs)?;
     app.set_guide_visible(prefs.show_brute);
     let theme = start::saved_theme(prefs, app.get_system_dark());
     theme::apply(&app, theme);
@@ -1284,9 +1338,36 @@ fn connect(app: &App, state: &Arc<Mutex<State>>, game: Game, session: &Path) {
     }
 }
 
+// Visual cues only. Do not infer an encounter, catch or evolution from a roster swap.
+fn party_cue(previous: &[Member], current: &[Member]) -> Option<i32> {
+    if current.iter().any(|m| m.shiny) && !previous.iter().any(|m| m.shiny) {
+        return Some(33);
+    }
+    if previous.is_empty()
+        || previous.len() != current.len()
+        || previous.iter().zip(current).any(|(a, b)| {
+            a.name != b.name
+                || a.shiny != b.shiny
+                || b.level < a.level
+                || b.max_hp == 0
+                || b.hp > b.max_hp
+        })
+    {
+        return None;
+    }
+    if previous.iter().zip(current).any(|(a, b)| b.level > a.level) {
+        return Some(48);
+    }
+    if previous.iter().any(|a| a.hp < a.max_hp) && current.iter().all(|b| b.hp == b.max_hp) {
+        return Some(54);
+    }
+    None
+}
+
 /// Models last pushed to the window, so they are rebuilt only on change.
 #[derive(Default)]
 struct Shown {
+    reaction_until: Option<Instant>,
     team: Option<Vec<Member>>,
     activity: Option<Activity>,
     events: Vec<String>,
@@ -1696,7 +1777,20 @@ fn render(app: &App, state: &mut State, game: Game, shown: &mut Shown) {
     app.set_recovering(state.recovering);
     app.set_show_hint(!state.input_seen);
 
+    if shown
+        .reaction_until
+        .is_some_and(|until| Instant::now() >= until || state.team.is_none())
+    {
+        app.set_team_reaction(-1);
+        shown.reaction_until = None;
+    }
     if shown.team.as_ref() != state.team.as_ref() || shown.team.is_none() {
+        if let (Some(previous), Some(current)) = (&shown.team, &state.team)
+            && let Some(cue) = party_cue(previous, current)
+        {
+            app.set_team_reaction(cue);
+            shown.reaction_until = Some(Instant::now() + Duration::from_millis(2400));
+        }
         let members: Vec<TeamMember> = state
             .team
             .iter()
@@ -2253,6 +2347,28 @@ mod tests {
 
     /// The real Library reading: one at a time, a reading line at once,
     /// and the flag cleared when the thread ends.
+    #[test]
+    fn portrait_cues_follow_visible_changes_without_treating_a_swap_as_training() {
+        let mut team = [Member {
+            name: "A".into(),
+            level: 5,
+            hp: 3,
+            max_hp: 15,
+            shiny: false,
+        }];
+        let old = team.clone();
+        assert_eq!(party_cue(&old, &team), None);
+        team[0].hp = 15;
+        assert_eq!(party_cue(&old, &team), Some(54));
+        team[0].level = 6;
+        assert_eq!(party_cue(&old, &team), Some(48));
+        team[0].name = "B".into();
+        assert_eq!(party_cue(&old, &team), None);
+        team[0].shiny = true;
+        assert_eq!(party_cue(&old, &team), Some(33));
+        assert_eq!(party_cue(&team, &team), None);
+    }
+
     #[test]
     fn a_picture_of_one_color_is_blank() {
         assert!(is_blank(&[0, 0, 0, 255, 0, 0, 0, 255]));

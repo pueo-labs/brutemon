@@ -4,7 +4,7 @@ Updated 2026-12-29.
 
 ## Native desktop progress
 
-Implemented in source: shared achievements derived from save history, a co-player with a customizable name and three portraits, a first-run storage preview, library switching for one launch, saved launcher appearance, and a separate replay audience window. Remaining work includes a durable job queue, interactive terminal view, per-game achievement expansion, remembering additional libraries, live worker audience layouts, and guided cartridge return. Keep hardware confirmation with the owner. Hosted tests cover platform builds. Verify real input, scaling and capture on each operating system separately.
+Implemented in source: shared achievements derived from save history, a co-player with a customizable name, six pixel portraits, local JSON accessories and 56 reactions, a first-run storage preview, library switching for one launch, saved launcher appearance, and a separate replay audience window. Remaining work includes a durable job queue, interactive terminal view, per-game achievement expansion, remembering additional libraries, live worker audience layouts, and guided cartridge return. Keep hardware confirmation with the owner. Hosted tests cover platform builds. Verify real input, scaling and capture on each operating system separately.
 
 ## Play priorities
 

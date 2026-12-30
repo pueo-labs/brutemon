@@ -284,6 +284,13 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
         "reach" => reach(&options)?,
         "travel" => travel(&options, &std::env::current_exe()?)?,
         #[cfg(feature = "desktop")]
+        "play" if options.contains_key("--check-companion") => {
+            if options.len() != 1 {
+                return Err("Use --check-companion on its own.".into());
+            }
+            desktop::check_companion(Path::new(option("--check-companion")?))?;
+        }
+        #[cfg(feature = "desktop")]
         "play" => match (options.get("--session"), options.get("--sessions")) {
             (Some(_), Some(_)) => {
                 return Err(
@@ -294,6 +301,7 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
                 Path::new(session),
                 &backend(&options)?,
                 options.get("--checkpoint").map(String::as_str),
+                options.get("--companion").map(Path::new),
             )?,
             (None, _) if options.contains_key("--checkpoint") => {
                 return Err("--checkpoint needs the --session it belongs to".into());
@@ -307,7 +315,11 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
                     return Err(format!("No sessions folder at {folder}").into());
                 }
                 let root = folder.map_or_else(doctor::session_root, PathBuf::from);
-                desktop::start(&root, &backend(&options)?)?;
+                desktop::start(
+                    &root,
+                    &backend(&options)?,
+                    options.get("--companion").map(Path::new),
+                )?;
             }
         },
         "library" => {
@@ -777,8 +789,10 @@ a fresh boot and export the new revision there. Keep the original untouched.",
     },
     CommandSpec {
         name: "play",
-        usage: "Usage: pokebrute play [--session DIRECTORY | --sessions DIRECTORY]\n       [--checkpoint ID] [--backend LIBRARY]\n  --session DIRECTORY  Open this game. Default: choose one in the window.\n  --checkpoint ID  With --session, start paused at this\n                   checkpoint, such as a hunt's match.\n  --sessions DIRECTORY  Folder of games to choose from. Default: the app's\n                        sessions.\nRun the desktop window with live game view and controller handoff. Without\n--session it opens on your games, where you can add one from files or read\none from a cartridge in a GB Operator. The cartridge is only read.",
+        usage: "Usage: pokebrute play [--session DIRECTORY | --sessions DIRECTORY]\n       [--checkpoint ID] [--backend LIBRARY] [--companion FILE]\n       pokebrute play --check-companion FILE\n  --companion FILE  Preview a local co-player profile on launch.\n  --check-companion FILE  Validate a profile without opening a window.\n  --session DIRECTORY  Open this game. Default: choose one in the window.\n  --checkpoint ID  With --session, start paused at this\n                   checkpoint, such as a hunt's match.\n  --sessions DIRECTORY  Folder of games to choose from. Default: the app's\n                        sessions.\nRun the desktop window with live game view and controller handoff. Without\n--session it opens on your games, where you can add one from files or read\none from a cartridge in a GB Operator. The cartridge is only read.",
         options: &[
+            value("--companion"),
+            value("--check-companion"),
             value("--session"),
             value("--sessions"),
             value("--backend"),
