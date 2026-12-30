@@ -98,6 +98,15 @@ handle the first move prompt and compare sustained training, Ice
 coverage and safe trainer switches at useful levels. The opening check does not predict
 trainer switches or later turns.
 
+[League PP comparisons](docs/development.md#compare-league-move-use)
+can trace remaining moves through Lance. The [first ten pairs](docs/development.md#early-league-move-comparison)
+produced one standard and two mixed Hall saves. Neither choice took
+Meganium through the League. Test more teams and preserve the standard
+win at delay zero before changing defaults. Check missing coverage as well as spare PP
+in the Karen and Lance forecasts. For Yellow, the saved party report
+separates a Surf user from a qualifying Pikachu and reports the saved
+map. Live entry and scoring remain open.
+
 ### Next twenty experiments
 
 These are ordered follow-ups. Keep paired starts, record failed attempts and

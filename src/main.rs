@@ -173,10 +173,7 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
             let mut output =
                 serde_json::json!({ "game": game.id(), "save": game.inspect_save(save)? });
             if options.contains_key("--beach") {
-                output["beach"] = serde_json::json!({
-                    "candidate_slots": game::collection::yellow_beach_slots(game,save)?,
-                    "scope":"Party moves only. Confirm access at the Route 19 Summer Beach House."
-                });
+                output["beach"] = game::collection::yellow_beach_report(game, save)?;
             }
             if let Some(warning) = game::other_version(game, save) {
                 output["warning"] = serde_json::json!(warning);
@@ -886,6 +883,8 @@ a fresh boot and export the new revision there. Keep the original untouched.",
   --new  Start a blank cartridge with a copy of the session ROM.
   --saved  Continue a completed shrine save on a sibling. C23 or C25.
            C25 records and checks replay and a cold boot after play.
+  --league-pp MODE  Compare standard or mixed attacks from a checkpoint.
+      C24 or C25 only. Print per-battle lead HP and PP to standard error.
   --conserve-road  Try RUN in Victory Road wild fights below full HP.
                    C23 or --saved to C25. Failed escapes can lead to a fight.
   --starter NAME  With --new only. Cyndaquil (default), Chikorita or Totodile.
@@ -913,6 +912,7 @@ The parent save stays unchanged. If play fails, keep the branch for recovery.",
             flag("--new"),
             flag("--saved"),
             flag("--conserve-road"),
+            value("--league-pp"),
             value("--starter"),
             value("--until"),
             value("--budget"),
@@ -3650,6 +3650,13 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
     let start = options.get("--checkpoint");
     let saved = options.contains_key("--saved");
     let conserve = options.contains_key("--conserve-road");
+    let pp = options
+        .get("--league-pp")
+        .map(|value| value.parse::<runner::LeaguePp>())
+        .transpose()?;
+    if pp.is_some() && (start.is_none() || !matches!(until, "C24" | "C25")) {
+        return Err("Use --league-pp only with --checkpoint and --until C24 or C25".into());
+    }
     if [options.contains_key("--new"), start.is_some(), saved]
         .into_iter()
         .filter(|x| *x)
@@ -3736,11 +3743,12 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
             } else {
                 None
             };
-            let (endpoint, report) = runner::run_campaign(
+            let (endpoint, report) = runner::run_campaign_with_pp(
                 &mut driver,
                 &planner,
                 until,
                 budget - opening_frames,
+                pp,
                 |driver, step| {
                     if step == "C24" && until == "C25" {
                         initial_revision = Some(driver.flush()?);
@@ -3788,6 +3796,7 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
             "total_frames":opening_frames+report.frames,
             "source_revision":revision,
             "conserve_road":conserve,
+            "league_pp":pp,
             "report": serde_json::to_value(report)?,
         });
         write_out(format_args!("{output}"))
@@ -5816,6 +5825,8 @@ mod tests {
             run("campaign", args).unwrap_err().to_string()
         };
         assert_eq!(error(&[]), "Missing --until");
+        assert!(error(&["--until", "C23", "--league-pp", "mixed"]).contains("C24"));
+        assert!(error(&["--until", "C25", "--league-pp", "unknown"]).contains("standard"));
         assert!(error(&["--until", "C2", "--new"]).contains("either"));
         assert!(error(&["--until", "C23", "--saved"]).contains("either"));
         assert!(error(&["--until", "C24", "--conserve-road"]).contains("C23"));

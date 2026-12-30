@@ -7,6 +7,7 @@ use crate::{
     protocol::Segment,
     rod::at,
     routine::{A, B, BattleOutcome, BattlePlan, Driver, LEFT, Returns, UP, fight_with_plan},
+    runner::LeaguePp,
     walk::{self, Goal},
 };
 
@@ -192,7 +193,29 @@ fn faint_report(name: &str, after: &Observation) -> String {
     report
 }
 
-fn duel(d: &mut impl Driver, mut o: Observation, index: usize) -> Result<Observation> {
+// Report slot one at each observed boundary, even if the active member changes.
+// Keep names and other private party data out of the comparison.
+fn lead_resources(o: &Observation) -> Option<serde_json::Value> {
+    if !compatible(o)
+        || o.unknown
+            .keys()
+            .any(|k| k == "party" || k.starts_with("party."))
+    {
+        return None;
+    }
+    let mon = o.party.as_ref()?.first()?;
+    Some(
+        serde_json::json!({"species":mon.species_index,"hp":mon.hp,"max_hp":mon.max_hp,"status":mon.status,"moves":mon.moves.ids,"pp":mon.moves.pp}),
+    )
+}
+
+fn duel(
+    d: &mut impl Driver,
+    mut o: Observation,
+    index: usize,
+    policy: Option<LeaguePp>,
+    fights: &mut Vec<serde_json::Value>,
+) -> Result<Observation> {
     let id = 3 + index as u8;
     let name = FLAGS[index];
     if !free(&o, id) || !proved(&o, index) {
@@ -239,16 +262,33 @@ fn duel(d: &mut impl Driver, mut o: Observation, index: usize) -> Result<Observa
             }
             if o.battle.is_some() {
                 let left = limit.saturating_sub(d.frames());
-                let (after, outcome) = fight_with_plan(
+                let begin = d.frames();
+                let mut plan = BattlePlan::TACTICAL;
+                if policy == Some(LeaguePp::Mixed) && index < 3 {
+                    plan.move_policy = crate::routine::MovePolicy::MixedLeague;
+                }
+                let result = fight_with_plan(
                     d,
                     left,
                     Returns {
                         on_faint: true,
                         on_new_move: false,
                     },
-                    BattlePlan::TACTICAL,
-                )
-                .map_err(|e| format!("Battle {name}: {e}"))?;
+                    plan,
+                );
+                if let Some(policy) = policy {
+                    let (outcome, after) = match &result {
+                        Ok((after, outcome)) => (format!("{outcome:?}"), lead_resources(after)),
+                        Err(_) => ("Stopped".into(), None),
+                    };
+                    let record = serde_json::json!({
+                        "policy":policy, "trainer":name, "frames":d.frames()-begin,
+                        "before":lead_resources(&o), "after":after,"outcome":outcome,
+                    });
+                    eprintln!("League PP {record}");
+                    fights.push(record);
+                }
+                let (after, outcome) = result.map_err(|e| format!("Battle {name}: {e}"))?;
                 if outcome == BattleOutcome::LeadFainted {
                     return Err(faint_report(name, &after).into());
                 }
@@ -315,6 +355,8 @@ pub(crate) fn challenge(
     d: &mut impl Driver,
     planner: &Planner,
     current: &Observation,
+    policy: Option<LeaguePp>,
+    fights: &mut Vec<serde_json::Value>,
 ) -> Result<Observation> {
     if !supported_start(current, false) {
         return Err("Expected a healed Indigo Center start before the Elite Four".into());
@@ -350,7 +392,7 @@ pub(crate) fn challenge(
             obs = healed;
         }
         let arrival = enter(d, obs, 2 + i as u8)?;
-        obs = duel(d, arrival, i)?;
+        obs = duel(d, arrival, i, policy, fights)?;
     }
     Ok(obs)
 }
@@ -484,10 +526,43 @@ mod tests {
         wild.frame = 24;
         for first in [current.clone(), blackout, wild] {
             let mut script = Script::new([], first);
-            assert!(duel(&mut script, current.clone(), 0).is_err());
+            assert!(duel(&mut script, current.clone(), 0, None, &mut Vec::new()).is_err());
             assert_eq!(script.presses, [A]);
             assert_eq!(script.frames, 24);
         }
+    }
+
+    #[test]
+    fn pp_observation_rejects_unread_slots_and_never_copies_nicknames() {
+        let mut o = sample(3, 0);
+        o.party.as_mut().unwrap()[0].nickname = Some("Private".into());
+        let snapshot = lead_resources(&o).unwrap();
+        assert!(!snapshot.to_string().contains("Private"));
+        assert_eq!(
+            snapshot["pp"],
+            serde_json::json!(o.party.as_ref().unwrap()[0].moves.pp)
+        );
+        o.unknown.insert("party.0.moves".into(), "unread".into());
+        assert!(lead_resources(&o).is_none());
+    }
+
+    #[test]
+    fn a_faint_is_counted_in_the_comparison() {
+        let current = sample(3, 0);
+        let mut trainer = battle(&current, mon(178, [0; 2], 20), &[]);
+        trainer.battle.as_mut().unwrap().kind = BattleKind::Trainer;
+        trainer.frame = 24;
+        let mut faint = trainer.clone();
+        faint.frame = 26;
+        faint.battle.as_mut().unwrap().player.hp = 0;
+        let mut script = Script::new([trainer], faint);
+        let mut fights = Vec::new();
+        assert!(duel(&mut script, current, 0, Some(LeaguePp::Mixed), &mut fights).is_err());
+        assert_eq!(fights.len(), 1);
+        assert_eq!(fights[0]["policy"], "mixed");
+        assert_eq!(fights[0]["trainer"], FLAGS[0]);
+        assert_eq!(fights[0]["outcome"], "LeadFainted");
+        assert_eq!(script.presses, [A]);
     }
 
     #[test]
@@ -500,7 +575,7 @@ mod tests {
         faint.frame = 26;
         faint.battle.as_mut().unwrap().player.hp = 0;
         let mut script = Script::new([trainer], faint);
-        let err = duel(&mut script, current, 0).unwrap_err();
+        let err = duel(&mut script, current, 0, None, &mut Vec::new()).unwrap_err();
         assert!(err.to_string().contains("Lead fainted"));
         assert_eq!(script.presses, [A]);
         assert_eq!(script.frames, 26);

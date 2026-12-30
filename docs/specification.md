@@ -191,7 +191,9 @@ battle state or open dialogue without confirming a prompt. Verify the
 original save and revision survive and the original checkpoint resumes.
 
 Yellow beach inspection must validate the supported ROM and save and
-report only one-based party slots with both Pikachu and Surf. Reject
+list only one-based party slots with both Pikachu and Surf as candidates.
+Separate other Surf users, Pikachu slots and unread records. An unused
+or unknown saved map must not give location-specific guidance. Reject
 invalid Pikachu move lists. Test separate party members, a qualifying
 member and an incompatible game. Do not infer unlocks or provenance.
 
@@ -400,6 +402,18 @@ The local agent requires a confined checkpoint and time limit. Verify
 that the CLI and agent reports agree. Count every failed timing in
 campaign comparisons, including failures before a fight.
 
+For each non-egg party member, estimate separate one, two and three
+attempt scenarios for Karen and Lance. Count repeated opponents.
+Allocate preferred uses first and never spend the same spare PP twice.
+Distinguish unscored foes from uncovered uses. Show the assumptions.
+
+Compare standard and mixed move use only on requested Crystal checkpoint
+runs to C24 or C25. Keep the standard policy as default. Report the
+trainer, outcome, fight frames and observed slot-one resources for each
+fight, including a faint. Return null for unread party data. Limit new
+choices to the first three trainers and re-evaluate at every command.
+Never override a selected knockout, heal, cure, switch or setup action.
+
 Rank healthy reserves by distinct new coverage with training alone or
 one compatible machine in a spare slot. Keep unknown stock explicit.
 For a requested Indigo lead swap, check the slot and species, resolve
@@ -415,6 +429,8 @@ species, level cap and frame budget. Require full PP for all members
 before leaving. Refuse traded participants, eggs,
 held items, trapped leads, shiny opponents, unsupported opening damage,
 lethal entries and awards crossing a move, evolution or cap boundary.
+Check opponent identity and nested unknown battle fields at the greeting
+and again before confirming a voluntary switch.
 Verify both XP gains, unchanged bystanders, healing and restored order
 after a fresh checkpoint load. Preserve a stopped copy when possible
 and report failure separately from success. Check budget exhaustion

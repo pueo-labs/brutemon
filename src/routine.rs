@@ -695,6 +695,8 @@ pub enum MovePolicy {
     LegacyTypeOnly,
     /// Gen 1/2 stat-aware expected damage, KO preference, and PP conservation.
     ExpectedDamage,
+    /// Opt-in early Crystal League comparison. Reassess after each hit.
+    MixedLeague,
     /// Two-turn trainer search with the expected-damage policy as fallback.
     Expectiminimax,
 }
@@ -1581,11 +1583,73 @@ fn heuristic_move(
         && matches!(crate::walk::map_key(observation), Some((Some(16), 3..=5)))
         && battle.kind == crate::observation::BattleKind::Trainer
         && u32::from(battle.player.hp) * 2 > u32::from(battle.player.max_hp)
-        && let Some(slot) = reserve_attack(battle, &usable, dmg_slot)
+        && let Some(slot) = reserve_attack(battle, &usable, dmg_slot).or_else(|| {
+            if plan.move_policy == MovePolicy::MixedLeague
+                && state.disabled_slot.is_none()
+                && battle.player.status == 0
+                && observation
+                    .unknown
+                    .keys()
+                    .all(|k| !matches!(k.split('.').next(), Some("battle" | "location" | "party")))
+            {
+                mixed_opener(battle, &usable, dmg_slot)
+            } else {
+                None
+            }
+        })
     {
         return Some(slot);
     }
     Some(dmg_slot)
+}
+
+// Spend one abundant move first if a single remaining use of the preferred
+// move would finish the current HP at the estimated minimum rolls. The next
+// turn always reads a new observation. Never schedule a second hit here.
+fn mixed_opener(
+    battle: &crate::observation::Battle,
+    usable: &[usize],
+    best: usize,
+) -> Option<usize> {
+    use crate::game::{Game, estimate_move};
+    let moves = &battle.player.moves;
+    let estimate = |slot: usize| {
+        estimate_move(
+            Game::Crystal,
+            moves.ids[slot],
+            &battle.player,
+            &battle.opponent,
+        )
+    };
+    let first = estimate(best)?;
+    let hp = u32::from(battle.opponent.hp);
+    if first.two_turn
+        || first.min_damage == 0
+        || moves.pp[best] > 15
+        || hp.div_ceil(first.min_damage) != 2
+        || hp <= (first.average_damage * 255).div_ceil(236) + 1
+    {
+        return None;
+    }
+    usable
+        .iter()
+        .copied()
+        .filter_map(|slot| {
+            let other = estimate(slot)?;
+            (moves.pp[slot] > moves.pp[best]
+                && !other.two_turn
+                && other.accuracy >= 95
+                && other.min_damage > 0
+                && first.min_damage + other.min_damage >= hp)
+                .then_some((
+                    other.accuracy,
+                    other.expected_score,
+                    moves.pp[slot],
+                    std::cmp::Reverse(slot),
+                ))
+        })
+        .max()
+        .map(|(_, _, _, slot)| slot.0)
 }
 
 fn reserve_attack(
@@ -2850,8 +2914,78 @@ mod tests {
         assert_eq!(reserve_attack(&b, &[0], 0), None);
         b.opponent.hp += 1;
         assert_eq!(reserve_attack(&b, &[0, 1], 0), None);
+        b.opponent.hp = (headbutt.min_damage + cut.min_damage) as u16;
+        b.opponent.max_hp = b.opponent.hp + 1;
+        assert_eq!(mixed_opener(&b, &[0, 1], 0), Some(1));
+        assert_eq!(mixed_opener(&b, &[0], 0), None);
+        b.opponent.hp += 1;
+        assert_eq!(mixed_opener(&b, &[0, 1], 0), None);
+        b.opponent.hp = headbutt.average_damage as u16;
+        assert_eq!(mixed_opener(&b, &[0, 1], 0), None);
         b.opponent.hp = 1;
         assert_eq!(reserve_attack(&b, &[0, 1], 0), None);
+    }
+
+    #[test]
+    fn mixed_league_rechecks_the_opponent_and_preserves_default_scope() {
+        use crate::{
+            game::{Game, estimate_move},
+            observation::{BattleKind, Moves},
+            testkit::{battle, mon, overworld},
+        };
+        let mut lead = mon(154, [8; 2], 180);
+        lead.level = 58;
+        lead.stats.attack = 100;
+        lead.moves = Moves {
+            ids: [29, 15, 0, 0],
+            pp: [15, 30, 0, 0],
+        };
+        let mut foe = mon(197, [9; 2], 100);
+        foe.stats.defense = 90;
+        let damage = |id| {
+            estimate_move(Game::Crystal, id, &lead, &foe)
+                .unwrap()
+                .min_damage
+        };
+        let hit = damage(29);
+        foe.hp = (hit + damage(15)) as u16;
+        foe.max_hp = foe.hp;
+        let mut o = battle(&overworld(vec![lead], 0), foe, &[]);
+        o.game_id = Game::Crystal.id().into();
+        o.battle.as_mut().unwrap().kind = BattleKind::Trainer;
+        let loc = o.location.as_mut().unwrap();
+        loc.map_group = Some(16);
+        loc.map_id = 3;
+        let plan = BattlePlan {
+            move_policy: MovePolicy::MixedLeague,
+            ..BattlePlan::TACTICAL
+        };
+        let state = BattleState::default();
+        let pick = |o: &Observation| choose_move(o, &plan, &state);
+        assert_eq!(choose_move(&o, &BattlePlan::TACTICAL, &state), Some(0));
+        assert_eq!(pick(&o), Some(1));
+        let disabled = BattleState {
+            disabled_slot: Some(1),
+            ..BattleState::default()
+        };
+        assert_eq!(choose_move(&o, &plan, &disabled), Some(0));
+        for room in [2, 6, 7] {
+            o.location.as_mut().unwrap().map_id = room;
+            assert_eq!(pick(&o), Some(0));
+        }
+        o.location.as_mut().unwrap().map_id = 5;
+        o.unknown
+            .insert("battle.opponent.hp".into(), "unread".into());
+        assert_eq!(pick(&o), Some(0));
+        o.unknown.clear();
+        let active = &mut o.battle.as_mut().unwrap().player;
+        active.hp = active.max_hp / 2;
+        assert_eq!(pick(&o), Some(0));
+        let active = &mut o.battle.as_mut().unwrap().player;
+        active.hp = active.max_hp;
+        assert_eq!(pick(&o), Some(1));
+        o.battle.as_mut().unwrap().opponent.hp = hit as u16;
+        assert_eq!(pick(&o), Some(0));
     }
 
     #[test]

@@ -102,6 +102,64 @@ struct Coverage {
     advantages: [bool; FOES.len()],
 }
 
+// A target group can contribute at most three uses per foe. Even the
+// largest scenario only requests 33 uses across all eleven opponents.
+#[derive(Clone, Copy)]
+struct Alternative {
+    score_loss: u32,
+    group: usize,
+    preferred: usize,
+    alternative: usize,
+}
+
+fn pp_scenarios(moves: &[Attack], mut options: Vec<Alternative>) -> [Value; 3] {
+    // A greedy exchange, not a prediction of which attacks will land.
+    options.sort_by_key(|option| option.score_loss);
+    let foe_count: u8 = FOES.iter().map(|(_, _, count)| count).sum();
+    let scored: u8 = moves.iter().map(|m| m.preferred_for).sum();
+    [1u8, 2, 3].map(|attempts| {
+        let mut short = [0u8; 4];
+        let mut spare = [0u8; 4];
+        let demand: Vec<_> = moves
+            .iter()
+            .enumerate()
+            .map(|(i, m)| {
+                let needed = m.preferred_for * attempts;
+                short[i] = needed.saturating_sub(m.pp);
+                spare[i] = m.pp.saturating_sub(needed);
+                json!({"slot":m.slot,"move":m.name,"needed":needed,"shortfall":short[i]})
+            })
+            .collect();
+        let mut available = FOES.map(|(_, _, count)| count * attempts);
+        let mut substitutions = vec![];
+        for &Alternative {
+            group,
+            preferred,
+            alternative,
+            ..
+        } in &options
+        {
+            let uses = short[preferred]
+                .min(spare[alternative])
+                .min(available[group]);
+            if uses == 0 {
+                continue;
+            }
+            short[preferred] -= uses;
+            spare[alternative] -= uses;
+            available[group] -= uses;
+            let (trainer, dex, _) = FOES[group];
+            substitutions.push(json!({
+                "trainer":trainer,"species":species_name(dex),
+                "preferred":moves[preferred].name,"alternative":moves[alternative].name,"uses":uses
+            }));
+        }
+        json!({"attempts_per_foe":attempts,"unscored_foes":foe_count-scored,
+            "moves":demand,"substitutions":substitutions,
+            "uncovered_uses":short.iter().sum::<u8>()})
+    })
+}
+
 fn member(slot: usize, mon: &Pokemon, coverage: &mut Coverage) -> Result<Value> {
     if mon.egg {
         return Ok(json!({"slot":slot,"egg":true}));
@@ -116,13 +174,15 @@ fn member(slot: usize, mon: &Pokemon, coverage: &mut Coverage) -> Result<Value> 
     }
     let mut moves = attacks(mon)?;
     let mut matchups = vec![];
+    let mut options = vec![];
     let healthy = mon.hp == mon.max_hp && mon.status == 0;
     let screened = healthy && mon.level >= BACKUP_LEVEL;
     for ((trainer, dex, count), advantage) in FOES.into_iter().zip(&mut coverage.advantages) {
         let target = species_types(Game::Crystal, dex).ok_or("Unknown League target")?;
-        let best = moves
-            .iter_mut()
-            .filter_map(|m| {
+        let candidates: Vec<_> = moves
+            .iter()
+            .enumerate()
+            .filter_map(|(i, m)| {
                 let data = move_data(Game::Crystal, m.id)?;
                 // Fixed, variable and delayed hits can invalidate type or power comparisons.
                 if m.pp == 0
@@ -134,10 +194,25 @@ fn member(slot: usize, mon: &Pokemon, coverage: &mut Coverage) -> Result<Value> 
                 let score = move_score(Game::Crystal, m.id, types, target);
                 let factor = effectiveness(Game::Crystal, data.kind, target);
                 *advantage |= screened && score > 0 && factor > 10;
-                (score > 0).then_some((score, factor, m))
+                (score > 0).then_some((score, factor, i))
             })
+            .collect();
+        let best = candidates
+            .iter()
+            .copied()
             .max_by_key(|(score, _, _)| *score);
-        let choice = best.map(|(_, factor, m)| {
+        let choice = best.map(|(top_score, factor, preferred)| {
+            for (score, _, alternative) in candidates {
+                if alternative != preferred {
+                    options.push(Alternative {
+                        score_loss: top_score - score,
+                        group: matchups.len(),
+                        preferred,
+                        alternative,
+                    });
+                }
+            }
+            let m = &mut moves[preferred];
             m.preferred_for += count;
             json!({"move":m.name, "pp":m.pp, "effectiveness_tenths":factor})
         });
@@ -157,7 +232,8 @@ fn member(slot: usize, mon: &Pokemon, coverage: &mut Coverage) -> Result<Value> 
     Ok(json!({
         "slot":slot, "species":species_name(mon.species_index), "level":mon.level,
         "hp":mon.hp, "max_hp":mon.max_hp, "status":mon.status, "healthy":healthy,
-        "backup_candidate":backup, "moves":moves, "pp_pressure":pressure, "matchups":matchups
+        "backup_candidate":backup, "moves":moves, "pp_pressure":pressure, "matchups":matchups,
+        "pp_scenarios":pp_scenarios(&moves,options)
     }))
 }
 
@@ -236,6 +312,7 @@ fn assess_party(obs: &Observation) -> Result<(Value, Vec<&'static str>)> {
             "result":"league_readiness","party":members,"backup_slots":coverage.backups,"backup_level":BACKUP_LEVEL,
             "no_super_effective_attack_at_level_floor":gaps,
             "supplies":stock,"cautions":cautions,
+            "pp_assumptions":"Each scenario independently budgets one member against Karen and Lance, counting repeated foes and skipping targets with no scored move. Each attempt costs one PP. Shortfalls precede substitutions. Spare PP after preferred uses covers shortages greedily by smallest score loss. Uncovered uses reflect this allocation only. No earlier battles, PP recovery, hit or victory assumptions.",
             "scope":"Karen and Lance only. Gaps and backup slots consider healthy members from level 40 with PP. Per-member choices compare power, accuracy and typing, even for injured members. 10 is neutral. Fixed, variable-power and delayed hits are excluded. PP pressure means at most one use per preferred foe before earlier battles, misses or extra turns. No damage, survival, switch safety or win prediction."
         }),
         gaps,
@@ -830,6 +907,59 @@ mod tests {
         assert_eq!(backup["matchups"][6]["choice"]["effectiveness_tenths"], 40);
         assert_eq!(backup["pp_pressure"], json!(["ICE_BEAM"]));
         assert_eq!(before, obs);
+    }
+
+    #[test]
+    fn pp_scenarios_charge_every_dragonite_and_preserve_preferred_demand() {
+        let mut obs = center();
+        let member = &mut obs.party.as_mut().unwrap()[1];
+        member.moves = Moves {
+            ids: [58, 0, 0, 0],
+            pp: [10, 0, 0, 0],
+        };
+        let report = assess(&obs).unwrap();
+        let scenarios = report["party"][1]["pp_scenarios"].as_array().unwrap();
+        assert_eq!(scenarios.len(), 3);
+        for (index, scenario) in scenarios.iter().enumerate() {
+            let uses = (index + 1) * 11;
+            assert_eq!(scenario["attempts_per_foe"], index + 1);
+            assert_eq!(scenario["moves"][0]["needed"], uses);
+            assert_eq!(scenario["moves"][0]["shortfall"], uses - 10);
+            assert_eq!(scenario["substitutions"], json!([]));
+            assert_eq!(scenario["uncovered_uses"], uses - 10);
+        }
+    }
+
+    #[test]
+    fn pp_substitutions_never_reuse_a_point_or_assign_an_immune_target() {
+        let mut obs = center();
+        // Both Normal moves fail against Gengar. All ten scored foes
+        // prefer Headbutt. Only three spare Tackle attempts exist.
+        obs.party.as_mut().unwrap()[0].moves = Moves {
+            ids: [29, 33, 15, 0],
+            pp: [9, 3, 0, 0],
+        };
+        let report = assess(&obs).unwrap();
+        let lead = &report["party"][0];
+        assert!(lead["matchups"][2]["choice"].is_null());
+        assert_eq!(lead["pp_scenarios"][0]["uncovered_uses"], 0);
+        let twice = &lead["pp_scenarios"][1];
+        assert_eq!(twice["unscored_foes"], 1);
+        assert_eq!(twice["moves"][0]["shortfall"], 11);
+        let substitutions = twice["substitutions"].as_array().unwrap();
+        for sub in substitutions {
+            assert_eq!(sub["preferred"], "HEADBUTT");
+            assert_eq!(sub["alternative"], "TACKLE");
+            assert_ne!(sub["species"], "Gengar");
+        }
+        assert_eq!(
+            substitutions
+                .iter()
+                .map(|s| s["uses"].as_u64().unwrap())
+                .sum::<u64>(),
+            3
+        );
+        assert_eq!(twice["uncovered_uses"], 8);
     }
 
     #[test]

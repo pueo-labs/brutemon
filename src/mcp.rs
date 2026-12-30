@@ -552,6 +552,12 @@ pub fn tools() -> Vec<Value> {
                     "maxLength": MAX_CHECKPOINT_LENGTH,
                 }));
                 choices(p, "until", "Goal to verify on the copy.", CRYSTAL_GOALS);
+                choices(
+                    p,
+                    "league_pp",
+                    "Optional C24/C25 battle report. Mixed changes early attack selection only on explicit request.",
+                    &["standard", "mixed"],
+                );
                 integer(
                     p,
                     "frames",
@@ -1187,7 +1193,14 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
             (arguments.budget("max_seconds", 1, MAX_SECONDS)?, None)
         }
         "campaign" => {
-            arguments.only(&["session", "checkpoint", "until", "frames", "max_seconds"])?;
+            arguments.only(&[
+                "session",
+                "checkpoint",
+                "until",
+                "frames",
+                "max_seconds",
+                "league_pp",
+            ])?;
             let session = arguments.required("session")?;
             let id = arguments.required("checkpoint")?;
             check_checkpoint(id)?;
@@ -1206,6 +1219,12 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
                 "--budget",
                 &frames.to_string(),
             ]);
+            if let Some(policy) = arguments.choice("league_pp", &["standard", "mixed"])? {
+                if !matches!(until, "C24" | "C25") {
+                    return Err("league_pp requires C24 or C25".into());
+                }
+                push(&["--league-pp", policy]);
+            }
             (arguments.budget("max_seconds", 1, MAX_SECONDS)?, None)
         }
         "train_reserve" => {
@@ -2695,9 +2714,18 @@ mod tests {
             missing.as_object_mut().unwrap().remove(key);
             assert!(planned("campaign", missing).is_err(), "{key}");
         }
+        for mode in ["standard", "mixed"] {
+            let mut request = valid.clone();
+            request["league_pp"] = json!(mode);
+            let args = planned("campaign", request.clone()).unwrap();
+            assert_eq!(&args[args.len() - 2..], ["--league-pp", mode]);
+            request["until"] = json!("C23");
+            assert!(planned("campaign", request).is_err());
+        }
         for (key, value) in [
             ("new", json!(true)),
             ("starter", json!("cyndaquil")),
+            ("league_pp", json!("invalid")),
             ("backend", json!("other")),
             ("until", json!("C26")),
             ("until", json!("K1")),

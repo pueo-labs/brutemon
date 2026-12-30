@@ -204,11 +204,19 @@ fn league_timing_reaches_a_reopened_hall_save() {
     }
     let mut before = None;
     let mut published = None;
-    let result = run_campaign(
+    let policy = env::var_os("POKEBRUTE_C23_PP").map(|value| {
+        value
+            .to_str()
+            .expect("UTF-8 policy")
+            .parse()
+            .expect("standard or mixed")
+    });
+    let result = pokebrute::runner::run_campaign_with_pp(
         &mut driver,
         &planner,
         "C25",
         600_000 - u64::from(wait),
+        policy,
         |d, id| {
             match id {
                 "C24" => before = Some(d.flush()?),

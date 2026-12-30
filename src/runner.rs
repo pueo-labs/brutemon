@@ -155,6 +155,8 @@ pub struct RunReport {
     pub mahogany: Option<crate::mahogany::Episode5Report>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub victory_road: Option<RoadEvidence>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub league_fights: Vec<serde_json::Value>,
 }
 
 /// Crystal Episode 2 adapter. No button is pressed before checking the
@@ -295,12 +297,42 @@ pub fn continue_shrine(driver: &mut impl Driver, budget: u64) -> Result<u64> {
     Ok(budget.min(8000) - limited.remaining)
 }
 
+/// Explicit comparisons emit the same per-room evidence for both strategies.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LeaguePp {
+    Standard,
+    Mixed,
+}
+impl std::str::FromStr for LeaguePp {
+    type Err = &'static str;
+    fn from_str(s: &str) -> std::result::Result<Self, Self::Err> {
+        match s {
+            "standard" => Ok(Self::Standard),
+            "mixed" => Ok(Self::Mixed),
+            _ => Err("Choose standard or mixed for --league-pp"),
+        }
+    }
+}
+
 /// Use one verified ROM for navigation and live Mart prices.
 pub fn run_campaign<D: SearchDriver>(
     driver: &mut D,
     planner: &crate::preparation::Planner,
     goal: &str,
     budget: u64,
+    checkpoint: impl FnMut(&mut D, &str) -> Result<()>,
+) -> Result<(Observation, RunReport)> {
+    run_campaign_with_pp(driver, planner, goal, budget, None, checkpoint)
+}
+
+/// Optional comparison for the League only. Other campaign stages use their original policy.
+pub fn run_campaign_with_pp<D: SearchDriver>(
+    driver: &mut D,
+    planner: &crate::preparation::Planner,
+    goal: &str,
+    budget: u64,
+    pp: Option<LeaguePp>,
     checkpoint: impl FnMut(&mut D, &str) -> Result<()>,
 ) -> Result<(Observation, RunReport)> {
     let graph = planner.graph();
@@ -396,7 +428,7 @@ pub fn run_campaign<D: SearchDriver>(
                     result
                 }
             }
-            "C24" => crate::champion::challenge(d, planner, current),
+            "C24" => crate::champion::challenge(d, planner, current, pp, &mut report.league_fights),
             "C25" => crate::hall::enter(d, current),
             _ => Err("Unsupported Crystal milestone".into()),
         },
@@ -474,6 +506,7 @@ fn execute<D: Driver>(
         sea: None,
         mahogany: None,
         victory_road: None,
+        league_fights: Vec::new(),
     };
     let mut driver = Limited {
         road: None,

@@ -98,9 +98,6 @@ pub(crate) fn screen(o: &Observation, slot: u8) -> Result<SwitchRisk> {
     let (battle, reserve) = confirmed_pair(o, slot)?;
     let foe = &battle.opponent;
     if o.frame == 0
-        || o.unknown
-            .keys()
-            .any(|key| key.starts_with("battle.") || key.starts_with("party."))
         || battle.modifiers != Some([neutral(&battle.player)?, neutral(foe)?])
         || [&battle.player, foe, reserve].iter().any(|mon| {
             mon.status != 0
@@ -302,6 +299,17 @@ mod tests {
         }
         assert!(screen(&opening(42, &[]), 2).is_err());
         assert!(screen(&opening(42, &["BITE", "BITE"]), 2).is_err());
+    }
+
+    #[test]
+    fn unreadable_move_slots_cannot_disappear_from_the_bound() {
+        for (slot, id, pp) in [(1, 0, 1), (1, 255, 5), (2, 33, 35), (1, 33, 0)] {
+            let mut o = opening(42, &["BITE"]);
+            let enemy = &mut o.battle.as_mut().unwrap().opponent;
+            enemy.moves.ids[slot] = id;
+            enemy.moves.pp[slot] = pp;
+            assert!(screen(&o, 2).is_err(), "{slot} {id} {pp}");
+        }
     }
 
     #[test]
