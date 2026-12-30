@@ -93,7 +93,7 @@ def check_commands(name, text, commands):
                 continue
             if not command.startswith("-") and command not in commands:
                 yield f"{at}: unknown subcommand {command}"
-            if name == Path("README.md") and section == "Quick start":
+            if name in (Path("README.md"), Path("docs/quick-start.md")) and section == "Quick start":
                 if not prefix.endswith(("./target/release/", ".\\target\\release\\")):
                     yield f"{at}: use the locally built executable in Quick start"
                 if command == "export" and "$fresh" in sample:

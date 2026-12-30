@@ -535,7 +535,7 @@ mod tests {
                 "The game's own Pokédex marks 2 owned.",
                 "1 egg, not counted as a species.",
                 "Counted from saved revision 2, 2 hours ago.",
-                "This build supports play, co-play (command line only), starter search, shiny hunt, export.",
+                "This build supports play, co-play, starter search, shiny hunt, export.",
             ]
         );
         // This game is listed first.

@@ -527,3 +527,11 @@ Release evidence must combine rules/parser fixtures, real runtime transitions, s
   Distinguish unread items from empty stock, account for current status
   and avoid recommending HP medicine for a fainted member. Never use an
   item or enter battle on the authority of a planning report.
+
+## Public desktop previews
+
+Public renders must use generated pixels and fictional data even if a
+session frame exists. Reject unexpected pixels in reserved blank game
+areas before publication. Mark previews separately from gameplay results.
+The capability list must distinguish Crystal Episode 1 in the window
+from command-line routes and from Route 1 training in Kanto.

@@ -1,0 +1,62 @@
+# Native desktop gallery
+
+These are the [current source](../README.md) windows rendered offscreen
+by Slint with fictional fixtures. No ROM or save is needed. Counts,
+timings, tasks and story events illustrate the interface. See the
+[game matrix](capabilities.md) for gameplay evidence. Open an image
+at full size to read small labels.
+
+## Choose a game
+
+Six recognized games appear here. Gold, Silver, Ruby, Sapphire and
+FireRed cannot be added yet. Each game has its own saves.
+
+![Library with six fictional game entries and a form for adding a game](images/start.png)
+
+## Set up the co-player
+
+Open the gear. Library changes the folder for this launch. Play sets
+a goal and priority. These controls cannot unlock an unsupported route.
+
+![Library settings with the current folder and change folder controls](images/settings.png)
+
+![Play settings with Next badge and Safe selected](images/play.png)
+
+Appearance lets you rename your companion and choose a portrait.
+Reactions offers a preview, motion controls and a way to save the look.
+
+![The six companion portraits, name field and theme selector](images/appearance.png)
+
+![Wave selected in the 56-reaction browser with eight choices visible](images/reactions.png)
+
+Achievements tracks published progress across games. This example
+shows open goals with no XP earned.
+
+![Achievement list including the first published save and a full team](images/achievements.png)
+
+## Hand over a task
+
+These are separate side panel crops. The first shows a Crystal start
+where Route 1 training is unavailable. The second shows a starter
+decision. Check the nickname and stats before keeping a result.
+
+![Hand over menu with Find a starter and Watch Crystal Episode 1](images/tasks.png)
+
+![Starter stats, nickname and the options to keep, search more or decline](images/result.png)
+
+## Follow the action
+
+The search display plots sample attempts. The story board shows
+a fictional decision and timeline. These are separate views.
+
+![A synthetic search dot map and example search statistics](images/search.png)
+
+![Story demo showing the current goal, party and timeline markers](images/story.png)
+
+The replay operator can open the audience window with **C** or
+take control with **T**. The solid blue rectangle replaces gameplay
+only in this fixture. Check what a real audience can see before sharing.
+
+![Operator replay with the Audience, pause, speed and take control buttons](images/replay.png)
+
+See [how to regenerate and inspect these images](development.md#public-desktop-images).

@@ -267,9 +267,9 @@ impl Game {
                     "play",
                     "Keyboard or gamepad, with in-game saves kept as revisions.",
                 ),
-                command(
+                can(
                     "co-play",
-                    "On the command line: from a new game through two badges to the Day Care on Route 34.",
+                    "Watch Episode 1 in the window. On the command line, reach the Day Care on Route 34 or run a supported campaign stage.",
                 ),
                 can("starter search", "The starter's DVs in Elm's lab."),
                 can(
@@ -283,7 +283,7 @@ impl Game {
                     "play",
                     "Keyboard or gamepad without the L and R buttons, with in-game saves kept as revisions.",
                 ),
-                cannot("co-play", "The co-player cannot read this game yet."),
+                cannot("co-play", "Guided routes are not available for this build."),
                 command(
                     "starter search",
                     "On the command line: Squirtle, Bulbasaur, or Charmander from a new game.",
@@ -296,7 +296,7 @@ impl Game {
                     "play",
                     "Keyboard or gamepad without the L and R buttons, with in-game saves kept as revisions.",
                 ),
-                cannot("co-play", "The co-player cannot read this game yet."),
+                cannot("co-play", "Guided routes are not available for this build."),
                 cannot("starter search", "Not written for this game yet."),
                 cannot("shiny hunt", "Not written for this game yet."),
                 can("export", "A 131,072-byte cartridge save with a receipt."),
@@ -1861,7 +1861,8 @@ pub(crate) mod tests {
         // `reach` and the agent tools take exactly these stops, so a longer
         // road fails here until the label says so too.
         let (_, last) = CRYSTAL_STOPS[CRYSTAL_STOPS.len() - 1];
-        assert!(road.available && !road.window);
+        assert!(road.available && road.window);
+        assert!(road.note.contains("Watch Episode 1 in the window"));
         assert!(road.note.contains(last), "{}", road.note);
         // The window searches for Crystal's starter and hunts nothing else.
         let shiny = entry(Game::Crystal, "shiny hunt");
