@@ -84,9 +84,18 @@ tests or storage locks as real gameplay or concurrent hunts.
   only on GitHub-hosted runners and never on self-hosted runners. Keep ROMs,
   saves, credentials, private fixtures, and local evidence out of Git, issues,
   and pull requests. Never modify the owner's original game library.
-- **No bots authoring commits:** Do not use bots or services that author commits
-  or pull requests (such as Dependabot); make dependency updates as ordinary
-  commits under the repository's configured git identity.
+- **Project-specific contribution rules:** These override the shared
+  baseline on dependencies and automated authorship. Welcome human,
+  AI-assisted and AI-authored work under the same requirements. Submit
+  deliberately under an authorized identity. No impersonation, spam,
+  mass automation or unattended commit or PR services. Keep the writing
+  and attribution rules above.
+- **No new dependencies:** No direct, transitive, optional, test, build,
+  target or feature additions, new runtimes, services, downloaders or CI
+  actions. Review existing dependency upgrades separately. Only an explicit
+  owner exception can change this rule. Follow [CONTRIBUTING.md](CONTRIBUTING.md)
+  for graph comparison, trusted execution and independent final-commit
+  security, correctness and quality review. Material risk needs owner review.
 - **Licensing:** Original code is Apache-2.0; retain separate dependency terms
   and release obligations in `THIRD_PARTY_NOTICES.md`. Do not promise legal
   immunity.

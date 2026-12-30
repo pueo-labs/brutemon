@@ -557,7 +557,7 @@ fn tasks(
             ("Needs a Pokémon first.".to_owned(), false)
         }
         (Game::Crystal | Game::LeafGreen | Game::Emerald, _) => (
-            "Co-play routes are written for Red, Blue, and Yellow so far.".to_owned(),
+            "Route 1 training is available in Red, Blue and Yellow.".to_owned(),
             false,
         ),
     };
@@ -571,7 +571,7 @@ fn tasks(
         (format!("Not written for {} yet.", game.name()), false)
     } else if has_team {
         (
-            "This game already has a Pokémon. Start from a new game (Yellow, Blue) or a save before the starter (Crystal).".to_owned(),
+            "This game already has a Pokémon. Start from a new game (Red, Blue, Yellow) or a save before the starter (Crystal).".to_owned(),
             false,
         )
     } else {
@@ -2431,8 +2431,12 @@ mod tests {
         };
         let yellow = tasks(Game::Yellow, Some(std::slice::from_ref(&pikachu)), None);
         assert!(yellow[0].2 && !yellow[1].2);
+        let red = tasks(Game::Red, Some(std::slice::from_ref(&pikachu)), None);
+        assert!(!red[1].2 && red[1].1.contains("Red"));
         let fresh = tasks(Game::Crystal, Some(&[]), None);
         assert!(!fresh[0].2 && fresh[1].2);
+        assert!(fresh[0].1.starts_with("Route 1 training"));
+        assert!(fresh[2].2 && fresh[2].0.contains("Episode 1"));
         // Before the game shows a party both may start; each task checks
         // the party itself.
         assert!(tasks(Game::Yellow, None, None)[0].2 && tasks(Game::Yellow, None, None)[1].2);
@@ -2498,6 +2502,20 @@ mod tests {
     #[test]
     #[ignore = "Writes offscreen renders to .local/renders for visual inspection"]
     fn render_panels_offscreen() {
+        // Run with a decoy in the legacy discovery location. Neither the
+        // renderer nor this test should ever open a real session directory.
+        let root = std::env::temp_dir().join(format!("brutemon-gallery-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let private = root.join(".local/sessions/private");
+        std::fs::create_dir_all(&private).unwrap();
+        let mut decoy = b"P6\n160 144\n255\n".to_vec();
+        decoy.extend([255u8, 0, 255].repeat(160 * 144));
+        std::fs::write(private.join("smoke-frame.ppm"), decoy).unwrap();
+        render_public_panels(&root);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    fn render_public_panels(project: &std::path::Path) {
         use slint::platform::{
             Platform, WindowAdapter,
             software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType},
@@ -2519,31 +2537,21 @@ mod tests {
             .window()
             .set_size(slint::PhysicalSize::new(width, height));
         app.show().unwrap();
-        let project = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let out = project.join(".local/renders");
+        // Public captures never consult a session, library or smoke output.
+        let out = std::env::var_os("POKEBRUTE_PANEL_PREVIEW")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| {
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(".local/renders")
+            });
         std::fs::create_dir_all(&out).unwrap();
-        // A real Yellow frame when one is available, otherwise a plain one.
-        let frame = std::fs::read_dir(project.join(".local/sessions"))
-            .ok()
-            .and_then(|entries| {
-                entries
-                    .filter_map(|entry| entry.ok())
-                    .map(|entry| entry.path().join("smoke-frame.ppm"))
-                    .find(|path| path.exists())
-            })
-            .and_then(|path| std::fs::read(path).ok())
-            .and_then(|bytes| {
-                let body = bytes.len().checked_sub(160 * 144 * 3)?;
-                Some(
-                    bytes[body..]
-                        .as_chunks::<3>()
-                        .0
-                        .iter()
-                        .flat_map(|&[red, green, blue]| [red, green, blue, 255])
-                        .collect::<Vec<u8>>(),
-                )
-            })
-            .unwrap_or_else(|| vec![200; 160 * 144 * 4]);
+        let frame = [35u8, 52, 74, 255].repeat(160 * 144);
+        let staging = project.join("renders");
+        std::fs::create_dir(&staging).unwrap();
+        portraits(
+            app.global::<view::Cast>(),
+            &preferences::Preferences::default(),
+        )
+        .unwrap();
         let pikachu = Member {
             name: "Pikachu".into(),
             level: 9,
@@ -2605,7 +2613,7 @@ mod tests {
                 Game::Crystal,
                 Box::new(|state: &mut State| {
                     state.team = Some(Vec::new());
-                    state.player = Some("GOLD".into());
+                    state.player = None;
                     state.location = Some("New Bark Town".into());
                     state.panel = Some("tasks");
                 }),
@@ -2615,7 +2623,7 @@ mod tests {
                 Game::Crystal,
                 Box::new(|state: &mut State| {
                     state.team = Some(Vec::new());
-                    state.player = Some("GOLD".into());
+                    state.player = None;
                     state.location = Some("New Bark Town".into());
                     state.panel = Some("search-setup");
                 }),
@@ -2627,7 +2635,7 @@ mod tests {
                     state.owner = Owner::Agent;
                     state.task_running = true;
                     state.team = Some(Vec::new());
-                    state.player = Some("GOLD".into());
+                    state.player = None;
                     state.location = Some("Elm's Lab".into());
                     state.panel = Some("task");
                     state.activity.title = "Searching for Cyndaquil".into();
@@ -2658,7 +2666,7 @@ mod tests {
                 Box::new(|state: &mut State| {
                     state.owner = Owner::Agent;
                     state.team = Some(vec![cyndaquil.clone()]);
-                    state.player = Some("GOLD".into());
+                    state.player = None;
                     state.location = Some("Elm's Lab".into());
                     state.panel = Some("result");
                     let dvs = pokebrute::game::Dvs::from_packed([0xaa, 0xaa]);
@@ -2785,9 +2793,25 @@ mod tests {
                     ThemeKind::Light => "-light",
                     ThemeKind::GreenScreen => "-greenscreen",
                 };
-                let path = out.join(format!("{name}{theme_suffix}.ppm"));
+                if name == "tasks-crystal" || name == "result-crystal" {
+                    // At 1120 by 700 the 160 by 144 viewport is scaled 3x.
+                    for row in buffer.chunks_exact(width as usize).skip(152).take(432) {
+                        assert!(
+                            row[142..622]
+                                .iter()
+                                .all(|px| [px.red, px.green, px.blue] == [35, 52, 74]),
+                            "public game area must be blank"
+                        );
+                    }
+                }
+                let path = staging.join(format!("{name}{theme_suffix}.ppm"));
                 std::fs::write(&path, ppm).unwrap();
             }
+        }
+
+        for entry in std::fs::read_dir(staging).unwrap() {
+            let entry = entry.unwrap();
+            std::fs::copy(entry.path(), out.join(entry.file_name())).unwrap();
         }
 
         // Input: More, then Library and saves, opens the library and asks
@@ -3612,7 +3636,7 @@ mod tests {
                 "Shiny species held: 1.".into(),
                 "The game's own Pokédex marks 4 owned.".into(),
                 "Counted from saved revision 3, 1 hour ago.".into(),
-                "This build supports play, co-play (command line only), starter search, shiny hunt, export.".into(),
+                "This build supports play, co-play, starter search, shiny hunt, export.".into(),
             ],
             proof_badge: Some(
                 "Run proof v3: 8 milestones, from power-on (812345 frames; run brutemon verify)"

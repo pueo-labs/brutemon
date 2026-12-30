@@ -2,6 +2,11 @@
 
 Updated 2026-12-29. Version 0.7.0 is a source-only development preview. <!-- current:version --> Review the [release notes](releases/0.7.0.md) and build it from this guide. There are no binary packages and no supported release. Source is hosted in the [public repository](https://github.com/pueo-labs/brutemon).
 
+Check `brutemon --version` against `git rev-parse --short=12 HEAD` after a
+local build. Cargo watches the active Git branch as well as HEAD so a
+commit on the same branch refreshes the displayed revision. A source
+archive without Git metadata reports an unknown revision.
+
 Current source builds both executables from the same Rust entry point. Cargo defaults to `brutemon`. For v0.7.0 and older checkouts use `pokebrute` in these examples. See [upgrading](upgrade.md) for stable identifiers and rollback. Run `python3 scripts/test_check_docs.py` before `python3 scripts/check-docs.py` to check coverage of both names.
 
 ## Native library and agent access
@@ -1049,7 +1054,7 @@ The wave notes below are historical. Issue states and next steps refer to each r
 
 All items below are merged on `main` (`2e98124`), built from source with no new crate dependencies, no Python scripts, and no binary releases. Evidence distinguishes unit/synthetic tests from ignored real-ROM checks run on Linux.
 
-- **Public repository and GitHub-hosted CI (#198, `0e32c5a`).** `pueo-labs/pokebrute` is public with GitHub-hosted CI only (`ubuntu-latest`, `windows-2025`, `macos-latest`), Private Vulnerability Reporting enabled, `SECURITY.md`, `CONTRIBUTING.md`, PR and issue templates, and `PokéBrute` prose spelling. The superseded legacy Python prototypes (`crystal_brute.py`, `keymap.py`, `crystal_brute_config.json`, `crystal_brute_readme.txt`) and `WIP/` were removed (preserved in git history); unreferenced `requirements.txt`, `crystal_steps.json`, and `validated_keys.json` remain. Fixed the macOS race in `client::tests::a_worker_that_stops_answering_is_not_alive_while_its_process_remains` by replacing `sleep 1` with `exec cat >/dev/null`.
+- **Public repository and GitHub-hosted CI (#198, `0e32c5a`).** The [repository](https://github.com/pueo-labs/brutemon) is public with GitHub-hosted CI only (`ubuntu-latest`, `windows-2025`, `macos-latest`), Private Vulnerability Reporting enabled, `SECURITY.md`, `CONTRIBUTING.md`, PR and issue templates, and `PokéBrute` prose spelling. The superseded legacy Python prototypes (`crystal_brute.py`, `keymap.py`, `crystal_brute_config.json`, `crystal_brute_readme.txt`) and `WIP/` were removed (preserved in git history); unreferenced `requirements.txt`, `crystal_steps.json`, and `validated_keys.json` remain. Fixed the macOS race in `client::tests::a_worker_that_stops_answering_is_not_alive_while_its_process_remains` by replacing `sleep 1` with `exec cat >/dev/null`.
 - **Multi-screen wall composer (#196 / #153, `e274396`).** `src/wall.rs` lays out up to 64 screens in a balanced grid, blits RGBA tiles and opaque borders into one reusable framebuffer, converts to one Slint `Image`, and receives frames via lock-per-slot `TileSlots`. Linux release `tests/wall_render.rs` measured 1080p p95 `1.55 ms` (budget `< 8 ms`) and 4K p95 `6.72 ms` (budget `< 16 ms`), keeping `MAX_WALL_SURFACE` at `UHD_4K`. Wired into the desktop starter-hunt show in PR #206 (`7b6f048`).
 - **Proof replay window (#197 / #152, `3f9e10b`).** `src/replay.rs` adds `PlaybackMode` (`REPLAY` vs `LIVE`), `ReplaySpeed` (default 1x; 2x/4x/8x mute audio and show real game time), `InputCursor`, `SavedMark`, and `ReplaySession<M>`. `src/find.rs` implements `ReplayMachine`, and `src/desktop/replay.rs` adds `pokebrute replay PROOF_DIR --rom FILE` with a `REPLAY` badge and no forwarded game keys. On a real Crystal 1.1 starter proof (14,599 frames, release Linux), video-on replay matched all 11 `verify` checks at `5,440.9 fps` (batch 1), `5,806.4 fps` (batch 8), and `5,704.8 fps` (batch 60), exceeding the 1,000 fps bar.
 - **Deterministic session lock retry (#201, `b729169`).** `src/session.rs` raised `LOCK_RETRY_BUDGET` from 100 ms to 250 ms, extracted `acquire_writer_lock_with_budget`, and replaced the timer sleep in `session::tests::lock_retries_brief_holder_and_refuses_active_owner` with an `mpsc` channel wake on retry 1 (`on_would_block`), keeping all four active-owner refusal assertions intact.
@@ -2950,3 +2955,28 @@ and rebooting, Sushi led at 17/25 HP and zero PP. Other party members
 were unchanged. This used operator choices and selected input timings
 on a copy. It demonstrates one tactic, with no continuous replay or
 autonomous challenge runner. See the [challenge roadmap](../ROADMAP.md#challenge-runs).
+
+## Public desktop images
+
+Run `python3 scripts/render-gallery.py` from a trusted checkout with the
+desktop build prerequisites. The script runs five isolated native
+render tests and puts only the selected PNGs in a new directory under
+`.local`. It prints each SHA-256 digest for the review. Keep the commit,
+OS and rendering environment with the review. Fonts and timing can
+change pixels between machines. No library, capture service, cartridge
+or game files are needed.
+
+The panel test creates a synthetic magenta smoke frame in a temporary
+session tree. The renderer always constructs its own solid frame.
+The check covers the full game rectangle for the handoff and result
+views before cropping. The script checks those rectangles and the
+replay viewport again. It encodes only RGB pixels without metadata.
+Do not publish from old renders or real sessions.
+
+Inspect every output and caption against the [gallery](gallery.md),
+including at narrow widths and double scale. Check for private text,
+personal paths, gameplay, blank widgets and stale feature claims.
+Only copy approved images to `docs/images`. Verify the desktop handoff
+with the separate private workflow. Crystal's co-play capability includes
+Watch Episode 1 in the window. Route 1 training is specific to Red,
+Blue and Yellow. No new campaign route is enabled by these labels.

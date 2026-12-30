@@ -385,3 +385,11 @@ boot is independent of the keep record and replay. See [named catches](docs/deve
 Preparation reads either a restored overworld checkpoint or a fresh boot
 of a copied save revision. A slot identifies one member in that observation
 only. Solo advice has no authority to act or attest to battle history.
+
+## Showing the app safely
+
+A player should see which task works in the window before starting it.
+Explain a disabled task at the level of that task. Crystal can offer
+Episode 1 even when Route 1 training is unavailable. Public previews use
+the native windows with fictional data and generated frames. Keep real
+gameplay evidence separate and private.

@@ -1,21 +1,29 @@
 # Compatibility and fan-game plan
 
-Updated: 2026-12-23. Status: research candidates and admission rules. English Red, Blue, Yellow, and Crystal 1.1 run through mGBA; Yellow and Crystal were exercised on Windows x64 with the experimental Slint window, and all four passed the private headless fixture suite on Linux x64 on 2026-12-23. mGBA is the selected original-ROM runtime. No complete game/platform combination is certified for a release. See [development evidence](development.md).
+Updated 2026-12-30. The current [capability matrix](capabilities.md)
+covers six English builds on mGBA. Windows and Linux have recorded
+gameplay. macOS has build and test evidence only. No complete game and
+platform combination is certified for release. See [development evidence](development.md).
 
 The [design](../DESIGN.md) defines product scope, the [specification](specification.md) defines acceptance requirements, and the [roadmap](../ROADMAP.md) orders the checks below.
 
 ## Host operating systems and compute
 
-The application requires a native desktop UI on each target, without a WebView or web frontend. Rust is the planned implementation language; Slint remains the first UI candidate. Packaging, rendering, accessibility, controller behavior, and dependency footprint remain release gates. See the [stack decision](stack-decision.md).
+The application requires a native desktop UI on each target, without a WebView or web frontend. The current Rust desktop uses Slint. Packaging, rendering, accessibility, controller behavior, and dependency footprint remain release gates. See the [stack decision](stack-decision.md).
 
-| Host target | Baseline | Optional local inference acceleration | Required evidence |
+| Host target | Baseline | Optional acceleration to evaluate | Required evidence |
 | --- | --- | --- | --- |
 | Windows x64 | CPU execution for the core/original-game workflow; native display and portable controls | Supported NVIDIA CUDA, AMD ROCm/HIP or Vulkan configurations | Install, game boot, input, saves, takeover; backend checks if inference is enabled |
 | Linux x64 | Same core interfaces and CPU baseline; targeted Wayland and X11 support | Supported NVIDIA CUDA, AMD ROCm or Vulkan configurations | Distribution/dependency record plus equivalent runtime checks |
 | macOS Apple Silicon | Native compatible emulator integration and CPU execution | Metal through a compatible runtime | ARM64 package, controls, saves; model execution if enabled |
 | macOS Intel | CPU baseline where dependencies remain available | Backend-dependent; no acceleration promise | Separate build and runtime verification before release support |
+| Steam Deck and SteamOS living-room hardware | Planned offline native play with controller-only setup | No accelerator required for decisions | First launch, text entry, focus, sleep and resume, scaling, battery and thermal limits |
 
-Ollama documents NVIDIA, AMD, Metal, and Vulkan paths. Hardware support is specific to the runtime, OS, driver, and device; an AMD label alone is insufficient. The Radeon 780M is not listed in its current Windows ROCm table, while Vulkan offers another path to evaluate. [Ollama hardware support](https://docs.ollama.com/gpu)
+[Hardware qualification](https://github.com/pueo-labs/brutemon/issues/330)
+requires actual device checks. Record handheld 1280x800 and 1280x720
+layouts separately from TV tests. Label any proxy measurements. No Steam
+certification is claimed. [Optional inference hardware](https://docs.ollama.com/gpu)
+depends on the exact runtime, OS, driver and device.
 
 No local model service or inference GPU is required for manual play, game decoding, or deterministic search. Native games and 3D mods retain their own graphics requirements; the CPU baseline is not a promise that every renderer or mod works without a suitable graphics backend. When optional inference is enabled, query its runner and measure the actual backend. Record application, model, and game support separately.
 
@@ -25,7 +33,7 @@ Parallel hunt support targets a configurable 1-16 sessions, with higher counts e
 
 ### Current development observation
 
-The [initial portable CI run](https://github.com/pueo-labs/brutemon/actions/runs/35550168207) passed Rust tests, formatting, Clippy with warnings denied, native bridge compilation, and desktop compilation/tests on Windows 2022, Ubuntu 24.04, and macOS 15 runners. This is build and synthetic-contract evidence. Current Verify runs on GitHub-hosted windows-2025, ubuntu-latest, and macos-latest runners. Interactive game, audio, accessibility, packaging, and private-fixture runs on macOS/Linux remain unverified; Windows fixture and native UI checks are recorded in [development](development.md).
+The [initial portable CI run](https://github.com/pueo-labs/brutemon/actions/runs/35550168207) passed Rust tests, formatting, Clippy with warnings denied, native bridge compilation, and desktop compilation/tests on Windows 2022, Ubuntu 24.04, and macOS 15 runners. This is build and synthetic-contract evidence. Current Verify runs on GitHub-hosted windows-2025, ubuntu-latest, and macos-latest runners. [Private Linux smoke checks](../scripts/check-private-desktop.sh) exercise six games on copies and Crystal keyboard takeover. These checks do not cover pointer input, physical controllers, audio quality or accessibility. See [development](development.md) for separate Windows and Linux evidence.
 
 Read-only system inspection on 2026-09-20 reported Windows, a Ryzen 7 7840U with 8 cores/16 logical processors, Radeon 780M graphics, and approximately 62 GiB usable system RAM. The Ollama CLI reported version 0.34.2; attempts to query it timed out waiting for the local server, and the default endpoint was unavailable. Installed models and local inference performance were not established. These are environment observations, not performance claims or minimum requirements.
 
@@ -35,8 +43,9 @@ Read-only system inspection on 2026-09-20 reported Windows, a Ryzen 7 7840U with
 | --- | --- | --- | --- |
 | Red / Blue / Yellow | English Yellow is identified and exercised on Windows: sessions, saves, checkpoints, observation, starter search, Route 1 co-play, and the desktop window. English Red and Blue (2026-12-23) are read through the Yellow reader, with starter searches for all three Kanto starters, Route 1 co-play, and export. Original games have no native shiny presentation; hunts target DVs that are shiny once traded to Gen 2 | mGBA through the Rust worker bridge (selected); Gen1Recomp deferred | Matching cartridge/save workflow; dumps of the owner's Red, Blue, and Yellow cartridges were read by `cart-dump`; a write to a Gen 1 cartridge is untested |
 | Gold / Silver / Crystal | Crystal 1.1 is the second official rules family. On Windows, sessions, saves, checkpoints, observation, navigation, starter search, and a shiny starter hunt in Elm's lab are verified. Grass, fishing, headbutt, and Odd Egg hunts were each played and sealed on the commercial ROM. Gold and Silver have no adapter | mGBA through the Rust worker bridge, with the MBC3 clock pinned in workers | Matching GB/GBC cartridge and checked 32,768-byte save (clock footer stripped) |
-| Ruby / Sapphire / Emerald | English Emerald (2026-12-23) has sessions, save validation, checkpoints, and export, checked headless on Linux. No observation, co-play, or hunt; Ruby and Sapphire have no adapter | mGBA-backed integration | Matching GBA cartridge and checked save |
-| FireRed / LeafGreen | English LeafGreen 1.0 (2026-12-23) has sessions, save validation, checkpoints, export, and a command line starter search with a cold-booted save, checked headless on Linux. No observation, co-play, or wild hunt; FireRed and LeafGreen 1.1 have no adapter | mGBA-backed integration | Matching GBA cartridge and checked save |
+| Ruby / Sapphire / Emerald | English Emerald (2026-12-23) has sessions, save validation, checkpoints, and export, checked headless on Linux. [Live observation and five wild battles](../tests/native_emerald_play.rs) in a private test. No hunt or qualified campaign. Ruby and Sapphire have no adapter | mGBA-backed integration | Matching GBA cartridge and checked save |
+| FireRed / LeafGreen | English LeafGreen 1.0 (2026-12-23) has sessions, save validation, checkpoints, export, and a command line starter search with a cold-booted save, checked headless on Linux. [Live observation and five wild battles](../tests/native_leafgreen_play.rs) in a private test. No wild hunt or qualified campaign. FireRed and LeafGreen 1.1 have no adapter | mGBA-backed integration | Matching GBA cartridge and checked save |
+| Nintendo DS | [Phase 2](coverage-plan.md#phase-2-nintendo-ds) after the eleven classics. No admitted builds | Undecided | No qualified trade, transfer or hardware path |
 | Later console families | Deferred to separate integrations | Emulator/runtime to be researched per family | Separate hardware/save tooling required |
 
 mGBA supports GB, GBC, and GBA. Existing PokéBot Gen3 code covers the five official GBA titles, providing implementation evidence to study. It does not establish support in this project. [mGBA](https://github.com/mgba-emu/mgba), [PokéBot Gen3](https://github.com/40Cakes/pokebot-gen3)
@@ -88,7 +97,7 @@ Identify a supported build by a manifest containing:
 - Save type/size/schema, RTC policy, and migration compatibility.
 - Enabled modes, known limits, task fixtures, and destination compatibility.
 
-Do not select a stock-game adapter based solely on the ROM header or filename. Hacks can keep the base game's identifiers. Unknown builds can use manual play or explicitly experimental observation, but exact stat claims and automated exports stay disabled until validated.
+Do not select a stock-game adapter based solely on the ROM header or filename. Hacks can keep the base game's identifiers. Current source refuses unknown builds, including manual play. Each additional revision needs separate identification, observation, stat and export checks.
 
 New patches invalidate the prior compatibility claim until regression checks pass. Difficulty modes, randomizer configuration/seeds, and optional rule changes belong in the session identity when they change behavior. Read moves/types/items from the chosen build's rules rather than assuming current main-series mechanics.
 
@@ -96,10 +105,11 @@ New patches invalidate the prior compatibility claim until regression checks pas
 
 | Destination | Expected workflow | Boundary |
 | --- | --- | --- |
-| Matching retail GB/GBC/GBA game | Export a validated `.sav`, then write it with `brutemon cart-write` (Game Boy, Linux) or upload it through Playback | Preserve the destination backup and verify actual game progress after boot. |
+| Matching retail GB or GBC game | Export a validated `.sav` and review the Linux `brutemon cart-write` dry run before any confirmation. | Identify the destination, preserve its backup and verify progress after boot. |
+| Matching retail GBA game | Export a validated `.sav` for a separate supported dumper workflow. | Direct GBA cartridge access is read-only. Back up the destination before any external write. |
 | Compatible rewritable cartridge containing the same hack build | Separately validate game flashing, save type, hardware features, and save upload | A retail game cartridge's writable save does not make its game ROM rewritable. |
 | SD-based game loader | Copy the matching ROM/save using that device's own supported storage workflow | GB Operator does not support playing or rewriting loaders such as Everdrive or EZ Flash Omega. |
-| Gen1Recomp result intended for matching retail game | Convert native state to cartridge `.sav`, validate in the original-ROM emulator, then use Playback | Conversion exists upstream; mod content and the physical round trip require separate evidence. See [native save assessment](gen1recomp.md#cartridge-save-route). |
+| Gen1Recomp result intended for matching retail game (on hold) | Convert native state to cartridge `.sav`, validate in the original-ROM emulator, then use Playback | Conversion exists upstream; mod content and the physical round trip require separate evidence. See [native save assessment](gen1recomp.md#cartridge-save-route). |
 | Standalone PC fan game | Export/back up its native save | No direct GB/GBA cartridge destination. |
 
 Epilogue documents both ordinary save transfer and rewriting compatible flashcarts, with explicit limitations for SD game loaders. A cartridge save and an emulator save state serve different purposes, and only the save goes to a cartridge. A fan game's save needs the matching game build, and a save from a ROM hack does not turn a retail cartridge into that hack. Separate hunts produce separate save branches: exporting one does not merge their collections.
@@ -112,8 +122,16 @@ RTC metadata, flash/save hardware, ROM capacity, and real-hardware behavior requ
 
 ## Suggested expansion order
 
-The product is one platform. Shiny hunting, starter and DV search, co-play, handback, and the read-only collection share a session. A game joins as an adapter: a `Game` identity, a save check, an observation reader, and at least one played method. Capabilities stay independent. Crystal's shiny starter does not mean a Crystal wild hunt, and Yellow's Route 1 grind does not mean a Yellow shiny hunt.
+Use the [qualification order](coverage-plan.md#eleven-core-games-twelve-build-targets).
+First extend Crystal, Red, Blue, Yellow, LeafGreen 1.0 and Emerald.
+Then qualify Gold and Silver, FireRed and another LeafGreen revision,
+Ruby and Sapphire. Each needs its own identity, save checks, live
+observations and played methods. An identical Emerald boot seed alone
+does not provide another independent search trial.
 
-mGBA can run Game Boy, Game Boy Color, and Game Boy Advance. Those are the games this platform can host; the bridge is built with both the Game Boy and the Game Boy Advance core. English LeafGreen 1.0 and Emerald can be played by hand, and LeafGreen has a starter search that reads its memory. No observation is decoded for either yet, so no co-play or wild hunt runs on them. Nintendo DS and later are out of scope until a runtime for them is chosen. The admission queue is English Crystal 1.1, then English Yellow for what it already does, then English Gold and Silver, English Red and Blue (admitted 2026-12-23), then Ruby, Sapphire, Emerald, FireRed, and LeafGreen (LeafGreen 1.0 and Emerald admitted for manual play only on 2026-12-23). Emerald repeats one boot seed, so a repeated soft reset is not a new trial. Fan games stay off this queue until the retail game they are based on has one played hunt method, and they need their own rules. Gen1Recomp stays on its deferred track. The queue and the shared contract are [issue 87](https://github.com/pueo-labs/brutemon/issues/87).
+Nintendo DS follows in phase 2. Keep Gen1Recomp on hold. Fan games
+require a played hunt on the underlying retail title and separate
+build-specific rules. See the [original queue](https://github.com/pueo-labs/brutemon/issues/87)
+for historical context.
 
 For each new target, confirm the desired capability first. A watchable bounded task can be useful before a full-story agent or exact starter optimizer is available.

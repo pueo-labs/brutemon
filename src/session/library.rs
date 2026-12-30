@@ -581,7 +581,9 @@ mod tests {
         let named = |name: &str| view.capabilities.iter().find(|entry| entry.name == name);
         assert!(named("shiny hunt").unwrap().available);
         let road = named("co-play").unwrap();
-        assert!(road.available && !road.window);
+        assert!(road.available && road.window);
+        assert!(road.note.contains("Episode 1"));
+        assert!(road.note.contains("Day Care on Route 34"));
         let dex = view.dex.clone().unwrap();
         assert_eq!(dex.revision, 2);
         assert_eq!(dex.held, vec![16, 19, 155]);

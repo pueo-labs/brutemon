@@ -40,9 +40,11 @@ jobs:
             base="${{ github.event.before }}"
           fi
 
+          python3 scripts/test_check_dependencies.py
           code_changed="true"
           if [ -n "$base" ]; then
             if git fetch --no-tags --depth=1 origin "$base" 2>/dev/null; then
+              python3 scripts/check-dependencies.py "$base"
               diff=$(git diff --name-only "$base" HEAD 2>/dev/null || true)
               if [ -n "$diff" ]; then
                 non_docs=0
@@ -61,6 +63,9 @@ jobs:
                   code_changed="false"
                 fi
               fi
+            else
+              echo "Could not fetch the dependency comparison base" >&2
+              exit 1
             fi
           fi
           echo "code_changed=$code_changed" >> "$GITHUB_OUTPUT"

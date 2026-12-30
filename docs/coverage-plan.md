@@ -1,6 +1,6 @@
 # How to qualify a game for autonomous play
 
-Planning review, 2026-12-29. Use the [capability matrix](capabilities.md) for current evidence and the [roadmap](../ROADMAP.md) for implementation order. This is a test plan. A passing boot, a playable save and a continuous credits run answer different questions.
+Planning review, 2026-12-30. Use the [capability matrix](capabilities.md) for current evidence and the [roadmap](../ROADMAP.md) for implementation order. This is a test plan. A passing boot, a playable save and a continuous credits run answer different questions.
 
 The next milestone is to complete and replay Crystal on one traceable lineage. Build the recovery tests alongside that run. Use the same observations to explain why a specific save can continue, needs player help or has an unverified history. Record a new checkpoint only after verifying the expected transition. When blocked, retain the last good revision, the attempted decision and the observed discrepancy.
 
@@ -33,13 +33,13 @@ Proposed work, in dependency order. The [PokéAgent benchmark](https://arxiv.org
 
 1. **Resume safely (#140, #141, #150, #156).** Exercise the existing skill menu and stuck detector from a known checkpoint, an imported save, a manual detour and a worker restart. Rebuild the plan from observed map, story, prompt, party, PP, pockets and money. Bind each offered choice to the current session, branch, controller epoch and observation. Reject stale choices, stop on ambiguous state and record the missing fact. Require zero automated input after takeover. Resume only on fresh authority.
 2. **Repair the next decision (#149, #271, #282, #284, #286).** Compare healing, shopping, training, switching and continuing across matched starts. Record expected effects, actual outcomes and the rejected alternative. Inject misses, poison, depleted PP, blocked travel and lost team members. Require bounded replanning or a specific safe stop. Track completion, losses, items spent, frames across all branches and interventions. Preserve rare finds. Missing history makes strict challenge eligibility unverified.
-3. **Run the same job from every interface (#267).** Share a versioned goal, rules, budget, status, cancellation and replay receipt across desktop, CLI, future TUI and bounded local tools. Test duplicate requests, a lost client and cancellation at each milestone. Require one owner, no duplicate publication and an identical terminal result. Keep raw input, memory and save writes outside agent tools.
+3. **Run the same job from every interface (#318).** Share a versioned goal, rules, budget, status, cancellation and replay receipt across desktop, CLI, future TUI and bounded local tools. Test duplicate requests, a lost client and cancellation at each milestone. Require one owner, no duplicate publication and an identical terminal result. Keep raw input, memory and save writes outside agent tools.
 4. **Qualify advice separately (#168 to #171, #288).** Split decision examples by originating run before branching. Compare scripted, search and optional offline advice on unseen starts. Validate every proposal against current legal choices. Test unavailable, malformed, late and contradictory advice. Require CPU fallback and measure throughput beside twelve workers before promotion.
 5. **Prove the campaign (#166, #167).** Freeze the level 50 Indigo checkpoint, policy and 100 starts before evaluation. Count every loss, timeout and recovery. Require at least 20 verified wins and separately replay one continuous power-on to credits recording. Corrupt one action and confirm the verifier identifies divergence. Keep practice branches, imported starts and postgame Red results separate. Repeat the method per build with its own finish criteria.
 
 ## Local Link Cable trades
 
-Planned for [collection goals](https://github.com/pueo-labs/brutemon/issues/266) that require a partner. Ordinary solo play stays independent. Until a pair qualifies, explain the missing trade and pause that goal.
+[Two-sided exchange](https://github.com/pueo-labs/brutemon/issues/323) is planned for [collection goals](https://github.com/pueo-labs/brutemon/issues/266) that require a partner. Ordinary solo play stays independent. Until a pair qualifies, explain the missing trade and pause that goal.
 
 1. **Plan the exchange.** Start with one Red and Blue pair. Identify both builds, trainers, save revisions and exact offers. Check story access, challenge rules and whether the player wants a permanent exchange or a trade-back. Require approval for the agreed exchange on both saves.
 2. **Play both sides.** Keep backups and use isolated working copies. Synchronize two local workers through an emulated cable and ordinary in-game controls. Recheck both offers before confirming. On takeover, disconnect or uncertainty, stop automated input on both sides and preserve both copies for recovery.
@@ -52,8 +52,24 @@ Research checked 2026-12-29. Keep the eleven original GB, GBC and GBA games firs
 
 **Recreations.** Keep #187 through #192 on hold pending an explicit owner decision on distribution and local control. [Gen1Recomp v0.4.21](https://github.com/bryanthaboi/gen1recomp/releases/tag/v0.4.21) remains the reference for [supported inputs](https://github.com/bryanthaboi/gen1recomp/blob/v0.4.21/README.md). If reopened, review [the terms](https://github.com/bryanthaboi/gen1recomp/blob/v0.4.21/LICENSE.MD) and launcher first. Try a read-only view of recorded movement on one exact build. Drop the view on divergence or disconnect and keep the original game in control. Independent play needs its own engine, mod and version identities. Verify randomness and timing independently for each engine. Require an original-ROM cold boot of a converted save before claiming interoperability. Keep hunt and replay proof tied to the engine that produced it.
 
-**Nintendo DS.** Defer implementation. When prioritized, assess [melonDS 1.1](https://github.com/melonDS-emu/melonDS/releases/tag/1.1) as a separate offline worker. Recheck [licensing and firmware requirements](https://github.com/melonDS-emu/melonDS/blob/1.1/README.md) before choosing a dependency. Start with direct boot of one exact DS build. Defer DSi, networking, transfers and hardware writes.
+### Phase 2 Nintendo DS
+
+[Phase 2](https://github.com/pueo-labs/brutemon/issues/332) is planned.
+Wait for release-quality evidence across the eleven classics and an
+explicit dependency decision before selecting a runtime or implementing
+an adapter. No DS worker is available. Keep runtime research separate
+from shipping dependencies. Compare native Rust options with an isolated
+offline worker. The [melonDS 1.1 reference](https://github.com/melonDS-emu/melonDS/releases/tag/1.1)
+illustrates the checks below. Review [licensing and firmware requirements](https://github.com/melonDS-emu/melonDS/blob/1.1/README.md)
+before choosing an engine. Do not bundle games, firmware or keys.
+
+Start with direct boot of one exact title, language and revision. Qualify
+that game end to end before expanding. Preserve the existing GB, GBC and
+GBA tests. DSi enhancements, online services and hardware writes stay
+outside this phase.
 
 1. Exercise [keys, touch and release](https://github.com/melonDS-emu/melonDS/blob/1.1/src/NDS.h#L380-L382) on a synthetic two-screen test. Verify bottom-screen coordinates after resizing, scaling and swapping screens. Release all input on focus loss, disconnect or takeover. Reject stale events.
 2. Keep firmware, clock, engine checkpoints and cartridge data separate per worker. Treat [save notifications](https://github.com/melonDS-emu/melonDS/blob/1.1/src/Platform.h#L261) as partial writes. Stage a full image, validate the title's active save and preserve the previous revision through interrupted writes.
 3. Require a private new game, in-game save, export and cold reload with matching trainer, party and progress on each claimed platform. Measure repeatability from fixed clock and input traces before enabling automation. Manual play, deterministic replay and cartridge return each need separate evidence.
+4. Demonstrate offline control through the credits with an uninterrupted replay, then test takeover from an imported save, training, storage, collection and challenge rules independently. Verify actual handheld input and resume separately from desktop builds.
+5. Qualify Diamond and Pearl, Platinum, then HeartGold and SoulSilver individually. Include Kanto and Red where applicable. For Black, White, Black 2 and White 2, check generation-specific saves, seasonal map changes, timing, encounter methods and stat constraints. No DS trade or transfer inherits proof from a Link Cable pair.

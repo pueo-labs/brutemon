@@ -1635,26 +1635,97 @@ mod tests {
             .window()
             .set_size(slint::PhysicalSize::new(width, height));
         app.show().unwrap();
-        let mut model = listed();
-        model.loading = false;
-        model.tools_open = true;
-        model.handle_open_tool("starter-search");
+        let mut model = Model::new(Path::new("games"));
+        let games = [
+            Game::Crystal,
+            Game::Yellow,
+            Game::Red,
+            Game::Blue,
+            Game::LeafGreen,
+            Game::Emerald,
+        ];
+        let sessions = games
+            .into_iter()
+            .enumerate()
+            .map(|(i, g)| {
+                let mut entry = view(g.id(), i as u64 + 1);
+                entry.game_id = Some(g.id().into());
+                entry.game = Some(g.name().into());
+                entry.capabilities = g.capabilities().to_vec();
+                if g == Game::Crystal {
+                    let mut latest = revision(1, 1);
+                    latest.player = None;
+                    entry.revisions = vec![latest];
+                }
+                entry
+            })
+            .collect();
+        model.apply(Event::Listed(Ok(library(sessions))), now());
+        model.reader = Err("No reader connected".into());
+        model.theme = ThemeKind::IrisLight;
+        app.set_guide_visible(true);
+        app.set_buddy_name("Brute".into());
+        app.set_name_input(app.get_buddy_name());
+        app.set_still_portraits(true);
+        super::super::portraits(
+            app.global::<super::super::view::Cast>(),
+            &Preferences::default(),
+        )
+        .unwrap();
+        app.set_reactions(ModelRc::new(VecModel::from(
+            super::super::acting::NAMES
+                .map(slint::SharedString::from)
+                .to_vec(),
+        )));
         let shown = Rc::new(VecModel::default());
         app.set_games(ModelRc::from(Rc::clone(&shown)));
         theme::apply_start(&app, model.theme);
         render(&app, &model, &shown);
 
-        let mut buf = vec![PremultipliedRgbaColor::default(); (width * height) as usize];
-        window.draw_if_needed(|renderer| {
-            renderer.render(&mut buf, width as usize);
-        });
-        let out = std::env::var("POKEBRUTE_START_PREVIEW")
-            .unwrap_or_else(|_| "lets-play-start-preview.ppm".into());
-        let mut ppm = format!("P6\n{width} {height}\n255\n").into_bytes();
-        ppm.reserve((width * height * 3) as usize);
-        for px in buf {
-            ppm.extend_from_slice(&[px.red, px.green, px.blue]);
+        use slint::platform::{PointerEventButton, WindowEvent};
+        let click = |x, y| {
+            let position = slint::LogicalPosition::new(x, y);
+            let button = PointerEventButton::Left;
+            for event in [
+                WindowEvent::PointerMoved { position },
+                WindowEvent::PointerPressed { position, button },
+                WindowEvent::PointerReleased { position, button },
+            ] {
+                window.window().dispatch_event(event);
+            }
+        };
+        let save = |out: &std::path::Path| {
+            slint::platform::update_timers_and_animations();
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            slint::platform::update_timers_and_animations();
+            let mut buf = vec![PremultipliedRgbaColor::default(); (width * height) as usize];
+            window.draw_if_needed(|renderer| {
+                renderer.render(&mut buf, width as usize);
+            });
+            let mut ppm = format!("P6\n{width} {height}\n255\n").into_bytes();
+            ppm.reserve((width * height * 3) as usize);
+            for px in buf {
+                ppm.extend_from_slice(&[px.red, px.green, px.blue]);
+            }
+            std::fs::write(out, ppm).unwrap();
+        };
+        let out = std::env::var_os("POKEBRUTE_START_PREVIEW")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(".local/renders/lets-play-start-preview.ppm"));
+        if let Some(parent) = out.parent() {
+            std::fs::create_dir_all(parent).unwrap();
         }
-        std::fs::write(out, ppm).unwrap();
+        save(&out);
+        app.set_notebook_open(true);
+        save(&out.with_extension("achievements.ppm"));
+        app.set_notebook_open(false);
+        click(1076., 40.);
+        save(&out.with_extension("settings.ppm"));
+        click(465., 154.);
+        save(&out.with_extension("play.ppm"));
+        click(665., 154.);
+        save(&out.with_extension("appearance.ppm"));
+        click(840., 154.);
+        save(&out.with_extension("reactions.ppm"));
     }
 }

@@ -1203,6 +1203,17 @@ mod tests {
 
     #[test]
     fn capture_redacts_diagnostics_and_ignores_repeated_takeover() {
+        check_capture(None);
+    }
+
+    #[test]
+    #[ignore = "Writes the synthetic replay operator view for visual inspection"]
+    fn render_replay_offscreen() {
+        let out = PathBuf::from(std::env::var_os("POKEBRUTE_REPLAY_PREVIEW").unwrap());
+        check_capture(Some(&out));
+    }
+
+    fn check_capture(preview: Option<&Path>) {
         use slint::platform::{
             Platform, WindowAdapter, WindowEvent,
             software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType},
@@ -1223,6 +1234,31 @@ mod tests {
         app.window().set_size(slint::PhysicalSize::new(960, 680));
         app.show().unwrap();
         app.invoke_focus_player();
+        let render = || {
+            let size = app.window().size();
+            let width = size.width as usize;
+            let mut pixels = vec![PremultipliedRgbaColor::default(); width * size.height as usize];
+            window.request_redraw();
+            assert!(window.draw_if_needed(|renderer| {
+                renderer.render(&mut pixels, width);
+            }));
+            pixels
+                .into_iter()
+                .map(|px| [px.red, px.green, px.blue])
+                .collect::<Vec<_>>()
+        };
+        if let Some(path) = preview {
+            app.set_game_title("Crystal".into());
+            app.set_status_caption("REPLAY  |  Game time 01:00 / 04:00".into());
+            app.set_progress(0.25);
+            let blank = [35u8, 52, 74, 255].repeat(160 * 144);
+            let buffer = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&blank, 160, 144);
+            app.set_game_image(Image::from_rgba8_premultiplied(buffer));
+            let size = app.window().size();
+            let mut ppm = format!("P6\n{} {}\n255\n", size.width, size.height).into_bytes();
+            ppm.extend(render().into_iter().flatten());
+            fs::write(path, ppm).unwrap();
+        }
         let requests = Rc::new(Cell::new(0));
         let counter = requests.clone();
         app.on_takeover_key(move || counter.set(counter.get() + 1));
@@ -1241,19 +1277,6 @@ mod tests {
         send_t();
         assert_eq!(requests.get(), 1);
 
-        let render = || {
-            let size = app.window().size();
-            let width = size.width as usize;
-            let mut pixels = vec![PremultipliedRgbaColor::default(); width * size.height as usize];
-            window.request_redraw();
-            assert!(window.draw_if_needed(|renderer| {
-                renderer.render(&mut pixels, width);
-            }));
-            pixels
-                .into_iter()
-                .map(|px| [px.red, px.green, px.blue])
-                .collect::<Vec<_>>()
-        };
         app.set_clean_capture(true);
         let before = render();
         app.set_game_title("Private game title".into());

@@ -9,6 +9,9 @@ labels: bug
 > ROMs, BIOSes, save files, game screenshots, sprites, audio, disassembly
 > dumps, ROM requests, or links to pirated files will be removed.
 
+Report suspected vulnerabilities [privately](https://github.com/pueo-labs/brutemon/security/advisories/new).
+Keep credentials, private paths and local evidence out of public reports.
+
 ## Required confirmation
 
 - [ ] This report contains NO ROMs, BIOSes, firmware, keys, personal save files, cartridge dumps, copyrighted game screenshots, sprites, audio, disassembly dumps, or links to pirated files or ROM sites.

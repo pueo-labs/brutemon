@@ -1,6 +1,6 @@
 # Brutémon roadmap
 
-Updated 2026-12-29.
+Updated 2026-12-30.
 
 ## Project identity (#311)
 
@@ -12,7 +12,23 @@ Implemented in source: shared achievements derived from save history, a co-playe
 
 ## Play priorities
 
-The [qualification plan](docs/coverage-plan.md) covers eleven classic titles and twelve target builds, including both LeafGreen revisions. Finish the admitted campaigns first. Keep Gen1Recomp #187 through #192 on hold. [Nintendo DS](docs/coverage-plan.md#optional-recreations-and-later-platforms) is a later platform candidate with its own worker, two-screen controls and save tests.
+**Phase 1 covers the eleven GB, GBC and GBA classics.** The
+[qualification plan](docs/coverage-plan.md) lists twelve target builds,
+including two LeafGreen revisions. Six builds have adapters. Crystal has
+reopened Hall saves from checkpoints. No title has a continuous verified run
+from a fresh start through credits. Keep Gen1Recomp #187 through #192 on hold.
+
+| Campaign order | Work still required |
+| --- | --- |
+| Crystal 1.1 | [Qualify the League and record credits](https://github.com/pueo-labs/brutemon/issues/166), then reopen and prove postgame goals separately. |
+| Red, Blue, Yellow | [Extend Route 1](https://github.com/pueo-labs/brutemon/issues/319) to a verified badge and test recovery per game before continuing. |
+| LeafGreen 1.0 and Emerald | Move from wild battles to trainers and gyms on [LeafGreen](https://github.com/pueo-labs/brutemon/issues/173) and [Emerald](https://github.com/pueo-labs/brutemon/issues/174). |
+| Further classic builds | Independently admit [Gold and Silver](https://github.com/pueo-labs/brutemon/issues/320), [FireRed and another LeafGreen revision](https://github.com/pueo-labs/brutemon/issues/321), then [Ruby and Sapphire](https://github.com/pueo-labs/brutemon/issues/322). |
+
+**[Phase 2 covers Nintendo DS](https://github.com/pueo-labs/brutemon/issues/332)**
+after the eleven classics. The [nine planned titles](docs/capabilities.md#recreation-and-later-runtime-targets)
+need separate native runtime, touch, dual-screen, clock and save qualification.
+No DS build is supported today.
 
 Aim for virtual couch co-op. Start with a status check on the player's current save. Offer achievable goals, from finding a teammate or training for a gym to finishing a campaign. Let the player pass the controller, watch, take over and hand it back after a detour. Recheck the game before resuming, explain what changed and respect the player's rules. Test these skills in [challenge runs](#challenge-runs). For example, after a missed attack, should the team spend its last Potion, change leads or take a different route?
 
@@ -20,9 +36,46 @@ Speedrunning is welcome. Faster routing, fewer unnecessary battles, better resou
 
 The larger goal is an optional autopilot that plays the whole game, not merely a hunt or a fast route. Choose ordinary completion, best-observed luck, legal stat or shiny collection, postgame or a challenge preset; watch the game, take over and hand back whenever safe. The [completion and capability matrix](docs/capabilities.md#completion-coverage-by-classic-title) names every target title and separates current evidence from planned proof. A lucky run is the best observed under a recorded search budget, not a guarantee of a global optimum. Preserve one continuous input lineage, the player's earned saves and all selected rare finds. [#267](https://github.com/pueo-labs/brutemon/issues/267) owns this product goal; [#266](https://github.com/pueo-labs/brutemon/issues/266) owns collection and nickname presets.
 
+### Planned co-player work
+
+- **Resume a goal.** [Durable jobs](https://github.com/pueo-labs/brutemon/issues/318)
+  should share rules, budgets and progress across desktop, CLI, an optional
+  terminal view and MCP. Test new, imported, interrupted and hand-played
+  saves. After takeover, recheck the game, party, location, inventory,
+  story and challenge history. Stop without input on missing evidence.
+- **Choose the next action.** The planned [native Rust supervisor](https://github.com/pueo-labs/brutemon/issues/329)
+  keeps a deterministic local CPU path with no account or model. Optional
+  local scorers and general models may propose typed actions. Check each
+  against fresh observations and verify its outcome. Never expose raw
+  inputs or memory edits. Keep cloud spending disabled by default.
+- **Train the right team.** Extend [short reserve trips](docs/development.md#one-shared-training-win)
+  to [chosen members or an entire party](https://github.com/pueo-labs/brutemon/issues/325)
+  with individual targets up to level 100. Preserve names, roster, moves,
+  evolution limits and challenge rules. [Audit the save](docs/capabilities.md#planned-save-and-team-advice)
+  for the chosen goal and explain role-based defaults without repeated prompts.
+- **Keep one collection.** Map each [Crystal acquisition](https://github.com/pueo-labs/brutemon/issues/324)
+  through catches, PC storage, breeding and evolution. [Link Cable trades](https://github.com/pueo-labs/brutemon/issues/323)
+  require two identified saves, two backups and verified results on both sides.
+- **Measure each goal.** [Research](https://github.com/pueo-labs/brutemon/issues/333)
+  should publish source-specific constraints and independently checked
+  examples. A theoretical RNG state needs a legal input replay to show
+  reachability. The [benchmark ledger](https://github.com/pueo-labs/brutemon/issues/326)
+  must count failures, interruptions, resets, game time, elapsed time
+  and total worker effort for comparable starting conditions.
+- **Play from the couch.** [Native platform checks](https://github.com/pueo-labs/brutemon/issues/330)
+  should cover first launch, file selection, text entry, controller focus,
+  suspend, resume and takeover on Linux, Windows, macOS, Steam Deck and
+  SteamOS living-room hardware. Test handheld and TV layouts, heat and
+  battery under load. CI builds do not establish hardware qualification
+  or real macOS gameplay.
+- **Review changes.** Apply the [contribution policy](CONTRIBUTING.md)
+  and [review gate](https://github.com/pueo-labs/brutemon/issues/331)
+  to every contribution. Check security, correctness and dependency
+  changes. Add no new direct or transitive dependencies.
+
 ### Maybe later
 
-Glitch categories, exploit-based sequence breaks and cheat-assisted speedrun formats are deferred. They are outside the current campaign and challenge milestones. Any future proposal needs its own rules and evidence. The [play-only contract](DESIGN.md#the-hunting-principle) still forbids manufacturing outcomes by editing saves, injecting game state or forcing RNG values.
+[Glitch categories](https://github.com/pueo-labs/brutemon/issues/327), exploit-based sequence breaks and cheat-assisted speedrun formats are deferred. They are outside the current campaign and challenge milestones. Any future proposal needs its own rules and evidence. The [play-only contract](DESIGN.md#the-hunting-principle) still forbids manufacturing outcomes by editing saves, injecting game state or forcing RNG values.
 
 ## Guardrails on main after v0.7.0
 
@@ -247,7 +300,7 @@ Implemented so far (Windows gameplay evidence from 2026, and Linux headless game
 
 CI checks formatting, supply-chain policy, tests and lints on GitHub-hosted runners. On 2026-10-12 the Linux build and synthetic tests, including `brutemon doctor`, passed on Omarchy 4.0.4 (Ryzen 7 7840U). Headless gameplay on Linux was verified on 2026-12-23: the private native fixture suite (Crystal, Yellow, Blue, and Red) passed on Omarchy (Ryzen 7 7840U) with cartridge dumps read by `cart-dump`. The same day the Linux desktop window was rendered in a headless Wayland compositor and played Crystal from a save with keyboard input; pointer clicks and audio output were not checked there. No supported release exists. [Development](docs/development.md) records the evidence and limits.
 
-The product must deliver three modes: watching an agent play your game with controller handoff, selecting strong starters, and shiny hunting. The Rust desktop interface builds on Windows, macOS and Linux. Keep dependencies deliberate and model services optional by capability. The original-ROM runtime is decided (see [runtime decision](#runtime-decision)); Slint is the first UI candidate and the toolkit decision remains pending. Fan-game support is planned per build and capability. The [product design](DESIGN.md) defines the experience and the [specification](docs/specification.md) defines acceptance requirements.
+The product must deliver three modes: watching an agent play your game with controller handoff, selecting strong starters, and shiny hunting. The Rust desktop interface builds on Windows, macOS and Linux. Keep the dependency graph closed to new packages and model services optional. The original-ROM runtime is decided (see [runtime decision](#runtime-decision)); Slint is the first UI candidate and the toolkit decision remains pending. Fan-game support is planned per build and capability. The [product design](DESIGN.md) defines the experience and the [specification](docs/specification.md) defines acceptance requirements.
 
 ## Decisions recorded 2026-09-24
 
@@ -271,7 +324,7 @@ Brutémon is developed in a public open-source repository, not a published store
 
 ### Played hunts and proof, recorded 2026-12-16
 
-Each game needs its own identity, save checks, observation reader and tested play methods. The native bridge now supports Game Boy, Game Boy Color and Game Boy Advance. LeafGreen and Emerald have manual play and wild-battle tests. Only LeafGreen has a GBA starter search. Nintendo DS and later still require a runtime decision. See [compatibility](docs/compatibility.md) for the admitted builds and [issue 87](https://github.com/pueo-labs/brutemon/issues/87) for the original queue. Fan games wait until the underlying retail game has a played hunt method.
+Each game needs its own identity, save checks, observation reader and tested play methods. The native bridge now supports Game Boy, Game Boy Color and Game Boy Advance. LeafGreen and Emerald have manual play and wild-battle tests. Only LeafGreen has a GBA starter search. Phase 2 Nintendo DS games still require a runtime decision. See [compatibility](docs/compatibility.md) for the admitted builds and [issue 87](https://github.com/pueo-labs/brutemon/issues/87) for the original queue. Fan games wait until the underlying retail game has a played hunt method.
 
 Hunts play the encounter. A kept result is the SRAM revision from before that encounter, the revision after the in-game save, and the values the rule needs (four DVs, or the Gen 3 personality and trainer IDs). That record says what was preserved. It does not say the Pokemon is legitimate, legal, or allowed in a tournament. Unknown reads are failures, never non-shinies. Each worker reports its own attempts, distinct spreads, and repeats. A combined odds multiplier across workers is not a result. Emerald's boot seed is always 0, so repeating one soft reset is not a new trial.
 
@@ -329,7 +382,7 @@ and a fixed frame budget. Keep scripted play available throughout.
 4. **Measure battle and planning changes.** [Issue 163](https://github.com/pueo-labs/brutemon/issues/163) is closed. The [level 28 Morty comparison](https://github.com/pueo-labs/brutemon/pull/254) is complete (14/200 wins for the default and 51/200 for search). Keep `SMOKESCREEN` as the default pending broader paired evidence. Expand the [decision table](https://github.com/pueo-labs/brutemon/issues/168) to 300 real decisions with common horizons before promoting a local chooser. The scripted path must work without a model.
 5. **Expand other games independently.** Verify [divergence](https://github.com/pueo-labs/brutemon/issues/143) across 96 copies at Gen 3 gym doors. Extend [LeafGreen](https://github.com/pueo-labs/brutemon/issues/173) and [Emerald](https://github.com/pueo-labs/brutemon/issues/174) beyond five consecutive wild battles with their own save, battle and story checks. In parallel with eligible independent checks, close the Red, Blue and Yellow campaign gap, then admit Gold, Silver, FireRed, Ruby and Sapphire with their own readers and replay evidence. Complete credits and explicitly selected postgame goals for each; see the title matrix rather than inheriting a sibling's proof.
 6. **Prove the [collection objective](https://github.com/pueo-labs/brutemon/issues/266) and challenge catalog.** Move from previews to one named acquisition, then multiple verified caught/evolved/stored Pokémon on one save; track every requested species and its legal route, including external constraints. Measure strict and search-assisted challenges separately. Plan [local Link Cable trades](docs/coverage-plan.md#local-link-cable-trades) for targets that require a second game. Report missing partners, events, unknown state and conflicting rules as blockers.
-7. **Qualify independent recreation and later runtimes.** Revisit the licence and local mod bridge decision with #187 to #192 before any Gen1Recomp adapter ships. Test an exact upstream title/revision as a separate game, not a replacement for cartridge proof. DS, 3DS and Switch titles need their own runtime, input/save and distribution research. No blanket support claim.
+7. **Qualify independent recreation and later runtimes.** Revisit the licence and local mod bridge decision with #187 to #192 before any Gen1Recomp adapter ships. Test an exact upstream title/revision as a separate game, not a replacement for cartridge proof. Qualify DS separately in phase 2. Keep 3DS and Switch as later research. No blanket support claim.
 
 Advance in independently testable waves against the latest passing main, with one integration owner for shared changes. Publish versioned releases only when exact main and release checks pass and the supported gameplay receipts are linked. Build/CI, private gameplay, physical controller, audio/video and per-game completion evidence remain distinct.
 
