@@ -66,18 +66,35 @@ fn high_hit(foe: &Pokemon, reserve: &Pokemon, mv: MoveData) -> Result<u32> {
         damage += damage / 2;
     }
     let (first, second) = type_multipliers(GAME, mv.kind, neutral(reserve)?.types);
-    for factor in [first, second.unwrap_or(10)] {
-        if factor == 0 {
-            return Ok(0);
-        }
-        damage = (damage * factor / 10).max(1);
+    let second = second.unwrap_or(10);
+    if first == 0 || second == 0 {
+        return Ok(0);
     }
-    Ok(damage * hits)
+    // The chart can apply weaknesses before resistances even when the
+    // defender lists its resistant type first. Bound both rounding orders.
+    let scaled = |a: u32, b: u32| ((damage * a / 10).max(1) * b / 10).max(1);
+    Ok(scaled(first, second).max(scaled(second, first)) * hits)
+}
+
+#[derive(Debug, serde::Serialize)]
+struct Threat {
+    name: &'static str,
+    damage_bound: u32,
+}
+
+#[derive(Debug, serde::Serialize)]
+pub(crate) struct SwitchRisk {
+    scope: &'static str,
+    incoming_hp: u16,
+    pub(crate) damage_bound: u32,
+    hp_floor: u32,
+    limiting_moves: Vec<&'static str>,
+    moves: Vec<Threat>,
 }
 
 /// Caller must establish a fresh wild greeting and check the sampled
 /// trapping flags separately. Only inspect the very first FIGHT menu.
-pub(crate) fn screen(o: &Observation, slot: u8) -> Result<u32> {
+pub(crate) fn screen(o: &Observation, slot: u8) -> Result<SwitchRisk> {
     let (battle, reserve) = confirmed_pair(o, slot)?;
     let foe = &battle.opponent;
     if o.frame == 0
@@ -96,7 +113,7 @@ pub(crate) fn screen(o: &Observation, slot: u8) -> Result<u32> {
             "Expected healthy, item-free participants and neutral training modifiers".into(),
         );
     }
-    let mut high = 0;
+    let mut threats = Vec::with_capacity(4);
     let moves = &foe.moves;
     for (i, id) in moves.ids.into_iter().enumerate() {
         if id == 0 && moves.pp[i] == 0 {
@@ -106,19 +123,37 @@ pub(crate) fn screen(o: &Observation, slot: u8) -> Result<u32> {
         if moves.ids[..i].contains(&0) || moves.ids[..i].contains(&id) || moves.pp[i] != mv.pp {
             return Err("Expected distinct, unspent enemy moves on the opening turn".into());
         }
-        high = high.max(high_hit(foe, reserve, mv)?);
+        threats.push(Threat {
+            name: mv.name,
+            damage_bound: high_hit(foe, reserve, mv)?,
+        });
     }
-    if moves.ids[0] == 0 {
-        return Err("Missing training opponent moves".into());
-    }
+    let high = threats
+        .iter()
+        .map(|t| t.damage_bound)
+        .max()
+        .ok_or("Missing training opponent moves")?;
+    let limiting_moves: Vec<_> = threats
+        .iter()
+        .filter(|t| high > 0 && t.damage_bound == high)
+        .map(|t| t.name)
+        .collect();
     if high >= u32::from(reserve.hp) {
         return Err(format!(
-            "Training switch risks {high} damage against {} HP",
-            reserve.hp
+            "Training switch risks {high} damage against {} HP from {}. Choose a veteran with higher max HP or better defenses before retrying.",
+            reserve.hp,
+            limiting_moves.join(" or ")
         )
         .into());
     }
-    Ok(high)
+    Ok(SwitchRisk {
+        scope: "opening_direct_damage_only",
+        incoming_hp: reserve.hp,
+        damage_bound: high,
+        hp_floor: u32::from(reserve.hp) - high,
+        limiting_moves,
+        moves: threats,
+    })
 }
 
 #[cfg(test)]
@@ -183,24 +218,72 @@ mod tests {
     }
 
     #[test]
+    fn resistance_first_cannot_hide_an_odd_hit_point() {
+        let mut o = opening(75, &["ROLLOUT"]);
+        let target = &mut o.party.as_mut().unwrap()[1];
+        target.species_index = 227;
+        target.species = Some(species_name(227).into());
+        assert_eq!(screen(&o, 2).unwrap().damage_bound, 15);
+    }
+
+    #[test]
     fn opening_threat_uses_the_largest_critical_and_halves_defense_for_explosions() {
         let bat = opening(42, &["SUPERSONIC", "BITE", "CONFUSE_RAY", "WING_ATTACK"]);
-        assert_eq!(screen(&bat, 2).unwrap(), 54);
+        assert_eq!(screen(&bat, 2).unwrap().damage_bound, 54);
         let rock = opening(75, &["MAGNITUDE", "SELFDESTRUCT", "HARDEN", "ROLLOUT"]);
-        assert_eq!(screen(&rock, 2).unwrap(), 114);
-        assert_eq!(screen(&opening(75, &["MAGNITUDE"]), 2).unwrap(), 33);
-        assert_eq!(screen(&opening(75, &["EXPLOSION"]), 2).unwrap(), 144);
-        assert_eq!(screen(&opening(42, &["BITE"]), 2).unwrap(), 12);
+        assert_eq!(screen(&rock, 2).unwrap().damage_bound, 114);
+        assert_eq!(
+            screen(&opening(75, &["MAGNITUDE"]), 2)
+                .unwrap()
+                .damage_bound,
+            33
+        );
+        assert_eq!(
+            screen(&opening(75, &["EXPLOSION"]), 2)
+                .unwrap()
+                .damage_bound,
+            144
+        );
+        assert_eq!(screen(&opening(42, &["BITE"]), 2).unwrap().damage_bound, 12);
+    }
+
+    #[test]
+    fn report_separates_tied_direct_threats_from_status_moves() {
+        let o = opening(75, &["SLAM", "HARDEN", "STRENGTH"]);
+        let risk = serde_json::to_value(screen(&o, 2).unwrap()).unwrap();
+        assert_eq!(
+            risk,
+            serde_json::json!({
+                "scope": "opening_direct_damage_only",
+                "incoming_hp": 193,
+                "damage_bound": 24,
+                "hp_floor": 169,
+                "limiting_moves": ["SLAM", "STRENGTH"],
+                "moves": [
+                    {"name":"SLAM", "damage_bound":24},
+                    {"name":"HARDEN", "damage_bound":0},
+                    {"name":"STRENGTH", "damage_bound":24}
+                ]
+            })
+        );
+        let status = screen(&opening(42, &["CONFUSE_RAY"]), 2).unwrap();
+        assert!(status.limiting_moves.is_empty());
+        assert_eq!(status.hp_floor, 193);
     }
 
     #[test]
     fn five_hits_at_exact_remaining_hp_are_lethal() {
         let mut o = opening(111, &["FURY_ATTACK"]);
-        assert_eq!(screen(&o, 2).unwrap(), 30);
+        assert_eq!(screen(&o, 2).unwrap().damage_bound, 30);
         let reserve = &mut o.party.as_mut().unwrap()[1];
         reserve.hp = 30;
         reserve.max_hp = 30;
-        assert!(screen(&o, 2).is_err());
+        let message = screen(&o, 2).unwrap_err().to_string();
+        assert!(message.contains("30 damage against 30 HP from FURY_ATTACK"));
+        let reserve = &mut o.party.as_mut().unwrap()[1];
+        reserve.hp = 31;
+        reserve.max_hp = 31;
+        assert_eq!(screen(&o, 2).unwrap().hp_floor, 1);
     }
 
     #[test]

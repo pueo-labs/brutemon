@@ -508,7 +508,7 @@ pub fn tools() -> Vec<Value> {
         tool(
             "league_readiness",
             "Check a Crystal team before the League",
-            "Read an Indigo Center checkpoint on a temporary copy. Return party, move PP, matchup gaps, supplies and proposed spending. No shopping or campaign play.",
+            "Inspect a Crystal checkpoint on a temporary copy. Default league checks Indigo Center matchups and supplies. Use level-budget for level 50 XP arithmetic at any verified overworld checkpoint. No gameplay decisions.",
             false,
             &["session", "checkpoint", "max_seconds"],
             |p| {
@@ -517,9 +517,22 @@ pub fn tools() -> Vec<Value> {
                     "checkpoint".into(),
                     json!({
                         "type":"string","pattern":"^checkpoint-[0-9]+(-[0-9]+)*$",
-                        "description":"Indigo Center engine checkpoint in this session.",
+                        "description":"Crystal overworld checkpoint. League requires Indigo Center.",
                         "maxLength":MAX_CHECKPOINT_LENGTH
                     }),
+                );
+                choices(
+                    p,
+                    "assessment",
+                    "Default league. Choose level-budget for XP planning.",
+                    &["league", "level-budget"],
+                );
+                integer(
+                    p,
+                    "projected_xp",
+                    "Total future XP credited across the party. Only for level-budget.",
+                    0,
+                    u64::from(u32::MAX),
                 );
                 integer(p, "max_seconds", SECONDS, 1, MAX_SECONDS);
             },
@@ -1081,7 +1094,20 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
                 .map_err(|e| e.to_string());
         }
         "league_readiness" => {
-            arguments.only(&["session", "checkpoint", "max_seconds"])?;
+            arguments.only(&[
+                "session",
+                "checkpoint",
+                "max_seconds",
+                "assessment",
+                "projected_xp",
+            ])?;
+            let assessment = arguments
+                .choice("assessment", &["league", "level-budget"])?
+                .unwrap_or("league");
+            let xp = arguments.number("projected_xp", 0, u64::from(u32::MAX))?;
+            if xp.is_some() && assessment != "level-budget" {
+                return Err("projected_xp requires assessment level-budget".into());
+            }
             let id = arguments.required("checkpoint")?;
             check_checkpoint(id)?;
             push(&[
@@ -1090,8 +1116,15 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
                 arguments.required("session")?,
                 "--checkpoint",
                 id,
-                "--league",
+                if assessment == "level-budget" {
+                    "--level-budget"
+                } else {
+                    "--league"
+                },
             ]);
+            if let Some(xp) = xp {
+                push(&["--projected-xp", &xp.to_string()]);
+            }
             (arguments.budget("max_seconds", 1, MAX_SECONDS)?, None)
         }
         "campaign" => {
@@ -2329,7 +2362,20 @@ mod tests {
                 "--league"
             ]
         );
+        let mut budget = request.clone();
+        budget["assessment"] = json!("level-budget");
+        budget["projected_xp"] = json!(0);
+        assert_eq!(
+            &planned("league_readiness", budget.clone()).unwrap()[5..],
+            ["--level-budget", "--projected-xp", "0"]
+        );
+        for invalid in [json!(-1), json!(1.5), json!(4294967296u64), json!("5")] {
+            budget["projected_xp"] = invalid;
+            assert!(planned("league_readiness", budget.clone()).is_err());
+        }
         for (key, value) in [
+            ("assessment", json!("other")),
+            ("projected_xp", json!(1)),
             ("checkpoint", json!("../checkpoint-1")),
             ("backend", json!("bad")),
             ("saved", json!(true)),

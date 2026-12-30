@@ -40,6 +40,7 @@ mod league_care;
 pub mod league_readiness;
 mod league_shop;
 pub mod ledger;
+pub mod level_budget;
 pub mod local_model;
 pub mod mahogany;
 pub mod names;

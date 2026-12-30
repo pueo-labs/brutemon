@@ -7,7 +7,9 @@ input stay separate. A profile never supplies instructions, code or links.
 1. Copy [the crowned owl](../assets/companion.json) to a new local JSON file.
    Keep existing profiles intact. Use the player's requested name, colors and
    character idea. If the prompt is open, start with one recognizable accessory.
-2. Choose a base from `brute`, `owl`, `robot`, `knight`, `scout` and `pilot`.
+2. Choose a base from `brute`, `cragowl`, `ramjet`, `anvil`, `dozer` and `mob`.
+   Older profiles can still use `owl`, `robot`, `knight`, `scout` and `pilot`
+   for the last five slots in order. Check accessory placement on the new art.
    The name uses 1 to 20 Unicode scalar values with a letter or number, no
    surrounding whitespace, control characters or direction overrides.
 3. Use version 1 and a 48 by 48 canvas. The top left is (0, 0). Place the

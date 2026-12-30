@@ -76,6 +76,12 @@ a session. For a Crystal stat and prerequisite check use the CLI
   `--conserve-road`. Keep recordings private. Report the start, end,
   replay and cold boot separately. A Hall save alone cannot prove credits.
 - A Victory Road blackout ends the attempt. Inspect the stopped branch before resuming. A healed team at the Blackthorn Center door with Surf, Whirlpool and Waterfall can retry C23 on request. Preserve the earlier shrine checkpoint.
+- For a level 50 Crystal attempt, call `league_readiness` on an overworld
+  checkpoint with `assessment` set to `level-budget` and explicit `max_seconds`.
+  Only supply `projected_xp` when you know the hypothetical total future XP
+  credited across the party. Check over-cap slots and the first move or
+  evolution decision. Recheck after each fight. A feasible split proves
+  arithmetic only. Do not authorize a switch or claim route qualification.
 - Before the Crystal League, use `league_readiness` with the C23 branch
   as `session`, its `checkpoint` and an explicit `max_seconds`. The CLI
   equivalent is `plan-prep --league` with that checkpoint or `--saved`.

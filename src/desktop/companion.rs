@@ -7,7 +7,8 @@ use pokebrute::Result;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-pub const BASES: [&str; 6] = ["brute", "owl", "robot", "knight", "scout", "pilot"];
+pub const BASES: [&str; 6] = ["brute", "cragowl", "ramjet", "anvil", "dozer", "mob"];
+const ORIGINAL_BASES: [&str; 6] = ["brute", "owl", "robot", "knight", "scout", "pilot"];
 pub const CUSTOM: i32 = BASES.len() as i32;
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -49,7 +50,8 @@ impl Companion {
         }
         let base = BASES
             .iter()
-            .position(|&name| name == self.base)
+            .zip(ORIGINAL_BASES)
+            .position(|(&name, original)| name == self.base || original == self.base)
             .ok_or("Unknown companion base.")?;
         if !(1..=16).contains(&self.palette.len()) {
             return Err("Choose 1 to 16 colors.".into());
@@ -105,6 +107,15 @@ mod tests {
     fn custom_art_is_bounded_and_data_only() {
         let source = include_str!("../../agent/skills/pokebrute/assets/companion.json");
         let data: Companion = serde_json::from_str(source).unwrap();
+        for (slot, (name, old)) in BASES.iter().zip(ORIGINAL_BASES).enumerate() {
+            for base in [*name, old] {
+                let profile = Companion {
+                    base: base.into(),
+                    ..data.clone()
+                };
+                assert_eq!(profile.compile().unwrap().base, slot as i32);
+            }
+        }
         let art = data.compile().unwrap();
         assert!(!art.dots.is_empty());
         let mut obj = serde_json::to_value(&data).unwrap();

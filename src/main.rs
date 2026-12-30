@@ -564,6 +564,8 @@ Print proposed names and known prerequisites. Reads no game or save.",
   --checkpoint ID  Overworld checkpoint to inspect on a copy.
   --saved  Inspect the latest saved revision on a separate copy.
   --backend LIBRARY  Native bridge. Default: beside the program or build/native.
+  --level-budget  Check party XP needed and headroom through level 50.
+  --projected-xp N  Total future party XP to test with --level-budget.
   --league  Assess the current party at Indigo Plateau before the League.
   --solo-magikarp SLOT  Check a solo run after capture (party slot 1 to 6).
   --team FILE  Compare a JSON roster with this party and find wild candidates.
@@ -574,7 +576,8 @@ Print proposed names and known prerequisites. Reads no game or save.",
   --item NAME  Find medicine or Poke Balls instead of an HM user.
   --count N  Desired total stock, 1 to 99. Default: 1.
   --money-floor N  Money to keep when planning a purchase. Default: 0.
-Choose one of --league, --solo-magikarp, --team, --move or --item.
+Choose one goal from --league, --level-budget, --solo-magikarp, --team,
+--move or --item.
 Stock options require --item.
 Print preparation advice as JSON. No travel, teaching or purchases.",
         options: &[
@@ -583,6 +586,8 @@ Print preparation advice as JSON. No travel, teaching or purchases.",
             flag("--saved"),
             value("--backend"),
             flag("--league"),
+            flag("--level-budget"),
+            value("--projected-xp"),
             value("--solo-magikarp"),
             value("--team"),
             value("--move"),
@@ -3806,12 +3811,38 @@ fn plan_prep(parent: &Path, id: Option<&str>, options: &BTreeMap<String, String>
     }
     enum Goal {
         League,
+        LevelBudget(Option<u32>),
         Solo(u8),
         Move(u8),
         Team(pokebrute::preparation::team::Roster),
         Stock(u8, u8, u32),
     }
-    let goal = if options.contains_key("--league") {
+    if options.contains_key("--projected-xp") && !options.contains_key("--level-budget") {
+        return Err("--projected-xp requires --level-budget".into());
+    }
+    let goal = if options.contains_key("--level-budget") {
+        if [
+            "--league",
+            "--solo-magikarp",
+            "--team",
+            "--move",
+            "--item",
+            "--count",
+            "--money-floor",
+        ]
+        .iter()
+        .any(|k| options.contains_key(*k))
+        {
+            return Err("Use --level-budget without another goal, --count or --money-floor".into());
+        }
+        Goal::LevelBudget(
+            options
+                .get("--projected-xp")
+                .map(|n| n.parse::<u32>())
+                .transpose()
+                .map_err(|_| "Expected --projected-xp from 0 to 4294967295")?,
+        )
+    } else if options.contains_key("--league") {
         if [
             "--solo-magikarp",
             "--team",
@@ -3916,6 +3947,7 @@ fn plan_prep(parent: &Path, id: Option<&str>, options: &BTreeMap<String, String>
         let limits = Capabilities::none();
         let mut report = match goal {
             Goal::League => planner.league(&obs)?,
+            Goal::LevelBudget(xp) => planner.level_budget(&obs, xp)?,
             Goal::Solo(slot) => serde_json::to_value(planner.solo_magikarp(&obs, slot)?)?,
             Goal::Team(roster) => serde_json::to_value(planner.team(&obs, &limits, roster)?)?,
             Goal::Move(m) => serde_json::to_value(planner.field_move(&obs, &limits, m)?)?,
@@ -5898,8 +5930,27 @@ mod tests {
     }
 
     #[test]
+    fn projection_requires_a_level_budget_and_bounded_integer() {
+        for args in [
+            ["--league", "--projected-xp", "0"],
+            ["--level-budget", "--projected-xp", "4294967296"],
+            ["--level-budget", "--projected-xp", "1.5"],
+        ] {
+            let options = parse_options("plan-prep", args.into_iter().map(str::to_owned)).unwrap();
+            assert!(
+                plan_prep(Path::new("missing"), Some("missing"), &options)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("--projected-xp")
+            );
+        }
+    }
+
+    #[test]
     fn preparation_goals_do_not_mix() {
         for args in [
+            vec!["--level-budget", "--league"],
+            vec!["--level-budget", "--count", "1"],
             vec!["--league", "--team", "team.json"],
             vec!["--league", "--move", "Surf"],
             vec!["--league", "--solo-magikarp", "1"],

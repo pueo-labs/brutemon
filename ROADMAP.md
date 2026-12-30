@@ -4,7 +4,7 @@ Updated 2026-12-29.
 
 ## Native desktop progress
 
-Implemented in source: shared achievements derived from save history, a co-player with a customizable name, six pixel portraits, local JSON accessories and 56 reactions, a first-run storage preview, library switching for one launch, saved launcher appearance, and a separate replay audience window. Remaining work includes a durable job queue, interactive terminal view, per-game achievement expansion, remembering additional libraries, live worker audience layouts, and guided cartridge return. Keep hardware confirmation with the owner. Hosted tests cover platform builds. Verify real input, scaling and capture on each operating system separately.
+Implemented in source: shared achievements derived from save history, a co-player with a customizable name, six animated creatures with distinct movements, local JSON accessories and 56 reactions, a first-run storage preview, library switching for one launch, saved launcher appearance, and a separate replay audience window. Remaining work includes a durable job queue, interactive terminal view, per-game achievement expansion, remembering additional libraries, live worker audience layouts, and guided cartridge return. Keep hardware confirmation with the owner. Hosted tests cover platform builds. Verify real input, scaling and capture on each operating system separately.
 
 ## Play priorities
 
@@ -69,6 +69,11 @@ measure failed escapes before changing the default.
 Keep the [level 50 qualification](docs/development.md#level-50-league-qualification)
 separate. Both League benchmarks now require the same fresh boot
 and ordered team comparison. The 20/100 target remains open.
+Use `plan-prep --level-budget` before committing to a route. Compare
+projected splits with actual party gains starting before the lead
+outgrows the cap. Recheck moves and evolution along the way. A reserve
+switch report now identifies which opening moves threaten the veteran.
+It cannot guarantee a win or an achievable XP split.
 Next test the [existing Water teammate](docs/crystal-team.md#one-free-move-slot)
 with training alone and training plus Ice coverage, then measure
 whether a safe switch outperforms the existing lead. Include the cost

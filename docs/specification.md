@@ -325,6 +325,20 @@ separately. Qualification requires 20 fully verified wins in 100
 starts at level 50 and fails if any reached Hall lacks complete proof.
 Keep verification frames and wall time outside the gameplay budget.
 
+### Crystal level budget and training safety
+
+Check a disposable overworld copy with a conscious non-egg lead.
+Reject incomplete or inconsistent HP and XP for non-eggs. Flag every
+member already over 50. Count only conscious non-egg reserves toward
+future XP capacity. For a supplied total, report inclusive complementary
+ranges that put slot one at 50 without anyone reaching 51. An impossible
+allocation returns null ranges. Never infer an achievable fight sequence.
+
+For reserve training, bound both type multiplier orders when rounding
+can differ. Reject an opening hit that could consume all remaining HP.
+Report move bounds, ties and remaining HP on an accepted switch.
+This screen covers immediate direct damage only.
+
 ### TEAM-01 Crystal roster advice
 
 On a disposable copy of an overworld checkpoint or the latest saved

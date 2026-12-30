@@ -206,6 +206,16 @@ impl Planner {
         })
     }
 
+    /// Inspect the observed party on a validated overworld tile.
+    pub fn level_budget(
+        &self,
+        obs: &Observation,
+        projected_xp: Option<u32>,
+    ) -> Result<serde_json::Value> {
+        self.start(obs, &Capabilities::none())?;
+        crate::level_budget::assess(obs, &self.habitats, projected_xp)
+    }
+
     fn nearest(
         &self,
         start: &Start<'_>,

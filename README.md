@@ -18,7 +18,7 @@ The goal is to open any supported save, see where you stand and ask your co-play
 
 In the current source build, run `pokebrute play`. An empty library shows where PokéBrute will store your copies. Paste the path to a game file and optionally its save, then choose **Check the files**. For a different library, choose **Change folder**. This applies to the current launch. Use `pokebrute play --sessions DIRECTORY` to reopen an existing folder directly.
 
-Open the gear for **Library**, **Play**, **Appearance** or **Reactions**. Play sets the goal and priority for this launch. In **Appearance**, rename Brute and choose Brute, Owl, Robot, Knight, Scout or Pilot. In **Reactions**, preview 56 poses for your co-player or switch motion off. **Save appearance** keeps your choices on this device.
+Open the gear for **Library**, **Play**, **Appearance** or **Reactions**. Play sets the goal and priority for this launch. In **Appearance**, rename Brute and choose Brute, Cragowl, Ramjet, Anvil, Dozer or Mob. In **Reactions**, preview 56 poses for your co-player or switch motion off. **Save appearance** keeps your choices on this device.
 
 In a game with supported tasks, select **Hand over** to see what your co-player can do here. Press **T** to take control back during a task.
 
@@ -175,6 +175,8 @@ Desktop Watch covers Episode 1. The [0.7.0 preview](docs/releases/0.7.0.md) adds
 **Want names with a backstory?** Try `pokebrute name-preview --game crystal-en-1.1 --dex 152,19,185`. Read the [editable catalogs and agent skill](agent/skills/pokebrute/references/nicknames.md) or [preview collection goals](docs/development.md#offline-name-and-collection-previews). All six game builds support offline suggestions. Crystal desktop starter Keep and [named wild catches](docs/crystal-team.md#catch-a-named-teammate) can enter nicknames through play. For a new Crystal species hunt, add `--catch --story-name` or `--catch --nickname "Birdie"`. Continue from the returned branch after checking `nickname_verified`. The [support matrix](docs/capabilities.md) separates play, replay, hunts and collection by game. The [local agent](agent/skills/pokebrute/SKILL.md) can resume Crystal from a checkpoint under explicit time and frame limits.
 
 **Keeping a hunted starter?** Start with the search's exported save and follow the [handoff guide](docs/crystal-team.md). `campaign --new` starts a blank game. The roster report is read-only. It cannot inspect PC boxes, catch or rename teammates, train the party or verify maximum stat experience.
+
+**Keeping Crystal at level 50?** Run `pokebrute plan-prep --session "$BRANCH" --saved --level-budget` for each member's XP headroom. Add `--projected-xp N` to [test a possible split](docs/development.md#level-50-league-qualification) before committing to a training route.
 
 **At Indigo Plateau?** Run `pokebrute plan-prep --session "$BRANCH" --checkpoint "$C23_ID" --league` or ask the local agent for `league_readiness`. [Check backup options, move PP and the medicine bill](docs/development.md#crystal-league-readiness) before entering.
 
