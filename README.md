@@ -178,9 +178,9 @@ Desktop Watch covers Episode 1. The [0.7.0 preview](docs/releases/0.7.0.md) adds
 
 **Keeping Crystal at level 50?** Run `pokebrute plan-prep --session "$BRANCH" --saved --level-budget` for each member's XP headroom. Add `--projected-xp N` to [test a possible split](docs/development.md#level-50-league-qualification) before committing to a training route.
 
-**At Indigo Plateau?** Run `pokebrute plan-prep --session "$BRANCH" --checkpoint "$C23_ID" --league` or ask the local agent for `league_readiness`. [Check backup options, move PP and the medicine bill](docs/development.md#crystal-league-readiness) before entering.
+**At Indigo Plateau?** Run `pokebrute plan-prep --session "$BRANCH" --checkpoint "$C23_ID" --league` or ask the local agent for `league_readiness`. [Check backup options, move PP and the medicine bill](docs/development.md#crystal-league-readiness) before entering. Compare one, two or three uses per opponent. For paired checkpoint runs, [trace PP through each room](docs/development.md#compare-league-move-use).
 
-**Want a save before a tough fight?** [Save a Crystal checkpoint](docs/development.md#crystal-milestone-saves) on a copy and verify it after reboot. Use the [gym guide](docs/crystal-strategy.md) to compare counters and costs. For Yellow, [check the party for Surf](docs/development.md#yellow-beach-check) before heading to Route 19.
+**Want a save before a tough fight?** [Save a Crystal checkpoint](docs/development.md#crystal-milestone-saves) on a copy and verify it after reboot. Use the [gym guide](docs/crystal-strategy.md) to compare counters and costs. For Yellow, [check which party member knows Surf](docs/development.md#yellow-beach-check) before heading to Route 19.
 
 ## What's next and why
 

@@ -85,8 +85,14 @@ a session. For a Crystal stat and prerequisite check use the CLI
 - Before the Crystal League, use `league_readiness` with the C23 branch
   as `session`, its `checkpoint` and an explicit `max_seconds`. The CLI
   equivalent is `plan-prep --league` with that checkpoint or `--saved`.
-  Check backup levels, PP pressure, new coverage and spending. An unread
-  pocket is unknown. Machine options can compete for a move slot or TM.
+  Check backup levels, PP pressure, new coverage and spending.
+  Read both unscored_foes and uncovered_uses under pp_scenarios.
+  Substitutions are estimates for Karen and Lance. Earlier battles can
+  consume the same PP. For an approved comparison, use campaign with
+  league_pp set to standard or mixed. CLI equivalents are
+  `campaign --league-pp standard` and `--league-pp mixed` from the same
+  checkpoint to C24 or C25. Keep all failed attempts in the comparison.
+  An unread pocket is unknown. Machine options can compete for a move slot or TM.
   Compare reserve_training.ranked against the player's level and evolution
   limits. Check machine_stock_known and training_alone before suggesting
   a TM. Read training_xp and training_checks. Stop before the first move

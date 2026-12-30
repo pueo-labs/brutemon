@@ -217,6 +217,13 @@ inferred blocks without opening a warp or ignoring an occupied tile.
 
 ## Planning at Indigo Plateau
 
+Separate planning from live move selection. A forecast asks how far the
+current moves could stretch across Karen and Lance, including repeated
+opponents. A comparison run samples actual slot-one resources after
+each fight. Only an explicit mixed policy can change the opening attack
+when two different hits could finish within the estimated turn count.
+Reconsider at the next command menu. Keep the standard route by default.
+
 Compare route policies in pairs from the same save and delay. Preserve
 exceptions even when aggregate results favor a change. For the League,
 show how many attempts reach the Hall, publish a valid new revision,
@@ -247,7 +254,8 @@ Only the verified revision may be exported by this workflow. Keep the
 source checkpoint for replay and the export receipt for import checks.
 
 Optional activities can start with a read-only party check. For Yellow,
-a party slot with Surf on Pikachu is a candidate. Only the running game
+a party slot with Surf on Pikachu is a candidate. Distinguish a separate
+surfer, an unread slot and the map on the saved revision. Only the running game
 can establish entry. Neither CLI command adds authority to the agent server.
 
 ## Resuming a campaign

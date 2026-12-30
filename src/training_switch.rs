@@ -62,13 +62,37 @@ fn active(player: &Pokemon, expected: &Pokemon) -> bool {
 }
 
 fn wild(o: &Observation) -> Result<&Battle> {
+    encounter(o, false)
+}
+
+fn encounter(o: &Observation, greeting: bool) -> Result<&Battle> {
     let battle = o.battle.as_ref().ok_or("Missing training battle")?;
     let foe = &battle.opponent;
+    // The first wild greeting precedes the player battle record. Only the
+    // verified text advance may use the party lead during that interval.
+    for (key, reason) in &o.unknown {
+        if greeting
+            && o.menu.is_none()
+            && key == "battle.modifiers"
+            && battle.modifiers.is_none()
+            && reason == crate::game::observe_crystal::BEFORE_SEND_OUT
+            && o.party.as_ref().and_then(|p| p.first()) == Some(&battle.player)
+        {
+            continue;
+        }
+        if matches!(
+            key.split('.').next(),
+            Some("battle" | "encounter_kind" | "scene")
+        ) {
+            return Err(format!("Unread training encounter field {key}: {reason}").into());
+        }
+    }
     if o.scene != Scene::Battle
         || battle.kind != BattleKind::Wild
         || o.encounter_kind != Some(EncounterKind::Normal)
-        || o.unknown.contains_key("battle")
-        || o.unknown.contains_key("encounter_kind")
+        || !(1..=251).contains(&foe.species_index)
+        || foe.species.as_deref() != Some(crate::game::methods::species_name(foe.species_index))
+        || !(1..=100).contains(&foe.level)
         || foe.egg
         || foe.hp == 0
         || foe.hp != foe.max_hp
@@ -142,7 +166,7 @@ pub(crate) fn menu(d: &mut impl Driver, mut o: Observation) -> Result<Observatio
     for _ in 0..32 {
         let mut key = 0;
         if o.battle.is_some() {
-            let b = wild(&o)?;
+            let b = encounter(&o, true)?;
             if opponent.get_or_insert_with(|| b.opponent.clone()) != &b.opponent {
                 return Err("Training opponent changed during the greeting".into());
             }
@@ -390,6 +414,67 @@ mod tests {
         assert!(menu(&mut d, o).is_err());
         assert!(d.presses.is_empty());
         assert_eq!(d.frames(), 32 * 40);
+    }
+
+    #[test]
+    fn pre_send_out_evidence_expires_at_the_command_menu() {
+        let mut fight = opening();
+        fight.frame = 2;
+        let mut intro = shown(&fight, 1, 0, &["Wild GOLBAT", "appeared!"]);
+        intro.battle.as_mut().unwrap().modifiers = None;
+        intro.unknown.insert(
+            "battle.modifiers".into(),
+            crate::game::observe_crystal::BEFORE_SEND_OUT.into(),
+        );
+        let mut d = Script::new([], fight.clone());
+        assert_eq!(menu(&mut d, intro.clone()).unwrap().frame, 2);
+        assert_eq!(d.presses, [B]);
+        assert!(wild(&intro).is_err());
+        fight.unknown = intro.unknown.clone();
+        fight.battle.as_mut().unwrap().modifiers = None;
+        assert!(encounter(&fight, true).is_err());
+        intro.unknown.insert(
+            "battle.modifiers".into(),
+            "changed between consecutive frames".into(),
+        );
+        assert!(encounter(&intro, true).is_err());
+    }
+
+    #[test]
+    fn contradictory_or_unreadable_greeting_never_advances() {
+        let start = opening();
+        for key in ["battle.opponent.dvs", "encounter_kind.normal", "scene"] {
+            let mut greeting = shown(&start, 1, 0, &["Wild GOLBAT", "appeared!"]);
+            greeting.unknown.insert(key.into(), "changed".into());
+            let mut d = Script::new([], start.clone());
+            assert!(menu(&mut d, greeting).is_err());
+            assert!(d.presses.is_empty(), "{key}");
+        }
+        for name in [None, Some("Graveler".into())] {
+            let mut greeting = shown(&start, 1, 0, &["Wild GOLBAT", "appeared!"]);
+            greeting.battle.as_mut().unwrap().opponent.species = name;
+            let mut d = Script::new([], start.clone());
+            assert!(menu(&mut d, greeting).is_err());
+            assert!(d.presses.is_empty());
+        }
+    }
+
+    #[test]
+    fn lost_switch_evidence_blocks_the_next_button() {
+        let o = opening();
+        for (step, key) in [
+            (0, "battle.modifiers"),
+            (1, "battle.opponent.moves"),
+            (2, "party.1.hp"),
+            (3, "menu.current_item"),
+            (4, "battle.opponent.shiny"),
+        ] {
+            let mut steps = sequence(&o);
+            steps[step].unknown.insert(key.into(), "torn".into());
+            let mut d = Script::new(steps, o.clone());
+            assert!(switch(&mut d, o.clone(), 2).is_err());
+            assert_eq!(d.presses, &[RIGHT, A, DOWN, A][..step], "{key}");
+        }
     }
 
     #[test]

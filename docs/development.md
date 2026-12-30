@@ -1474,7 +1474,10 @@ For the supported Game Boy Yellow build, `beach.candidate_slots`
 lists one-based party slots containing a Pikachu that knows Surf.
 A Pikachu and a different surfer do not qualify. The read-only check
 rejects an incompatible build or malformed Pikachu moves. An empty
-list says nothing about storage. Two private saves returned empty lists.
+list says nothing about storage. Check `pikachu_slots`, `other_surf_slots`
+and `unread_slots` separately. `saved_map` is null when unknown or unused.
+`next_step` highlights unread records before giving directions. Both
+private saves had Pikachu in slot one and no qualifying move.
 Positive party checks are synthetic so far.
 
 [Pikachu's Beach](https://bulbapedia.bulbagarden.net/wiki/Pikachu%27s_Beach)
@@ -2108,6 +2111,13 @@ jq '{backup_slots, cautions, shopping, owned_machine_options}' readiness.json
   accuracy and types. `pp_pressure` compares available uses with one
   preferred attack per opponent, including three Dragonite. Earlier
   rooms, misses and repeat attacks can exhaust the move sooner.
+- Each non-egg member has independent `pp_scenarios` for one, two and
+  three attempts per opponent. Check `moves[].shortfall` before substitutions.
+  The planner reserves preferred uses first and then spends remaining PP
+  on alternatives by smallest score loss. This greedy choice can miss
+  better combinations. Check both `uncovered_uses` and `unscored_foes`.
+  A zero shortage cannot establish that a member covers every target.
+  The scenarios exclude earlier fights, replenishment and hit outcomes.
 - `owned_machine_options` lists compatible learners for favorable hits.
   Check `new_targets_for_member` for type coverage beyond a member's
   usable attacks. A free slot can only be filled once. Alternatives
@@ -2238,6 +2248,11 @@ including any extra neutral frames from `--delay N` (0 to 600, default
 0). Use the same source and delay for comparisons. Record every stop.
 A changed delay can change both the encounter and the battle.
 
+Before send-out the game has no active lead modifiers. Only the
+verified greeting can advance in that state, with the party lead
+matching the decoder. The switch still requires fresh modifier data.
+The greeting and switch steps reject an unread opponent, a mismatched
+species label or an uncertain battle field, including nested fields.
 At the first wild command menu it checks both trainer IDs again,
 rejects a trapped lead, and screens the veteran against the highest
 supported opening hit including critical and multi-hit damage. For two
@@ -2327,11 +2342,46 @@ left. This cannot establish that an extra use would have won. The shop
 quote on the second start was 21,000, leaving 17,867. For the next
 experiment see the [team guide](crystal-team.md#one-free-move-slot).
 
+### Compare League move use
+
+On a private Crystal checkpoint, compare both modes from the same
+starting point and retain failed runs. Each invocation starts a separate
+campaign copy. C25 can spend money on medicine and save on that copy.
+
+```sh
+pokebrute campaign --session "$BRANCH" --checkpoint "$C23_ID" --until C25 --budget 600000 --league-pp standard > standard.json 2> standard.log
+pokebrute campaign --session "$BRANCH" --checkpoint "$C23_ID" --until C25 --budget 600000 --league-pp mixed > mixed.json 2> mixed.log
+```
+
+Use either C24 or C25. Omitting the flag preserves the standard policy
+without the extra output. Both explicit modes write a `League PP ` prefix
+and JSON to standard error for each fight. Compare the reported battle
+frames, outcome, HP and PP. These are party slot one observations.
+Read move IDs alongside PP because a level-up can change the move.
+A stopped fight can have an unread final party. The frame count here
+excludes travel, shopping and care outside the battle routine.
+
+Both modes retain the earlier rule that can use the same cheaper move
+twice. Mixed also considers a different opening hit against Will,
+Koga and Bruno when the lead is above half HP with no status and no
+known disabled slot. It requires a preferred move with at most 15 PP,
+an estimated two-hit finish, and an alternative with more PP and at
+least 95 base accuracy. The two estimated minimum hits must cover the
+opponent's current HP. The next turn is a fresh decision. Misses,
+flinches, stat changes and incoming damage can reverse the result.
+No move is designated for saving by name. The local agent can pass
+`league_pp` to `campaign` with the same two modes, checkpoint and budgets.
+Successful comparisons include `report.league_fights` in order. A failed
+command retains diagnostics on standard error.
+
 ### Check one League timing
 
 Use the environment variables from [League qualification](#level-50-league-qualification)
 with a private C23 start of any level. Set `POKEBRUTE_C23_WAIT` to one
-neutral delay from 0 through 600 frames. A stopped attempt fails the
+neutral delay from 0 through 600 frames. Optionally set
+`POKEBRUTE_C23_PP` to `standard` or `mixed` to collect the same comparison
+with a fresh boot check on a win. The separate 100-start test keeps its
+original policy. A stopped attempt fails the
 test. Count every result. The comparison used 0, 2, 4, 6, 8, 11, 12,
 14, 16, 18 and 39 for each of two checkpoints. These are related trials.
 
@@ -2343,6 +2393,28 @@ POKEBRUTE_C23_WAIT=0 cargo test --locked --test native_league_benchmark \
 On success the test requires a new Hall revision and checks New Bark
 Town, the Hall flag and the ordered team after a reboot. The separate
 100-start level 50 test still needs its own qualifying start.
+
+### Early League move comparison
+
+A Linux comparison used one C23 checkpoint per lead, delays 0, 2, 4,
+8 and 14, and a 600000 frame budget including the delay. Each row
+includes all five starts. The single-start test counts a stop as a
+failure. Each Hall save below passed publication, fresh boot and
+ordered team checks. Verification frames are separate.
+
+| Lead | Choice | Will stops | Koga | Bruno | Karen | Lance | Hall | Gameplay frames |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Meganium | Standard | 0 | 1 | 0 | 3 | 1 | 0 | 406368 |
+| Meganium | Mixed | 1 | 1 | 0 | 0 | 3 | 0 | 379230 |
+| Typhlosion | Standard | 0 | 0 | 0 | 1 | 3 | 1 | 492204 |
+| Typhlosion | Mixed | 0 | 0 | 0 | 1 | 2 | 2 | 537886 |
+
+Typhlosion won at delay 0 with standard attacks and at 2 and 4 with
+mixed attacks. Meganium reached Karen with no Headbutt PP in every
+attempt that made it that far. Changing attacks also changes the
+timing. The early loss to Will shortens one total. Keep the default
+until a wider comparison shows a repeatable benefit. Neither start
+qualifies for the level 50 benchmark.
 
 ### League after shared XP
 

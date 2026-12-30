@@ -249,6 +249,8 @@ fn crystal(save: &[u8]) -> Collection {
     }
 }
 
+const YELLOW_CUR_MAP: usize = 0x260a;
+
 // Both callers validate the Gen 1 checksum, party count, species list and
 // record sizes through Game::inspect_save before reading the party.
 fn yellow_party(save: &[u8]) -> impl Iterator<Item = &[u8; 44]> {
@@ -263,6 +265,18 @@ fn yellow_party(save: &[u8]) -> impl Iterator<Item = &[u8; 44]> {
 /// One-based party slots that could qualify for Pikachu's Beach. This
 /// checks only the saved species and moves, not access or move provenance.
 pub fn yellow_beach_slots(game: Game, save: &[u8]) -> Result<Vec<usize>> {
+    Ok(beach_party(game, save)?.candidate_slots)
+}
+
+#[derive(Default)]
+struct BeachParty {
+    candidate_slots: Vec<usize>,
+    pikachu_slots: Vec<usize>,
+    other_surf_slots: Vec<usize>,
+    unread_slots: Vec<usize>,
+}
+
+fn beach_party(game: Game, save: &[u8]) -> Result<BeachParty> {
     const PIKACHU: u8 = 0x54;
     if game != Game::Yellow {
         return Err("Pikachu's Beach requires Yellow".into());
@@ -272,11 +286,10 @@ pub fn yellow_beach_slots(game: Game, save: &[u8]) -> Result<Vec<usize>> {
         return Err(warning.into());
     }
     let surf = super::find_move_id(game, "Surf").ok_or("Missing Yellow Surf move")?;
-    let mut slots = Vec::new();
+    let mut party = BeachParty::default();
     for (index, record) in yellow_party(save).enumerate() {
-        if record[0] != PIKACHU {
-            continue;
-        }
+        let slot = index + 1;
+        let pikachu = record[0] == PIKACHU;
         let moves = &record[8..12];
         let used = moves.iter().position(|&id| id == 0).unwrap_or(moves.len());
         if used == 0
@@ -286,19 +299,67 @@ pub fn yellow_beach_slots(game: Game, save: &[u8]) -> Result<Vec<usize>> {
                 .enumerate()
                 .any(|(i, &id)| super::move_data(game, id).is_none() || moves[..i].contains(&id))
         {
-            return Err(format!("Invalid Pikachu moves in party slot {}", index + 1).into());
+            if pikachu {
+                return Err(format!("Invalid Pikachu moves in party slot {slot}").into());
+            }
+            party.unread_slots.push(slot);
+            continue;
         }
-        if moves[..used].contains(&surf) {
-            slots.push(index + 1);
+        let knows_surf = moves[..used].contains(&surf);
+        if pikachu {
+            party.pikachu_slots.push(slot);
+            if knows_surf {
+                party.candidate_slots.push(slot);
+            }
+        } else if yellow_species(record[0]).is_none() {
+            party.unread_slots.push(slot);
+        } else if knows_surf {
+            party.other_surf_slots.push(slot);
         }
     }
-    Ok(slots)
+    Ok(party)
+}
+
+/// Explain the saved party check without assuming the player can enter the
+/// minigame. Unidentified bystanders cannot supply evidence of a Surf user.
+pub fn yellow_beach_report(game: Game, save: &[u8]) -> Result<serde_json::Value> {
+    let party = beach_party(game, save)?;
+    let map = tables::MAPS[usize::from(save[YELLOW_CUR_MAP])]
+        .filter(|name| !name.starts_with("UNUSED_MAP_"));
+    let next_step = if !party.unread_slots.is_empty() {
+        "Review the unread party slots in the game before relying on this check."
+    } else if party.pikachu_slots.is_empty() {
+        "Check storage for a Pikachu that already knows Surf and bring it into the party."
+    } else if party.candidate_slots.is_empty() {
+        "Check for a Pikachu that knows Surf. A different party member with Surf cannot qualify."
+    } else {
+        match map {
+            Some("SUMMER_BEACH_HOUSE") => {
+                "Check the minigame prompt inside the Summer Beach House."
+            }
+            Some("ROUTE_19") => {
+                "Enter the Summer Beach House on Route 19 and check the minigame prompt."
+            }
+            Some(_) => "Visit the Summer Beach House on Route 19 and check the minigame prompt.",
+            None => {
+                "Confirm your location in the game before looking for the Summer Beach House on Route 19."
+            }
+        }
+    };
+    Ok(serde_json::json!({
+        "candidate_slots": party.candidate_slots,
+        "pikachu_slots": party.pikachu_slots,
+        "other_surf_slots": party.other_surf_slots,
+        "unread_slots": party.unread_slots,
+        "saved_map": map,
+        "next_step": next_step,
+        "scope": "Saved party and map only. Confirm access at the Route 19 Summer Beach House."
+    }))
 }
 
 fn yellow(save: &[u8]) -> Collection {
     const PLAYER_NAME: usize = 0x2598;
     const POKEDEX_OWNED: usize = 0x25a3;
-    const CUR_MAP: usize = 0x260a;
     const CURRENT_BOX: usize = 0x284c;
     const CUR_BOX_DATA: usize = 0x30c0;
     const BOX_BYTES: usize = 0x462;
@@ -365,7 +426,7 @@ fn yellow(save: &[u8]) -> Collection {
     }
     Collection {
         player: name(&save[PLAYER_NAME..PLAYER_NAME + 11]),
-        location: tables::MAPS[usize::from(save[CUR_MAP])].map(str::to_string),
+        location: tables::MAPS[usize::from(save[YELLOW_CUR_MAP])].map(str::to_string),
         held,
         eggs: 0,
         owned: flags(&save[POKEDEX_OWNED..POKEDEX_OWNED + 19], 151),
@@ -487,6 +548,61 @@ pub(crate) mod tests {
         save[0x2f2d] = 0xff;
         reseal_yellow(&mut save);
         assert!(yellow_beach_slots(Game::Yellow, &save).unwrap().is_empty());
+    }
+
+    #[test]
+    fn yellow_beach_distinguishes_split_moves_from_unread_bystanders() {
+        let mut save = make_valid_yellow_save();
+        const FIRST: usize = 0x2f34;
+        const SECOND: usize = FIRST + 44;
+        save.copy_within(FIRST..SECOND, SECOND);
+        save[0x2f2c..0x2f30].copy_from_slice(&[2, 0x54, 0xb1, 0xff]);
+        save[FIRST + 8] = 84;
+        save[SECOND] = 0xb1;
+        save[SECOND + 8] = 57;
+        reseal_yellow(&mut save);
+        let report = yellow_beach_report(Game::Yellow, &save).unwrap();
+        assert_eq!(report["candidate_slots"], serde_json::json!([]));
+        assert_eq!(report["pikachu_slots"], serde_json::json!([1]));
+        assert_eq!(report["other_surf_slots"], serde_json::json!([2]));
+        assert_eq!(report["unread_slots"], serde_json::json!([]));
+
+        save[FIRST + 8] = 57;
+        for (species, extra) in [(0xb1, 57), (0xb1, 255), (0x1f, 0)] {
+            save[SECOND] = species;
+            save[0x2f2e] = species;
+            save[SECOND + 9] = extra;
+            reseal_yellow(&mut save);
+            let report = yellow_beach_report(Game::Yellow, &save).unwrap();
+            assert_eq!(report["candidate_slots"], serde_json::json!([1]));
+            assert_eq!(report["other_surf_slots"], serde_json::json!([]));
+            assert_eq!(report["unread_slots"], serde_json::json!([2]));
+            assert!(report["next_step"].as_str().unwrap().contains("unread"));
+        }
+    }
+
+    #[test]
+    fn beach_map_changes_guidance_without_proving_access() {
+        let mut save = make_valid_yellow_save();
+        save[0x2f34 + 8] = 57;
+        for (map, hint) in [
+            (0x1e, "Enter"),
+            (0xf8, "inside"),
+            (0x0b, "Confirm your location"),
+            (0xff, "Confirm your location"),
+        ] {
+            save[YELLOW_CUR_MAP] = map;
+            reseal_yellow(&mut save);
+            let report = yellow_beach_report(Game::Yellow, &save).unwrap();
+            assert_eq!(report["candidate_slots"], serde_json::json!([1]));
+            assert_eq!(report["saved_map"].is_null(), matches!(map, 0x0b | 0xff));
+            assert!(report["next_step"].as_str().unwrap().contains(hint));
+        }
+        save[0x2f34 + 8] = 0;
+        reseal_yellow(&mut save);
+        assert!(yellow_beach_report(Game::Yellow, &save).is_err());
+        assert!(yellow_beach_report(Game::Yellow, &save[..1]).is_err());
+        assert!(yellow_beach_report(Game::Red, &save).is_err());
     }
 
     #[test]

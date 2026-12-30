@@ -335,11 +335,13 @@ fn battle_mon(memory: &Snapshot, address: u16) -> Result<Pokemon> {
     })
 }
 
+pub(crate) const BEFORE_SEND_OUT: &str = "lead has not been sent out";
+
 /// wBattleMonType, wPlayerStatLevels, wPlayerSubStatus1,
 /// wPlayerRolloutCount and their enemy counterparts in the 1.1 symbols.
 fn modifiers(memory: &Snapshot) -> Result<[crate::observation::BattleModifiers; 2]> {
     if memory.byte(BATTLE_MON) == 0 {
-        return Err("lead has not been sent out".into());
+        return Err(BEFORE_SEND_OUT.into());
     }
     let side = |mon: u16, stages: u16, flags: u16, count: u16| -> Result<_> {
         let mut m = super::observe::modifiers(memory, mon + 30, stages, stages + 5)?;
