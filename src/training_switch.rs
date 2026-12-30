@@ -17,7 +17,7 @@ fn party(o: &Observation) -> Result<&[Pokemon]> {
         || crate::walk::map_key(o) != Some((Some(3), 91))
         || o.unknown.keys().any(|key| {
             matches!(
-                key.split('.').next(),
+                key.split(['.', '[']).next(),
                 Some("party" | "player" | "location" | "menu" | "screen_text")
             )
         })
@@ -90,7 +90,7 @@ fn encounter(o: &Observation, greeting: bool) -> Result<&Battle> {
             continue;
         }
         if matches!(
-            key.split('.').next(),
+            key.split(['.', '[']).next(),
             Some("battle" | "encounter_kind" | "scene")
         ) {
             return Err(format!("Unread training encounter field {key}: {reason}").into());
@@ -478,6 +478,10 @@ mod tests {
             (2, "party.1.hp"),
             (3, "menu.current_item"),
             (4, "battle.opponent.shiny"),
+            (0, "party[1].moves"),
+            (1, "battle[0].opponent"),
+            (3, "screen_text[3]"),
+            (4, "party[1].hp"),
         ] {
             let mut steps = sequence(&o);
             steps[step].unknown.insert(key.into(), "torn".into());

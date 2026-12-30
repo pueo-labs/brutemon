@@ -436,12 +436,16 @@ attempt scenarios for Karen and Lance. Count repeated opponents.
 Allocate preferred uses first and never spend the same spare PP twice.
 Distinguish unscored foes from uncovered uses. Show the assumptions.
 
-Compare standard and mixed move use only on requested Crystal checkpoint
+Compare standard, mixed and coverage policies on requested Crystal checkpoint
 runs to C24 or C25. Keep the standard policy as default. Report the
 trainer, outcome, fight frames and observed slot-one resources for each
 fight, including a faint. Return null for unread party data. Limit new
 choices to the first three trainers and re-evaluate at every command.
 Never override a selected knockout, heal, cure, switch or setup action.
+Coverage must check both minimum and average damage against the current
+turn estimate before spending a spare attack. Retain up to 96 changed
+command states per fight. Flag interruptions and truncation. Sampling
+must never require additional input or frames.
 
 Rank healthy reserves by distinct new coverage with training alone or
 one compatible machine in a spare slot. Keep unknown stock explicit.

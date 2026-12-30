@@ -115,11 +115,15 @@ coverage and safe trainer switches at useful levels. The opening check does not 
 trainer switches or later turns.
 
 [League PP comparisons](docs/development.md#compare-league-move-use)
-can trace remaining moves through Lance. The [first ten pairs](docs/development.md#early-league-move-comparison)
-produced one standard and two mixed Hall saves. Neither choice took
-Meganium through the League. Test more teams and preserve the standard
-win at delay zero before changing defaults. Check missing coverage as well as spare PP
-in the Karen and Lance forecasts. For Yellow, the saved party report
+can trace remaining moves through Lance. Across [60 paired attempts](docs/development.md#three-league-policies-on-paired-starts)
+standard and coverage each produced three verified Hall saves and
+mixed produced one. Coverage gained a Typhlosion win and lost the
+Meganium win. Use the command samples to compare HP and PP costs.
+Preserve both [standard wins](docs/development.md#league-regression-cases)
+at Typhlosion delay zero and Meganium delay 151 before changing defaults.
+Check missing coverage as well as spare PP in the Karen and Lance forecasts.
+
+For Yellow, the saved party report
 separates a Surf user from a qualifying Pikachu and reports the saved
 map. Live entry and scoring remain open.
 

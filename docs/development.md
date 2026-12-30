@@ -2224,8 +2224,9 @@ jq '{backup_slots, cautions, shopping, owned_machine_options}' readiness.json
 - Each non-egg member has independent `pp_scenarios` for one, two and
   three attempts per opponent. Check `moves[].shortfall` before substitutions.
   The planner reserves preferred uses first and then spends remaining PP
-  on alternatives by smallest score loss. This greedy choice can miss
-  better combinations. Check both `uncovered_uses` and `unscored_foes`.
+  on alternatives to cover as many remaining uses as possible. Among
+  equally complete assignments it minimizes total score loss. Check
+  both `uncovered_uses` and `unscored_foes`.
   A zero shortage cannot establish that a member covers every target.
   The scenarios exclude earlier fights, replenishment and hit outcomes.
 - `owned_machine_options` lists compatible learners for favorable hits.
@@ -2460,24 +2461,25 @@ experiment see the [team guide](crystal-team.md#one-free-move-slot).
 
 ### Compare League move use
 
-On a private Crystal checkpoint, compare both modes from the same
+On a private Crystal checkpoint, compare all three policies from the same
 starting point and retain failed runs. Each invocation starts a separate
 campaign copy. C25 can spend money on medicine and save on that copy.
 
 ```sh
 brutemon campaign --session "$BRANCH" --checkpoint "$C23_ID" --until C25 --budget 600000 --league-pp standard > standard.json 2> standard.log
 brutemon campaign --session "$BRANCH" --checkpoint "$C23_ID" --until C25 --budget 600000 --league-pp mixed > mixed.json 2> mixed.log
+brutemon campaign --session "$BRANCH" --checkpoint "$C23_ID" --until C25 --budget 600000 --league-pp coverage > coverage.json 2> coverage.log
 ```
 
 Use either C24 or C25. Omitting the flag preserves the standard policy
-without the extra output. Both explicit modes write a `League PP ` prefix
+without the extra output. Explicit comparisons write a `League PP ` prefix
 and JSON to standard error for each fight. Compare the reported battle
 frames, outcome, HP and PP. These are party slot one observations.
 Read move IDs alongside PP because a level-up can change the move.
 A stopped fight can have an unread final party. The frame count here
 excludes travel, shopping and care outside the battle routine.
 
-Both modes retain the earlier rule that can use the same cheaper move
+Standard and mixed retain the earlier rule that can use the same cheaper move
 twice. Mixed also considers a different opening hit against Will,
 Koga and Bruno when the lead is above half HP with no status and no
 known disabled slot. It requires a preferred move with at most 15 PP,
@@ -2485,8 +2487,31 @@ an estimated two-hit finish, and an alternative with more PP and at
 least 95 base accuracy. The two estimated minimum hits must cover the
 opponent's current HP. The next turn is a fresh decision. Misses,
 flinches, stat changes and incoming damage can reverse the result.
-No move is designated for saving by name. The local agent can pass
-`league_pp` to `campaign` with the same two modes, checkpoint and budgets.
+An unread scene, menu, screen text, location, party or battle field
+blocks early PP substitutions. Switch checks also reject unread nested
+fields, including indexed party entries during selection and confirmation.
+An unread item count or balance also
+blocks the Indigo shopping quote and purchase. Unknown TM stock alone
+does not block a medicine quote.
+
+Coverage replaces the early move-saving rule against the same three
+trainers. It sets aside two uses of the active member's preferred attack
+for each Karen and Lance matchup. If repeating the strongest attack
+would cut into that budget, it considers opening with a spare move
+of at least 95 accuracy. The alternative alone or with follow-up hits
+must fit the original two or three turns on minimum rolls and preserve
+the average-roll turn estimate. This assumes hits land. The budget
+cannot guarantee enough PP for later fights.
+
+For each fight, `prompts.samples` records up to 96 changes at readable
+command menus, including the active battler, opponent and current PP.
+Compare consecutive samples only when the active member and move slots
+match. The last hit may end a fight without another prompt. These are
+observations, so a PP change cannot prove which foe took damage.
+Check `interrupted` for lost continuity and `truncated` for a full buffer.
+
+The local agent can pass `league_pp` to `campaign` with the same three
+policies, checkpoint and budgets.
 Successful comparisons include `report.league_fights` in order. A failed
 command retains diagnostics on standard error.
 
@@ -2495,7 +2520,7 @@ command retains diagnostics on standard error.
 Use the environment variables from [League qualification](#level-50-league-qualification)
 with a private C23 start of any level. Set `POKEBRUTE_C23_WAIT` to one
 neutral delay from 0 through 600 frames. Optionally set
-`POKEBRUTE_C23_PP` to `standard` or `mixed` to collect the same comparison
+`POKEBRUTE_C23_PP` to `standard`, `mixed` or `coverage` to collect the same comparison
 with a fresh boot check on a win. The separate 100-start test keeps its
 original policy. A stopped attempt fails the
 test. Count every result. The comparison used 0, 2, 4, 6, 8, 11, 12,
@@ -2531,6 +2556,60 @@ attempt that made it that far. Changing attacks also changes the
 timing. The early loss to Will shortens one total. Keep the default
 until a wider comparison shows a repeatable benefit. Neither start
 qualifies for the level 50 benchmark.
+
+### Three League policies on paired starts
+
+On Linux, ten additional waits per checkpoint compared all three
+policies from the same two C23 teams. Use 103, 109, 127, 151, 181,
+211, 251, 293, 337 and 389 frames. Each row includes all ten attempts
+with a 600,000 frame budget per attempt. The last column sums play
+frames including waits and losses. Each Hall save passed publication,
+fresh boot in New Bark and ordered team checks.
+
+| Lead | Policy | Koga | Bruno | Karen | Medicine short | Lance | Hall | Frames |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Meganium | Standard | 1 | 0 | 7 | 0 | 1 | 1 | 828298 |
+| Meganium | Mixed | 1 | 0 | 5 | 0 | 4 | 0 | 886096 |
+| Meganium | Coverage | 1 | 0 | 4 | 1 | 4 | 0 | 907376 |
+| Typhlosion | Standard | 0 | 0 | 0 | 0 | 8 | 2 | 1038508 |
+| Typhlosion | Mixed | 0 | 1 | 3 | 0 | 5 | 1 | 842870 |
+| Typhlosion | Coverage | 0 | 0 | 1 | 0 | 6 | 3 | 1009936 |
+
+Standard and coverage both won with Typhlosion at 109 and 151.
+Coverage and mixed won at 211. Only standard won with Meganium, at
+151. Coverage reached Lance more often with Meganium but never beat
+him. These waits share starting states. They do not estimate the
+success rate for an arbitrary team. Keep standard as the default.
+
+### League regression cases
+
+For the level 58 Meganium C23 comparison team, keep this private
+regression alongside the original Typhlosion delay zero case. Use
+the [single timing setup](#check-one-league-timing) with the original
+team order and no extra training.
+
+```sh
+POKEBRUTE_C23_WAIT=151 POKEBRUTE_C23_PP=standard cargo test --locked --release --test native_league_benchmark \
+  league_timing_reaches_a_reopened_hall_save -- --ignored --exact --nocapture
+```
+
+At delay 151 the standard run took 119,965 frames including the delay,
+then 602 verification frames. The Hall save reopened in New Bark with
+the same ordered team. Headbutt was empty after Koga. Only four Razor
+Leaf uses remained after Lance, with the other three slots empty.
+Mixed and coverage both stopped at Karen at that delay. At delay 127
+coverage reached Lance while both other choices stopped at Karen.
+These are individual timing controls. Keep losses when comparing policies.
+
+A separate Linux replay used the two C23 arrivals with both Route 26
+recovery and Victory Road conservation enabled. Each comparison started
+from the corresponding arrival with no extra wait and 600,000 frames.
+All six stopped. The last observed opponent varied even within a room.
+
+| Lead | Standard | Mixed | Coverage |
+| --- | --- | --- | --- |
+| Meganium | Karen, Houndoom | Karen, Gengar | Will, Xatu |
+| Typhlosion | Lance, level 50 Dragonite | Lance, level 47 Dragonite | Lance, Gyarados |
 
 ### League after shared XP
 

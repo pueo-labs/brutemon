@@ -96,9 +96,10 @@ a session. For a Crystal stat and prerequisite check use the CLI
   Read both unscored_foes and uncovered_uses under pp_scenarios.
   Substitutions are estimates for Karen and Lance. Earlier battles can
   consume the same PP. For an approved comparison, use campaign with
-  league_pp set to standard or mixed. CLI equivalents are
-  `campaign --league-pp standard` and `--league-pp mixed` from the same
-  checkpoint to C24 or C25. Keep all failed attempts in the comparison.
+  league_pp set to standard, mixed or coverage. Use the same values with
+  `campaign --league-pp` from a common checkpoint to C24 or C25.
+  Coverage budgets attacks for later rooms. Check prompts.interrupted
+  and prompts.truncated before interpreting PP changes. Keep every loss.
   An unread pocket is unknown. Machine options can compete for a move slot or TM.
   Compare reserve_training.ranked against the player's level and evolution
   limits. Check machine_stock_known and training_alone before suggesting
