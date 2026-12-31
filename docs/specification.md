@@ -4,6 +4,10 @@ Updated 2026-12-29. These are acceptance requirements. See [current capabilities
 
 This is the canonical acceptance contract. The [product design](../DESIGN.md) explains the experience, the [architecture](architecture.md) proposes implementation, and the [roadmap](../ROADMAP.md) orders delivery. “Must” defines a requirement; a candidate or experiment remains undecided until its gate passes. Requirement IDs remain stable when wording is refined.
 
+## Offline decision scoring
+
+The offline ranker must accept only a bounded common-horizon table and an optional seed. Fit on open rows alone and score sealed rows without opening a server connection or a game. Reject overlapping run IDs, repeated moments, inconsistent outcomes and mixed server options. Reordering options must preserve the selected skill on unique scores. Ties and unknown skill families must defer to the recorded script. Report coverage, per-trial Brier score and regret against both baselines. No ranking report grants input authority or promotes a provider.
+
 ## Identity and upgrades
 
 Both `brutemon` and `pokebrute` must accept the same arguments and produce equivalent output and exit status for the same inputs. Both must open the existing library and preferences without a migration, preserve MCP identity and native discovery, and verify prior supported proofs. See the [compatibility table](upgrade.md).

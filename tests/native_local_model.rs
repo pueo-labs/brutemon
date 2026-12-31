@@ -48,25 +48,9 @@ const HORIZON_FRAMES: u64 = 60_000;
 const DEFAULT_OLLAMA_URL: &str = "http://127.0.0.1:11434/api/generate";
 const DEFAULT_OLLAMA_MODEL: &str = "qwen3.6:35b";
 
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new(name: &str) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "pokebrute-native-local-model-{name}-{}",
-            std::process::id()
-        ));
-        let _ = fs::remove_dir_all(&root);
-        fs::create_dir_all(&root).unwrap();
-        Self(root)
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
+#[path = "support/scratch.rs"]
+mod scratch;
+use scratch::Scratch;
 
 fn crystal_rom() -> PathBuf {
     std::env::var_os("POKEBRUTE_CRYSTAL_ROM")
@@ -513,7 +497,7 @@ fn ollama_beside_twelve_crystal_workers_and_decision_table_gate() {
         max_response_bytes: DEFAULT_MAX_RESPONSE_BYTES,
         user_approved_local_server: true,
     };
-    let scratch = Scratch::new("12w");
+    let scratch = Scratch::new();
     let mut workers = spawn_twelve_workers(&scratch.0, &crystal_rom(), &native_backend());
     let mut timing_runs = Vec::with_capacity(DEFAULT_REQUIRED_RUNS);
     let mut all_query_latencies = Vec::new();
@@ -609,4 +593,51 @@ fn ollama_beside_twelve_crystal_workers_and_decision_table_gate() {
         "12-worker benchmark hit {total_watchdog_errors} worker watchdog errors"
     );
     assert_eq!(budget.runs, DEFAULT_REQUIRED_RUNS);
+}
+
+#[test]
+fn offline_ranker_scores_the_pilot_and_rejects_server_options() {
+    let scratch = Scratch::new();
+    let path = scratch.0.join("pilot.json");
+    let table = section_10_crystal_decision_table();
+    pokebrute::eval::write_table(&path, &table).unwrap();
+    let run = |extra: &[&str]| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_brutemon"))
+            .args(["model-eval", "--offline-ranker", "--seed", "1", "--table"])
+            .arg(&path)
+            .args(extra)
+            .output()
+            .unwrap()
+    };
+    let out = run(&[]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.stdout, run(&[]).stdout);
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["authorizes_input"], false);
+    assert_eq!(report["picks"], 2);
+    assert_eq!(report["deferrals"], 2);
+    assert_eq!(report["scored_trials"], 192);
+    assert_eq!(report["forecasts"][0]["decision"], "tied_leaders");
+    assert_eq!(report["forecasts"][2]["decision"]["pick"], 2);
+    assert!(
+        report["mean_regret_points"].as_f64().unwrap()
+            > report["script_regret_points"].as_f64().unwrap()
+    );
+    assert_eq!(report["mean_regret_points"], 11.605);
+    assert_eq!(report["brier_score"], 0.70017448);
+    for extra in [
+        &["--allow-local-server"][..],
+        &["--strict"],
+        &["--qualify-only"],
+        &["--url", "http://127.0.0.1:1"],
+        &["--model", "anything"],
+    ] {
+        let denied = run(extra);
+        assert!(!denied.status.success());
+        assert!(String::from_utf8_lossy(&denied.stderr).contains("--offline-ranker accepts only"));
+    }
 }
