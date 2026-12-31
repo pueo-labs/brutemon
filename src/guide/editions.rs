@@ -41,7 +41,7 @@ pub(super) fn lookup(id: &str) -> Option<Edition> {
     EDITIONS.into_iter().find(|e| e.id == id)
 }
 
-fn goal_label(goal: &str) -> &'static str {
+pub(super) fn goal_label(goal: &str) -> &'static str {
     match goal {
         "play" => "手動プレイ",
         "starter-search" => "最初のパートナー探し",
@@ -50,6 +50,9 @@ fn goal_label(goal: &str) -> &'static str {
         "habitat" => "出現場所の確認",
         "route-checks" => "ルートの検証",
         "campaign" => "ストーリー攻略",
+        "party-goal" => "手持ちのレベル目標の記録（自動育成なし）",
+        "grind" => "1番道路で先頭のポケモンを育成",
+        "travel" => "1番道路とトキワシティ周辺の移動",
         "rotate-lead" => "先頭の入れ替え",
         "train-reserve" => "控えの育成",
         "export" => "セーブデータの書き出し",
@@ -126,6 +129,27 @@ pub(crate) fn party_summary_ja(report: &pokebrute::session::goals::Report) -> St
             "目標レベル：{}（前回確認したセーブ番号：{}）",
             last.target, last.observed.revision
         ));
+    }
+    if let Some(p) = report.progress() {
+        if p.eligible == 0 {
+            lines.push("対象となるポケモンがいません。".into());
+        } else {
+            lines.push(format!(
+                "現在の手持ちで目標に達したのは{}匹中{}匹です。合計であと{}レベル必要です。",
+                p.eligible, p.at_goal, p.remaining_levels
+            ));
+            if let Some(slot) = p.pending_slots.first() {
+                lines.push(format!("一番レベルが低いのは手持ちの{slot}番目です。"));
+            }
+        }
+        if !p.slot_changes.is_empty() {
+            let slots = p
+                .slot_changes
+                .iter()
+                .map(|c| format!("{}番目", c.slot))
+                .collect::<Vec<_>>();
+            lines.push(format!("前回から変化した枠：{}", slots.join("、")));
+        }
     }
     if report.changed_since_receipt {
         lines.push(

@@ -453,15 +453,15 @@ pub fn tools() -> Vec<Value> {
         tool(
             "guide",
             "Check game support",
-            "Offline catalog only. Supply a build or edition ID and optionally a goal and summary language. Check supported. No local files, gameplay or eligibility check. Omit goal to list all commands for the game.",
+            "Offline catalog only. Supply a build or edition ID and optionally a goal and summary language. Check supported. Use game all to compare rows by supported_goals. No local files, gameplay or eligibility check. Omit goal to list all commands for the game.",
             true,
             &["game"],
             |p| {
                 choices(
                     p,
                     "game",
-                    "Build ID or unverified edition ID",
-                    &crate::guide::catalog_ids(),
+                    "Build ID, edition ID or all",
+                    &[crate::guide::catalog_ids(), vec!["all"]].concat(),
                 );
                 choices(
                     p,
@@ -771,7 +771,7 @@ pub fn tools() -> Vec<Value> {
         ),
         tool(
             "grind",
-            "Raise the Yellow party lead",
+            "Train the lead on Route 1",
             "Red, Blue, and Yellow. The local scripted co-player battles on Route 1 until the lead reaches the target level, healing with Mom or at the Viridian Pokemon Center. The controller comes back, with the game left as it is, when the lead faints, a move that does not fit is offered, the battle budget is hit, or a catch cannot be made.",
             false,
             &["session", "target_level", "max_battles"],
@@ -810,7 +810,7 @@ pub fn tools() -> Vec<Value> {
         ),
         tool(
             "travel",
-            "Walk one segment of Yellow",
+            "Walk one segment near Viridian City",
             "Red, Blue, and Yellow. Walk between Route 1, Viridian City, and its Pokemon Center. center heals there and stops at the door. The controller comes back when the lead faints or a move is offered.",
             false,
             &["session", "to", "max_seconds"],
@@ -1211,6 +1211,11 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
                 .unwrap_or("en");
             let game = arguments.required("game")?;
             let requested = arguments.choice("goal", &crate::guide::GOALS)?;
+            if game == "all" {
+                return serde_json::to_value(crate::guide::compare(requested, language))
+                    .map(Plan::Read)
+                    .map_err(|e| e.to_string());
+            }
             let report =
                 crate::guide::catalog(game, requested, language).map_err(|e| e.to_string())?;
             return serde_json::to_value(report)

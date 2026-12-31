@@ -1,7 +1,6 @@
 //! `brutemon mcp` driven over real pipes, the way a local agent runs it.
-//! These do not boot a ROM. The played tools are covered here only up to
-//! their refusals; a played run through the server needs the private
-//! fixtures and is recorded in docs/development.md when it has happened.
+//! Default tests never boot a ROM. The ignored native handback test requires
+//! private fixtures and the local native bridge.
 
 use serde_json::{Value, json};
 use std::{
@@ -608,6 +607,36 @@ fn cross_client_party_goals() {
                 .map(|m| m["level"].as_u64().unwrap())
                 .min();
             let complete = minimum == Some(100);
+            assert!(first["progress"].is_null());
+            let progress = &active["progress"];
+            assert_eq!(progress["meets_now"], complete);
+            assert_eq!(progress["slot_changes"], json!([]));
+            let levels: Vec<_> = party
+                .iter()
+                .filter(|m| m["egg"] == false)
+                .map(|m| m["level"].as_u64().unwrap())
+                .collect();
+            assert_eq!(progress["eligible"], levels.len());
+            assert_eq!(
+                progress["remaining_levels"],
+                levels.iter().map(|n| 100 - n).sum::<u64>()
+            );
+            assert_eq!(
+                progress["pending_slots"].as_array().unwrap().len(),
+                levels.iter().filter(|&&n| n < 100).count()
+            );
+            let translated = cli(&["status", "--language", "ja"]);
+            assert_eq!(translated["progress"], *progress);
+            assert!(
+                translated["summary_ja"]
+                    .as_str()
+                    .unwrap()
+                    .contains(if levels.is_empty() {
+                        "対象となる"
+                    } else {
+                        "匹中"
+                    })
+            );
             assert_eq!(
                 active["state"],
                 if complete { "complete" } else { "active" },
@@ -634,6 +663,119 @@ fn cross_client_party_goals() {
             }
             assert_eq!(Session::open(&dir).unwrap().newest_save(), initial);
             assert_eq!(fs::read(&save).unwrap(), before);
+        }
+    }
+    agent.finish();
+}
+
+#[test]
+#[ignore = "Requires private Yellow fixtures and POKEBRUTE_BACKEND"]
+fn native_goal_handback_after_play() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join(".local/fixtures/yellow");
+    let source = fixture.join("progress.sav");
+    let original = fs::read(&source).unwrap();
+    let mut agent = Agent::start();
+    let dir =
+        pokebrute::session::prepare(&fixture.join("yellow.gb"), Some(&source), &agent.sessions)
+            .unwrap();
+    let status = json!({"session":dir,"action":"status"});
+    let idle = agent.call(1, "party_goal", status.clone());
+    let active = agent.call(2,"party_goal",json!({"session":dir,"action":"start","level":100,"expect":idle["structuredContent"]["token"]}));
+    let paused = agent.call(
+        3,
+        "party_goal",
+        json!({"session":dir,"action":"pause","expect":active["structuredContent"]["token"]}),
+    )["structuredContent"]
+        .clone();
+    assert_eq!(paused["state"], "paused");
+    let play =
+        json!({"session":dir,"target_level":100,"max_battles":1,"save":true,"max_seconds":90});
+    let played = agent.call(4, "grind", play);
+    assert_eq!(played["structuredContent"]["saved"], true);
+    let resume = |token: &Value| json!({"session":dir,"action":"resume","expect":token});
+    assert_eq!(
+        agent.call(5, "party_goal", resume(&paused["token"]))["isError"],
+        true
+    );
+    let fresh = agent.call(6, "party_goal", status.clone())["structuredContent"].clone();
+    assert_eq!(fresh["changed_since_receipt"], true);
+    assert_eq!(fresh["events"], 2);
+    assert_eq!(fresh["current"]["revision"], 1);
+    let cli = Command::new(env!("CARGO_BIN_EXE_brutemon"))
+        .args(["party-goal", "--session"])
+        .arg(&dir)
+        .args([
+            "--action",
+            "resume",
+            "--expect",
+            fresh["token"].as_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(cli.status.success());
+    let resumed: Value = serde_json::from_slice(&cli.stdout).unwrap();
+    assert_eq!(resumed["events"], 3);
+    assert_eq!(resumed["authorizes_input"], false);
+    assert_eq!(resumed["current"], fresh["current"]);
+    assert_eq!(
+        agent.call(7, "party_goal", resume(&fresh["token"]))["structuredContent"],
+        resumed
+    );
+    assert_eq!(
+        agent.call(8, "party_goal", status)["structuredContent"],
+        resumed
+    );
+    assert_eq!(fs::read(&source).unwrap(), original);
+    agent.finish();
+}
+
+#[test]
+fn compare_every_catalog_row_without_opening_games() {
+    let mut agent = Agent::start();
+    for (i, (goal, count)) in [
+        ("party-goal", 6),
+        ("grind", 3),
+        ("campaign", 1),
+        ("starter-search", 5),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let out = Command::new(env!("CARGO_BIN_EXE_brutemon"))
+            .args([
+                "guide",
+                "--game",
+                "all",
+                "--goal",
+                goal,
+                "--language",
+                "ja",
+                "--json",
+            ])
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        let comparison: Value = serde_json::from_slice(&out.stdout).unwrap();
+        let tool = agent.call(
+            10 + i as u64,
+            "guide",
+            json!({"game":"all","goal":goal,"language":"ja"}),
+        );
+        assert_eq!(tool["structuredContent"], comparison);
+        assert_eq!(comparison["authorizes_input"], false);
+        let rows = comparison["rows"].as_array().unwrap();
+        assert_eq!(rows.len(), 24);
+        assert_eq!(
+            rows.iter()
+                .filter(|r| r["supported_goals"] == json!([goal]))
+                .count(),
+            count
+        );
+        for row in rows {
+            if row["kind"] != "adapter" {
+                assert_eq!(row["supported_goals"], json!([]));
+            }
+            assert!(row["summary"].as_str().is_some_and(|s| !s.is_ascii()));
         }
     }
     agent.finish();
