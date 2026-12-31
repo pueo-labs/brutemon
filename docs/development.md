@@ -27,7 +27,7 @@ an unfinished goal. Start another after completion or cancellation.
 Completion follows the party on that save, even after trades or deposits.
 A blank game or eggs alone cannot complete it. No automatic play, model,
 worker, checkpoint restore or controller change occurs. Unsaved progress
-does not count. Close goal hides the controls without cancelling.
+does not count. Close goal hides the controls without cancelling. Every goal response refreshes the game card. If a different revision arrives during that refresh, reopen Level goal.
 
 The local `party_goal` tool takes the same fields without dashes. Status
 takes the session writer lock too. Pending recovery and damaged GBA slots block scoring. Schema 1 binds the session, game, ROM,

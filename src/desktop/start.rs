@@ -78,7 +78,10 @@ struct Checked {
 
 /// What another thread found or did.
 enum Event {
-    Goal(PathBuf, std::result::Result<Box<goals::Report>, String>),
+    Goal(
+        Box<SessionView>,
+        std::result::Result<Box<goals::Report>, String>,
+    ),
     Folder(std::result::Result<Library, String>),
     Listed(std::result::Result<Library, String>),
     Reader(std::result::Result<(), String>),
@@ -355,10 +358,39 @@ impl Model {
             self.busy = None;
         }
         match event {
-            Event::Goal(path, Ok(report)) => self.goal = Some((path, report)),
-            Event::Goal(_, Err(error)) => {
+            Event::Goal(view, result) => {
                 self.goal = None;
-                self.say(format!("Party goal unavailable. {error}"), true);
+                let updated = entry(&view, now);
+                let path = updated.directory.clone();
+                let Some(row) = self.entries.iter_mut().find(|row| row.directory == path) else {
+                    return vec![Job::List];
+                };
+                *row = updated;
+                // Another client may have saved between the locked observation
+                // and the library read. Never show controls for a different save.
+                let latest = view.revisions.last();
+                match result {
+                    Ok(report)
+                        if row.kind == Kind::Ready
+                            && view.session_id.as_ref() == Some(&report.session_id)
+                            && match latest {
+                                None => report.current.revision == 0,
+                                Some(r) => {
+                                    r.problem.is_none()
+                                        && r.sequence == report.current.revision
+                                        && r.save_sha256.as_ref()
+                                            == Some(&report.current.save_sha256)
+                                }
+                            } =>
+                    {
+                        self.goal = Some((path, report));
+                    }
+                    Ok(_) => self.say(
+                        "Game changed. Reopen Level goal to review the latest save.",
+                        true,
+                    ),
+                    Err(error) => self.say(format!("Party goal unavailable. {error}"), true),
+                }
             }
             Event::Folder(result) => {
                 self.changing_folder = false;
@@ -813,7 +845,7 @@ fn work(job: Job, root: &Path) -> Event {
     match job {
         Job::Goal(path, request) => {
             let result = text(goals::run(&path, request).map(Box::new));
-            Event::Goal(path, result)
+            Event::Goal(Box::new(library::session(&path)), result)
         }
         Job::UseFolder(path) => Event::Folder(text(use_folder(&path))),
         // The default folder appears with the first game.
@@ -1450,7 +1482,11 @@ mod tests {
         assert_eq!(path, PathBuf::from("games/saved"));
         assert_eq!(request.action, "status");
         assert!(model.open(1).is_none());
-        model.apply(Event::Goal(path, Err("locked".into())), now());
+        let mut changed = view("saved", 90);
+        changed.revisions = vec![revision(3, 0)];
+        changed.revisions[0].party[0].level = 11;
+        model.apply(Event::Goal(Box::new(changed), Err("locked".into())), now());
+        assert!(model.at(1).unwrap().team.contains("Lv 11"));
         assert!(model.goal.is_none());
         assert!(model.notice.as_ref().unwrap().0.contains("locked"));
         assert!(model.open(1).is_some());
@@ -1847,13 +1883,17 @@ mod tests {
         });
         click(554., 227.);
         assert_eq!(clicked.take(), Some((0, "status".into(), 0)));
-        let path = model.at(0).unwrap().directory.clone();
+        let mut observed = view(Game::Crystal.id(), 1);
+        let mut saved = revision(1, 1);
+        saved.player = None;
+        saved.save_sha256 = Some("sample".into());
+        observed.revisions = vec![saved];
         model.apply(
             Event::Goal(
-                path,
+                Box::new(observed.clone()),
                 Ok(Box::new(goals::Report {
                     schema_version: 1,
-                    session_id: "sample".into(),
+                    session_id: Game::Crystal.id().into(),
                     game_id: Game::Crystal.id().into(),
                     state: goals::State::Idle,
                     token: "demo".into(),
@@ -1883,8 +1923,11 @@ mod tests {
         };
         assert_eq!(request.expect.as_deref(), Some("demo"));
         assert_eq!(request.level, Some(10));
-        model.apply(Event::Goal(PathBuf::new(), Err("stale".into())), now());
+        let (_, stale) = model.goal.take().unwrap();
+        observed.revisions[0].sequence += 1;
+        model.apply(Event::Goal(Box::new(observed), Ok(stale)), now());
         assert!(model.party_goal(0, "start", 10).is_none());
+        assert!(model.notice.as_ref().unwrap().0.contains("Game changed"));
         model.notice = None;
         render(&app, &model, &shown);
         app.set_notebook_open(true);
