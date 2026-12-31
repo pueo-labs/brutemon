@@ -27,6 +27,14 @@ are the same word with dashes (`max_battles` is `--max-battles`). The tool `star
 `starter-search`, `keep_best: true` is `--save best`, and `max_seconds`
 exists only on the server.
 
+## Passing the controller
+
+Match the invitation. For a hint, give one clue and wait. For a choice,
+explain the tradeoff and leave execution to the player. Before taking a
+turn confirm the goal, budget and where to stop. Decline if a requested
+stop cannot be guaranteed. After interruption read fresh state before
+proposing another turn. Never retry a write on a missing reply alone.
+
 ## Language
 
 For Japanese support summaries set `language` to `ja` on `guide` and `party_goal`. Read `summary_ja` alongside the stable fields. A Japanese edition query such as `green-ja` is informational only. Never substitute a different edition or infer play support from translated text.

@@ -68,6 +68,8 @@ Open the gear for **Library**, **Play**, **Appearance** and **Reactions**. Choos
 
 ## Play your way
 
+- **Playing with a bot** Try the [two-minute agent walkthrough](docs/agent-accessibility.md) with the CLI or local plugin. No game files needed.
+
 - **Level goals** Open **Level goal** beside Play to [track the current saved party](docs/development.md#saved-party-goals) across sessions. Play and save yourself, close the game, then check progress. This tracker does no training.
 - **Desktop** [Take over a task](docs/development.md#desktop-co-play-and-takeover) or [return to a replay](docs/development.md#return-to-the-original-replay).
 - **Terminal** Run `brutemon help campaign` or try `brutemon name-preview --game crystal-en-1.1 --dex 152,19,185`. Follow the [Crystal CLI walkthrough](docs/quick-start.md) for a manual save, starter hunt or wild catch.
