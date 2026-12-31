@@ -4,7 +4,7 @@ Updated 2026-12-31.
 
 ## Delivery waves
 
-This is the execution order for the [68 open issues](https://github.com/pueo-labs/brutemon/issues?q=is%3Aissue%20is%3Aopen) reviewed on 2026-12-31. The later numbered foundations describe the original build order. Use the [matrix](docs/capabilities.md) for what works and the [qualification plan](docs/coverage-plan.md) for proof requirements. A wave can start collecting independent evidence while an earlier wave runs. Never promote one build on another's results.
+This is the execution order for the [73 open issues](https://github.com/pueo-labs/brutemon/issues?q=is%3Aissue%20is%3Aopen) reviewed on 2026-12-31. The later numbered foundations describe the original build order. Use the [matrix](docs/capabilities.md) for what works and the [qualification plan](docs/coverage-plan.md) for proof requirements. A wave can start collecting independent evidence while an earlier wave runs. Never promote one build on another's results.
 
 See [twenty delivery waves](docs/next-waves.md) for the current work order, failure tests and release checks.
 
@@ -27,6 +27,21 @@ See [twenty delivery waves](docs/next-waves.md) for the current work order, fail
 **Next deliverable.** Run the same bounded goal through CLI and MCP on a protected copy. Pause it, take over, change the party or location, then resume after a worker restart. The supervisor must reject the old choice, explain the changed facts, rebuild legal options and produce one receipt. Repeat through desktop. Exercise both a GB and a GBA adapter with an existing skill each. The core owns the job, authority and proof. Adapters supply the facts and legal skills.
 
 **All editions and languages.** The eleven-title sequence is the first milestone. Use the [edition plan](docs/editions.md) throughout waves 0 to 5. Track every official region, revision and rerelease, including Japanese Green. Build English and Japanese UI, codecs and prompt tests independently of cartridge identity. Catalog lookups now include twelve Japanese edition families. The guide and saved party tracker have Japanese summaries. Japanese gameplay remains unverified. Qualify each build and each modern engine separately in later waves.
+
+### Performance work inside the core
+
+Start with the [paired search baseline](docs/development.md#paired-starter-search-baseline).
+Keep the current engine and worker admission defaults during evaluation.
+Measure time to a verified result alongside controller return latency.
+Run one experiment at a time and retain negative findings.
+
+| Gate | Experiment | Reject the change if |
+| --- | --- | --- |
+| 0 and 4, #343 | Compare per-delay claims with bounded worker ranges. Vary worker count, then range size. Charge setup, restored checkpoints and discarded work. | Cancellation loses an unplayed tail, repeats a credit, changes the winner or delays handback. |
+| 0 and 4, #345 | Sample memory as budgets grow. Compare streamed batches with the complete journal and final ordering. Interrupt publication and fill the disk. | An attempt, failed read, rare candidate, replay lineage or recovery point disappears. |
+| 3, #344 | Separate emulation, paired memory reads, buffer allocation, IPC and verification. Compare compact observations against full observations by game phase. | A stale or unknown layout authorizes play. Always use full checks for candidates, handback and evidence. |
+| 2, #346 | Compare exact complete-state reuse against exhaustive small battles and held-out native play with equal budgets. Include build, policy, rules, depth and epoch in the key. | A legal choice, score, tie order or replay differs. Record the smallest counterexample. |
+| 5, #342 | Compare pinned mGBA, a measured bridge improvement and a separate clean-room GB research prototype on synthetic programs. Qualify GBA separately. | Timing, input, display, audio, replay or takeover diverges. Keep the eleven titles ahead of a new engine or DS work. |
 
 ### Shared core
 
