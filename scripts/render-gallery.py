@@ -23,6 +23,39 @@ def chunk(kind, data):
     return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
 
 
+def landscape():
+    """Original 40 by 36 sunset tiles. Takes no image, file or session input."""
+    palette = [bytes.fromhex(c) for c in (
+        "7465ad", "ac78b1", "ef9499", "ffc589", "fff2b0", "7e6098",
+        "523f79", "343360", "27304f", "242541", "5181a7", "74b7bf",
+    )]
+    for y in range(36):
+        line = bytearray()
+        for x in range(40):
+            color = min(3, y // 4)
+            if (x - 26)**2 + (y - 10)**2 < 20:
+                color = 4
+            if (y == 6 and 4 <= x <= 12) or (y == 5 and 7 <= x <= 10) or (y == 9 and 30 <= x <= 36):
+                color = 3
+            if y >= min(9 + abs(x-9), 12 + abs(x-19), 10 + abs(x-37)):
+                color = 5
+            if y >= min(13 + abs(x-4)//2, 15 + abs(x-32)//2):
+                color = 6
+            if y >= 19:
+                color = 10 if (x + y*3) % 11 > 2 else 11
+                if abs(x-26) <= (y-15)//3 + y%3:
+                    color = 3 if (x + y*2) % 5 else 4
+            for center, top in ((4, 11), (10, 16), (15, 20), (34, 18), (39, 12)):
+                if top <= y <= top+9 and abs(x-center) <= (y-top)//3:
+                    color = 7
+            if y >= min(21 + x//3, 32 - x//5):
+                color = 8
+            if y >= 30 + (x//4)%2 or (y >= 24 and abs(x-6) <= (y-24)//2):
+                color = 9
+            line.extend(palette[color]*12)
+        yield from [bytes(line)]*12
+
+
 def png(path, size, blank=None, crop=None):
     """Require exact P6 shape. Emit only RGB pixels without source metadata."""
     w, h = size
@@ -37,6 +70,10 @@ def png(path, size, blank=None, crop=None):
         for row in rows[y:y+432]:
             if row[3*x:3*(x+480)] != bytes((35, 52, 74))*480:
                 raise ValueError(f"Nonblank game frame in {path.name}")
+        # Validate the whole placeholder before drawing over it, including
+        # when exporting just the side panel.
+        for i, line in enumerate(landscape(), y):
+            rows[i] = rows[i][:3*x] + line + rows[i][3*(x+480):]
     if crop:
         x, y, w, h = crop
         rows = [row[3*x:3*(x+w)] for row in rows[y:y+h]]
@@ -61,8 +98,9 @@ def main():
             )
         size = (1120, 700)
         images = {"start": png(stage / "start.ppm", size)}
-        for tab in ("settings", "play", "appearance", "reactions", "achievements"):
+        for tab in ("goal", "settings", "play", "appearance", "reactions", "achievements"):
             images[tab] = png(stage / f"start.{tab}.ppm", size)
+        images["handoff"] = png(stage / "panels/tasks-crystal.ppm", size, (142, 152))
         images["replay"] = png(stage / "replay.ppm", (960, 680), (240, 101))
         images["story"] = png(stage / "story.ppm", (1280, 720))
         images["search"] = png(stage / "show-dot-map.ppm", size)

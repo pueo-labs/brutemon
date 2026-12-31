@@ -132,6 +132,17 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
             .ok_or_else(|| format!("Missing {key}").into())
     };
     match command {
+        "party-goal" => {
+            let report = session::goals::run(
+                Path::new(option("--session")?),
+                session::goals::Request {
+                    action: option("--action")?.into(),
+                    expect: options.get("--expect").cloned(),
+                    level: options.get("--level").map(|v| v.parse()).transpose()?,
+                },
+            )?;
+            out(format_args!("{}", serde_json::to_string(&report)?));
+        }
         "guide" => guide::run(&options)?,
         "rotate-lead" | "train-reserve" => rotate_lead::run(
             Path::new(option("--session")?),
@@ -440,6 +451,7 @@ Play and autopilot:
   rotate-lead     Change the Crystal lead on a healed Indigo copy
   train-reserve   Train a Crystal reserve on a copy
   grind           Train the lead on Route 1
+  party-goal      Track saved party levels without playing
   travel          Walk between Route 1, Viridian City and its Center
 
 Hunt:
@@ -637,6 +649,23 @@ this engine, which says nothing about the proof.",
         ],
     },
     CommandSpec {
+        name: "party-goal",
+        usage: "Usage: brutemon party-goal --session DIR --action ACTION [options]
+  --action status  Show the newest saved party and token. Close play first.
+  --action start   Set a target with --level 1..100 for all current non-eggs.
+  --action check, pause, resume or cancel  Update this session's goal.
+  --expect TOKEN   Required except for status. Review status after any change.
+Only records progress. No automatic training, game inputs or save writes.",
+        options: &[
+            value("--session"),
+            value("--action"),
+            value("--expect"),
+            value("--level"),
+            flag("--help"),
+            flag("-h"),
+        ],
+    },
+    CommandSpec {
         name: "model-eval",
         usage: "Usage: brutemon model-eval --table FILE --qualify-only [--seed N] [--margin P]
        brutemon model-eval --table FILE --offline-ranker [--seed N]
@@ -785,7 +814,7 @@ a fresh boot and export the new revision there. Keep the original untouched.",
     },
     CommandSpec {
         name: "mcp",
-        usage: "Usage: brutemon mcp [--backend LIBRARY]\n  --backend LIBRARY  Native bridge for every tool. Default: as each command.\nServe the bounded commands to a local agent as Model Context Protocol\ntools, one JSON message a line on standard input and output.\nProtocol 2026-07-28, and the initialize handshake of 2025-11-25 and\n2025-06-18. No socket, no network call, no model, nothing collected.\nTools: doctor, library, session, inspect, prepare, reach, guide, name_preview,\nleague_readiness, campaign, train_reserve, hunt, finds, grind, travel,\nstarter_search, export. Played tools require explicit budgets.\nLeague readiness uses plan-prep on a temporary copy of a checkpoint.\nThere is no tool that edits a save, a DV, an item, or memory, no button\nstream, and no cartridge write. A tool call cannot choose the bridge.\nA cancelled or timed out tool stops its command and worker.",
+        usage: "Usage: brutemon mcp [--backend LIBRARY]\n  --backend LIBRARY  Native bridge for every tool. Default: as each command.\nServe the bounded commands to a local agent as Model Context Protocol\ntools, one JSON message a line on standard input and output.\nProtocol 2026-07-28, and the initialize handshake of 2025-11-25 and\n2025-06-18. No socket, no network call, no model, nothing collected.\nTools: doctor, library, session, inspect, prepare, reach, guide, name_preview,\nleague_readiness, campaign, train_reserve, hunt, finds, grind, travel,\nstarter_search, party_goal, export. Played tools require explicit budgets.\nLeague readiness uses plan-prep on a temporary copy of a checkpoint.\nThere is no tool that edits a save, a DV, an item, or memory, no button\nstream, and no cartridge write. A tool call cannot choose the bridge.\nA cancelled or timed out tool stops its command and worker.",
         options: &[value("--backend"), flag("--help"), flag("-h")],
     },
     CommandSpec {

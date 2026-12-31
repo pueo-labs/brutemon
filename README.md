@@ -1,6 +1,21 @@
 # Brutémon
 
-Play your own classic Pokémon games with a local co-player. Start fresh or open a copy of your save. Check your team, hand Brute a task, then take the controller back. You decide which results to keep.
+Remember handing a friend the Game Boy and saying, *“Can you get me past this bit?”* Sometimes you wanted a hint. Sometimes you wanted to watch them try. And sometimes, the second they got to the good part, you wanted the controller back.
+
+**Brutémon is a local co-player for your own classic Pokémon games.** Start fresh or pick up a copy of a save you’ve carried for years. Play together with Brute, hand over a task, or settle in for a little Let’s Play. Press **T** during a desktop task when you want another turn.
+
+There’s a particular joy in seeing that shiny after hundreds of tries. There’s also the part where your thumbs hurt and the team still needs three more levels. We want you to choose which parts to play yourself, when to ask for advice, and when to let a friend take a shift.
+
+And then there are the questions you could spend a whole summer on.
+
+- Could you beat a game with just **one Magikarp**? What would you do about that first battle?
+- How close could you get to a **perfect shiny Pokédex** through play and trades, without hacks or editing memory? Which trade-offs would you have to make?
+
+Those are challenges we want to explore. For now, try watching Brute play the opening of Crystal or hunting for a starter you’ll want to keep.
+
+![Brutémon’s Hand over menu alongside an original pixel sunset in the game area](docs/images/handoff.png)
+
+*Desktop preview. The pixel landscape stands in for your game. All examples use fictional data.*
 
 Brutémon is a free, unofficial, noncommercial homebrew passion project. It runs locally on the CPU. Playing requires no account, network, model, GPU or paid API. Bring your own lawfully obtained game files and keep your backups.
 
@@ -25,7 +40,7 @@ Crystal has reached the Hall of Fame from checkpoints. In a [60-attempt comparis
 ## Quick start
 
 [Version 0.7.0](docs/releases/0.7.0.md) is a source-only development preview. <!-- current:version -->
-This page describes newer work on main. There are no binary packages. Follow the [build guide](docs/development.md#build-on-windows-macos-and-linux) for prerequisites, then run these commands from the repository root.
+This page describes the current source checkout. There are no binary packages. Follow the [build guide](docs/development.md#build-on-windows-macos-and-linux) for prerequisites, then run these commands from the repository root.
 
 ```sh
 cmake -S native -B build/native -DCMAKE_BUILD_TYPE=Release
@@ -49,6 +64,7 @@ Open the gear for **Library**, **Play**, **Appearance** and **Reactions**. Choos
 
 ## Play your way
 
+- **Level goals** Open **Level goal** beside Play to [track the current saved party](docs/development.md#saved-party-goals) across sessions. Play and save yourself, close the game, then check progress. This tracker does no training.
 - **Desktop** [Take over a task](docs/development.md#desktop-co-play-and-takeover) or [return to a replay](docs/development.md#return-to-the-original-replay).
 - **Terminal** Run `brutemon help campaign` or try `brutemon name-preview --game crystal-en-1.1 --dex 152,19,185`. Follow the [Crystal CLI walkthrough](docs/quick-start.md) for a manual save, starter hunt or wild catch.
 - **Agent** Start `brutemon mcp` over local standard input and output. Call `guide` with a game ID and goal, then check its `supported` field before spending a frame budget. The [co-player skill](agent/skills/pokebrute/SKILL.md) uses [bounded commands](docs/development.md#agent-surface). It has no raw memory, save editing or button stream tool.

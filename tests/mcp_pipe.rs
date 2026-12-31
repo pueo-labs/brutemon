@@ -215,7 +215,7 @@ fn an_agent_discovers_lists_reads_and_is_refused_over_pipes() {
 
     let listed = agent.ask(2, "tools/list", json!({}));
     let tools = listed["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 17);
+    assert_eq!(tools.len(), 18);
     assert!(tools.iter().any(|tool| tool["name"] == "guide"));
     let report = agent.call(
         201,
@@ -470,7 +470,7 @@ fn earlier_handshake(program: &str) {
     agent.send(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }));
     let listed = agent.next();
     assert_eq!(listed["id"], 1, "the notification got no reply");
-    assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 17);
+    assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 18);
     agent.send(&json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call",
         "params": { "name": "reach", "arguments": { "session": "s" } } }));
     let refused = agent.next();
@@ -501,5 +501,118 @@ fn a_request_with_no_revision_and_no_handshake_is_told_what_is_spoken() {
         message.contains(PROTOCOL) && message.contains("2025-11-25"),
         "{message}"
     );
+    agent.finish();
+}
+
+#[test]
+fn party_goal_requires_a_bounded_request_and_confined_path() {
+    let mut agent = Agent::start();
+    for (n, params) in [
+        json!({"session":agent.sessions,"action":"start","level":101,"expect":"a".repeat(64)}),
+        json!({"session":agent.sessions,"action":"cancel"}),
+        json!({"session":agent.sessions,"action":"status","buttons":"A"}),
+        json!({"session":agent.sessions,"action":"status","level":1}),
+        json!({"session":agent.sessions.parent(),"action":"status"}),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(
+            agent.call(n as u64 + 1, "party_goal", params)["isError"],
+            true
+        );
+    }
+    agent.finish();
+}
+
+#[test]
+#[ignore = "Requires the six private game fixtures"]
+fn cross_client_party_goals() {
+    use pokebrute::session::{Session, prepare};
+    let mut agent = Agent::start();
+    let mut id = 0;
+    for file in [
+        "red.gb",
+        "blue.gb",
+        "yellow.gb",
+        "crystal.gbc",
+        "leafgreen.gba",
+        "emerald.gba",
+    ] {
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(".local/fixtures")
+            .join(file.split('.').next().unwrap());
+        let save = fixture.join("progress.sav");
+        let before = fs::read(&save).unwrap();
+        for imported in [false, true] {
+            let dir = prepare(
+                &fixture.join(file),
+                imported.then_some(save.as_path()),
+                &agent.sessions,
+            )
+            .unwrap();
+            let cli = |args: &[&str]| {
+                let result = Command::new(env!("CARGO_BIN_EXE_brutemon"))
+                    .args(["party-goal", "--session"])
+                    .arg(&dir)
+                    .arg("--action")
+                    .args(args)
+                    .output()
+                    .unwrap();
+                assert!(
+                    result.status.success(),
+                    "{file}: {}",
+                    String::from_utf8_lossy(&result.stderr)
+                );
+                serde_json::from_slice::<Value>(&result.stdout).unwrap()
+            };
+            let mut call = |args: Value| {
+                id += 1;
+                agent.call(id, "party_goal", args)
+            };
+            let status = json!({"session":dir,"action":"status"});
+            let lock = Session::open(&dir).unwrap();
+            let initial = lock.newest_save().to_vec();
+            assert_eq!(call(status.clone())["isError"], true);
+            drop(lock);
+            let first = cli(&["status"]);
+            assert_eq!(first, call(status.clone())["structuredContent"]);
+            let start = json!({"session":dir,"action":"start","level":100,"expect":first["token"]});
+            let active = call(start.clone())["structuredContent"].clone();
+            let party = first["current"]["party"].as_array().unwrap();
+            let minimum = party
+                .iter()
+                .filter(|m| m["egg"] == false)
+                .map(|m| m["level"].as_u64().unwrap())
+                .min();
+            let complete = minimum == Some(100);
+            assert_eq!(
+                active["state"],
+                if complete { "complete" } else { "active" },
+                "{file}"
+            );
+            assert_eq!(active["events"], 1);
+            assert_eq!(active, call(start)["structuredContent"]);
+            if complete {
+                assert_eq!(cli(&["status"]), active);
+                assert_eq!(
+                    call(json!({"session":dir,"action":"pause","expect":active["token"]}))["isError"],
+                    true
+                );
+            } else {
+                let paused = cli(&["pause", "--expect", active["token"].as_str().unwrap()]);
+                let resume = json!({"session":dir,"action":"resume","expect":paused["token"]});
+                assert_eq!(call(resume)["structuredContent"]["state"], "active");
+                let latest = cli(&["status"]);
+                assert_eq!(latest["events"], 3);
+                assert_eq!(
+                    cli(&["cancel", "--expect", latest["token"].as_str().unwrap()])["state"],
+                    "cancelled"
+                );
+            }
+            assert_eq!(Session::open(&dir).unwrap().newest_save(), initial);
+            assert_eq!(fs::read(&save).unwrap(), before);
+        }
+    }
     agent.finish();
 }

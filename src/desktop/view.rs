@@ -47,7 +47,7 @@ slint::slint! {
     }
     // kind: 0 opens, 1 cannot be opened, 2 waits for a recovery to be accepted
     export struct AchievementRow { name: string, detail: string, earned: bool }
-    export struct GameCard { title: string, player: string, team: string, when: string, note: string, kind: int, primary: bool, reviewing: bool }
+    export struct GameCard { goal-text: string, can-cancel: bool, can-start: bool, can-check: bool, can-resume: bool, title: string, player: string, team: string, when: string, note: string, kind: int, primary: bool, reviewing: bool }
     export struct Ability { name: string, note: string, available: bool }
 
     export global Cast {
@@ -940,6 +940,7 @@ slint::slint! {
         in property <string> tools-notice;
 
         callback refresh();
+        callback goal-action(int,string,int);
         callback open-game(int);
         callback review-game(int);
         callback accept-game(int);
@@ -1407,6 +1408,14 @@ slint::slint! {
                                         if game.team != "": Body { text: game.team; }
                                         if game.when != "": Body { text: game.when; color: Theme.text-dim; font-size: 12px; }
                                     }
+                                    if game.kind == 0: VerticalLayout {
+                                        alignment: center;
+                                        Button {
+                                            text: game.goal-text == "" ? "Level goal" : "Close goal";
+                                            enabled: root.idle; height: 36px;
+                                            clicked => { root.goal-action(index,game.goal-text == "" ? "status" : "close",0); }
+                                        }
+                                    }
                                     VerticalLayout {
                                         alignment: center;
                                         if game.kind == 0: Button {
@@ -1424,6 +1433,19 @@ slint::slint! {
                                     }
                                 }
                                 if game.note != "": Body { text: game.note; font-size: 12px; color: game.kind == 0 ? Theme.text-dim : Theme.warning; }
+                                if game.goal-text != "": Body { text: game.goal-text; }
+                                if game.goal-text != "": HorizontalLayout {
+                                    spacing: 8px; alignment: start;
+                                    if game.can-start: HorizontalLayout {
+                                        spacing: 8px;
+                                        target := SpinBox { minimum: 1; maximum: 100; value: 10; enabled: root.idle; accessible-label: "Target level"; }
+                                        Button { text: "Start goal"; enabled: root.idle; clicked => { root.goal-action(index,"start",target.value); } }
+                                    }
+                                    if game.can-check: Button { text: "Check"; enabled: root.idle; clicked => { root.goal-action(index,"check",0); } }
+                                    if game.can-check: Button { text: "Pause"; enabled: root.idle; clicked => { root.goal-action(index,"pause",0); } }
+                                    if game.can-resume: Button { text: "Resume"; enabled: root.idle; clicked => { root.goal-action(index,"resume",0); } }
+                                    if game.can-cancel: Button { text: "Cancel goal"; enabled: root.idle; clicked => { root.goal-action(index,"cancel",0); } }
+                                }
                                 if game.reviewing: HorizontalLayout {
                                     spacing: 8px; alignment: start;
                                     Button {

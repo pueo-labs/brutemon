@@ -20,7 +20,7 @@ use pokebrute::{
         collection::{Held, Place},
     },
     session::{
-        self, Session,
+        self, Session, goals,
         library::{self, Library, SessionView, age},
     },
 };
@@ -78,6 +78,7 @@ struct Checked {
 
 /// What another thread found or did.
 enum Event {
+    Goal(PathBuf, std::result::Result<Box<goals::Report>, String>),
     Folder(std::result::Result<Library, String>),
     Listed(std::result::Result<Library, String>),
     Reader(std::result::Result<(), String>),
@@ -95,6 +96,7 @@ enum Event {
 /// Work for another thread.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Job {
+    Goal(PathBuf, goals::Request),
     UseFolder(String),
     List,
     FindReader,
@@ -107,6 +109,7 @@ enum Job {
 
 /// Everything the screen shows.
 struct Model {
+    goal: Option<(PathBuf, Box<goals::Report>)>,
     root: PathBuf,
     generation: u64,
     changing_folder: bool,
@@ -139,6 +142,7 @@ struct Model {
 impl Model {
     fn new(root: &Path) -> Self {
         Self {
+            goal: None,
             root: root.into(),
             generation: 0,
             changing_folder: false,
@@ -240,6 +244,7 @@ impl Model {
     }
 
     fn show_library(&mut self, library: Library, now: SystemTime) {
+        self.goal = None;
         self.notebook = pokebrute::session::notebook::collect(&library);
         self.entries = entries(&library, now);
     }
@@ -267,6 +272,41 @@ impl Model {
         let checked = self.checked.clone()?;
         self.begin("Copying the files into a new session.");
         Some(Job::Add(checked, play))
+    }
+
+    fn party_goal(&mut self, index: i32, action: &str, level: i32) -> Option<Job> {
+        let entry = self.at(index)?;
+        if !self.idle() || entry.kind != Kind::Ready {
+            return None;
+        }
+        let directory = entry.directory.clone();
+        if action == "close" {
+            self.goal = None;
+            return None;
+        }
+        let expect = if action == "status" {
+            None
+        } else {
+            let (path, report) = self.goal.as_ref()?;
+            if path != &directory || !report.next.contains(&action) {
+                return None;
+            }
+            Some(report.token.clone())
+        };
+        let level = if action == "start" {
+            Some(u8::try_from(level).ok()?)
+        } else {
+            None
+        };
+        self.begin("Checking saved party levels.");
+        Some(Job::Goal(
+            directory,
+            goals::Request {
+                action: action.into(),
+                expect,
+                level,
+            },
+        ))
     }
 
     fn open(&mut self, index: i32) -> Option<Job> {
@@ -315,6 +355,11 @@ impl Model {
             self.busy = None;
         }
         match event {
+            Event::Goal(path, Ok(report)) => self.goal = Some((path, report)),
+            Event::Goal(_, Err(error)) => {
+                self.goal = None;
+                self.say(format!("Party goal unavailable. {error}"), true);
+            }
             Event::Folder(result) => {
                 self.changing_folder = false;
                 match result {
@@ -766,6 +811,10 @@ fn work(job: Job, root: &Path) -> Event {
         result.map_err(|error| error.to_string())
     }
     match job {
+        Job::Goal(path, request) => {
+            let result = text(goals::run(&path, request).map(Box::new));
+            Event::Goal(path, result)
+        }
         Job::UseFolder(path) => Event::Folder(text(use_folder(&path))),
         // The default folder appears with the first game.
         Job::List if !root.exists() => Event::Listed(Ok(Library {
@@ -808,6 +857,46 @@ fn spawn(job: Job, model: &mut Model, events: &Sender<Completion>) {
 
 /// Put the model on the screen. Only cards that changed are replaced, so
 /// keyboard focus stays on the button that has it.
+fn goal_text(report: &goals::Report) -> String {
+    let levels = report
+        .current
+        .party
+        .iter()
+        .map(|m| {
+            if m.egg {
+                "egg".into()
+            } else {
+                m.level.to_string()
+            }
+        })
+        .collect::<Vec<_>>();
+    let party = if levels.is_empty() {
+        "No saved party".into()
+    } else {
+        format!("Saved levels: {}", levels.join(", "))
+    };
+    let title = report.last.as_ref().map_or_else(
+        || "Level goal".to_string(),
+        |r| {
+            format!(
+                "{:?} at level {} (save {})",
+                r.state, r.target, r.observed.revision
+            )
+        },
+    );
+    let change = if report.changed_since_receipt {
+        "Save changed. Review before continuing. "
+    } else {
+        ""
+    };
+    let limit = match report.next {
+        [] => " Journal full.",
+        ["cancel"] => " Final entry reserved for cancellation.",
+        _ => "",
+    };
+    format!("{title} | {party}. {change}Tracks all current non-eggs. No automatic training.{limit}")
+}
+
 fn render(app: &StartWindow, model: &Model, shown: &VecModel<GameCard>) {
     let games = model.shown();
     let first = games.iter().position(|entry| entry.kind == Kind::Ready);
@@ -821,7 +910,13 @@ fn render(app: &StartWindow, model: &Model, shown: &VecModel<GameCard>) {
                 note.push_str(&entry.reasons);
                 note.push_str(" Accepting records that you have seen this. Nothing is deleted, and your save is not changed.");
             }
+            let goal=model.goal.as_ref().filter(|(p,_)| p==&entry.directory).map(|(_,r)|r.as_ref());
             GameCard {
+                goal_text:goal.map(goal_text).unwrap_or_default().into(),
+                can_cancel: goal.is_some_and(|r|r.next.contains(&"cancel")),
+                can_start:goal.is_some_and(|r|r.next.contains(&"start")),
+                can_check:goal.is_some_and(|r|r.next.contains(&"check")),
+                can_resume:goal.is_some_and(|r|r.next.contains(&"resume")),
                 title: entry.title.as_str().into(),
                 player: entry.player.as_str().into(),
                 team: entry.team.as_str().into(),
@@ -1075,6 +1170,18 @@ fn connect(
         });
     }
     let one = |job: Option<Job>| job.into_iter().collect::<Vec<_>>();
+    {
+        let (weak, model) = (app.as_weak(), Rc::clone(model));
+        let (shown, sender) = (Rc::clone(shown), sender.clone());
+        app.on_goal_action(move |index, action, level| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut model = model.borrow_mut();
+            if let Some(job) = model.party_goal(index, action.as_str(), level) {
+                spawn(job, &mut model, &sender);
+            }
+            render(&app, &model, &shown);
+        });
+    }
     app.on_open_game(act(Box::new(move |_, model, index| one(model.open(index)))));
     app.on_accept_game(act(Box::new(move |_, model, index| {
         one(model.accept(index))
@@ -1330,6 +1437,23 @@ mod tests {
             "Added 1 hour ago with your save. Not saved here yet."
         );
         assert_eq!(entry.kind, Kind::Ready);
+    }
+
+    #[test]
+    fn level_goal_uses_the_displayed_session_and_drops_stale_actions() {
+        let mut model = listed();
+        assert!(model.party_goal(2, "status", 0).is_none());
+        assert!(model.party_goal(1, "start", 10).is_none());
+        let Job::Goal(path, request) = model.party_goal(1, "status", 0).unwrap() else {
+            panic!()
+        };
+        assert_eq!(path, PathBuf::from("games/saved"));
+        assert_eq!(request.action, "status");
+        assert!(model.open(1).is_none());
+        model.apply(Event::Goal(path, Err("locked".into())), now());
+        assert!(model.goal.is_none());
+        assert!(model.notice.as_ref().unwrap().0.contains("locked"));
+        assert!(model.open(1).is_some());
     }
 
     #[test]
@@ -1716,6 +1840,53 @@ mod tests {
             std::fs::create_dir_all(parent).unwrap();
         }
         save(&out);
+        let clicked = Rc::new(RefCell::new(None));
+        let received = Rc::clone(&clicked);
+        app.on_goal_action(move |index, action, level| {
+            *received.borrow_mut() = Some((index, action.to_string(), level));
+        });
+        click(554., 227.);
+        assert_eq!(clicked.take(), Some((0, "status".into(), 0)));
+        let path = model.at(0).unwrap().directory.clone();
+        model.apply(
+            Event::Goal(
+                path,
+                Ok(Box::new(goals::Report {
+                    schema_version: 1,
+                    session_id: "sample".into(),
+                    game_id: Game::Crystal.id().into(),
+                    state: goals::State::Idle,
+                    token: "demo".into(),
+                    current: goals::Observation {
+                        revision: 1,
+                        save_sha256: "sample".into(),
+                        party: vec![goals::Member {
+                            slot: 1,
+                            species_index: 155,
+                            level: 8,
+                            egg: false,
+                        }],
+                    },
+                    changed_since_receipt: false,
+                    last: None,
+                    next: &["start"],
+                    events: 0,
+                    authorizes_input: false,
+                })),
+            ),
+            now(),
+        );
+        render(&app, &model, &shown);
+        save(&out.with_extension("goal.ppm"));
+        let Job::Goal(_, request) = model.party_goal(0, "start", 10).unwrap() else {
+            panic!()
+        };
+        assert_eq!(request.expect.as_deref(), Some("demo"));
+        assert_eq!(request.level, Some(10));
+        model.apply(Event::Goal(PathBuf::new(), Err("stale".into())), now());
+        assert!(model.party_goal(0, "start", 10).is_none());
+        model.notice = None;
+        render(&app, &model, &shown);
         app.set_notebook_open(true);
         save(&out.with_extension("achievements.ppm"));
         app.set_notebook_open(false);

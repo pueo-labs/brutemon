@@ -16,6 +16,7 @@ mod crash_tests;
 pub mod durable;
 pub mod evidence;
 pub mod finds;
+pub mod goals;
 pub mod hunts;
 pub mod keep;
 pub mod library;
