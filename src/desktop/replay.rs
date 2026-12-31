@@ -28,8 +28,20 @@ use std::{
 slint::slint! {
     #[edition = "1.19"]
     import "assets/summit.ttf";
-    import { Keycap as Button } from "console.slint";
+    import { Keycap } from "console.slint";
     import { Palette } from "std-widgets.slint";
+
+    export global ReplayLook {
+        in-out property <int> style;
+        in-out property <color> face: #212e59;
+        in-out property <color> text: #fff6db;
+        in-out property <color> border: #788bc1;
+        in-out property <color> accent: #ffce59;
+    }
+    component Button inherits Keycap {
+        paper: ReplayLook.face; ink: ReplayLook.text; art-style: ReplayLook.style;
+        edge: ReplayLook.border; highlight: ReplayLook.accent;
+    }
 
     export struct MarkerItem { label: string, frame: int }
 
@@ -76,7 +88,7 @@ slint::slint! {
                 image-fit: contain; image-rendering: pixelated;
             }
             if root.failed: Text {
-                text: "Playback unavailable"; color: #eae6ff; font-family: "Summit Pixel"; font-size: 20px;
+                text: "Playback unavailable"; color: #eae6ff; font-family: ReplayLook.style == 2 ? "" : "Summit Pixel"; font-size: 20px;
                 horizontal-alignment: center; vertical-alignment: center;
             }
             PlaybackBadge { x: (parent.width - self.width) / 2; y: 9px; manual: root.manual; }
@@ -88,11 +100,12 @@ slint::slint! {
         icon: @image-url("assets/mark.svg");
         preferred-width: 960px; preferred-height: 680px;
         min-width: 720px; min-height: 520px;
-        private property <bool> dark: Palette.color-scheme == ColorScheme.dark;
-        private property <color> ink: dark ? #f5f4fc : #1d1d29;
-        private property <color> secondary: dark ? #c2c0ce : #545363;
-        private property <color> accent: dark ? #ffdc74 : #513578;
-        background: dark ? #111939 : #ede6ce;
+        out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+        in property <color> ink: dark ? #f5f4fc : #1d1d29;
+        in property <color> secondary: dark ? #c2c0ce : #545363;
+        in property <color> accent: dark ? #ffdc74 : #513578;
+        in property <color> canvas: dark ? #111939 : #ede6ce;
+        background: canvas;
         default-font-size: 14px;
 
         in property <string> game-title: "Loading recording";
@@ -152,7 +165,7 @@ slint::slint! {
                     alignment: center; horizontal-stretch: 1; spacing: 3px;
                     Text {
                         text: root.game-title; color: root.ink;
-                        font-family: "Summit Pixel"; font-size: 19px; font-weight: 700; overflow: elide;
+                        font-family: ReplayLook.style == 2 ? "" : "Summit Pixel"; font-size: 19px; font-weight: 700; overflow: elide;
                     }
                     Text {
                         text: root.status-caption; color: root.secondary;
@@ -255,7 +268,7 @@ slint::slint! {
                             alignment: center; padding: 32px; spacing: 8px;
                             Text {
                                 text: "Playback unavailable"; color: #ff908a;
-                                font-family: "Summit Pixel"; font-size: 20px; font-weight: 600;
+                                font-family: ReplayLook.style == 2 ? "" : "Summit Pixel"; font-size: 20px; font-weight: 600;
                             }
                             if !root.clean-capture: Text {
                                 text: root.error-text; color: #f4f0df;
@@ -700,6 +713,18 @@ pub fn run_with_origin(
 ) -> Result<()> {
     let loaded = validate_replay_inputs(proof_dir, rom_path, backend)?;
     let app = ReplayApp::new()?;
+    let prefs = super::preferences::load();
+    let colors = super::start::saved_theme(&prefs, app.get_dark()).palette();
+    let look = app.global::<ReplayLook>();
+    look.set_style(prefs.style);
+    look.set_text(colors.text);
+    look.set_face(colors.surface_header);
+    look.set_border(colors.line_dim);
+    look.set_accent(colors.accent);
+    app.set_ink(colors.text);
+    app.set_secondary(colors.text_body);
+    app.set_accent(colors.accent);
+    app.set_canvas(colors.background);
     let audience = Rc::new(OnceCell::<AudienceWindow>::new());
     {
         let audience = Rc::clone(&audience);

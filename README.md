@@ -68,7 +68,9 @@ On Windows use `.\target\release\brutemon.exe` in PowerShell. [Doctor](docs/deve
 | --- | --- |
 | ![Crystal tasks show which actions are available and how to take back control](docs/images/tasks.png) | ![A fictional shiny starter result shows stats, nickname, keep and decline controls](docs/images/result.png) |
 
-Open the gear for **Library**, **Play**, **Appearance** and **Reactions**. Choose a companion and a name, browse 56 reactions or turn motion off. See [settings, achievements, story and audience controls](docs/gallery.md).
+Pick a look for the evening. Open **Settings > Appearance > Interface** for the 8-bit skyline, 16-bit mountain pass or Modern layout. In **Colors**, pair any style with a console palette, System, a Wada-inspired combination or your own colors. [Compare the styles](docs/gallery.md#appearance).
+
+Open **Settings > Appearance > Co-player** for portraits and **Settings > Reactions** for expressions. Choose a companion and a name, browse 56 reactions or turn motion off. See [settings, achievements, story and audience controls](docs/gallery.md).
 
 ### Grab a controller
 

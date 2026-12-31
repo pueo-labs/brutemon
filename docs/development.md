@@ -9,6 +9,16 @@ archive without Git metadata reports an unknown revision.
 
 Current source builds both executables from the same Rust entry point. Cargo defaults to `brutemon`. For v0.7.0 and older checkouts use `pokebrute` in these examples. See [upgrading](upgrade.md) for stable identifiers and rollback. Run `python3 scripts/test_check_docs.py` before `python3 scripts/check-docs.py` to check coverage of both names.
 
+## Catalog comparison
+
+Try `brutemon guide --game all --goal grind` or
+`brutemon guide --game all --language ja --json`. The local guide tool takes
+`{"game":"all","goal":"party-goal"}`. Inspect each row's `kind` and
+`supported_goals`. An empty list offers nothing for that query. Omit the
+goal to see all command capabilities. Choose one exact ID to get details.
+The comparison reads no files and provides no authority. Use `party-goal`
+for tracking, `grind` for the lead and `travel` for a short walk.
+
 ## English and Japanese summaries
 
 Use `--language ja` with `guide` or `party-goal`, or `language: ja` in the corresponding local agent call. English is the default. Japanese output adds `summary_ja` in JSON. CLI guide text shows a Japanese summary with the existing technical evidence. Invalid language options are rejected before opening a session. Receipts, tokens and machine-readable status fields stay independent of presentation. See the [Japanese guide](guide-ja.md) and [edition IDs](editions.md). Game text, desktop, help and errors still need full localization.
@@ -35,6 +45,21 @@ A blank game or eggs alone cannot complete it. No automatic play, model,
 worker, checkpoint restore or controller change occurs. Unsaved progress
 does not count. Close goal hides the controls without cancelling. Every goal response refreshes the game card. If a different revision arrives during that refresh, reopen Level goal.
 
+Before starting a goal, `progress` is null. Thereafter it counts eligible
+members, eggs, members at target and the sum of levels still needed.
+`pending_slots` lists the lowest levels first, breaking ties by slot.
+`meets_now` scores the newest save independently of a historical win.
+Read `slot_changes` before checking or resuming. Each entry compares the
+previous receipt with the current save. Either side can be absent.
+A new receipt resets this comparison. Matching slots do not prove identity.
+
+Opening a journal checks each recorded request token against the canonical
+history prefix and its observation. This detects inconsistent history even
+with a refreshed outer digest. With the private Yellow fixture and
+`POKEBRUTE_BACKEND` pointing to the built bridge, run
+`cargo test --locked --test mcp_pipe native_goal_handback_after_play -- --ignored`
+to exercise pause, one battle on a disposable copy, stale rejection and retry.
+
 The local `party_goal` tool takes the same fields without dashes. Status
 takes the session writer lock too. Pending recovery and damaged GBA slots block scoring. Schema 1 binds the session, game, ROM,
 receipts and current observation into a change token. It guards against
@@ -54,7 +79,7 @@ and lock exclusion. It does not demonstrate manual play or worker recovery.
 
 ## Native library and agent access
 
-In Appearance, select a portrait for a short description. Brute flexes
+In Appearance > Co-player, select a portrait for a short description. Brute flexes
 a cracked mantle, Cragowl fans its wings, Ramjet vents pressure, Anvil
 opens its shears, Dozer carries a hillside and Mob has two satellite
 imps. The six original slots retain their order. Existing accessories
@@ -65,6 +90,8 @@ In Achievements use the arrow keys, Page Up, Page Down, Home or End to browse an
 Linux headless compositor check, 2026-12-29. The library rendered at 1280 by 840 and 800 by 560. Pointer selection of Iris dark changed the library and notebook. End, Page Up and Escape moved through the notebook and returned focus. On two private Crystal copies, the CLI and MCP returned identical 75 XP snapshots. All 132 file digests were unchanged after both reads and refused requests. C opened a separate replay audience window and Escape closed it while the operator stayed open. Audio was unavailable. Windows and macOS interactive checks remain outstanding.
 
 Launch the desktop with `brutemon play`. With no explicit sessions folder or `POKEBRUTE_SESSIONS`, Windows uses `%LOCALAPPDATA%\pokebrute\sessions`, Linux uses `$XDG_DATA_HOME/pokebrute/sessions` (normally `~/.local/share/pokebrute/sessions`) and new macOS libraries use `~/Library/Application Support/PokéBrute/sessions`. Existing macOS XDG or default Linux-style libraries retain precedence. The empty launcher shows the active path. In Settings > Library, Use folder accepts an absolute path and can create one directory under an existing parent. The change applies to this launch. It never relocates a game or reconfigures an agent.
+
+The [appearance pages](gallery.md#appearance) split geometry from color. The saved style is 0 for 16-bit, 1 for 8-bit or 2 for Modern. Old settings default to 16-bit with scenery. The three custom slots store four RGB values each. The gallery test exercises nested navigation, invalid drafts, applying a palette and switching away and back. A physical keyboard or equivalent text input is needed for hex values.
 
 Settings > Play sets the goal and priority for this launch. Settings > Appearance previews a theme, co-player name, portrait and visibility. The launcher passes that profile into Hand over. Direct session launches read the saved profile. Reset co-player restores the Brute name, headset portrait and visibility while preserving the selected theme. Save appearance writes `preferences.json` under the user's config directory (`$XDG_CONFIG_HOME/pokebrute` or `~/.config/pokebrute`, `%LOCALAPPDATA%\pokebrute` or `~/Library/Application Support/PokéBrute`). Missing or invalid settings use System and show Brute. Earlier two-field preferences retain their theme and visibility.
 

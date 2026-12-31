@@ -1,9 +1,126 @@
 //! Shared desktop color roles for the Library, game window and hunt plots.
 
 use super::view::{App, StartWindow, Theme};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use slint::{Color, ComponentHandle, Model, ModelRc, RgbaColor, SharedString, VecModel};
 use std::{fs, path::Path};
+
+// The order is also the order of the four editable swatches in Appearance.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Swatches([u32; 4]);
+
+pub const fn defaults() -> [Swatches; 3] {
+    [
+        Swatches([0x131432, 0x212959, 0xfff6dc, 0xffcd60]),
+        Swatches([0xf7eddb, 0xfffaf0, 0x351f3c, 0x86214c]),
+        Swatches([0x091e27, 0x143441, 0xeafcf4, 0x75f5cc]),
+    ]
+}
+
+impl Swatches {
+    pub fn parse(values: [&str; 4]) -> Result<Self, String> {
+        let mut result = [0; 4];
+        for (i, v) in values.into_iter().enumerate() {
+            let c = try_hex(v.trim()).ok_or_else(|| {
+                format!(
+                    "{} needs #RRGGBB.",
+                    ["Background", "Panel", "Text", "Accent"][i]
+                )
+            })?;
+            result[i] = c.as_argb_encoded() & 0xffffff;
+        }
+        let swatches = Self(result);
+        swatches.validate()?;
+        Ok(swatches)
+    }
+
+    pub fn validate(self) -> Result<(), String> {
+        if self.0.iter().any(|v| *v > 0xffffff) {
+            return Err("Expected RGB colors.".into());
+        }
+        let [background, panel, text, accent] = self.colors();
+        for (fg, name) in [(text, "Text"), (accent, "Accent")] {
+            if contrast(fg, background) < 4.5 || contrast(fg, panel) < 4.5 {
+                return Err(format!(
+                    "{name} needs at least 4.5 to 1 contrast on both background and panel."
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn colors(self) -> [Color; 4] {
+        self.0.map(|v| Color::from_argb_encoded(v | 0xff000000))
+    }
+
+    fn dark(self) -> bool {
+        let [_, panel, text, _] = self.colors();
+        let black = Color::from_rgb_u8(0, 0, 0);
+        contrast(panel, black) < contrast(text, black)
+    }
+
+    fn palette(self) -> PaletteColors {
+        let [background, surface, text, accent] = self.colors();
+        let base = ThemeKind::System(self.dark()).palette();
+        let legible = |c| {
+            if contrast(c, background) >= 4.5 && contrast(c, surface) >= 4.5 {
+                c
+            } else {
+                text
+            }
+        };
+        let line = Color::from_rgb_u8(
+            surface.red().midpoint(text.red()),
+            surface.green().midpoint(text.green()),
+            surface.blue().midpoint(text.blue()),
+        );
+        PaletteColors {
+            background,
+            surface,
+            surface_header: surface,
+            surface_popover: surface,
+            screen_bg: background,
+            line,
+            line_dim: line,
+            text,
+            text_body: text,
+            text_dim: legible(base.text_dim),
+            text_muted: legible(base.text_muted),
+            muted: background,
+            accent,
+            accent_dim: background,
+            accent_bright: accent,
+            info: legible(base.info),
+            info_dim: background,
+            info_bright: text,
+            success: legible(base.success),
+            warning: legible(base.warning),
+            error: legible(base.error),
+        }
+    }
+}
+
+fn contrast(foreground: Color, background: Color) -> f64 {
+    fn channel(value: u8) -> f64 {
+        let value = f64::from(value) / 255.0;
+        if value <= 0.04045 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    }
+    let luminance = |color: Color| {
+        0.2126 * channel(color.red())
+            + 0.7152 * channel(color.green())
+            + 0.0722 * channel(color.blue())
+    };
+    let (high, low) = {
+        let left = luminance(foreground);
+        let right = luminance(background);
+        (left.max(right), left.min(right))
+    };
+    (high + 0.05) / (low + 0.05)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThemeKind {
@@ -18,10 +135,13 @@ pub enum ThemeKind {
     Night,
     Light,
     GreenScreen,
+    Nes,
+    Snes,
+    Personal(usize, Swatches),
 }
 
 impl ThemeKind {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 15] = [
         Self::System(false),
         Self::IrisLight,
         Self::IrisDark,
@@ -32,7 +152,19 @@ impl ThemeKind {
         Self::Night,
         Self::Light,
         Self::GreenScreen,
+        Self::Nes,
+        Self::Snes,
+        Self::Personal(0, defaults()[0]),
+        Self::Personal(1, defaults()[1]),
+        Self::Personal(2, defaults()[2]),
     ];
+
+    pub fn personalized(self, slots: &[Swatches; 3]) -> Self {
+        match self {
+            Self::Personal(i, _) => Self::Personal(i, slots[i]),
+            other => other,
+        }
+    }
 
     pub fn name(self) -> &'static str {
         match self {
@@ -46,6 +178,9 @@ impl ThemeKind {
             Self::Night => "Night",
             Self::Light => "Light",
             Self::GreenScreen => "Green Screen",
+            Self::Nes => "NES",
+            Self::Snes => "SNES",
+            Self::Personal(i, _) => ["Custom 1", "Custom 2", "Custom 3"][i],
         }
     }
 
@@ -65,13 +200,16 @@ impl ThemeKind {
     fn index(self) -> usize {
         Self::ALL
             .iter()
-            .position(|kind| *kind == self.resolve(false))
+            .position(|kind| kind.name() == self.name())
             .expect("theme in picker")
     }
 
     pub fn is_dark(self) -> bool {
         match self {
             Self::System(dark) => dark,
+            Self::Personal(_, colors) => colors.dark(),
+            Self::Nes => true,
+            Self::Snes => false,
             Self::Night | Self::GreenScreen | Self::IrisDark | Self::GoldenHour | Self::PlumInk => {
                 true
             }
@@ -81,6 +219,38 @@ impl ThemeKind {
 
     pub fn palette(self) -> PaletteColors {
         match self {
+            Self::Personal(_, colors) => colors.palette(),
+            Self::Nes => PaletteColors {
+                background: hex("#080808"),
+                surface: hex("#171717"),
+                surface_header: hex("#232323"),
+                surface_popover: hex("#212121"),
+                screen_bg: hex("#000000"),
+                line: hex("#a9a9a9"),
+                line_dim: hex("#777777"),
+                accent: hex("#ff8073"),
+                accent_bright: hex("#ff9f8c"),
+                accent_dim: hex("#47180d"),
+                text: hex("#ffffff"),
+                info: hex("#70cbff"),
+                ..Self::IrisDark.palette()
+            },
+            Self::Snes => PaletteColors {
+                background: hex("#d8d6e5"),
+                surface: hex("#f4f1fb"),
+                surface_header: hex("#eae7f3"),
+                surface_popover: hex("#f4f1fb"),
+                screen_bg: hex("#e2deee"),
+                muted: hex("#d3cfe1"),
+                line: hex("#645979"),
+                line_dim: hex("#827998"),
+                text: hex("#231944"),
+                text_body: hex("#382a5a"),
+                accent: hex("#4b3087"),
+                accent_bright: hex("#432789"),
+                accent_dim: hex("#d9cdf5"),
+                ..Self::IrisLight.palette()
+            },
             Self::System(false) | Self::IrisLight => PaletteColors {
                 background: hex("#e6d7b5"),
                 surface: hex("#fff6da"),
@@ -283,7 +453,7 @@ pub fn hex(s: &str) -> Color {
 
 pub fn try_hex(s: &str) -> Option<Color> {
     let s = s.strip_prefix('#')?;
-    if s.len() == 6 && s.is_ascii() {
+    if s.len() == 6 && s.bytes().all(|b| b.is_ascii_hexdigit()) {
         let r = u8::from_str_radix(&s[0..2], 16).ok()?;
         let g = u8::from_str_radix(&s[2..4], 16).ok()?;
         let b = u8::from_str_radix(&s[4..6], 16).ok()?;
@@ -527,6 +697,7 @@ background = "not-a-color"
 
     #[test]
     fn try_hex_rejects_six_byte_non_ascii_without_panicking() {
+        assert!(try_hex("#+a1122").is_none());
         assert!(try_hex("#\u{65e5}\u{672c}").is_none());
         assert!(try_hex("#\u{00e9}\u{00e9}\u{00e9}").is_none());
     }
@@ -539,26 +710,23 @@ background = "not-a-color"
         green > red + 20 && blue > red + 20 && (green - blue).abs() < 25
     }
 
-    fn contrast(foreground: Color, background: Color) -> f64 {
-        fn channel(value: u8) -> f64 {
-            let value = f64::from(value) / 255.0;
-            if value <= 0.04045 {
-                value / 12.92
-            } else {
-                ((value + 0.055) / 1.055).powf(2.4)
-            }
+    #[test]
+    fn editable_slots_validate_before_use_and_follow_stable_names() {
+        let mut slots = defaults();
+        for slot in slots {
+            slot.validate().unwrap();
         }
-        let luminance = |color: Color| {
-            0.2126 * channel(color.red())
-                + 0.7152 * channel(color.green())
-                + 0.0722 * channel(color.blue())
-        };
-        let (high, low) = {
-            let left = luminance(foreground);
-            let right = luminance(background);
-            (left.max(right), left.min(right))
-        };
-        (high + 0.05) / (low + 0.05)
+        for value in ["#fff", "#fffffg", "123456", "#éabcd", "#000000"] {
+            assert!(Swatches::parse(["#000000", "#111111", value, "#ffffff"]).is_err());
+        }
+        assert!(Swatches::parse(["#000000", "#555555", "#ffffff", "#616161"]).is_err());
+        let colors = Swatches::parse(["#000000", "#101010", "#FFFFFF", "#55bbff"]).unwrap();
+        slots[1] = colors;
+        let theme = ThemeKind::Personal(1, defaults()[1]).personalized(&slots);
+        assert_eq!(theme.name(), "Custom 2");
+        assert_eq!(theme.palette().accent, hex("#55bbff"));
+        assert!(theme.is_dark());
+        assert_eq!(ThemeKind::ALL[theme.index()].personalized(&slots), theme);
     }
 
     #[test]
