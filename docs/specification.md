@@ -490,8 +490,12 @@ attempt scenarios for Karen and Lance. Count repeated opponents.
 Allocate preferred uses first and never spend the same spare PP twice.
 Distinguish unscored foes from uncovered uses. Show the assumptions.
 
-Compare standard, mixed and coverage policies on requested Crystal checkpoint
-runs to C24 or C25. Keep the standard policy as default. Report the
+Compare standard, mixed and coverage policies on Crystal new-game and
+checkpoint runs to C24 or C25. Reject overrides on saved shrine runs.
+For each new Hall publication require a cold boot of its exact revision,
+New Bark Town, the Hall flag, the original trainer and the matching team.
+Report verification frames separately. Never claim a new publication
+from an already completed checkpoint. Keep the standard policy as default. Report the
 trainer, outcome, fight frames and observed slot-one resources for each
 fight, including a faint. Return null for unread party data. Limit new
 choices to the first three trainers and re-evaluate at every command.

@@ -242,6 +242,11 @@ leave live travel, spending and moveset changes to a separate decision.
 
 ## Approaching Indigo
 
+A new Crystal campaign may choose its League move policy before play.
+It has no effect until the League. After publishing a Hall save, stop
+the worker and verify the exact new revision on a fresh copy. Preserve
+the result if verification fails. Record boot cost separately from play.
+
 The C23 and C25 CLI routes may boot a completed shrine save on a revision branch.
 A saved C25 run keeps one input log across both legs. Its checkpoints
 are recovery points. Never splice restored inputs into that recording.

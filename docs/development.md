@@ -1653,6 +1653,27 @@ native bridge. The example starts a separate game from the session ROM.
 brutemon campaign --session "$SESSION" --new --starter cyndaquil --until C2
 ```
 
+For a full attempt with the coverage policy, start a new branch. The frame
+budget is an upper limit. This can run for several minutes and can lose.
+
+```sh
+brutemon campaign --session "$SESSION" --new --starter cyndaquil --until C25 --league-pp coverage --budget 10000000
+```
+
+The League policy only affects the final battles. When a new game or
+checkpoint run publishes a Hall save, the CLI opens that exact revision
+on a disposable copy in a fresh worker. Look for `hall_verification.booted`
+and `hall_verification.roster_matches`. The verified revision and extra
+boot frames are listed separately. An already completed checkpoint does
+not produce a fresh publication receipt. The saved shrine route retains
+its separate recording and verification flow.
+
+With the private Crystal fixture and `POKEBRUTE_BACKEND` set, run
+`cargo test --locked --test native_crystal_finish -- --ignored`.
+It checks a new game, the optional C11 Fly detour from C10, and a
+second League attempt from C23. The two exports must match and reopen
+independently at home. None of these checks covers Kanto or beating Red.
+
 Use `--until C1` for Whitney's Plain Badge or `--until C2` for the
 Squirtbottle. The new game takes the existing starter and Day Care route
 before entering the campaign runner. The default starter is Cyndaquil.

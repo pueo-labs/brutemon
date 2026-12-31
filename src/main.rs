@@ -933,7 +933,7 @@ a fresh boot and export the new revision there. Keep the original untouched.",
   --saved  Continue a completed shrine save on a sibling. C23 or C25.
            C25 records and checks replay and a cold boot after play.
   --league-pp MODE  Compare standard, mixed or coverage attacks.
-      Checkpoint C24 or C25 only. Print lead and battle menu samples.
+      New game or checkpoint to C24 or C25. Print lead and menu samples.
   --rest-road  If hurt at the Route 26 gate, revisit the rest house once.
                C23 or --saved to C25. The return walk risks more battles.
   --conserve-road  Try RUN in Victory Road wild fights below full HP.
@@ -949,6 +949,8 @@ a fresh boot and export the new revision there. Keep the original untouched.",
       or C25 Hall of Fame.
       C24 stops after beating Lance, before the Hall of Fame and its autosave.
       C25 continues into the Hall of Fame. The game saves on the campaign copy.
+      A newly published Hall save is cold-booted on a separate copy.
+      Verification frames are reported separately from the play budget.
       C6 onward includes Surf. C12 onward includes Chuck and skips optional Fly.
       C13 onward defeats the red Gyarados on the campaign copy.
   --budget N  Total frames, 1 to 10000000. Default: 1600000.
@@ -3736,8 +3738,8 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
         .get("--league-pp")
         .map(|value| value.parse::<runner::LeaguePp>())
         .transpose()?;
-    if pp.is_some() && (start.is_none() || !matches!(until, "C24" | "C25")) {
-        return Err("Use --league-pp only with --checkpoint and --until C24 or C25".into());
+    if pp.is_some() && (saved || !matches!(until, "C24" | "C25")) {
+        return Err("Use --league-pp with --new or --checkpoint and --until C24 or C25".into());
     }
     if [options.contains_key("--new"), start.is_some(), saved]
         .into_iter()
@@ -3787,6 +3789,7 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
         printable(&branch.display().to_string())
     );
     let mut checkpoints = BTreeMap::new();
+    let mut hall_publication = None;
     let result = (|| -> Result<()> {
         if let Some(revision) = revision
             && until == "C25"
@@ -3841,9 +3844,11 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
                     }
                     if step == "C25" {
                         let before = initial_revision.ok_or("Missing initial save revision")?;
-                        if driver.flush()? <= before {
+                        let published = driver.flush()?;
+                        if published <= before {
                             return Err("Hall of Fame reached without a new save revision".into());
                         }
+                        hall_publication = Some((before, published));
                     }
                     checkpoints.insert(
                         step.to_owned(),
@@ -3871,11 +3876,23 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
             None => driver.checkpoint(&format!("campaign-{until}"))?,
         };
         client.stop()?;
+        let mut hall_verification = None;
         if until == "C25" {
             let saved = session::Session::open(&branch)?;
-            runner::verify_hall_save(&endpoint, saved.newest_save())?;
+            if let Some((before, published)) = hall_publication {
+                let mut check = runner::HallVerification::default();
+                check.verify(&saved, before, published, &endpoint, &executable, &backend)?;
+                hall_verification = Some(serde_json::json!({
+                    "published_revision": published, "booted":check.booted,
+                    "roster_matches":check.roster, "frames":check.frames,
+                }));
+            } else {
+                // A restored, completed checkpoint did not publish a fresh save.
+                runner::verify_hall_save(&endpoint, saved.newest_save())?;
+            }
         }
         let output = serde_json::json!({
+            "hall_verification": hall_verification,
             "branch": branch.to_str().ok_or("The branch path is not UTF-8")?,
             "checkpoint": checkpoint,
             "checkpoints":checkpoints,
@@ -5926,6 +5943,23 @@ mod tests {
         };
         assert_eq!(error(&[]), "Missing --until");
         assert!(error(&["--until", "C23", "--league-pp", "mixed"]).contains("C24"));
+        for (mode, goal) in [("--saved", "C25"), ("--new", "C23")] {
+            let args = [
+                "--session",
+                "missing-directory",
+                mode,
+                "--until",
+                goal,
+                "--league-pp",
+                "coverage",
+            ];
+            assert!(
+                run("campaign", args.into_iter().map(String::from))
+                    .unwrap_err()
+                    .to_string()
+                    .contains("--league-pp")
+            );
+        }
         assert!(error(&["--until", "C25", "--league-pp", "unknown"]).contains("standard"));
         assert!(error(&["--until", "C2", "--new"]).contains("either"));
         assert!(error(&["--until", "C23", "--saved"]).contains("either"));
