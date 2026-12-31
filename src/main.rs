@@ -146,6 +146,7 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
                 },
             )?;
             let mut data = serde_json::to_value(&report)?;
+            data["progress"] = serde_json::to_value(report.progress())?;
             if language == "ja" {
                 data["summary_ja"] = guide::party_summary_ja(&report).into();
             }
@@ -532,14 +533,15 @@ const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "guide",
         usage: "Usage: brutemon guide (--game ID | --rom FILE) [--goal NAME] [--json]
-  --game ID    Look up an exact build or edition family without opening files.
+  --game ID    Look up a build or edition. Use all to compare catalog support.
   --language en|ja  Summary language. Does not change game compatibility.
   Example: brutemon guide --game green-ja --language ja
   --rom FILE   Identify a local ROM by its exact hash. Never import it.
   --goal NAME  Check one goal. Default: show all goals for the game.
   --json       Print structured results, including unsupported goals.
 Goals: play, starter-search, hunt, odd-egg, habitat, campaign,
-       rotate-lead, train-reserve, route-checks, export.
+       rotate-lead, train-reserve, route-checks, party-goal,
+       grind, travel, export.
   --dex N      Habitat only. Required species number from 1 through 251.
   --map NAME   Habitat only. Optional exact Crystal map such as ROUTE_46.
 Example: brutemon guide --game crystal-en-1.1 --goal odd-egg --json

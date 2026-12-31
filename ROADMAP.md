@@ -6,6 +6,8 @@ Updated 2026-12-31.
 
 This is the execution order for the [68 open issues](https://github.com/pueo-labs/brutemon/issues?q=is%3Aissue%20is%3Aopen) reviewed on 2026-12-31. The later numbered foundations describe the original build order. Use the [matrix](docs/capabilities.md) for what works and the [qualification plan](docs/coverage-plan.md) for proof requirements. A wave can start collecting independent evidence while an earlier wave runs. Never promote one build on another's results.
 
+See [twenty delivery waves](docs/next-waves.md) for the current work order, failure tests and release checks.
+
 **Build the shared core first.** Waves 0 through 5 apply to every game and take precedence over title-specific lists below. Use existing game fixtures to test shared behavior. Fix regressions immediately. Defer new routes, revision admissions and title-specific optimizations until the core passes. A provider that fails evaluation stays off. It cannot block CPU play.
 
 **Wave 1 progress (#318, #329).** [Saved party goals](docs/development.md#saved-party-goals) share one journal across library, CLI and MCP. Users can start, check, pause, resume and cancel against published saves. The job has zero input authority. The library refreshes the game card on handback and drops controls for a mismatched revision. A synthetic roster change exercises stale refusal. Live steering, selected team identities, budgets, real worker interruption, skill execution and handback after actual play remain open.
@@ -14,9 +16,13 @@ This is the execution order for the [68 open issues](https://github.com/pueo-lab
 
 **Agent accessibility (#318, #329).** Use the [research and playtests](docs/agent-accessibility.md) in waves 1 through 5. Vary observation aids, time and permission independently. Test a simple rules bot before model comparisons. A2A remains a design option.
 
+**Appearance.** [Three interface styles and nested color families](docs/gallery.md#appearance) share settings across the launcher and game. Test each family on hardware, including text entry on handhelds and color changes during system theme switches.
+
 **Controller and visual pass.** The title, library, controls, achievements, hunt and replay use the [pixel interface](docs/gallery.md). Seven controller choices cover automatic detection and six overrides. Import browsing works with directional actions. Next qualify the [device matrix](docs/compatibility.md#controller-layouts) on hardware, including reconnect, suspend, mixed input, remapped devices and the remaining pointer-only actions.
 
 **Desktop progress.** The [launcher](docs/gallery.md) separates Play, Let's Play, Achievements, Utilities and Settings. A remembered import folder, per-game activity snapshot and hunt counters are available. Next test physical controllers, verify small windows across platforms and connect live job history to the selected save. Keep the saved publication count separate from hunt attempts.
+
+**Handoff progress.** A private Yellow test pauses a goal, plays one bounded battle through MCP, rejects the old token and resumes from the CLI. A second test follows first saves in Red, Blue, Yellow, Crystal and LeafGreen, then checks bounded training from the new Red and Blue saves. Check actual worker interruption, Emerald gameplay and desktop handback next. The [catalog comparison](docs/development.md#catalog-comparison) separates command support from eligibility.
 
 **Next deliverable.** Run the same bounded goal through CLI and MCP on a protected copy. Pause it, take over, change the party or location, then resume after a worker restart. The supervisor must reject the old choice, explain the changed facts, rebuild legal options and produce one receipt. Repeat through desktop. Exercise both a GB and a GBA adapter with an existing skill each. The core owns the job, authority and proof. Adapters supply the facts and legal skills.
 

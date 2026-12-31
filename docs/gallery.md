@@ -41,10 +41,28 @@ a goal and priority. These controls cannot unlock an unsupported route.
 
 ![Play settings with Next badge and Safe selected](images/play.png)
 
-Appearance lets you rename your companion and choose a portrait.
-Reactions offers a preview, motion controls and a way to save the look.
+## Appearance
 
-![The six companion portraits, name field and theme selector](images/appearance.png)
+Choose Interface, Colors or Co-player. Left and Right move between these choices. Confirm opens a page and Back returns one level. In Interface, try switching scenery off to keep the menu quiet.
+
+![Appearance pages](images/appearance.png)
+
+| 8-bit skyline | Modern |
+| --- | --- |
+| ![8-bit title](images/eight.png) | ![Modern title](images/modern.png) |
+
+Colors opens a family first. The three Wada palettes adapt combinations from [A Dictionary of Color Combinations](https://en.seigensha.com/books/978-4-86152-247-5/) to screen contrast and interface roles.
+
+| Color families | Wada-inspired options |
+| --- | --- |
+| ![Families](images/families.png) | ![Wada colors](images/wada.png) |
+
+In My palettes, open the editor to copy the current look. Choose a destination, type four hex colors, then Apply. Save appearance keeps all three slots across launches. Back leaves an unapplied draft behind.
+
+![Palette editor rejecting an unreadable text color](images/custom.png)
+
+Co-player lets you rename your companion and choose a portrait.
+Reactions offers a preview, motion controls and a way to save the look.
 
 ![Wave selected in the 56-reaction browser with eight choices visible](images/reactions.png)
 
@@ -52,6 +70,15 @@ Achievements tracks published progress across games. This example
 shows open goals with no XP earned.
 
 ![Achievement list including the first published save and a full team](images/achievements.png)
+
+## Track a level goal
+
+The saved party card counts how many members reached the target and how
+many levels remain across the team. It points out the lowest slot first.
+When someone hands back the controller, save in game and close play before
+checking progress.
+
+![Active goal with two levels left](images/progress.png)
 
 ## Check a controller
 

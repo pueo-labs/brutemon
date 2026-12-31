@@ -133,6 +133,7 @@ struct Model {
     checked: Option<Checked>,
     reader: std::result::Result<(), String>,
     theme: ThemeKind,
+    palettes: [theme::Swatches; 3],
     preference_writer: Option<thread::JoinHandle<()>>,
     custom: Option<super::companion::Companion>,
     /// The session to open; the screen then closes.
@@ -164,6 +165,7 @@ impl Model {
             checked: None,
             reader: Err(String::new()),
             theme: ThemeKind::System(false),
+            palettes: theme::defaults(),
             preference_writer: None,
             custom: None,
             chosen: None,
@@ -941,7 +943,32 @@ fn goal_text(report: &goals::Report) -> String {
         ["cancel"] => " Final entry reserved for cancellation.",
         _ => "",
     };
-    format!("{title} | {party}. {change}Tracks all current non-eggs. No automatic training.{limit}")
+    let progress = report.progress().map_or_else(String::new, |p| {
+        if p.eligible == 0 {
+            return "No eligible members. ".into();
+        }
+        let mut text = format!("{}/{} at target. ", p.at_goal, p.eligible);
+        if let Some(slot) = p.pending_slots.first() {
+            text.push_str(&format!(
+                "{} levels left. Lowest in slot {slot}. ",
+                p.remaining_levels
+            ));
+        }
+        if !p.slot_changes.is_empty() {
+            text.push_str(&format!(
+                "Changed slots: {}. ",
+                p.slot_changes
+                    .iter()
+                    .map(|c| c.slot.to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+        text
+    });
+    format!(
+        "{title} | {party}. {change}{progress}Tracks all current non-eggs. No automatic training.{limit}"
+    )
 }
 
 fn render(app: &StartWindow, model: &Model, shown: &VecModel<GameCard>) {
@@ -1071,12 +1098,16 @@ pub(super) fn saved_theme(settings: &Preferences, dark: bool) -> ThemeKind {
         .find(|kind| kind.name() == settings.theme)
         .unwrap_or(ThemeKind::System(false))
         .resolve(dark)
+        .personalized(&settings.palettes)
 }
 
 fn current_preferences(app: &StartWindow, model: &Model) -> Preferences {
     Preferences {
         import_folder: app.get_import_folder().into(),
         pad_profile: app.get_pad_profile(),
+        style: app.get_art_style(),
+        plain_backdrop: app.get_plain_backdrop(),
+        palettes: model.palettes,
         theme: app.get_theme_name().into(),
         show_brute: app.get_guide_visible(),
         buddy_name: app.get_buddy_name().into(),
@@ -1114,6 +1145,8 @@ pub fn choose(root: &Path, settings: Preferences) -> Result<Option<(PathBuf, Pre
     super::browser::connect(&app);
     app.set_import_folder(settings.import_folder.as_str().into());
     app.set_pad_profile(settings.pad_profile);
+    app.set_art_style(settings.style);
+    app.set_plain_backdrop(settings.plain_backdrop);
     app.set_profiles(ModelRc::new(VecModel::from(
         super::gamepad::PROFILES
             .map(slint::SharedString::from)
@@ -1138,6 +1171,7 @@ pub fn choose(root: &Path, settings: Preferences) -> Result<Option<(PathBuf, Pre
     let (sender, events) = channel();
     let model = Rc::new(RefCell::new(Model::new(root)));
     model.borrow_mut().theme = saved_theme(&settings, app.get_system_dark());
+    model.borrow_mut().palettes = settings.palettes;
     model.borrow_mut().custom = settings.custom;
     theme::apply_start(&app, model.borrow().theme);
     let shown = Rc::new(VecModel::default());
@@ -1365,8 +1399,56 @@ fn connect(
             && let Some(theme) = ThemeKind::from_index(index, app.get_system_dark())
         {
             app.set_preference_notice("".into());
+            let theme = theme.personalized(&model.palettes);
             model.theme = theme;
             theme::apply_start(app, theme);
+        }
+        Vec::new()
+    })));
+    app.on_copy_palette({
+        let window = app.as_weak();
+        let model = Rc::clone(model);
+        move || {
+            if let Some(app) = window.upgrade() {
+                let palette = model.borrow().theme.palette();
+                let code =
+                    |c: slint::Color| format!("#{:06X}", c.as_argb_encoded() & 0xffffff).into();
+                app.set_draft_bg(code(palette.background));
+                app.set_draft_panel(code(palette.surface));
+                app.set_draft_text(code(palette.text));
+                app.set_draft_accent(code(palette.accent));
+                app.set_draft_error("".into());
+            }
+        }
+    });
+    app.on_apply_palette(act(Box::new(|app, model, slot| {
+        if app.get_saving_preferences() {
+            return vec![];
+        }
+        let Ok(i) = usize::try_from(slot) else {
+            return vec![];
+        };
+        let Some(target) = model.palettes.get_mut(i) else {
+            return vec![];
+        };
+        match theme::Swatches::parse([
+            app.get_draft_bg().as_str(),
+            app.get_draft_panel().as_str(),
+            app.get_draft_text().as_str(),
+            app.get_draft_accent().as_str(),
+        ]) {
+            Ok(colors) => {
+                *target = colors;
+                model.theme = ThemeKind::Personal(i, colors);
+                theme::apply_start(app, model.theme);
+                app.set_draft_error("".into());
+                app.set_look_page(4);
+                app.set_look_cursor(slot);
+                app.set_preference_notice(
+                    "Applied for this launch. Save appearance to keep the palette.".into(),
+                );
+            }
+            Err(problem) => app.set_draft_error(problem.into()),
         }
         Vec::new()
     })));
@@ -1960,6 +2042,18 @@ mod tests {
             std::fs::create_dir_all(parent).unwrap();
         }
         save(&out.with_extension("menu.ppm"));
+        for (style, palette, suffix) in [
+            (1, ThemeKind::Nes, "eight.ppm"),
+            (2, ThemeKind::Snes, "modern.ppm"),
+        ] {
+            app.set_art_style(style);
+            theme::apply_start(&app, palette);
+            save(&out.with_extension(suffix));
+            assert_eq!(app.get_theme_name().as_str(), palette.name());
+            assert_eq!(app.get_art_style(), style);
+        }
+        app.set_art_style(0);
+        theme::apply_start(&app, model.theme);
         assert!(app.get_menu_open());
         app.invoke_navigate(-1);
         assert_eq!(app.get_cursor(), 4);
@@ -2026,7 +2120,27 @@ mod tests {
         };
         assert_eq!(request.expect.as_deref(), Some("demo"));
         assert_eq!(request.level, Some(10));
-        let (_, stale) = model.goal.take().unwrap();
+        let (_, mut stale) = model.goal.take().unwrap();
+        stale.state = goals::State::Active;
+        stale.events = 1;
+        stale.next = &["check", "pause", "cancel"];
+        stale.last = Some(goals::Receipt {
+            job: 1,
+            target: 10,
+            state: stale.state,
+            observed: stale.current.clone(),
+            request,
+        });
+        assert!(goal_text(&stale).contains("2 levels left"));
+        let old = observed.clone();
+        model.apply(Event::Goal(Box::new(old), Ok(stale)), now());
+        render(&app, &model, &shown);
+        save(&out.with_extension("progress.ppm"));
+        let (_, mut stale) = model.goal.take().unwrap();
+        stale.state = goals::State::Idle;
+        stale.events = 0;
+        stale.next = &["start"];
+        stale.last = None;
         observed.revisions[0].sequence += 1;
         model.apply(Event::Goal(Box::new(observed), Ok(stale)), now());
         assert!(model.party_goal(0, "start", 10).is_none());
@@ -2044,6 +2158,27 @@ mod tests {
         click(562., 154.);
         assert_eq!(app.get_section(), 2);
         save(&out.with_extension("appearance.ppm"));
+        app.invoke_navigate(0);
+        assert_eq!(app.get_look_page(), 1);
+        app.invoke_navigate(1);
+        app.invoke_navigate(0);
+        assert_eq!(app.get_art_style(), 1);
+        app.invoke_navigate(2);
+        app.invoke_navigate(3);
+        app.invoke_navigate(0);
+        assert_eq!(app.get_look_page(), 2);
+        save(&out.with_extension("families.ppm"));
+        app.invoke_navigate(1);
+        app.invoke_navigate(1);
+        app.invoke_navigate(0);
+        assert_eq!(app.get_family(), 2);
+        assert_eq!(app.get_look_page(), 4);
+        save(&out.with_extension("wada.ppm"));
+        app.invoke_navigate(2);
+        assert_eq!(app.get_look_page(), 2);
+        app.invoke_navigate(2);
+        assert_eq!(app.get_look_page(), 0);
+        app.set_art_style(0);
         click(693., 154.);
         assert_eq!(app.get_section(), 3);
         save(&out.with_extension("reactions.ppm"));
@@ -2094,5 +2229,37 @@ mod tests {
         app.invoke_navigate(0);
         assert_eq!(app.get_save_path().as_str(), "Next.sav");
         assert_eq!(app.get_browser_kind(), -1);
+        let model = Rc::new(RefCell::new(model));
+        let (sender, _events) = channel();
+        connect(&app, &model, &shown, &sender);
+        app.set_section(2);
+        slint::platform::update_timers_and_animations();
+        app.set_family(3);
+        app.set_slot(1);
+        app.set_look_page(5);
+        app.invoke_copy_palette();
+        let original = model.borrow().palettes;
+        app.set_draft_bg("#121122".into());
+        app.set_draft_panel("#201933".into());
+        app.set_draft_text("#121122".into());
+        app.set_draft_accent("#FFBBDD".into());
+        app.invoke_apply_palette(1);
+        assert!(!app.get_draft_error().is_empty());
+        assert_eq!(original, model.borrow().palettes);
+        save(&out.with_extension("custom.ppm"));
+        assert_eq!(app.get_look_page(), 5);
+        app.set_draft_text("#FFFFEE".into());
+        app.invoke_apply_palette(1);
+        assert!(app.get_draft_error().is_empty());
+        let prefs = current_preferences(&app, &model.borrow());
+        assert_eq!(prefs.theme, "Custom 2");
+        assert_ne!(original[1], prefs.palettes[1]);
+        assert_eq!(original[0], prefs.palettes[0]);
+        app.invoke_select_theme(0);
+        app.invoke_select_theme(13);
+        assert_eq!(
+            model.borrow().theme,
+            ThemeKind::Personal(1, prefs.palettes[1])
+        );
     }
 }

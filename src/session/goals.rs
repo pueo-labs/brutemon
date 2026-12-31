@@ -67,6 +67,10 @@ impl Observation {
         })
     }
 
+    fn follows(&self, prior: &Self) -> bool {
+        self.revision > prior.revision || self == prior
+    }
+
     fn meets(&self, target: u8) -> bool {
         self.party.iter().any(|m| !m.egg) && self.party.iter().all(|m| m.egg || m.level >= target)
     }
@@ -142,6 +146,62 @@ pub struct Report {
     pub authorizes_input: bool,
 }
 
+/// A slot comparison never establishes the identity of an individual.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct SlotChange {
+    pub slot: usize,
+    pub before: Option<Member>,
+    pub after: Option<Member>,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct Progress {
+    pub target: u8,
+    pub eligible: usize,
+    pub eggs: usize,
+    pub at_goal: usize,
+    pub remaining_levels: u16,
+    pub meets_now: bool,
+    /// Lowest saved level first, then slot. These are hints, never input.
+    pub pending_slots: Vec<usize>,
+    pub slot_changes: Vec<SlotChange>,
+}
+
+impl Report {
+    pub fn progress(&self) -> Option<Progress> {
+        let last = self.last.as_ref()?;
+        let party = &self.current.party;
+        let prior = &last.observed.party;
+        let eligible = party.iter().filter(|m| !m.egg).count();
+        let mut pending: Vec<_> = party
+            .iter()
+            .filter(|m| !m.egg && m.level < last.target)
+            .collect();
+        pending.sort_unstable_by_key(|m| (m.level, m.slot));
+        let slot_changes = (0..prior.len().max(party.len()))
+            .filter(|&i| prior.get(i) != party.get(i))
+            .map(|i| SlotChange {
+                slot: i + 1,
+                before: prior.get(i).cloned(),
+                after: party.get(i).cloned(),
+            })
+            .collect();
+        Some(Progress {
+            target: last.target,
+            eligible,
+            eggs: party.len() - eligible,
+            at_goal: eligible - pending.len(),
+            remaining_levels: pending
+                .iter()
+                .map(|m| u16::from(last.target - m.level))
+                .sum(),
+            meets_now: self.current.meets(last.target),
+            pending_slots: pending.iter().map(|m| m.slot).collect(),
+            slot_changes,
+        })
+    }
+}
+
 fn digest(value: &impl Serialize) -> Result<String> {
     Ok(game::sha256(&serde_json::to_vec(value)?))
 }
@@ -164,7 +224,7 @@ impl Journal {
             Ok(_) => {}
         }
         let stored: Stored = game::read_json(path, LIMIT, "party goal journal")?;
-        let j = stored.journal;
+        let mut j = stored.journal;
         if j.schema_version != 1
             || j.session_id != session.manifest.session_id
             || j.game_id != session.game.id()
@@ -175,12 +235,45 @@ impl Journal {
         {
             return Err("Invalid or mismatched party goal journal".into());
         }
-        for (i, event) in j.events.iter().enumerate() {
-            if transition(&j.events[..i], &event.request, &event.observed)? != *event {
+        j.verify_history()?;
+        Ok(j)
+    }
+    // Replay the original optimistic tokens in linear time. Hash each
+    // serialized event once and close a clone of the prefix at each boundary.
+    fn verify_history(&mut self) -> Result<()> {
+        use sha2::{Digest, Sha256};
+        let events = std::mem::take(&mut self.events);
+        let empty = serde_json::to_vec(self)?;
+        self.events = events;
+        let prefix = empty
+            .strip_suffix(b"]}")
+            .ok_or("Unexpected journal encoding")?;
+        let mut hash = Sha256::new_with_prefix(prefix);
+        for (i, event) in self.events.iter().enumerate() {
+            let view = &event.observed;
+            let previous = &self.events[..i];
+            let prior_digest = game::digest_hex(hash.clone().chain_update(b"]}").finalize().into());
+            let expected = digest(&(&prior_digest, view))?;
+            if event.request.expect.as_ref() != Some(&expected)
+                || view.save_sha256.len() != 64
+                || !view.save_sha256.bytes().all(|b| b.is_ascii_hexdigit())
+                || view.party.len() > 6
+                || view
+                    .party
+                    .iter()
+                    .enumerate()
+                    .any(|(n, m)| m.slot != n + 1 || (!m.egg && !(1..=100).contains(&m.level)))
+                || previous.last().is_some_and(|p| !view.follows(&p.observed))
+                || transition(previous, &event.request, view)? != *event
+            {
                 return Err("Inconsistent party goal receipt".into());
             }
+            if i > 0 {
+                hash.update(b",");
+            }
+            hash.update(serde_json::to_vec(event)?);
         }
-        Ok(j)
+        Ok(())
     }
 }
 
@@ -226,6 +319,13 @@ fn apply(session: &Session, request: Request) -> Result<Report> {
     let path = session.directory.join(FILE);
     let mut journal = Journal::open(session, &path)?;
     let current = Observation::read(session.game, session.revision(), session.newest_save())?;
+    if journal
+        .events
+        .last()
+        .is_some_and(|r| !current.follows(&r.observed))
+    {
+        return Err("The latest save conflicts with the recorded party goal revision".into());
+    }
     let mut hash = digest(&journal)?;
     let mut token = digest(&(&hash, &current))?;
     let duplicate = journal
@@ -316,8 +416,23 @@ mod tests {
         let latest = apply(&s, status()).unwrap();
         assert!(latest.changed_since_receipt);
         assert_eq!(latest.current.party.len(), 2);
+        let progress = latest.progress().unwrap();
+        assert_eq!(progress.pending_slots, [1, 2]);
+        assert_eq!(progress.slot_changes.len(), 2);
+        assert_eq!(
+            progress.slot_changes[0]
+                .before
+                .as_ref()
+                .unwrap()
+                .species_index,
+            152
+        );
+        assert!(progress.slot_changes[1].before.is_none());
+        assert_eq!(progress.at_goal, 0);
+        assert!(!progress.meets_now);
         let resumed = apply(&s, request("resume", Some(&latest), None)).unwrap();
         assert_eq!(resumed.last.as_ref().unwrap().job, 1);
+        assert!(resumed.progress().unwrap().slot_changes.is_empty());
         let cancelled = apply(&s, request("cancel", Some(&resumed), None)).unwrap();
         let again = request("start", Some(&cancelled), Some(3));
         let done = apply(&s, again.clone()).unwrap();
@@ -352,6 +467,25 @@ mod tests {
     }
 
     #[test]
+    fn recomputing_outer_digest_cannot_hide_a_stale_request() {
+        let s = crystal_session("goal-chain", &crystal_save(&[(152, [3, 4])]));
+        let status = request("status", None, None);
+        let idle = apply(&s, status.clone()).unwrap();
+        assert!(idle.progress().is_none());
+        let active = apply(&s, request("start", Some(&idle), Some(20))).unwrap();
+        apply(&s, request("pause", Some(&active), None)).unwrap();
+        let path = s.directory.join(FILE);
+        let mut stored: Stored = game::read_json(&path, LIMIT, "test").unwrap();
+        stored.journal.events[1].request.expect = Some(idle.token);
+        stored.digest = digest(&stored.journal).unwrap();
+        fs::write(&path, serde_json::to_vec(&stored).unwrap()).unwrap();
+        assert!(apply(&s, status).is_err());
+        let dir = s.directory.clone();
+        drop(s);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn journal_reserves_cancellation() {
         assert_eq!(State::Active.actions(EVENTS - 1), ["cancel"]);
         assert!(State::Complete.actions(EVENTS - 1).is_empty());
@@ -366,6 +500,8 @@ mod tests {
             party: vec![],
         };
         assert!(!seen.meets(1));
+        let initial = seen.clone();
+        assert!(seen.follows(&initial));
         seen.party.push(Member {
             slot: 1,
             species_index: 1,
@@ -379,6 +515,10 @@ mod tests {
             level: 10,
             egg: false,
         });
+        assert!(!seen.follows(&initial));
+        seen.revision = 1;
+        assert!(seen.follows(&initial));
+        assert!(!initial.follows(&seen));
         assert!(seen.meets(10));
         assert!(!seen.meets(11));
     }

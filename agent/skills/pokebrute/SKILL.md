@@ -41,6 +41,12 @@ For Japanese support summaries set `language` to `ja` on `guide` and `party_goal
 
 ## Saved party goals
 
+For discovery, ask `guide` with `game: all` and an optional goal. Check each
+row's `supported_goals`, then query the exact build. Tracking a party and
+training the lead are separate requests. Report `progress.meets_now` separately
+from historical completion. Review `slot_changes` before resume. A matching
+slot or species cannot establish identity.
+
 Use `party_goal` with `session` and `action: status` after closing play.
 Review current slots and the last observation. A change requires the
 returned `token` as `expect`. Use only a listed next action. Only `start`

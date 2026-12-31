@@ -26,6 +26,11 @@ Keep the player's language, the adapter and the optional decision provider indep
 
 ## Saved party progress
 
+Let players and agents compare games without importing a file. Return the
+same capability rows in both languages. Preserve the distinction between
+a command existing, a save being eligible and a player authorizing play.
+Use positions for change reports. Do not infer identity from a species.
+
 The first shared job follows a target across openings of the same session.
 The player can pause, play by hand and check again from any client.
 Show current saved levels beside the last recorded goal state. A completed
@@ -40,6 +45,8 @@ The guide separates a known target revision from a playable adapter. It can expl
 ## Native library and audience
 
 The desktop uses Brutémon and command examples use `brutemon`. Players can keep existing launchers and their current libraries. The [upgrade guide](docs/upgrade.md) lists the stable identifiers.
+
+Appearance has independent choices for interface, color and the co-player. Pair any palette with any interface. Keep the game framebuffer unstyled. The editor starts with the active colors and replaces only the chosen slot on Apply. Save appearance makes the preview durable.
 
 The library connects play, file checks, read-only cartridge backup and Achievements. The B mark pairs a directional pad with the acute accent in Brutémon. Brute is the default co-player. You can change the local name and portrait or hide both. The controller indicator always describes who has authority independently of that name. Its level reflects the current library and has no effect on decisions, odds or authority. The gear opens Library, Play, Appearance and Reactions. The first empty library shows its folder before import. Switching libraries leaves the old folder intact. System follows the platform until a manual override. Selecting System again restores the last observed preference for this window. Appearance can be saved per user. Library and play choices last for this launch.
 

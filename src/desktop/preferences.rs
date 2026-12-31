@@ -18,6 +18,12 @@ pub struct Preferences {
     pub import_folder: String,
     #[serde(default)]
     pub pad_profile: i32,
+    #[serde(default)]
+    pub style: i32,
+    #[serde(default)]
+    pub plain_backdrop: bool,
+    #[serde(default = "super::theme::defaults")]
+    pub palettes: [super::theme::Swatches; 3],
     pub theme: String,
     pub show_brute: bool,
     // Older appearance files have only theme and visibility.
@@ -55,6 +61,9 @@ impl Default for Preferences {
         Self {
             import_folder: String::new(),
             pad_profile: 0,
+            style: 0,
+            plain_backdrop: false,
+            palettes: super::theme::defaults(),
             theme: ThemeKind::System(false).name().into(),
             show_brute: true,
             buddy_name: default_buddy_name(),
@@ -78,6 +87,12 @@ impl Preferences {
                 || self.import_folder.chars().any(char::is_control))
         {
             return Err(io::Error::other("Choose an absolute import folder."));
+        }
+        if !(0..=2).contains(&self.style) {
+            return Err(io::Error::other("Unknown interface style."));
+        }
+        for slot in self.palettes {
+            slot.validate().map_err(io::Error::other)?;
         }
         if !ThemeKind::ALL.iter().any(|kind| kind.name() == self.theme) {
             return Err(io::Error::other("Unknown theme."));
@@ -311,6 +326,11 @@ mod tests {
         prefs.still_portraits = true;
         prefs.avatar = 2;
         prefs.pad_profile = 4;
+        assert_eq!(prefs.style, 0);
+        prefs.style = 2;
+        prefs.plain_backdrop = true;
+        prefs.palettes.swap(0, 1);
+        prefs.theme = "Custom 2".into();
         write(&dir, &prefs).unwrap();
         for (name, avatar) in [("", 1), ("Ace", -1), ("Ace", CUSTOM + 1), ("Ace", CUSTOM)] {
             let invalid = Preferences {
@@ -375,6 +395,10 @@ mod tests {
         let path = dir.join("preferences.json");
         for contents in [
             "{".into(),
+            r#"{"theme":"System","show_brute":true,"style":3}"#.into(),
+            r#"{"theme":"System","show_brute":true,"style":-1}"#.into(),
+            r#"{"theme":"Custom 1","show_brute":true,"palettes":[[0,0,0,0],[0,0,0,0],[0,0,0,0]]}"#
+                .into(),
             r#"{"theme":"unknown","show_brute":false}"#.into(),
             r#"{"theme":"System","show_brute":true,"buddy_name":"!"}"#.into(),
             serde_json::json!({"theme":"System","show_brute":true,"avatar":CUSTOM}).to_string(),

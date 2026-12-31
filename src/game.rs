@@ -396,9 +396,13 @@ pub fn blank_save() -> Vec<u8> {
 }
 
 pub fn sha256(bytes: &[u8]) -> String {
+    digest_hex(Sha256::digest(bytes).into())
+}
+
+pub(crate) fn digest_hex(bytes: [u8; 32]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut result = String::with_capacity(64);
-    for byte in Sha256::digest(bytes) {
+    for byte in bytes {
         result.push(HEX[(byte >> 4) as usize] as char);
         result.push(HEX[(byte & 15) as usize] as char);
     }

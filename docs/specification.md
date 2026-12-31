@@ -28,7 +28,7 @@ Replay audience output must label manual play and replay, suppress operator deta
 
 ## First-run and evidence contracts
 
-The empty launcher must show the active library path before import. Switching to an absolute folder must leave the previous files intact and clear stale import results on success. Failed switches must keep the previous library selected. A switch must not interrupt a pending operation or recovery review. The gear must separate storage, play and appearance. Only an explicit appearance save persists the theme, visibility, co-player name, portrait and motion preference. Existing theme and visibility settings must survive the addition of the profile fields. Allow 1 to 20 Unicode scalar values including a letter or number. Reject surrounding whitespace, controls and bidirectional overrides. Allow six built-in portraits and a versioned local pixel overlay. Validate the shape, coordinates, palette, name and 3200-byte input bound before displaying or saving. Reject unknown fields. Validation alone must require no game and write nothing. Preview reactions must be local, finite and independent of game input. Turning portrait motion off must stop animation, including previews. A change must leave game files, controller authority, replay audience output and achievement calculations untouched. Missing or invalid preferences must fall back to System with Brute visible.
+The empty launcher must show the active library path before import. Switching to an absolute folder must leave the previous files intact and clear stale import results on success. Failed switches must keep the previous library selected. A switch must not interrupt a pending operation or recovery review. The gear must separate storage, play and appearance. Back must unwind one appearance page at a time. Custom text and accent colors must each meet 4.5:1 contrast on both background and panel. Invalid edits must preserve every slot. Only an explicit appearance save persists the interface, scenery, palettes, theme, visibility, co-player name, portrait and motion preference. Existing theme and visibility settings must survive the addition of the profile fields. Allow 1 to 20 Unicode scalar values including a letter or number. Reject surrounding whitespace, controls and bidirectional overrides. Allow six built-in portraits and a versioned local pixel overlay. Validate the shape, coordinates, palette, name and 3200-byte input bound before displaying or saving. Reject unknown fields. Validation alone must require no game and write nothing. Preview reactions must be local, finite and independent of game input. Turning portrait motion off must stop animation, including previews. A change must leave game files, controller authority, replay audience output and achievement calculations untouched. Missing or invalid preferences must fall back to System with Brute visible.
 
 Every command must have consistent task help and build availability.
 Keep diagnostic reason codes and next steps additive. Test missing,
@@ -154,6 +154,11 @@ Folders an agent names as `session` or `sessions` must resolve, after symlinks, 
 Accept only English or Japanese summaries for guide and party goals. Compare both locales for identical evidence, token, supported status and legal actions. Reject unsupported locale requests before mutation. An unverified edition has no adapter ID, digest, or offered actions. Japanese family IDs cannot match ROM bytes or open a session.
 
 ### AGENT-02 Saved party goals
+
+A catalog comparison must reject file inputs and keep unverified rows empty.
+Report current level deficits without counting eggs or subtracting excess
+levels. A completed goal may coexist with a current party below target.
+Reject inconsistent historical tokens even when the outer digest matches.
 
 For one session, desktop, CLI and MCP must share one versioned journal.
 Require the writer lock and a verified newest save or a known blank start.

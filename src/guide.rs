@@ -22,9 +22,91 @@ pub(crate) fn catalog_ids() -> Vec<&'static str> {
         .collect()
 }
 
+/// Compact, offline capability comparison. A row lists command support only.
+/// No need to open a file or construct per-event evidence to compare editions.
+#[derive(Serialize)]
+pub(crate) struct Comparison {
+    schema_version: u8,
+    source: &'static str,
+    goal: Option<String>,
+    authorizes_input: bool,
+    rows: Vec<ComparisonRow>,
+}
+
+#[derive(Serialize)]
+struct ComparisonRow {
+    id: &'static str,
+    kind: &'static str,
+    supported_goals: Vec<&'static str>,
+    summary: String,
+}
+
+pub(crate) fn compare(requested: Option<&str>, language: &str) -> Comparison {
+    let rows = catalog_ids()
+        .into_iter()
+        .map(|id| {
+            let game = Game::from_id(id);
+            let supported_goals: Vec<_> = game
+                .into_iter()
+                .flat_map(|g| {
+                    GOALS
+                        .into_iter()
+                        .filter(move |n| requested.is_none_or(|r| r == *n) && goal(g, n).supported)
+                })
+                .collect();
+            let (kind, en, ja) = if game.is_some() {
+                ("adapter", "adapter", "対応版")
+            } else if targets::by_id(id).is_some() {
+                ("identified_only", "identification only", "識別のみ")
+            } else {
+                ("unverified_edition", "unverified edition", "未検証の版")
+            };
+            let summary = if language == "ja" {
+                let names = supported_goals
+                    .iter()
+                    .map(|n| editions::goal_label(n))
+                    .collect::<Vec<_>>();
+                format!(
+                    "{ja} / {}",
+                    if names.is_empty() {
+                        "該当なし".into()
+                    } else {
+                        names.join("、")
+                    }
+                )
+            } else {
+                format!(
+                    "{en} / {}",
+                    if supported_goals.is_empty() {
+                        "none".into()
+                    } else {
+                        supported_goals.join(", ")
+                    }
+                )
+            };
+            ComparisonRow {
+                id,
+                kind,
+                supported_goals,
+                summary,
+            }
+        })
+        .collect();
+    Comparison {
+        schema_version: 1,
+        source: "catalog_comparison",
+        goal: requested.map(String::from),
+        authorizes_input: false,
+        rows,
+    }
+}
+
 const MATRIX: &str = "https://github.com/pueo-labs/brutemon/blob/main/docs/capabilities.md";
-pub(crate) const GOALS: [&str; 10] = [
+pub(crate) const GOALS: [&str; 13] = [
     "play",
+    "party-goal",
+    "grind",
+    "travel",
     "starter-search",
     "hunt",
     "odd-egg",
@@ -64,6 +146,20 @@ fn goal(game: Game, name: &'static str) -> Goal {
             });
             (c.available, c.note, name)
         }
+        "party-goal" => (
+            true,
+            "Track the whole saved party. Close play and read status first. This never starts training.",
+            "party-goal",
+        ),
+        "grind" | "travel" => (
+            matches!(game, Game::Red | Game::Blue | Game::Yellow),
+            if name == "grind" {
+                "Route 1 training for the lead only. Check the starting position and set a battle limit."
+            } else {
+                "One segment between Route 1, Viridian City and its Center. Check the starting position and set a time limit."
+            },
+            name,
+        ),
         "hunt" => (
             hunt::admit(game, hunt::Method::WildGrass { map: "ROUTE_29" }).is_ok(),
             "Crystal grass, fishing, Headbutt or Odd Egg. Check each method's requirements.",
@@ -362,6 +458,31 @@ pub(crate) fn run(options: &BTreeMap<String, String>) -> Result<()> {
     let requested = get("--goal");
     if requested.is_some_and(|g| !GOALS.contains(&g)) {
         return Err("Unknown goal. Run brutemon help guide for the goal list.".into());
+    }
+    if get("--game") == Some("all") {
+        if ["--rom", "--map", "--dex"]
+            .iter()
+            .any(|key| get(key).is_some())
+        {
+            return Err("A catalog comparison takes no ROM, map or species.".into());
+        }
+        let comparison = compare(requested, language);
+        if options.contains_key("--json") {
+            println!("{}", serde_json::to_string(&comparison)?);
+        } else {
+            println!(
+                "{}",
+                if language == "ja" {
+                    "一覧の対応状況です。現在のセーブデータは確認していません。"
+                } else {
+                    "Catalog support only. Save eligibility unchecked."
+                }
+            );
+            for row in comparison.rows {
+                println!("{:<26} {}", row.id, row.summary);
+            }
+        }
+        return Ok(());
     }
     let map = get("--map");
     let dex = if requested == Some("habitat") {

@@ -724,6 +724,7 @@ fn play(
     portraits(app.global::<view::Cast>(), prefs)?;
     app.set_guide_visible(prefs.show_brute);
     let theme = start::saved_theme(prefs, app.get_system_dark());
+    app.set_art_style(prefs.style);
     theme::apply(&app, theme);
     // The game comes from the session manifest; the worker validates it again.
     let manifest: pokebrute::session::Manifest =
@@ -765,7 +766,7 @@ fn play(
             (None, None)
         }
     };
-    connect(&app, &state, game, listed_as);
+    connect(&app, &state, game, listed_as, prefs.palettes);
     let supervisor = {
         let state = Arc::clone(&state);
         let session = session.to_owned();
@@ -999,7 +1000,13 @@ fn handle_key_input(state: &mut State, keys: i32, down: bool) {
     }
 }
 
-fn connect(app: &App, state: &Arc<Mutex<State>>, game: Game, session: &Path) {
+fn connect(
+    app: &App,
+    state: &Arc<Mutex<State>>,
+    game: Game,
+    session: &Path,
+    palettes: [theme::Swatches; 3],
+) {
     let shared = |f: fn(&mut State)| {
         let state = Arc::clone(state);
         move || f(&mut state.lock().unwrap())
@@ -1192,6 +1199,7 @@ fn connect(app: &App, state: &Arc<Mutex<State>>, game: Game, session: &Path) {
             let Some(theme) = ThemeKind::from_index(index, app.get_system_dark()) else {
                 return;
             };
+            let theme = theme.personalized(&palettes);
             {
                 let mut state = state.lock().unwrap();
                 state.theme = theme;
@@ -2816,6 +2824,9 @@ mod tests {
                     ThemeKind::Night => "",
                     ThemeKind::Light => "-light",
                     ThemeKind::GreenScreen => "-greenscreen",
+                    ThemeKind::Nes => "-nes",
+                    ThemeKind::Snes => "-snes",
+                    ThemeKind::Personal(i, _) => ["-custom1", "-custom2", "-custom3"][i],
                 };
                 if name == "tasks-crystal" || name == "result-crystal" {
                     // At 1120 by 700 the 160 by 144 viewport is scaled 3x.
