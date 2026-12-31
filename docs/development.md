@@ -900,6 +900,14 @@ A second review of the whole app on 2026-12-25 found nothing critical or high. F
 
 Hardening: file reads refuse anything but a regular file, so a named pipe at a session path cannot hang the agent server; removing a branch takes its writer lock and refuses a branch a worker still has open. Still open: checkpoint state from a session the app did not create goes to the emulator's own deserializer; the native bridge's failure path after a refused ROM may close the ROM file twice, which no current input reaches; a directory appearing between the existence check and the rename of a publish could be replaced.
 
+### Launcher and import folders
+
+Run `brutemon play` without a session. The menu uses Up, Down and Enter. With the menu focused, press one D-pad direction or face button at a time. A is east and B is south. In Play, Right shows the selected game's publication and Dex summary. Left hides it. In Let's Play, Up and Down change the goal and Left and Right change priority. A opens the library. Starting an episode still requires Hand over. Under Achievements, Left and Right filter the entries and Up and Down scroll. The app polls pads while the launcher is open. Hardware mapping and full pad-only operation remain unverified.
+
+The built-in **Browse** view lists one directory at a time on a background thread. It offers Home, Downloads, Up and a typed address. Only extracted game files and saves appear in their respective pickers. Direct path entry remains available for other extensions, links, hidden locations or folders over 2,048 entries. **Settings > Library > Choose folder** sets the import starting point. **Save settings** persists it with appearance preferences. Older preferences default to Home. **Use folder** changes the session library for this launch only.
+
+The [gallery](gallery.md) uses fictional data. Run `cargo test --locked --features desktop --bin brutemon render_lets_play_start_offscreen -- --ignored` and `cargo test --locked --features desktop --bin brutemon render_show_offscreen -- --ignored` separately. The first exercises menu movement, a level goal and a picker click. The second renders example search counts and a sampled wall. These checks do not establish physical pad support or successful hunts.
+
 ### Agent surface
 
 Run `cargo test --locked --test guide`, `cargo test --locked --test mcp_pipe`, and `cargo test --locked --test cli_discovery` for offline checks. Pair them with the [agent walkthrough](agent-accessibility.md) for spoiler and handback scenarios.

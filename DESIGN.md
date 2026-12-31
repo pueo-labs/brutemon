@@ -4,6 +4,10 @@ Updated 2026-12-29. The experimental Rust, Slint and mGBA application recognizes
 
 The goal is virtual couch co-op. You both play the same adventure, one controller at a time. Open a save, see the team and current situation, choose a reachable goal and watch your co-player make progress. Take over for a tricky battle or a detour. The next handoff should reassess the world and explain any missing prerequisite before resuming. Starter selection and shiny hunting use the same session, viewing, control, and save system.
 
+## From the couch
+
+Start with an invitation to play, watch, check milestones, use a utility or configure the app. The library owns game-specific actions and activity. Setup may suggest a goal. The player still chooses a game and hands over explicitly. Show hunt progress where the action happens, with attempts, readable results and time beside the preview. Keep the source folder for imports separate from the managed library.
+
 ## Shared agent priorities
 
 Build the [native Brute harness](docs/architecture.md#native-brute-harness) before expanding game campaigns. The player should be able to start, interrupt and resume one goal across clients. A local ranker can defer and an optional local LLM can propose plans. The controller stays with the player until a valid handoff. Evaluate every provider against offline CPU play. Keep rejected experiments available only for study.

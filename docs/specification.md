@@ -4,6 +4,10 @@ Updated 2026-12-29. These are acceptance requirements. See [current capabilities
 
 This is the canonical acceptance contract. The [product design](../DESIGN.md) explains the experience, the [architecture](architecture.md) proposes implementation, and the [roadmap](../ROADMAP.md) orders delivery. “Must” defines a requirement; a candidate or experiment remains undecided until its gate passes. Requirement IDs remain stable when wording is refined.
 
+## Launcher and hunt feedback
+
+The launcher must accept menu selection without a pointer. A held pad button must not activate a second choice. Returning to the menu or changing watch preferences must not start automation. Browsing a folder must not import a game, change a session or move files. Retain the selected import directory across launches only through saved settings. The active session library stays independent. Filter achievements without changing XP. A running starter preview must distinguish completed attempts from readable results and show elapsed time. Progress measures the attempt budget, never the probability of success.
+
 ## Offline decision scoring
 
 The offline ranker must accept only a bounded common-horizon table and an optional seed. Fit on open rows alone and score sealed rows without opening a server connection or a game. Reject overlapping run IDs, repeated moments, inconsistent outcomes and mixed server options. Reordering options must preserve the selected skill on unique scores. Ties and unknown skill families must defer to the recorded script. Report coverage, per-trial Brier score and regret against both baselines. No ranking report grants input authority or promotes a provider.

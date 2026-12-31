@@ -47,7 +47,8 @@ slint::slint! {
     }
     // kind: 0 opens, 1 cannot be opened, 2 waits for a recovery to be accepted
     export struct AchievementRow { name: string, detail: string, earned: bool }
-    export struct GameCard { goal-text: string, can-cancel: bool, can-start: bool, can-check: bool, can-resume: bool, title: string, player: string, team: string, when: string, note: string, kind: int, primary: bool, reviewing: bool }
+    export struct BrowserRow { name: string, path: string, folder: bool }
+    export struct GameCard { stats: string, goal-text: string, can-cancel: bool, can-start: bool, can-check: bool, can-resume: bool, title: string, player: string, team: string, when: string, note: string, kind: int, primary: bool, reviewing: bool }
     export struct Ability { name: string, note: string, available: bool }
 
     export global Cast {
@@ -206,6 +207,7 @@ slint::slint! {
         in-out property <int> hunt-workers: 8;
         in-out property <string> hunt-nickname;
 
+        in property <string> hunt-clock;
         in property <bool> show-active: false;
         // 0 dot map (first), 1 wall of games
         in-out property <int> show-view: 0;
@@ -432,6 +434,15 @@ slint::slint! {
                             VerticalLayout {
                                 padding: 12px; spacing: 10px;
 
+                                if root.show-phase == 1 && root.progress-visible: VerticalLayout {
+                                    spacing: 5px;
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        Text { text: root.progress-text; color: Theme.text; font-size: 16px; font-weight: 700; overflow: elide; horizontal-stretch: 1; }
+                                        Text { text: root.hunt-clock; color: Theme.accent-bright; font-size: 14px; font-weight: 600; }
+                                    }
+                                    Meter { fraction: root.progress; fill: Theme.accent; }
+                                }
                                 if root.show-phase == 1: HorizontalLayout {
                                     spacing: 8px;
                                     Button {
@@ -879,6 +890,21 @@ slint::slint! {
         }
     }
 
+    component Milestone inherits Card {
+        in property <AchievementRow> entry;
+        accessible-role: groupbox;
+        accessible-label: entry.name + (entry.earned ? ", earned. " : ", open. ") + entry.detail;
+        border-color: entry.earned ? Theme.success : Theme.line;
+        VerticalLayout {
+            padding: 12px; spacing: 5px;
+            HorizontalLayout {
+                Text { text: root.entry.name; font-size: 16px; font-weight: 700; color: Theme.text; horizontal-stretch: 1; }
+                Text { text: root.entry.earned ? "Earned   +25 XP" : "Open   25 XP"; color: root.entry.earned ? Theme.success : Theme.text-dim; font-size: 13px; }
+            }
+            Body { text: root.entry.detail; color: Theme.text-body; }
+        }
+    }
+
     // The Library start screen: the player's games on the left, adding one
     // on the right. The same two columns as the session window.
     export component StartWindow inherits Window {
@@ -901,6 +927,9 @@ slint::slint! {
         in property <string> guide-title;
         in property <[AchievementRow]> achievements;
         in-out property <bool> notebook-open;
+        private property <int> filter-index;
+        private property <int> earned-count: root.guide-xp / 25;
+        private property <int> remaining: root.achievements.length - root.earned-count;
         in-out property <bool> guide-visible: true;
         in property <bool> has-custom;
         in-out property <int> avatar;
@@ -924,6 +953,7 @@ slint::slint! {
         in property <bool> loading: true;
         in property <[GameCard]> games;
         in property <int> copies: 0;
+        changed loading => { root.detail-index = -1; root.selected-game = 0; }
         in property <bool> copies-shown: false;
 
         in-out property <string> rom-path;
@@ -993,12 +1023,82 @@ slint::slint! {
         private property <bool> settings-open;
         private property <int> section;
         private property <string> folder-input;
+        in-out property <string> import-folder;
+        in-out property <int> browser-kind: -1;
+        in property <bool> browsing;
+        private property <bool> address-dirty;
+        changed browsing => { root.address-dirty = false; }
+        in-out property <string> browser-dir;
+        in property <string> browser-error;
+        in property <[BrowserRow]> browser-rows;
+        callback browse(int,string,int);
+        private property <bool> picking: root.browser-kind >= 0;
+        function pick(path: string) {
+            if root.browser-kind == 0 { root.rom-path = path; root.paths-edited(); }
+            if root.browser-kind == 1 { root.save-path = path; root.paths-edited(); }
+            if root.browser-kind == 2 { root.folder-input = path; root.attempted = false; }
+            if root.browser-kind == 3 { root.import-folder = path; root.preference-notice = "Save settings to remember this folder."; }
+            root.browser-kind = -1;
+            start-keys.focus();
+        }
+        in-out property <bool> menu-open: true;
+        in-out property <int> cursor;
+        in-out property <int> selected-game;
+        private property <int> tool-index;
+        private property <int> detail-index: -1;
+        private property <bool> watch-setup;
+        out property <bool> menu-focus: start-keys.has-focus;
+        property <[string]> choices: ["Play", "Let's Play", "Achievements", "Utilities", "Settings"];
+        property <[string]> tips: ["Choose a game or add one from your files.", "Set a goal for Crystal. Open your game and choose Hand over when ready.", "See your milestones across all saved games.", "Find the cartridge reader, searches and save tools.", "Choose folders, change your look or meet your co-player."];
+        function home() {
+            if root.changing-folder { return; }
+            if root.settings-open { root.settings(); }
+            if root.tools-open { root.toggle-tools(); }
+            root.notebook-open = false;
+            root.menu-open = true;
+            start-keys.focus();
+        }
+        function choose(i: int) {
+            root.cursor = i;
+            root.menu-open = false;
+            if i == 1 || i == 4 { root.settings(); root.watch-setup = i == 1; root.section = i == 1 ? 1 : 0; }
+            if i == 2 { root.notebook-open = true; }
+            if i == 3 { root.toggle-tools(); }
+            start-keys.focus();
+        }
+        public function navigate(step: int) {
+            if root.picking { if step == 2 { root.browser-kind = -1; } return; }
+            if root.menu-open {
+                if step == 0 { root.choose(root.cursor); }
+                else if Math.abs(step) == 1 { root.cursor = Math.mod(root.cursor + step + 5, 5); }
+            } else if step == 2 { root.home(); }
+            else if root.notebook-open {
+                if Math.abs(step) == 3 { root.filter-index = Math.mod(root.filter-index + step / 3 + 3,3); root.notebook-y = 0px; }
+                else { root.notebook-y = Math.clamp(root.notebook-y - step * 90px, root.notebook-end, 0px); }
+            } else if root.settings-open {
+                if root.watch-setup {
+                    if Math.abs(step) == 1 { root.set-lets-play-goal(1 - root.lets-play-goal); }
+                    if Math.abs(step) == 3 { root.set-lets-play-value(Math.mod(root.lets-play-value + step / 3 + 3,3)); }
+                } else if Math.abs(step) == 1 && !root.changing-folder { root.section = Math.mod(root.section + step + 4, 4); }
+                if step == 0 && root.section == 1 { root.settings(); }
+            } else if root.tools-open {
+                if step == 0 { root.open-tool(["starter-search","wild-hunt","library","cartridge","export"][root.tool-index]); }
+                else { root.tool-index = Math.mod(root.tool-index + (step > 0 ? 1 : -1) + 5,5); }
+            } else if root.games.length > 0 && root.idle {
+                if Math.abs(step) == 3 { root.detail-index = step == 3 ? root.selected-game : -1; }
+                if Math.abs(step) == 1 { root.selected-game = Math.mod(root.selected-game + step + root.games.length,root.games.length); }
+                if step == 0 && root.selected-game < root.games.length && root.games[root.selected-game].kind == 0 {
+                    root.open-game(root.selected-game);
+                }
+            }
+        }
         private property <bool> attempted;
         changed folder-line => { if root.settings-open { root.settings(); } }
         function settings() {
             if root.tools-open { root.toggle-tools(); }
             root.notebook-open = false;
             root.folder-input = ""; root.attempted = false;
+            root.watch-setup = false;
             root.section = 0;
             if root.settings-open && root.name-valid { root.buddy-name = root.name-input; }
             root.name-input = root.buddy-name;
@@ -1012,10 +1112,23 @@ slint::slint! {
         private property <length> notebook-end;
         changed notebook-open => {
             root.notebook-y = 0px;
-            if root.notebook-open { start-keys.focus(); }
+            if root.notebook-open { root.filter-index = 0; start-keys.focus(); }
         }
         start-keys := FocusScope {
             key-pressed(event) => {
+                if root.picking {
+                    if event.text == Key.Escape { root.browser-kind = -1; start-keys.focus(); return accept; }
+                    return reject;
+                }
+                if start-keys.has-focus && (!root.settings-open || root.watch-setup) {
+                    if event.text == Key.LeftArrow { root.navigate(-3); return accept; }
+                    if event.text == Key.RightArrow { root.navigate(3); return accept; }
+                    if !root.notebook-open {
+                        if event.text == Key.DownArrow { root.navigate(1); return accept; }
+                        if event.text == Key.UpArrow { root.navigate(-1); return accept; }
+                        if event.text == Key.Return { root.navigate(0); return accept; }
+                    }
+                }
                 if event.text == Key.Escape && root.settings-open {
                     if !root.changing-folder { root.settings(); gear.focus(); }
                     return accept;
@@ -1042,9 +1155,75 @@ slint::slint! {
                     root.focus-tools();
                     return accept;
                 }
+                if event.text == Key.Escape && !root.menu-open { root.home(); return accept; }
                 return reject;
             }
             VerticalLayout {
+            x: 0px; y: 0px; width: parent.width; height: parent.height;
+            padding: root.wide ? 24px : 14px; spacing: 16px;
+            if root.picking: VerticalLayout {
+                height: root.height - (root.wide ? 48px : 28px); width: root.width - (root.wide ? 48px : 28px);
+                spacing: 12px;
+                Text { text: ["Choose a game", "Choose a save", "Choose a library", "Choose an import folder"][root.browser-kind]; font-size: 24px; font-weight: 700; color: Theme.text; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Button { text: "Home"; enabled: !root.browsing; clicked => { root.browse(root.browser-kind,"",1); } }
+                    Button { text: "Downloads"; enabled: !root.browsing; clicked => { root.browse(root.browser-kind,"",2); } }
+                    Button { text: "Up"; enabled: !root.browsing; clicked => { root.browse(root.browser-kind,root.browser-dir,3); } }
+                    LineEdit { text <=> root.browser-dir; enabled: !root.browsing; accessible-label: "Folder address"; edited => { root.address-dirty = true; } accepted => { root.browse(root.browser-kind,self.text,0); } }
+                    Button { text: "Go"; enabled: !root.browsing; clicked => { root.browse(root.browser-kind,root.browser-dir,0); } }
+                }
+                Body { text: root.browsing ? "Reading folder..." : root.browser-error != "" ? root.browser-error : root.address-dirty ? "Select Go to open the typed path." : root.browser-rows.length == 0 ? "No matching entries in this folder." : root.browser-kind == 0 ? "Folders and extracted .gb, .gbc and .gba files" : root.browser-kind == 1 ? "Folders and .sav or .srm files" : "Open a folder, then select it."; color: root.browser-error != "" ? Theme.warning : Theme.text-dim; }
+                Flickable {
+                    vertical-stretch: 1; content-width: self.width; content-height: max(self.height,files.preferred-height);
+                    width: root.width - (root.wide ? 48px : 28px); min-height: 140px;
+                    files := VerticalLayout {
+                        width: root.width - (root.wide ? 48px : 28px); spacing: 4px; alignment: start;
+                        for entry in root.browser-rows: Button {
+                            height: 36px; enabled: !root.address-dirty; text: (entry.folder ? "[Folder]   " : "") + entry.name;
+                            clicked => { if entry.folder { root.browse(root.browser-kind,entry.path,0); } else { root.pick(entry.path); } }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Button { text: "Cancel"; clicked => { root.browser-kind = -1; start-keys.focus(); } }
+                    if root.browser-kind >= 2: Button { primary: true; text: "Select this folder"; enabled: !root.browsing && !root.address-dirty && root.browser-error == ""; clicked => { root.pick(root.browser-dir); } }
+                }
+            }
+            if root.menu-open && !root.picking: HorizontalLayout {
+                spacing: root.wide ? 32px : 16px; padding: root.wide ? 48px : 8px;
+                VerticalLayout {
+                    width: root.wide ? 356px : 292px; spacing: 10px; alignment: center;
+                    Text { text: "Brutémon"; font-size: 38px; font-weight: 800; color: Theme.text; }
+                    Caption { text: "MAIN MENU"; }
+                    for option[i] in root.choices: Button {
+                        height: root.height > 570px ? 54px : 42px;
+                        text: root.cursor == i ? ">   " + option : option;
+                        primary: root.cursor == i;
+                        clicked => { root.choose(i); }
+                        changed has-focus => { if self.has-focus { root.cursor = i; } }
+                    }
+                    Body { text: "D-pad   Move      A   Select      B   Back"; color: Theme.text-dim; }
+                }
+                Card {
+                    VerticalLayout {
+                        padding: 26px; spacing: 16px; alignment: center;
+                        if root.guide-visible: HorizontalLayout {
+                            alignment: center;
+                            Portrait { avatar: root.avatar; width: root.height > 570px ? 168px : 108px; height: self.width; motion: !root.still-portraits; reaction: root.cursor + 1; }
+                        }
+                        Caption { text: root.guide-visible ? root.buddy-name + "   /   " + root.guide-title : "YOUR LIBRARY"; }
+                        Text { text: root.choices[root.cursor]; font-size: 28px; font-weight: 700; color: Theme.text; }
+                        Body { text: root.tips[root.cursor]; font-size: 16px; }
+                        Meter { fraction: root.guide-xp / 400; fill: Theme.accent; }
+                        Body { text: root.loading ? "Checking library..." : root.games.length + " games shown    ·    Level " + root.guide-level + "    ·    " + root.guide-xp + " XP"; color: Theme.text-dim; }
+                    }
+                }
+            }
+            }
+            VerticalLayout {
+            visible: !root.menu-open && !root.picking;
             x: 0px; y: 0px; width: parent.width; height: parent.height;
             padding: root.wide ? 24px : 14px; spacing: 16px;
             HorizontalLayout {
@@ -1054,6 +1233,7 @@ slint::slint! {
                     alignment: center; horizontal-stretch: 1;
                     Text { text: "Brutémon"; color: Theme.text; font-size: 26px; font-weight: 800; letter-spacing: -0.7px; }
                 }
+                Button { text: "Menu"; enabled: !root.changing-folder; width: 80px; clicked => { root.home(); } }
                 notebook-btn := Button { visible: !root.settings-open;
                     text: root.notebook-open ? "Back to library" : "Achievements";
                     width: 146px;
@@ -1082,27 +1262,27 @@ slint::slint! {
                     HorizontalLayout {
                         spacing: 8px;
                         Button {
-                            text: "Starter search"; height: 34px;
+                            text: "Starter search"; primary: root.tool-index == 0; height: 34px;
                             accessible-label: "Starter search tool: opens a game to search starter DVs or shinies";
                             clicked => { root.open-tool("starter-search"); }
                         }
                         Button {
-                            text: "Wild hunt (CLI)"; height: 34px;
+                            text: "Wild hunt (CLI)"; primary: root.tool-index == 1; height: 34px;
                             accessible-label: "Wild hunt tool: command-line wild, fishing, headbutt, and Odd Egg hunts";
                             clicked => { root.open-tool("wild-hunt"); }
                         }
                         Button {
-                            text: "Library"; height: 34px;
+                            text: "Library"; primary: root.tool-index == 2; height: 34px;
                             accessible-label: "Library tool: inspect saved games and collections read only";
                             clicked => { root.open-tool("library"); }
                         }
                         Button {
-                            text: "Cartridge"; height: 34px;
+                            text: "Cartridge"; primary: root.tool-index == 3; height: 34px;
                             accessible-label: "Cartridge reader tool: read-only GB Operator backup";
                             clicked => { root.open-tool("cartridge"); }
                         }
                         Button {
-                            text: "Export save"; height: 34px;
+                            text: "Export save"; primary: root.tool-index == 4; height: 34px;
                             accessible-label: "Export save tool: write a 32,768-byte save with receipt from an open game";
                             clicked => { root.open-tool("export"); }
                         }
@@ -1123,6 +1303,7 @@ slint::slint! {
             }
 
             if root.notebook-open: Flickable {
+                width: root.width - (root.wide ? 48px : 28px);
                 vertical-stretch: 1; content-width: self.width;
                 content-height: max(self.height, book.preferred-height);
                 content-y <=> root.notebook-y;
@@ -1133,32 +1314,36 @@ slint::slint! {
                     root.notebook-y = max(self.bottom, root.notebook-y);
                 }
                 book := VerticalLayout {
-                    width: parent.width; spacing: 10px; alignment: start;
+                    width: root.width - (root.wide ? 48px : 28px); spacing: 10px; alignment: start;
                     Card {
                         HorizontalLayout {
-                            padding: 18px; spacing: 18px;
-                            if root.guide-visible: Portrait { avatar: root.avatar; width: 96px; height: 96px; motion: !root.still-portraits; reaction: root.guide-xp > 0 ? 2 : 0; }
+                            padding: 16px; spacing: 18px;
+                            if root.guide-visible: Portrait { avatar: root.avatar; width: 84px; height: 84px; motion: !root.still-portraits; reaction: root.guide-xp > 0 ? 2 : 0; }
                             VerticalLayout {
                                 spacing: 6px;
-                                Text { text: "Achievements"; color: Theme.text; font-size: 22px; font-weight: 700; }
-                                Body { text: (root.guide-visible ? root.buddy-name + "   ·   " : "") + "Level " + root.guide-level + "   ·   " + root.guide-title + "   ·   " + root.guide-xp + " XP"; color: Theme.accent-bright; }
-                                Meter { fraction: root.guide-xp / 400; fill: Theme.accent; }
-                                Body { text: "25 XP per milestone across all games, including copies. Only published progress counts. Removing saves can change your level."; color: Theme.text-dim; }
+                                HorizontalLayout {
+                                    Text { text: "Achievements"; color: Theme.text; font-size: 22px; font-weight: 700; horizontal-stretch: 1; }
+                                    Text { text: root.earned-count + " / " + root.achievements.length + " earned"; color: Theme.accent-bright; font-size: 17px; font-weight: 700; }
+                                }
+                                Meter { fraction: root.earned-count / max(1,root.achievements.length); fill: Theme.accent; }
+                                Body { text: "Level " + root.guide-level + "   ·   " + root.guide-title + "   ·   " + root.guide-xp + " XP     /     " + (root.remaining == 0 ? "All milestones earned" : (4 - Math.mod(root.earned-count,4)) * 25 + " XP to next level"); color: Theme.text-body; }
+                                Body { text: "Counts published saves across games and copies. Removing saves can change your level."; color: Theme.text-dim; font-size: 12px; }
                             }
                         }
                     }
-                    for item in root.achievements: Card {
-                        accessible-role: groupbox;
-                        accessible-label: item.name + (item.earned ? ", earned. " : ", open. ") + item.detail;
-                        HorizontalLayout {
-                            padding: 14px; spacing: 12px;
-                            VerticalLayout {
-                                spacing: 4px; horizontal-stretch: 1;
-                                Text { text: item.name; font-size: 16px; font-weight: 600; color: Theme.text; }
-                                Body { text: item.detail; color: Theme.text-dim; }
-                            }
-                            Text { text: item.earned ? "Earned   +25 XP" : "Open"; color: item.earned ? Theme.success : Theme.text-dim; vertical-alignment: center; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        for label[i] in ["All", "Open (" + root.remaining + ")", "Earned (" + root.earned-count + ")"]: Button {
+                            text: label; primary: root.filter-index == i; height: 36px;
+                            clicked => { root.filter-index = i; root.notebook-y = 0px; start-keys.focus(); }
                         }
+                    }
+                    if root.filter-index == 2 && root.earned-count == 0: Body { text: "No milestones yet. Play a game and save to get started."; }
+                    if root.filter-index == 1 && root.remaining == 0: Body { text: "You earned every milestone!"; }
+                    for item[i] in root.achievements: HorizontalLayout {
+                        visible: !root.wide || Math.mod(i,2) == 0; spacing: 10px;
+                        if (root.filter-index == 0 || (root.filter-index == 2) == item.earned) && (!root.wide || Math.mod(i,2) == 0): Milestone { entry: item; }
+                        if root.wide && Math.mod(i,2) == 0 && i+1 < root.achievements.length && (root.filter-index == 0 || (root.filter-index == 2) == root.achievements[i+1].earned): Milestone { entry: root.achievements[i+1]; }
                     }
                 }
             }
@@ -1169,8 +1354,8 @@ slint::slint! {
                     width: min(680px, root.width - 56px);
                     x: (root.width - (root.wide ? 48px : 28px) - self.width) / 2;
                     alignment: start; spacing: 18px;
-                    Text { text: "Settings"; color: Theme.text; font-size: 26px; font-weight: 700; }
-                    HorizontalLayout {
+                    Text { text: root.watch-setup ? "Let's Play" : "Settings"; color: Theme.text; font-size: 26px; font-weight: 700; }
+                    if !root.watch-setup: HorizontalLayout {
                         spacing: 8px;
                         for label[i] in ["Library", "Play", "Appearance", "Reactions"]: Button {
                             text: label; primary: root.section == i; height: 38px;
@@ -1182,14 +1367,23 @@ slint::slint! {
                         VerticalLayout {
                             padding: 22px; spacing: 14px;
                             Text { text: "Games and saves"; font-size: 18px; color: Theme.text; font-weight: 600; }
-                            Body { text: "Current folder"; color: Theme.text-dim; }
+                            Body { text: "Session library"; color: Theme.text-dim; }
                             Body { text: root.folder-line; wrap: char-wrap; }
                             HorizontalLayout {
                                 spacing: 10px;
                                 LineEdit { text <=> root.folder-input; placeholder-text: "Full path to another folder"; edited => { root.attempted = false; } accessible-label: "Library folder path"; enabled: root.idle && !root.changing-folder; }
+                                Button { text: "Browse"; enabled: root.idle && !root.browsing; clicked => { root.browse(2,root.folder-line,0); } }
                                 Button { text: "Use folder"; enabled: root.idle && !root.changing-folder && root.folder-input != "" && root.folder-input != root.folder-line;
                                     clicked => { root.attempted = true; root.use-folder(root.folder-input); } }
                             }
+                            Body { text: "Import folder for games and saves"; }
+                            Body { text: root.import-folder == "" ? "Home" : root.import-folder; wrap: char-wrap; color: Theme.text-dim; }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Button { text: "Choose folder"; enabled: !root.browsing && !root.saving-preferences; clicked => { root.browse(3,root.import-folder,0); } }
+                                Button { text: "Save settings"; enabled: !root.saving-preferences && root.name-valid; clicked => { root.save-preferences(); } }
+                            }
+                            if root.preference-notice != "": Body { text: root.preference-notice; }
                             if root.attempted && root.folder-problem != "": Body { text: root.folder-problem; color: Theme.warning; }
                             Body { text: "Enter a full path. You can create a new folder inside an existing one. Switching libraries lasts for this launch and leaves existing files in place."; color: Theme.text-dim; }
                         }
@@ -1198,7 +1392,7 @@ slint::slint! {
                             accessible-role: groupbox; accessible-label: "Let's Play preferences";
                             VerticalLayout {
                                 padding: 14px; spacing: 10px;
-                                Text { text: "Let's Play"; color: Theme.text; font-size: 17px; font-weight: 600; }
+                                Text { text: root.watch-setup ? "Crystal   /   Choose your adventure" : "Let's Play"; color: Theme.text; font-size: 17px; font-weight: 600; }
                                 HorizontalLayout {
                                     spacing: 12px;
                                     VerticalLayout {
@@ -1222,6 +1416,8 @@ slint::slint! {
                                         }
                                     }
                                 }
+                                if root.watch-setup: Body { text: "Up / Down   Goal      Left / Right   Priority      A   Library"; color: Theme.accent-bright; }
+                                if root.watch-setup: Button { primary: true; height: 42px; text: "Choose a game"; clicked => { root.settings(); } }
                                 Body { text: "For this launch. In Crystal, use Hand over to watch Episode 1. Press T to take control."; font-size: 12px; color: Theme.text-dim; }
                             }
                         }
@@ -1391,7 +1587,11 @@ slint::slint! {
                             Button { text: "Play options"; width: 118px; clicked => { root.settings(); root.section = 1; } }
                         }
                         for game[index] in root.games: card := Card {
-                            border-color: game.kind == 2 ? Theme.warning : Theme.line;
+                            property <bool> expanded: root.detail-index == index;
+                            property <bool> current: root.selected-game == index;
+                            changed current => { if self.current { games-view.reveal(self.y,self.y+self.height); } }
+                            border-width: self.current ? 2px : 1px;
+                            border-color: game.kind == 2 ? Theme.warning : self.current ? Theme.accent : Theme.line;
                             accessible-role: groupbox;
                             accessible-label: game.title + ". " + game.player + ". " + game.team + " " + game.when + " " + game.note;
                             VerticalLayout {
@@ -1431,6 +1631,11 @@ slint::slint! {
                                             changed has-focus => { if self.has-focus { games-view.reveal(card.y, card.y + card.height); } }
                                         }
                                     }
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Button { text: card.expanded ? "Hide stats" : "Stats & activity"; height: 30px; clicked => { root.detail-index = card.expanded ? -1 : index; root.selected-game = index; } }
+                                    if card.expanded: Body { text: game.stats; color: Theme.text-body; }
                                 }
                                 if game.note != "": Body { text: game.note; font-size: 12px; color: game.kind == 0 ? Theme.text-dim : Theme.warning; }
                                 if game.goal-text != "": Body { text: game.goal-text; }
@@ -1490,7 +1695,7 @@ slint::slint! {
                             VerticalLayout {
                                 padding: 14px; spacing: 8px;
                                 Text { text: "Add a game"; color: Theme.text; font-size: 18px; font-weight: 600; }
-                                Text { text: "Game file"; color: Theme.text-body; font-size: 13px; }
+                                HorizontalLayout { Text { text: "Game file"; color: Theme.text-body; font-size: 13px; } Button { text: "Browse"; accessible-label: "Browse games"; enabled: root.idle && !root.browsing; clicked => { root.browse(0,root.import-folder,0); } } }
                                 LineEdit {
                                     text <=> root.rom-path; placeholder-text: "Path to a .gb, .gbc or .gba file"; enabled: root.idle;
                                     accessible-label: "Game file: path to a .gb, .gbc or .gba file";
@@ -1498,7 +1703,7 @@ slint::slint! {
                                     accepted => { root.check-files(); }
                                     changed has-focus => { if self.has-focus { side-view.content-y = 0px; } }
                                 }
-                                Text { text: "Save file, if you have one"; color: Theme.text-body; font-size: 13px; }
+                                HorizontalLayout { Text { text: "Save file, if you have one"; color: Theme.text-body; font-size: 13px; } Button { text: "Browse"; accessible-label: "Browse saves"; enabled: root.idle && !root.browsing; clicked => { root.browse(1,root.import-folder,0); } } }
                                 LineEdit {
                                     text <=> root.save-path; placeholder-text: "Empty starts a new game"; enabled: root.idle;
                                     accessible-label: "Save file, optional. Empty starts a new game.";
@@ -1545,7 +1750,7 @@ slint::slint! {
                     }
                 }
             }
-        }
+            }
         }
     }
 }

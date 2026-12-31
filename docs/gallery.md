@@ -6,12 +6,26 @@ timings, tasks and story events illustrate the interface. See the
 [game matrix](capabilities.md) for gameplay evidence. Open an image
 at full size to read small labels.
 
+## Main menu
+
+Use Up or Down and Enter, or a D-pad and the east face button. The south button returns to the menu from the library. File browsing and detailed settings still use the pointer or keyboard.
+
+![Main menu with Play selected](images/menu.png)
+
+**Let's Play** chooses a goal and priority for this launch. Choose a game and hand over inside Crystal when the task is available.
+
+![Crystal watch setup with goal and priority controls](images/watch.png)
+
 ## Choose a game
 
 Six recognized games appear here. Gold, Silver, Ruby, Sapphire and
 FireRed cannot be added yet. Each game has its own saves.
 
 ![Library with six fictional game entries and a form for adding a game](images/start.png)
+
+**Stats & activity** shows the publication count, unfinished writes and the Pokédex count where available. Refresh for a new snapshot.
+
+![Expanded activity on a sample Crystal session](images/stats.png)
 
 Open **Level goal** for a saved party. The number is the minimum level
 you want each current non-egg member to reach. It starts a tracker only.
