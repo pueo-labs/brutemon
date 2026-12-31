@@ -16,6 +16,8 @@ use std::{
 pub struct Preferences {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub import_folder: String,
+    #[serde(default)]
+    pub pad_profile: i32,
     pub theme: String,
     pub show_brute: bool,
     // Older appearance files have only theme and visibility.
@@ -52,6 +54,7 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             import_folder: String::new(),
+            pad_profile: 0,
             theme: ThemeKind::System(false).name().into(),
             show_brute: true,
             buddy_name: default_buddy_name(),
@@ -64,6 +67,12 @@ impl Default for Preferences {
 
 impl Preferences {
     fn validate(&self) -> io::Result<()> {
+        if super::gamepad::PROFILES
+            .get(self.pad_profile as usize)
+            .is_none()
+        {
+            return Err(io::Error::other("Unknown controller profile."));
+        }
         if !self.import_folder.is_empty()
             && (!Path::new(&self.import_folder).is_absolute()
                 || self.import_folder.chars().any(char::is_control))
@@ -301,6 +310,7 @@ mod tests {
         assert!(!prefs.still_portraits);
         prefs.still_portraits = true;
         prefs.avatar = 2;
+        prefs.pad_profile = 4;
         write(&dir, &prefs).unwrap();
         for (name, avatar) in [("", 1), ("Ace", -1), ("Ace", CUSTOM + 1), ("Ace", CUSTOM)] {
             let invalid = Preferences {

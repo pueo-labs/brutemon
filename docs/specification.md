@@ -8,6 +8,10 @@ This is the canonical acceptance contract. The [product design](../DESIGN.md) ex
 
 The launcher must accept menu selection without a pointer. A held pad button must not activate a second choice. Returning to the menu or changing watch preferences must not start automation. Browsing a folder must not import a game, change a session or move files. Retain the selected import directory across launches only through saved settings. The active session library stays independent. Filter achievements without changing XP. A running starter preview must distinguish completed attempts from readable results and show elapsed time. Progress measures the attempt budget, never the probability of success.
 
+### Controller acceptance
+
+Offer automatic and manual mappings. Persist the chosen layout on explicit settings save and apply it in both launcher and play. Require neutral input at startup and on a change in connected pad count. A profile change in the launcher must not count as a second selection. The tester must not send gameplay input. Verify each physical device separately, including the Steam Input virtual gamepad path. Keyboard and pointer entry must remain available without any pad.
+
 ## Offline decision scoring
 
 The offline ranker must accept only a bounded common-horizon table and an optional seed. Fit on open rows alone and score sealed rows without opening a server connection or a game. Reject overlapping run IDs, repeated moments, inconsistent outcomes and mixed server options. Reordering options must preserve the selected skill on unique scores. Ties and unknown skill families must defer to the recorded script. Report coverage, per-trial Brier score and regret against both baselines. No ranking report grants input authority or promotes a provider.

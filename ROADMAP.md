@@ -14,7 +14,9 @@ This is the execution order for the [68 open issues](https://github.com/pueo-lab
 
 **Agent accessibility (#318, #329).** Use the [research and playtests](docs/agent-accessibility.md) in waves 1 through 5. Vary observation aids, time and permission independently. Test a simple rules bot before model comparisons. A2A remains a design option.
 
-**Desktop progress.** The [launcher](docs/gallery.md) separates Play, Let's Play, Achievements, Utilities and Settings. A remembered import folder, per-game activity snapshot and hunt counters are available. Next test physical controllers, move through file lists with a pad, verify small windows across platforms and connect live job history to the selected save. Keep the saved publication count separate from hunt attempts.
+**Controller and visual pass.** The title, library, controls, achievements, hunt and replay use the [pixel interface](docs/gallery.md). Seven controller choices cover automatic detection and six overrides. Import browsing works with directional actions. Next qualify the [device matrix](docs/compatibility.md#controller-layouts) on hardware, including reconnect, suspend, mixed input, remapped devices and the remaining pointer-only actions.
+
+**Desktop progress.** The [launcher](docs/gallery.md) separates Play, Let's Play, Achievements, Utilities and Settings. A remembered import folder, per-game activity snapshot and hunt counters are available. Next test physical controllers, verify small windows across platforms and connect live job history to the selected save. Keep the saved publication count separate from hunt attempts.
 
 **Next deliverable.** Run the same bounded goal through CLI and MCP on a protected copy. Pause it, take over, change the party or location, then resume after a worker restart. The supervisor must reject the old choice, explain the changed facts, rebuild legal options and produce one receipt. Repeat through desktop. Exercise both a GB and a GBA adapter with an existing skill each. The core owns the job, authority and proof. Adapters supply the facts and legal skills.
 

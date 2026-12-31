@@ -4,7 +4,9 @@
 
 slint::slint! {
     #[edition = "1.19"]
-    import { Button, ComboBox, LineEdit, Palette, SpinBox } from "std-widgets.slint";
+    import "assets/summit.ttf";
+    import { Keycap } from "console.slint";
+    import { ComboBox, LineEdit, Palette, SpinBox } from "std-widgets.slint";
 
     export global Theme {
         in-out property <color> background: #0e1416;
@@ -28,6 +30,24 @@ slint::slint! {
         in-out property <color> success: #5cb85c;
         in-out property <color> warning: #e8a65c;
         in-out property <color> error: #d9534f;
+    }
+
+    component Button inherits Keycap {
+        paper: Theme.surface-header; ink: Theme.text;
+        edge: Theme.line-dim; highlight: Theme.accent;
+    }
+
+    component BoxFrame inherits Rectangle {
+        background: @linear-gradient(180deg, #26396a, #101938);
+        border-width: 3px; border-color: #fff1b1;
+        Rectangle { x: 4px; y: 4px; width: parent.width - 8px; height: parent.height - 8px;
+            border-width: 2px; border-color: #7486c6;
+        }
+        for i in 4: Rectangle {
+            x: Math.mod(i,2) == 0 ? -2px : parent.width - 9px;
+            y: i < 2 ? -2px : parent.height - 9px;
+            width: 11px; height: 11px; background: #ffcb69; border-width: 2px; border-color: #40214a;
+        }
     }
 
     export struct TeamMember { name: string, level: int, hp: int, max-hp: int, note: string }
@@ -76,7 +96,7 @@ slint::slint! {
     }
 
     component Caption inherits Text {
-        color: Theme.text-dim; font-size: 11px; letter-spacing: 1px;
+        color: Theme.accent-bright; font-family: "Summit Pixel"; font-size: 14px; letter-spacing: 1px;
     }
 
     component Body inherits Text {
@@ -86,15 +106,19 @@ slint::slint! {
     component Meter inherits Rectangle {
         in property <float> fraction;
         in property <color> fill: Theme.text-dim;
-        height: 6px; border-radius: 3px; background: Theme.muted;
+        height: 8px; background: Theme.muted;
         Rectangle {
-            x: 0; y: 0; height: parent.height; border-radius: 3px; background: root.fill;
+            x: 0; y: 0; height: parent.height; border-radius: 0px; background: root.fill;
             width: parent.width * max(0, min(1, root.fraction));
         }
     }
 
     component Card inherits Rectangle {
-        background: Theme.surface; border-radius: 10px; border-width: 1px; border-color: Theme.line;
+        background: @linear-gradient(180deg, Theme.surface-header, Theme.surface);
+        border-width: 2px; border-color: Theme.line;
+        Rectangle { x: 4px; y: 4px; width: parent.width - 8px; height: parent.height - 8px;
+            border-width: 1px; border-color: Theme.line-dim;
+        }
     }
 
     // Keep the choices in one popup. A second popup for a combo box
@@ -315,10 +339,10 @@ slint::slint! {
             close-policy: close-on-click-outside;
             x: root.width - 354px; y: 64px; width: 332px;
             Rectangle {
-                background: Theme.surface-popover; border-radius: 12px; border-width: 1px; border-color: Theme.line;
+                background: Theme.surface-popover; border-radius: 0px; border-width: 1px; border-color: Theme.line;
                 VerticalLayout {
                     padding: 14px; spacing: 10px;
-                    Text { text: "Game settings"; color: Theme.text; font-size: 18px; font-weight: 700; }
+                    Text { text: "Game settings"; color: Theme.text; font-family: "Summit Pixel"; font-size: 18px; font-weight: 700; }
                     Button { text: root.game-themes ? "Back to game settings" : "Theme  ·  " + root.theme-name; clicked => { root.game-themes = !root.game-themes; } }
                     if root.game-themes: Appearance {
                         names: root.theme-names; selected: root.theme-index;
@@ -333,7 +357,7 @@ slint::slint! {
         more-menu := PopupWindow {
             x: root.width - 276px; y: 64px; width: 260px;
             Rectangle {
-                background: Theme.surface-popover; border-radius: 10px; border-width: 1px; border-color: Theme.line-dim;
+                background: Theme.surface-popover; border-radius: 0px; border-width: 1px; border-color: Theme.line-dim;
                 VerticalLayout {
                     padding: 8px; spacing: 6px;
                     Button { height: 32px; text: "Controls help"; clicked => { root.library-open = false; root.help-open = true; } }
@@ -358,13 +382,13 @@ slint::slint! {
                     motion: !root.still-portraits && !root.reduced-motion; reaction: root.play-reaction; }
                 VerticalLayout {
                     alignment: center; horizontal-stretch: 1;
-                    Text { text: root.game-line; color: Theme.text; font-size: 16px; font-weight: 600; overflow: elide; }
+                    Text { text: root.game-line; color: Theme.text; font-family: "Summit Pixel"; font-size: 16px; font-weight: 600; overflow: elide; }
                     Text { text: root.save-line; color: root.save-warning ? Theme.warning : Theme.text-dim; font-size: 12px; overflow: elide; }
                 }
                 VerticalLayout {
                     alignment: center;
                     Rectangle {
-                        width: 190px; height: 32px; border-radius: 16px; border-width: 1px;
+                        width: 190px; height: 32px; border-radius: 0px; border-width: 1px;
                         background: root.owner-kind == 1 ? Theme.info-dim : root.owner-kind == 0 ? Theme.accent-dim : Theme.muted;
                         border-color: root.owner-kind == 1 ? Theme.info : root.owner-kind == 0 ? Theme.accent : Theme.line-dim;
                         accessible-role: text;
@@ -399,7 +423,7 @@ slint::slint! {
                     horizontal-stretch: 1; spacing: root.clean-capture ? 0px : 8px;
                     Rectangle {
                         vertical-stretch: 1; background: Theme.screen-bg;
-                        border-radius: root.clean-capture ? 0px : 10px;
+                        border-radius: 0px;
                         border-width: root.clean-capture ? 0px : 1px; border-color: Theme.line;
                         game-input := FocusScope {
                             accessible-role: groupbox;
@@ -428,7 +452,7 @@ slint::slint! {
                             }
                         }
                         if root.show-active && !root.help-open && !root.library-open: Rectangle {
-                            background: Theme.screen-bg; border-radius: 10px;
+                            background: Theme.screen-bg; border-radius: 0px;
                             border-width: root.show-phase >= 2 ? 3px : 1px;
                             border-color: root.show-phase >= 2 ? Theme.accent : Theme.line;
                             VerticalLayout {
@@ -438,7 +462,7 @@ slint::slint! {
                                     spacing: 5px;
                                     HorizontalLayout {
                                         spacing: 8px;
-                                        Text { text: root.progress-text; color: Theme.text; font-size: 16px; font-weight: 700; overflow: elide; horizontal-stretch: 1; }
+                                        Text { text: root.progress-text; color: Theme.text; font-family: "Summit Pixel"; font-size: 16px; font-weight: 700; overflow: elide; horizontal-stretch: 1; }
                                         Text { text: root.hunt-clock; color: Theme.accent-bright; font-size: 14px; font-weight: 600; }
                                     }
                                     Meter { fraction: root.progress; fill: Theme.accent; }
@@ -480,7 +504,7 @@ slint::slint! {
                                 if root.show-phase >= 2: HorizontalLayout {
                                     spacing: 8px;
                                     Rectangle {
-                                        width: 84px; height: 28px; border-radius: 14px;
+                                        width: 84px; height: 28px; border-radius: 0px;
                                         background: Theme.accent-dim; border-width: 1px; border-color: Theme.accent;
                                         Text {
                                             text: "FOUND"; color: Theme.accent-bright;
@@ -489,7 +513,7 @@ slint::slint! {
                                         }
                                     }
                                     Rectangle {
-                                        width: 84px; height: 28px; border-radius: 14px;
+                                        width: 84px; height: 28px; border-radius: 0px;
                                         background: Theme.info-dim; border-width: 1px; border-color: Theme.info;
                                         Text {
                                             text: root.show-replay-badge; color: Theme.info-bright;
@@ -514,7 +538,7 @@ slint::slint! {
                                 if root.show-phase == 1 && root.show-view == 0: VerticalLayout {
                                     vertical-stretch: 1; spacing: 6px;
                                     Rectangle {
-                                        vertical-stretch: 1; background: Theme.background; border-radius: 8px;
+                                        vertical-stretch: 1; background: Theme.background; border-radius: 0px;
                                         border-width: 1px; border-color: Theme.line;
                                         dot-area := TouchArea {
                                             moved => {
@@ -545,7 +569,7 @@ slint::slint! {
                                 }
 
                                 if root.show-phase >= 2: Rectangle {
-                                    vertical-stretch: 1; background: Theme.background; border-radius: 8px;
+                                    vertical-stretch: 1; background: Theme.background; border-radius: 0px;
                                     border-width: 2px; border-color: Theme.accent-dim;
                                     property <int> replay-scale: max(1, min(floor((self.width - 16px) / 160px), floor((self.height - 16px) / 144px)));
                                     Image {
@@ -569,7 +593,7 @@ slint::slint! {
                                     spacing: 2px;
                                     Text {
                                         text: root.show-celebration-title; color: Theme.accent-bright;
-                                        font-size: 16px; font-weight: 600; horizontal-alignment: center;
+                                        font-family: "Summit Pixel"; font-size: 16px; font-weight: 600; horizontal-alignment: center;
                                     }
                                     Text {
                                         text: root.show-celebration-subtitle; color: Theme.text-body;
@@ -579,7 +603,7 @@ slint::slint! {
                             }
                         }
                         if root.story-open && !root.clean-capture && !root.help-open && !root.library-open: Rectangle {
-                            background: Theme.background; border-radius: 10px;
+                            background: Theme.background; border-radius: 0px;
                             accessible-role: groupbox;
                             accessible-label: "Crystal story view showing goal, team, legal options, chooser, pacing, and timeline markers.";
                             VerticalLayout {
@@ -596,7 +620,7 @@ slint::slint! {
                             }
                         }
                         if root.fanout-open && !root.clean-capture && !root.help-open && !root.library-open: Rectangle {
-                            background: Theme.background; border-radius: 10px;
+                            background: Theme.background; border-radius: 0px;
                             accessible-role: groupbox;
                             accessible-label: "Fan-out race and family tree view with 1.4-second delayed recorded effects.";
                             VerticalLayout {
@@ -620,10 +644,10 @@ slint::slint! {
                             }
                         }
                         if root.help-open: Rectangle {
-                            background: Theme.background; border-radius: 10px;
+                            background: Theme.background; border-radius: 0px;
                             VerticalLayout {
                                 alignment: center; padding: 48px; spacing: 12px;
-                                Text { text: "Controls"; color: Theme.text; font-size: 22px; font-weight: 600; }
+                                Text { text: "Controls"; color: Theme.text; font-family: "Summit Pixel"; font-size: 22px; font-weight: 600; }
                                 Body { text: "Keyboard: arrow keys move, Z is A, X is B, Enter is Start, Space is Select, Q is L and E is R on GBA. Click the game first so it has keyboard focus."; }
                                 Body { text: "Gamepad: d-pad or left stick moves; east is A, south is B, shoulder triggers are L and R on GBA."; }
                                 Body { text: "While the co-player plays or searches, any key or button takes the controller back at once."; }
@@ -631,7 +655,7 @@ slint::slint! {
                             }
                         }
                         if root.library-open: Rectangle {
-                            background: Theme.background; border-radius: 10px;
+                            background: Theme.background; border-radius: 0px;
                             accessible-role: groupbox;
                             accessible-label: "Library. Read only.";
                             VerticalLayout {
@@ -640,7 +664,7 @@ slint::slint! {
                                     spacing: 12px;
                                     VerticalLayout {
                                         horizontal-stretch: 1; spacing: 2px;
-                                        Text { text: "Library"; color: Theme.text; font-size: 22px; font-weight: 600; }
+                                        Text { text: "Library"; color: Theme.text; font-family: "Summit Pixel"; font-size: 22px; font-weight: 600; }
                                         Body { text: "Read only. Nothing here changes a save, a Pokémon, or a cartridge."; color: Theme.text-dim; font-size: 12px; }
                                     }
                                     HorizontalLayout {
@@ -663,7 +687,7 @@ slint::slint! {
                                         for line in root.library-dex: Body { text: line; }
                                         if root.library-proof-badge != "": Rectangle {
                                             background: Theme.surface;
-                                            border-radius: 6px;
+                                            border-radius: 0px;
                                             border-width: 1px;
                                             border-color: Theme.accent;
                                             accessible-role: text;
@@ -684,7 +708,7 @@ slint::slint! {
                                             Body { text: save.detail; font-size: 12px; }
                                             for rev in save.history: Rectangle {
                                                 background: Theme.surface;
-                                                border-radius: 6px;
+                                                border-radius: 0px;
                                                 border-width: 1px;
                                                 border-color: rev.ok ? Theme.line : Theme.accent;
                                                 accessible-role: list-item;
@@ -748,7 +772,7 @@ slint::slint! {
                                 alignment: start;
                                 spacing: 8px;
                                 Caption { text: "NOW"; }
-                                Text { text: root.activity-title; color: Theme.text; font-size: 20px; font-weight: 600; wrap: word-wrap; }
+                                Text { text: root.activity-title; color: Theme.text; font-family: "Summit Pixel"; font-size: 20px; font-weight: 600; wrap: word-wrap; }
                                 Body { text: root.activity-text; }
                                 if root.progress-visible: VerticalLayout {
                                     spacing: 4px;
@@ -790,7 +814,7 @@ slint::slint! {
                                 alignment: start;
                                 spacing: 6px;
                                 Caption { text: "FIND A STARTER"; }
-                                Text { text: "Find a starter"; color: Theme.text; font-size: 20px; font-weight: 600; }
+                                Text { text: "Find a starter"; color: Theme.text; font-family: "Summit Pixel"; font-size: 20px; font-weight: 600; }
                                 Caption { text: "GOAL"; }
                                 ComboBox { model: root.shiny-supported ? ["The perfect shiny (15/10/10/10)", "Any shiny", "Best stats in the budget"] : ["Perfect stats (15/15/15/15)", "Best stats in the budget"]; current-index <=> root.hunt-target; }
                                 if root.choose-starter: Caption { text: "STARTER"; }
@@ -824,7 +848,7 @@ slint::slint! {
                                 alignment: start;
                                 spacing: 8px;
                                 Caption { text: "KEEP CARD"; }
-                                Text { text: root.activity-title; color: Theme.text; font-size: 20px; font-weight: 600; wrap: word-wrap; }
+                                Text { text: root.activity-title; color: Theme.text; font-family: "Summit Pixel"; font-size: 20px; font-weight: 600; wrap: word-wrap; }
                                 Body { text: root.activity-text; }
                                 if root.stats.length > 0: VerticalLayout {
                                     spacing: 5px;
@@ -890,6 +914,21 @@ slint::slint! {
         }
     }
 
+    component CartridgeIcon inherits Rectangle {
+        in property <string> title;
+        width: 32px; height: 36px;
+        background: #101530;
+        property <color> tint: title == "Crystal" ? #62dcf7 : title == "Red" ? #ff696d : title == "Yellow" ? #ffda52 : title == "Blue" ? #6591fa : title == "LeafGreen" ? #aeef6b : title == "Emerald" ? #4ce4ad : #b5a1d6;
+        Rectangle { x: 2px; y: 2px; width: 28px; height: 32px; background: root.tint; }
+        Rectangle { x: 5px; y: 4px; width: 21px; height: 3px; background: #ffffff91; }
+        Rectangle { x: 5px; y: 10px; width: 22px; height: 16px; background: #272142;
+            Rectangle { x: 2px; y: 2px; width: 18px; height: 12px; background: root.tint.darker(0.45); }
+            Rectangle { x: 9px; y: 3px; width: 4px; height: 10px; background: #ffefab; }
+            Rectangle { x: 6px; y: 6px; width: 10px; height: 4px; background: #ffefab; }
+        }
+        for i in 5: Rectangle { x: 7px + i * 4px; y: 30px; width: 2px; height: 4px; background: #2d194c99; }
+    }
+
     component Milestone inherits Card {
         in property <AchievementRow> entry;
         accessible-role: groupbox;
@@ -898,7 +937,7 @@ slint::slint! {
         VerticalLayout {
             padding: 12px; spacing: 5px;
             HorizontalLayout {
-                Text { text: root.entry.name; font-size: 16px; font-weight: 700; color: Theme.text; horizontal-stretch: 1; }
+                Text { text: root.entry.name; font-family: "Summit Pixel"; font-size: 16px; font-weight: 700; color: Theme.text; horizontal-stretch: 1; }
                 Text { text: root.entry.earned ? "Earned   +25 XP" : "Open   25 XP"; color: root.entry.earned ? Theme.success : Theme.text-dim; font-size: 13px; }
             }
             Body { text: root.entry.detail; color: Theme.text-body; }
@@ -1021,13 +1060,47 @@ slint::slint! {
         in property <bool> saving-preferences;
         in-out property <string> preference-notice;
         private property <bool> settings-open;
-        private property <int> section;
+        in-out property <int> section;
         private property <string> folder-input;
         in-out property <string> import-folder;
         in-out property <int> browser-kind: -1;
         in property <bool> browsing;
         private property <bool> address-dirty;
-        changed browsing => { root.address-dirty = false; }
+        private property <int> file-cursor;
+        private property <int> add-cursor: -1;
+        changed browsing => {
+            root.address-dirty = false;
+            root.file-cursor = 0;
+            if root.picking { start-keys.focus(); }
+        }
+        changed rom-path => { if root.rom-path == "" { root.add-cursor = -1; } }
+        function files-step(step: int) {
+            if step == 2 { root.browser-kind = -1; start-keys.focus(); return; }
+            if root.browsing || root.address-dirty { return; }
+            if step == -3 { root.browse(root.browser-kind,root.browser-dir,3); }
+            if step == 3 { root.browse(root.browser-kind,"",2); }
+            if root.browser-error != "" { return; }
+            if step == 4 && root.browser-kind >= 2 { root.pick(root.browser-dir); return; }
+            if root.browser-rows.length == 0 { return; }
+            if Math.abs(step) == 1 {
+                root.file-cursor = Math.clamp(root.file-cursor + step,0,root.browser-rows.length - 1);
+            }
+            if step == 0 {
+                let item = root.browser-rows[root.file-cursor];
+                if item.folder { root.browse(root.browser-kind,item.path,0); }
+                else { root.pick(item.path); }
+            }
+        }
+        function add-step(step: int) {
+            if step == 2 || step == 5 { root.add-cursor = -1; return; }
+            if !root.idle || root.browsing { return; }
+            if Math.abs(step) == 1 { root.add-cursor = Math.mod(root.add-cursor + step + 3,3); }
+            if step == 0 {
+                if root.add-cursor < 2 { root.browse(root.add-cursor,root.import-folder,0); }
+                else if root.found-title == "" && root.rom-path != "" { root.check-files(); }
+                else if root.found-title != "" { root.add-game(false); }
+            }
+        }
         in-out property <string> browser-dir;
         in property <string> browser-error;
         in property <[BrowserRow]> browser-rows;
@@ -1042,6 +1115,20 @@ slint::slint! {
             start-keys.focus();
         }
         in-out property <bool> menu-open: true;
+        in-out property <int> pad-profile;
+        in property <[string]> profiles;
+        in property <int> pad-count;
+        in property <int> pad-keys;
+        in-out property <bool> testing-pad;
+        changed section => { root.testing-pad = false; }
+        function set-profile(i: int) {
+            if !root.saving-preferences && !root.testing-pad {
+                root.pad-profile = i;
+                root.preference-notice = "Applies now. Save settings to keep this layout.";
+            }
+            start-keys.focus();
+        }
+        in property <string> pad-hint: "A Select   B Back";
         in-out property <int> cursor;
         in-out property <int> selected-game;
         private property <int> tool-index;
@@ -1049,13 +1136,13 @@ slint::slint! {
         private property <bool> watch-setup;
         out property <bool> menu-focus: start-keys.has-focus;
         property <[string]> choices: ["Play", "Let's Play", "Achievements", "Utilities", "Settings"];
-        property <[string]> tips: ["Choose a game or add one from your files.", "Set a goal for Crystal. Open your game and choose Hand over when ready.", "See your milestones across all saved games.", "Find the cartridge reader, searches and save tools.", "Choose folders, change your look or meet your co-player."];
+        property <[string]> tips: ["Choose a game or add one from your files.", "Choose a goal in Crystal, then hand over the controller.", "See your milestones across all saved games.", "Find the cartridge reader, searches and save tools.", "Choose folders, change your look or meet your co-player."];
         function home() {
             if root.changing-folder { return; }
             if root.settings-open { root.settings(); }
             if root.tools-open { root.toggle-tools(); }
             root.notebook-open = false;
-            root.menu-open = true;
+            root.menu-open = true; root.add-cursor = -1;
             start-keys.focus();
         }
         function choose(i: int) {
@@ -1067,10 +1154,20 @@ slint::slint! {
             start-keys.focus();
         }
         public function navigate(step: int) {
-            if root.picking { if step == 2 { root.browser-kind = -1; } return; }
+            if root.testing-pad {
+                if step == 2 { root.testing-pad = false; }
+                return;
+            }
+            if root.picking { root.files-step(step); return; }
+            if !root.menu-open && !root.settings-open && !root.notebook-open && !root.tools-open {
+                if root.add-cursor >= 0 { root.add-step(step); return; }
+                if step == 5 || (step == 0 && root.library-empty) { root.add-cursor = 0; return; }
+            }
+            if step == 5 { return; }
+            if step == 4 && !(root.settings-open && root.section == 4) { return; }
             if root.menu-open {
                 if step == 0 { root.choose(root.cursor); }
-                else if Math.abs(step) == 1 { root.cursor = Math.mod(root.cursor + step + 5, 5); }
+                else if Math.abs(step) == 1 { root.cursor = Math.mod(root.cursor + step + root.choices.length, root.choices.length); }
             } else if step == 2 { root.home(); }
             else if root.notebook-open {
                 if Math.abs(step) == 3 { root.filter-index = Math.mod(root.filter-index + step / 3 + 3,3); root.notebook-y = 0px; }
@@ -1079,7 +1176,12 @@ slint::slint! {
                 if root.watch-setup {
                     if Math.abs(step) == 1 { root.set-lets-play-goal(1 - root.lets-play-goal); }
                     if Math.abs(step) == 3 { root.set-lets-play-value(Math.mod(root.lets-play-value + step / 3 + 3,3)); }
-                } else if Math.abs(step) == 1 && !root.changing-folder { root.section = Math.mod(root.section + step + 4, 4); }
+                } else if Math.abs(step) == 1 && !root.changing-folder { root.section = Math.mod(root.section + step + 5, 5); }
+                if root.section == 4 && Math.abs(step) == 3 && root.profiles.length > 0 {
+                    root.set-profile(Math.mod(root.pad-profile + step / 3 + root.profiles.length, root.profiles.length));
+                }
+                if root.section == 4 && step == 0 { root.testing-pad = true; }
+                if root.section == 4 && step == 4 && !root.saving-preferences && root.name-valid { root.save-preferences(); }
                 if step == 0 && root.section == 1 { root.settings(); }
             } else if root.tools-open {
                 if step == 0 { root.open-tool(["starter-search","wild-hunt","library","cartridge","export"][root.tool-index]); }
@@ -1098,6 +1200,7 @@ slint::slint! {
             if root.tools-open { root.toggle-tools(); }
             root.notebook-open = false;
             root.folder-input = ""; root.attempted = false;
+            root.testing-pad = false;
             root.watch-setup = false;
             root.section = 0;
             if root.settings-open && root.name-valid { root.buddy-name = root.name-input; }
@@ -1118,15 +1221,25 @@ slint::slint! {
             key-pressed(event) => {
                 if root.picking {
                     if event.text == Key.Escape { root.browser-kind = -1; start-keys.focus(); return accept; }
+                    if start-keys.has-focus {
+                        if event.text == Key.UpArrow { root.files-step(-1); return accept; }
+                        if event.text == Key.DownArrow { root.files-step(1); return accept; }
+                        if event.text == Key.LeftArrow { root.files-step(-3); return accept; }
+                        if event.text == Key.RightArrow { root.files-step(3); return accept; }
+                        if event.text == Key.Return { if !event.repeat { root.files-step(0); } return accept; }
+                    }
                     return reject;
                 }
-                if start-keys.has-focus && (!root.settings-open || root.watch-setup) {
+                if start-keys.has-focus && (event.text == "i" || event.text == "I") && !event.repeat { root.navigate(5); return accept; }
+                if event.text == Key.Escape && root.add-cursor >= 0 && !root.settings-open && !root.notebook-open && !root.tools-open { root.add-cursor = -1; return accept; }
+                if event.text == Key.Escape && root.testing-pad { root.testing-pad = false; return accept; }
+                if start-keys.has-focus {
                     if event.text == Key.LeftArrow { root.navigate(-3); return accept; }
                     if event.text == Key.RightArrow { root.navigate(3); return accept; }
                     if !root.notebook-open {
                         if event.text == Key.DownArrow { root.navigate(1); return accept; }
                         if event.text == Key.UpArrow { root.navigate(-1); return accept; }
-                        if event.text == Key.Return { root.navigate(0); return accept; }
+                        if event.text == Key.Return { if !event.repeat { root.navigate(0); } return accept; }
                     }
                 }
                 if event.text == Key.Escape && root.settings-open {
@@ -1164,7 +1277,7 @@ slint::slint! {
             if root.picking: VerticalLayout {
                 height: root.height - (root.wide ? 48px : 28px); width: root.width - (root.wide ? 48px : 28px);
                 spacing: 12px;
-                Text { text: ["Choose a game", "Choose a save", "Choose a library", "Choose an import folder"][root.browser-kind]; font-size: 24px; font-weight: 700; color: Theme.text; }
+                Text { text: ["Choose a game", "Choose a save", "Choose a library", "Choose an import folder"][root.browser-kind]; font-family: "Summit Pixel"; font-size: 24px; font-weight: 700; color: Theme.text; }
                 HorizontalLayout {
                     spacing: 8px;
                     Button { text: "Home"; enabled: !root.browsing; clicked => { root.browse(root.browser-kind,"",1); } }
@@ -1176,10 +1289,18 @@ slint::slint! {
                 Body { text: root.browsing ? "Reading folder..." : root.browser-error != "" ? root.browser-error : root.address-dirty ? "Select Go to open the typed path." : root.browser-rows.length == 0 ? "No matching entries in this folder." : root.browser-kind == 0 ? "Folders and extracted .gb, .gbc and .gba files" : root.browser-kind == 1 ? "Folders and .sav or .srm files" : "Open a folder, then select it."; color: root.browser-error != "" ? Theme.warning : Theme.text-dim; }
                 Flickable {
                     vertical-stretch: 1; content-width: self.width; content-height: max(self.height,files.preferred-height);
+                    property <int> selected: root.file-cursor;
+                    changed selected => {
+                        let top = self.selected * 40px;
+                        if top + self.content-y < 0px { self.content-y = -top; }
+                        else if top + 36px + self.content-y > self.height { self.content-y = self.height - top - 36px; }
+                    }
+                    changed content-height => { self.content-y = 0px; }
                     width: root.width - (root.wide ? 48px : 28px); min-height: 140px;
                     files := VerticalLayout {
                         width: root.width - (root.wide ? 48px : 28px); spacing: 4px; alignment: start;
-                        for entry in root.browser-rows: Button {
+                        for entry[i] in root.browser-rows: Button {
+                            primary: root.file-cursor == i;
                             height: 36px; enabled: !root.address-dirty; text: (entry.folder ? "[Folder]   " : "") + entry.name;
                             clicked => { if entry.folder { root.browse(root.browser-kind,entry.path,0); } else { root.pick(entry.path); } }
                         }
@@ -1187,40 +1308,53 @@ slint::slint! {
                 }
                 HorizontalLayout {
                     spacing: 8px;
+                    Body { text: "Left   Parent folder     Right   Downloads"; vertical-alignment: center; }
                     Button { text: "Cancel"; clicked => { root.browser-kind = -1; start-keys.focus(); } }
                     if root.browser-kind >= 2: Button { primary: true; text: "Select this folder"; enabled: !root.browsing && !root.address-dirty && root.browser-error == ""; clicked => { root.pick(root.browser-dir); } }
                 }
             }
-            if root.menu-open && !root.picking: HorizontalLayout {
-                spacing: root.wide ? 32px : 16px; padding: root.wide ? 48px : 8px;
-                VerticalLayout {
-                    width: root.wide ? 356px : 292px; spacing: 10px; alignment: center;
-                    Text { text: "Brutémon"; font-size: 38px; font-weight: 800; color: Theme.text; }
-                    Caption { text: "MAIN MENU"; }
-                    for option[i] in root.choices: Button {
-                        height: root.height > 570px ? 54px : 42px;
-                        text: root.cursor == i ? ">   " + option : option;
-                        primary: root.cursor == i;
-                        clicked => { root.choose(i); }
-                        changed has-focus => { if self.has-focus { root.cursor = i; } }
-                    }
-                    Body { text: "D-pad   Move      A   Select      B   Back"; color: Theme.text-dim; }
-                }
-                Card {
-                    VerticalLayout {
-                        padding: 26px; spacing: 16px; alignment: center;
-                        if root.guide-visible: HorizontalLayout {
-                            alignment: center;
-                            Portrait { avatar: root.avatar; width: root.height > 570px ? 168px : 108px; height: self.width; motion: !root.still-portraits; reaction: root.cursor + 1; }
-                        }
-                        Caption { text: root.guide-visible ? root.buddy-name + "   /   " + root.guide-title : "YOUR LIBRARY"; }
-                        Text { text: root.choices[root.cursor]; font-size: 28px; font-weight: 700; color: Theme.text; }
-                        Body { text: root.tips[root.cursor]; font-size: 16px; }
-                        Meter { fraction: root.guide-xp / 400; fill: Theme.accent; }
-                        Body { text: root.loading ? "Checking library..." : root.games.length + " games shown    ·    Level " + root.guide-level + "    ·    " + root.guide-xp + " XP"; color: Theme.text-dim; }
-                    }
-                }
             }
+            if root.menu-open && !root.picking: Rectangle {
+                width: root.width; height: root.height;
+                background: #141944;
+                Image { source: @image-url("assets/summit.png"); width: 100%; height: 100%; image-fit: fill; image-rendering: pixelated; }
+                property <length> unit: min(self.height / 240, self.width / 384);
+                property <length> title-size: min(96px, self.unit * 30);
+                for c[i] in [#14102f, #14102f, #8e384e, #fa8d46, #ffe381]: Text {
+                    x: parent.width * 0.05; y: parent.height * 0.08 - i * parent.unit;
+                    text: "BRUTÉMON"; font-family: "Summit Pixel"; font-size: parent.title-size;
+                    font-weight: 700; color: c;
+                }
+                BoxFrame {
+                    x: parent.width * 0.06; y: parent.height * 0.25; width: min(parent.width * 0.40, 480px); height: 51%;
+                    VerticalLayout {
+                        padding: 13px; spacing: 2px;
+                        for option[i] in root.choices: Keycap {
+                            menu: true; label-size: root.height >= 600px ? 30px : 22px; vertical-stretch: 1; text: option;
+                            primary: root.cursor == i;
+                            clicked => { root.choose(i); }
+                            changed hovered => { if self.hovered { root.cursor = i; } }
+                            changed has-focus => { if self.has-focus { root.cursor = i; } }
+                        }
+                    }
+                }
+                if root.guide-visible: Portrait {
+                    x: parent.width * 0.71 - self.width / 2;
+                    y: parent.height * 0.785 - self.height;
+                    avatar: root.avatar; width: parent.unit * 69; height: self.width;
+                    motion: !root.still-portraits; reaction: root.cursor + 1;
+                }
+                BoxFrame {
+                    x: parent.width * 0.06; y: parent.height * 0.82; width: 88%; height: 15%;
+                    VerticalLayout {
+                        padding-left: 22px; padding-right: 22px; alignment: center; spacing: 5px;
+                        HorizontalLayout {
+                            Text { text: (root.guide-visible ? root.buddy-name + "   " : "") + "Lv." + root.guide-level + "   " + root.guide-xp + " XP"; color: #ffdb74; font-family: "Summit Pixel"; font-size: root.height >= 620px ? 20px : 16px; horizontal-stretch: 1; overflow: elide; }
+                            Text { text: root.loading ? "Loading..." : root.games.length + (root.games.length == 1 ? " game" : " games") + "   /   " + (root.pad-count > 0 ? root.pad-hint : "Arrows Move    Enter Select"); color: #a1edf0; font-family: "Summit Pixel"; font-size: root.height >= 620px ? 18px : 15px; }
+                        }
+                        Text { text: root.tips[root.cursor]; color: #fff9e6; font-family: "Summit Pixel"; font-size: root.height >= 620px ? 20px : 16px; wrap: word-wrap; }
+                    }
+                }
             }
             VerticalLayout {
             visible: !root.menu-open && !root.picking;
@@ -1231,7 +1365,7 @@ slint::slint! {
                 Image { source: @image-url("assets/mark.svg"); width: 40px; height: 40px; }
                 VerticalLayout {
                     alignment: center; horizontal-stretch: 1;
-                    Text { text: "Brutémon"; color: Theme.text; font-size: 26px; font-weight: 800; letter-spacing: -0.7px; }
+                    Text { text: "Brutémon"; color: Theme.text; font-family: "Summit Pixel"; font-size: 26px; font-weight: 800; letter-spacing: -0.7px; }
                 }
                 Button { text: "Menu"; enabled: !root.changing-folder; width: 80px; clicked => { root.home(); } }
                 notebook-btn := Button { visible: !root.settings-open;
@@ -1292,7 +1426,7 @@ slint::slint! {
             }
 
             if root.busy != "" || root.notice != "": Rectangle {
-                background: Theme.surface; border-radius: 8px; border-width: 1px;
+                background: Theme.surface; border-radius: 0px; border-width: 1px;
                 border-color: root.busy == "" && root.notice-warning ? Theme.warning : Theme.line-dim;
                 accessible-role: text;
                 accessible-label: root.busy != "" ? root.busy : root.notice;
@@ -1322,8 +1456,8 @@ slint::slint! {
                             VerticalLayout {
                                 spacing: 6px;
                                 HorizontalLayout {
-                                    Text { text: "Achievements"; color: Theme.text; font-size: 22px; font-weight: 700; horizontal-stretch: 1; }
-                                    Text { text: root.earned-count + " / " + root.achievements.length + " earned"; color: Theme.accent-bright; font-size: 17px; font-weight: 700; }
+                                    Text { text: "Achievements"; color: Theme.text; font-family: "Summit Pixel"; font-size: 22px; font-weight: 700; horizontal-stretch: 1; }
+                                    Text { text: root.earned-count + " / " + root.achievements.length + " earned"; color: Theme.accent-bright; font-family: "Summit Pixel"; font-size: 17px; font-weight: 700; }
                                 }
                                 Meter { fraction: root.earned-count / max(1,root.achievements.length); fill: Theme.accent; }
                                 Body { text: "Level " + root.guide-level + "   ·   " + root.guide-title + "   ·   " + root.guide-xp + " XP     /     " + (root.remaining == 0 ? "All milestones earned" : (4 - Math.mod(root.earned-count,4)) * 25 + " XP to next level"); color: Theme.text-body; }
@@ -1348,25 +1482,71 @@ slint::slint! {
                 }
             }
             if root.settings-open: Flickable {
+                width: root.width - (root.wide ? 48px : 28px);
                 vertical-stretch: 1; content-width: self.width;
                 content-height: max(self.height, options.preferred-height);
                 options := VerticalLayout {
                     width: min(680px, root.width - 56px);
                     x: (root.width - (root.wide ? 48px : 28px) - self.width) / 2;
                     alignment: start; spacing: 18px;
-                    Text { text: root.watch-setup ? "Let's Play" : "Settings"; color: Theme.text; font-size: 26px; font-weight: 700; }
+                    Text { text: root.watch-setup ? "Let's Play" : "Settings"; color: Theme.text; font-family: "Summit Pixel"; font-size: 26px; font-weight: 700; }
                     if !root.watch-setup: HorizontalLayout {
                         spacing: 8px;
-                        for label[i] in ["Library", "Play", "Appearance", "Reactions"]: Button {
+                        for label[i] in ["Library", "Play", "Appearance", "Reactions", "Controls"]: Button {
                             text: label; primary: root.section == i; height: 38px;
                             enabled: !root.changing-folder;
-                            clicked => { root.section = i; }
+                            clicked => { root.section = i; start-keys.focus(); }
+                        }
+                    }
+                    if root.section == 4: Card {
+                        VerticalLayout {
+                            padding: root.height < 560px ? 12px : 20px; spacing: root.height < 560px ? 6px : 12px;
+                            HorizontalLayout {
+                                Text { text: "Controller map"; font-family: "Summit Pixel"; font-size: 22px; color: Theme.text; horizontal-stretch: 1; }
+                                Caption { text: root.pad-count > 0 ? root.pad-count + " CONNECTED" : "NO PAD CONNECTED"; }
+                            }
+                            Body { text: "Up / Down changes tabs. Left / Right changes the layout. Select to test. Start saves settings."; }
+                            for row in 2: HorizontalLayout {
+                                spacing: 6px;
+                                for col in 4: Button {
+                                    property <int> slot: row * 4 + col;
+                                    visible: self.slot < root.profiles.length;
+                                    enabled: !root.testing-pad && !root.saving-preferences;
+                                    text: root.profiles[self.slot]; primary: root.pad-profile == self.slot;
+                                    clicked => { root.set-profile(self.slot); }
+                                }
+                            }
+                            Body { color: Theme.accent-bright; text: [
+                                "Automatic uses the detected pad. Unknown pads use the Nintendo layout.",
+                                "NES / SNES   East selects. South goes back. Try USB two-button for other adapters.",
+                                "Xbox   A selects. B goes back. View and Menu are Select and Start.",
+                                "PS5   Cross selects. Circle goes back. Create and Options are Select and Start.",
+                                "Steam Deck   A selects. B goes back. Use a gamepad layout in Steam Input.",
+                                "Steam Controller   A selects. B goes back. Map the left pad to D-pad in Steam Input.",
+                                "USB adapters   South selects. West goes back."
+                            ][root.pad-profile]; }
+                            HorizontalLayout {
+                                spacing: 5px;
+                                for key[i] in ["A","B","SEL","START","RGT","LFT","UP","DN","R","L"]: Rectangle {
+                                    height: 36px;
+                                    property <bool> down: Math.mod(Math.floor(root.pad-keys / [1,2,4,8,16,32,64,128,256,512][i]),2) == 1;
+                                    background: self.down ? Theme.accent : Theme.muted;
+                                    Text { text: key; font-family: "Summit Pixel"; font-size: 14px; color: parent.down ? Theme.surface : Theme.text-body; horizontal-alignment: center; vertical-alignment: center; }
+                                }
+                            }
+                            Body { text: root.testing-pad ? "Press buttons to light up their mapped actions. Back or Esc ends the test." : "In game, use the D-pad or stick to move. Keyboard controls are arrows, Z / X, Space / Enter and Q / E."; }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Button { text: root.testing-pad ? "End test" : "Test buttons"; primary: true; clicked => { root.testing-pad = !root.testing-pad; start-keys.focus(); } }
+                                Button { text: "Save settings"; enabled: !root.testing-pad && !root.saving-preferences && root.name-valid; clicked => { root.save-preferences(); start-keys.focus(); } }
+                            }
+                            if root.preference-notice != "": Body { text: root.preference-notice; }
                         }
                     }
                     if root.section == 0: Card {
                         VerticalLayout {
                             padding: 22px; spacing: 14px;
-                            Text { text: "Games and saves"; font-size: 18px; color: Theme.text; font-weight: 600; }
+                            Text { text: "Games and saves"; font-family: "Summit Pixel"; font-size: 18px; color: Theme.text; font-weight: 600; }
                             Body { text: "Session library"; color: Theme.text-dim; }
                             Body { text: root.folder-line; wrap: char-wrap; }
                             HorizontalLayout {
@@ -1392,7 +1572,7 @@ slint::slint! {
                             accessible-role: groupbox; accessible-label: "Let's Play preferences";
                             VerticalLayout {
                                 padding: 14px; spacing: 10px;
-                                Text { text: root.watch-setup ? "Crystal   /   Choose your adventure" : "Let's Play"; color: Theme.text; font-size: 17px; font-weight: 600; }
+                                Text { text: root.watch-setup ? "Crystal   /   Choose your adventure" : "Let's Play"; color: Theme.text; font-family: "Summit Pixel"; font-size: 17px; font-weight: 600; }
                                 HorizontalLayout {
                                     spacing: 12px;
                                     VerticalLayout {
@@ -1416,7 +1596,7 @@ slint::slint! {
                                         }
                                     }
                                 }
-                                if root.watch-setup: Body { text: "Up / Down   Goal      Left / Right   Priority      A   Library"; color: Theme.accent-bright; }
+                                if root.watch-setup: Body { text: "Up / Down   Goal      Left / Right   Priority      Select   Library"; color: Theme.accent-bright; }
                                 if root.watch-setup: Button { primary: true; height: 42px; text: "Choose a game"; clicked => { root.settings(); } }
                                 Body { text: "For this launch. In Crystal, use Hand over to watch Episode 1. Press T to take control."; font-size: 12px; color: Theme.text-dim; }
                             }
@@ -1432,7 +1612,7 @@ slint::slint! {
                                 VerticalLayout {
                                     alignment: center; spacing: 10px;
                                     Text { text: root.buddy-name + "   ·   " + (root.preview-index + 1) + " / " + root.reactions.length;
-                                        color: Theme.text; font-weight: 700; font-size: 17px; overflow: elide; }
+                                        color: Theme.text; font-weight: 700; font-family: "Summit Pixel"; font-size: 17px; overflow: elide; }
                                     ComboBox { model: root.reactions; current-index <=> root.preview-index; accessible-label: "Preview a reaction"; }
                                     HorizontalLayout {
                                         spacing: 6px;
@@ -1488,7 +1668,7 @@ slint::slint! {
                             padding: 20px; spacing: 14px;
                             HorizontalLayout {
                                 spacing: 12px;
-                                Text { text: "Theme"; color: Theme.text; font-size: 17px; font-weight: 600; vertical-alignment: center; }
+                                Text { text: "Theme"; color: Theme.text; font-family: "Summit Pixel"; font-size: 19px; vertical-alignment: center; }
                                 ComboBox { model: root.theme-names; current-index: root.theme-index; enabled: !root.saving-preferences;
                                     accessible-label: "App theme"; selected => { root.select-theme(self.current-index); root.preference-notice = ""; } }
                             }
@@ -1562,12 +1742,12 @@ slint::slint! {
                                 alignment: start;
                                 Portrait { avatar: root.avatar; width: root.wide ? 144px : 96px; height: self.width; motion: !root.still-portraits; reaction: root.library-reaction; }
                             }
-                            Text { text: "Welcome to Brutémon"; color: Theme.text; font-size: root.wide ? 30px : 23px; font-weight: 700; }
-                            Body { text: root.guide-visible ? "Play alongside " + root.buddy-name + ". Hand over a supported task and take the controller back whenever you like." : "Play at your pace. Hand over a supported task and take the controller back whenever you like."; font-size: 16px; }
+                            Text { text: "Welcome to Brutémon"; color: Theme.text; font-size: root.wide ? 30px : 23px; font-family: "Summit Pixel"; font-weight: 700; }
+                            Body { text: root.guide-visible ? "Play alongside " + root.buddy-name + ". Hand over a supported task and take the controller back whenever you like." : "Play at your pace. Hand over a supported task and take the controller back whenever you like."; font-family: "Summit Pixel"; font-size: 16px; }
                             Card {
                                 VerticalLayout {
                                     padding: 18px; spacing: 12px;
-                                    Text { text: "Your games and saves"; color: Theme.text; font-size: 16px; font-weight: 600; }
+                                    Text { text: "Your games and saves"; color: Theme.text; font-family: "Summit Pixel"; font-size: 16px; font-weight: 600; }
                                     Body { text: root.folder-line; wrap: char-wrap; }
                                     Body { text: "We work on copies here. Your originals stay untouched."; color: Theme.text-dim; }
                                     HorizontalLayout {
@@ -1578,7 +1758,7 @@ slint::slint! {
                             }
                             Body { text: "English Red, Blue, Yellow and Crystal support automation. LeafGreen 1.0 and Emerald support manual play."; color: Theme.text-dim; }
                         }
-                        if !root.library-empty: Text { text: "Game library"; color: Theme.text; font-size: 26px; font-weight: 700; }
+                        if !root.library-empty: Text { text: "Game library"; color: Theme.text; font-family: "Summit Pixel"; font-size: 26px; font-weight: 700; }
                         if root.loading: Body { text: "Reading your games."; color: Theme.text-dim; }
                         if !root.library-empty && !root.loading: HorizontalLayout {
                             spacing: 12px;
@@ -1598,11 +1778,12 @@ slint::slint! {
                                 padding: 14px; spacing: 8px;
                                 HorizontalLayout {
                                     spacing: 14px;
+                                    if root.wide: CartridgeIcon { title: game.title; }
                                     VerticalLayout {
                                         horizontal-stretch: 1; spacing: 4px; alignment: center;
                                         HorizontalLayout {
                                             spacing: 10px;
-                                            Text { text: game.title; color: Theme.text; font-size: 17px; font-weight: 600; vertical-alignment: center; }
+                                            Text { text: game.title; color: Theme.text; font-family: "Summit Pixel"; font-size: 19px; vertical-alignment: center; }
                                             Text { text: game.player; color: Theme.text-body; font-size: 13px; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; }
                                         }
                                         if game.team != "": Body { text: game.team; }
@@ -1619,7 +1800,7 @@ slint::slint! {
                                     VerticalLayout {
                                         alignment: center;
                                         if game.kind == 0: Button {
-                                            text: "Play"; width: 92px; height: 36px; primary: game.primary; enabled: root.idle;
+                                            text: "Play"; width: 92px; height: 36px; primary: card.current && root.add-cursor < 0; enabled: root.idle;
                                             accessible-label: "Play " + game.title + " " + game.player;
                                             clicked => { root.open-game(index); }
                                             changed has-focus => { if self.has-focus { games-view.reveal(card.y, card.y + card.height); } }
@@ -1694,8 +1875,8 @@ slint::slint! {
                         Card {
                             VerticalLayout {
                                 padding: 14px; spacing: 8px;
-                                Text { text: "Add a game"; color: Theme.text; font-size: 18px; font-weight: 600; }
-                                HorizontalLayout { Text { text: "Game file"; color: Theme.text-body; font-size: 13px; } Button { text: "Browse"; accessible-label: "Browse games"; enabled: root.idle && !root.browsing; clicked => { root.browse(0,root.import-folder,0); } } }
+                                Text { text: root.add-cursor >= 0 ? "Add a game   /   Back to exit" : "Add a game   [I / Select]"; color: Theme.text; font-family: "Summit Pixel"; font-size: 18px; font-weight: 600; }
+                                HorizontalLayout { Text { text: "Game file"; horizontal-stretch: 1; color: Theme.text-body; font-size: 13px; } Button { width: 96px; text: "Browse"; primary: root.add-cursor == 0; accessible-label: "Browse games"; enabled: root.idle && !root.browsing; clicked => { root.browse(0,root.import-folder,0); } } }
                                 LineEdit {
                                     text <=> root.rom-path; placeholder-text: "Path to a .gb, .gbc or .gba file"; enabled: root.idle;
                                     accessible-label: "Game file: path to a .gb, .gbc or .gba file";
@@ -1703,7 +1884,7 @@ slint::slint! {
                                     accepted => { root.check-files(); }
                                     changed has-focus => { if self.has-focus { side-view.content-y = 0px; } }
                                 }
-                                HorizontalLayout { Text { text: "Save file, if you have one"; color: Theme.text-body; font-size: 13px; } Button { text: "Browse"; accessible-label: "Browse saves"; enabled: root.idle && !root.browsing; clicked => { root.browse(1,root.import-folder,0); } } }
+                                HorizontalLayout { Text { text: "Save file, if you have one"; horizontal-stretch: 1; color: Theme.text-body; font-size: 13px; } Button { width: 96px; text: "Browse"; primary: root.add-cursor == 1; accessible-label: "Browse saves"; enabled: root.idle && !root.browsing; clicked => { root.browse(1,root.import-folder,0); } } }
                                 LineEdit {
                                     text <=> root.save-path; placeholder-text: "Empty starts a new game"; enabled: root.idle;
                                     accessible-label: "Save file, optional. Empty starts a new game.";
@@ -1712,19 +1893,19 @@ slint::slint! {
                                 }
                                 if root.add-problem != "": Body { text: root.add-problem; color: Theme.warning; }
                                 if root.found-title == "": Button {
-                                    text: "Check the files"; height: 36px; enabled: root.idle && root.rom-path != "";
+                                    text: "Check the files"; primary: root.add-cursor == 2; height: 36px; enabled: root.idle && root.rom-path != "";
                                     accessible-label: "Check the files: identify the game before anything is added";
                                     clicked => { root.check-files(); }
                                 }
                                 if root.found-title != "": VerticalLayout {
                                     spacing: 8px;
                                     Rectangle { height: 1px; background: Theme.line; }
-                                    Text { text: root.found-title; color: Theme.text; font-size: 20px; font-weight: 600; wrap: word-wrap; }
+                                    Text { text: root.found-title; color: Theme.text; font-family: "Summit Pixel"; font-size: 20px; font-weight: 600; wrap: word-wrap; }
                                     Body { text: root.found-save; }
                                     HorizontalLayout {
                                         spacing: 8px;
-                                        Button { text: "Add and play"; height: 38px; primary: true; horizontal-stretch: 1; enabled: root.idle; clicked => { root.add-game(true); } }
-                                        Button { text: "Just add"; height: 38px; enabled: root.idle; accessible-label: "Just add: keep it in the library and stay here"; clicked => { root.add-game(false); } }
+                                        Button { text: "Add and play"; height: 38px; primary: root.add-cursor < 0; horizontal-stretch: 1; enabled: root.idle; clicked => { root.add-game(true); } }
+                                        Button { text: "Just add"; primary: root.add-cursor == 2; height: 38px; enabled: root.idle; accessible-label: "Just add: keep it in the library and stay here"; clicked => { root.add-game(false); } }
                                     }
                                     for ability in root.found-abilities: VerticalLayout {
                                         spacing: 1px;
@@ -1737,7 +1918,7 @@ slint::slint! {
                         Card {
                             VerticalLayout {
                                 padding: 14px; spacing: 8px;
-                                Text { text: "Cartridges"; color: Theme.text; font-size: 18px; font-weight: 600; }
+                                Text { text: "Cartridges"; color: Theme.text; font-family: "Summit Pixel"; font-size: 18px; font-weight: 600; }
                                 Body { text: root.reader-line; font-size: 12px; color: Theme.text-dim; }
                                 if root.reader-found: Button {
                                     text: "Read the cartridge"; height: 36px; enabled: root.idle;

@@ -70,6 +70,12 @@ On Windows use `.\target\release\brutemon.exe` in PowerShell. [Doctor](docs/deve
 
 Open the gear for **Library**, **Play**, **Appearance** and **Reactions**. Choose a companion and a name, browse 56 reactions or turn motion off. See [settings, achievements, story and audience controls](docs/gallery.md).
 
+### Grab a controller
+
+Use the D-pad or left stick to pick a game. On Xbox and Steam layouts, A selects and B goes back. On PS5, use Cross and Circle. On a Nintendo layout, use the right and lower face buttons. Open **Settings > Controls** to change the preset and test buttons. Save settings to keep your choice.
+
+**Select** in the library moves to Add a game. On a keyboard use **I**. Choose a file, check it, then confirm **Just add**. With a mouse you can still click any card or browse directly. See the [controller guide](docs/compatibility.md#controller-layouts) for USB adapters, Steam Input and testing limits.
+
 ### While the search runs
 
 Watch the dots fill in or switch to **Wall of games** for sampled replays. The bar tracks the attempt budget. A full bar never guarantees a shiny. Compare the best roll, see how many attempts were readable and press **T** to stop.

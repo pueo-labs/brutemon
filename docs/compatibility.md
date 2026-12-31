@@ -135,3 +135,42 @@ build-specific rules. See the [original queue](https://github.com/pueo-labs/brut
 for historical context.
 
 For each new target, confirm the desired capability first. A watchable bounded task can be useful before a full-story agent or exact starter optimizer is available.
+
+## Controller layouts
+
+Automatic selection reads the device vendor and name exposed by the existing
+gamepad backend. A manual preset applies to all connected pads. Save it in
+**Settings > Controls** to use it on the next launch. The same face mapping
+applies in the launcher and in live play. Unrecognized pads start with the
+Nintendo layout. Use the tester to check the logical buttons before playing.
+
+| Preset | Confirm / in-game A | Back / in-game B |
+| --- | --- | --- |
+| NES / SNES | East | South |
+| Xbox | South (A) | East (B) |
+| PS5 | South (Cross) | East (Circle) |
+| Steam Deck | South (A) | East (B) |
+| Steam Controller | South (A) | East (B) |
+| USB two-button | South | West |
+
+The D-pad and left stick move. Shoulders or triggers provide L and R.
+The controller's Start and Select equivalents depend on its OS mapping.
+For a Steam Deck or Steam Controller choose a gamepad template in
+[Steam Input](https://partner.steamgames.com/doc/features/steam_controller/legacy_mode).
+On a Steam Controller assign the left pad to D-pad directions. A virtual
+Xbox device uses the same face positions. Avoid binding the same press
+to both a keyboard command and a gamepad button.
+
+Use Up / Down for settings tabs. In Controls, Left / Right switches presets,
+confirm enters the tester, Back exits it and Start saves settings outside
+the tester. In the library, Select opens the import controls. Up / Down
+picks the game file, save file or confirmation step. In the file list
+Left opens the parent, Right opens Downloads and confirm opens the selected
+item. Back cancels browsing. A checked file still needs a separate add action.
+
+These presets target gamepads recognized by the OS. Some USB adapters expose
+different buttons or only a keyboard. The two-button preset covers one
+alternate layout. Text entry, detailed settings, replay and some task controls
+can still require a keyboard or pointer. Steam-specific trackpad gestures,
+gyro and rear buttons have no dedicated bindings here. Physical pad and
+SteamOS qualification remain open.

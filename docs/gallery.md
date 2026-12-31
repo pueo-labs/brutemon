@@ -8,7 +8,7 @@ at full size to read small labels.
 
 ## Main menu
 
-Use Up or Down and Enter, or a D-pad and the east face button. The south button returns to the menu from the library. File browsing and detailed settings still use the pointer or keyboard.
+Choose a game with the arrow keys and Enter, the mouse, or a D-pad and the confirm button. The original Summit landscape, pixel lettering and companion share the title screen. The desktop keeps small descriptions in a system font.
 
 ![Main menu with Play selected](images/menu.png)
 
@@ -52,6 +52,12 @@ Achievements tracks published progress across games. This example
 shows open goals with no XP earned.
 
 ![Achievement list including the first published save and a full team](images/achievements.png)
+
+## Check a controller
+
+Select **Controls** in Settings to try a [button layout](compatibility.md#controller-layouts). The sample shows the logical Up and A buttons illuminated.
+
+![Controller map with seven choices and a simulated button test](images/controls.png)
 
 ## Hand over a task
 

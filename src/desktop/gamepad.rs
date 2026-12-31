@@ -1,5 +1,4 @@
-//! Gamepad input polled on the supervisor thread. Buttons use positional
-//! Nintendo layout: the east face button is A and the south face button is B.
+//! Resolve physical buttons before delivering the same logical keys to menus and play.
 
 use gilrs::{Axis, Button, Gilrs};
 use pokebrute::Result;
@@ -22,8 +21,65 @@ pub trait GamepadBackend: Send {
     fn poll(&mut self) -> (u16, usize);
 }
 
+/// These indexes are persisted in user settings. Append new profiles at the end.
+pub const PROFILES: [&str; 7] = [
+    "Automatic",
+    "NES / SNES",
+    "Xbox",
+    "PS5",
+    "Steam Deck",
+    "Steam Controller",
+    "USB two-button",
+];
+
+fn resolve(profile: i32, vendor: Option<u16>, name: &str) -> i32 {
+    if profile != 0 {
+        return profile;
+    }
+    let name = name.to_ascii_lowercase();
+    if name.contains("steam deck") {
+        4
+    } else if vendor == Some(0x28de) || name.contains("steam controller") {
+        5
+    } else if vendor == Some(0x054c)
+        || name.contains("dualsense")
+        || name.contains("playstation")
+        || name.contains("ps5")
+    {
+        3
+    } else if vendor == Some(0x045e)
+        || name.contains("xbox")
+        || name.contains("xinput")
+        || name.contains("x-box")
+    {
+        2
+    } else {
+        1
+    }
+}
+
+fn faces(profile: i32) -> (Button, Button) {
+    match profile {
+        2..=5 => (Button::South, Button::East),
+        6 => (Button::South, Button::West),
+        _ => (Button::East, Button::South),
+    }
+}
+
+fn hints(profile: i32) -> &'static str {
+    match profile {
+        3 => "Cross Select   Circle Back",
+        6 => "South Select   West Back",
+        _ => "A Select   B Back",
+    }
+}
+
 pub struct Pads {
     gilrs: Option<Gilrs>,
+    pub profile: i32,
+    pub hint: &'static str,
+    ready: bool,
+    connected: usize,
 }
 
 impl GamepadBackend for Pads {
@@ -85,6 +141,10 @@ impl Pads {
     pub fn new() -> Self {
         Self {
             gilrs: Gilrs::new().ok(),
+            profile: 0,
+            hint: hints(0),
+            ready: false,
+            connected: 0,
         }
     }
 
@@ -96,11 +156,17 @@ impl Pads {
         while gilrs.next_event().is_some() {}
         let mut keys = 0u16;
         let mut connected = 0;
+        self.hint = hints(self.profile);
         for (_, pad) in gilrs.gamepads() {
             connected += 1;
+            let profile = resolve(self.profile, pad.vendor_id(), pad.name());
+            let (confirm, back) = faces(profile);
+            if connected == 1 {
+                self.hint = hints(profile)
+            }
             for (button, key) in [
-                (Button::East, A),
-                (Button::South, B),
+                (confirm, A),
+                (back, B),
                 (Button::Select, SELECT),
                 (Button::Start, START),
                 (Button::DPadRight, RIGHT),
@@ -119,7 +185,13 @@ impl Pads {
             keys |= stick(pad.value(Axis::LeftStickX), RIGHT, LEFT);
             keys |= stick(pad.value(Axis::LeftStickY), UP, DOWN);
         }
-        (keys, connected)
+        // A button held during launch or connection must not leak into play.
+        if connected != self.connected {
+            self.ready = false;
+            self.connected = connected;
+        }
+        self.ready |= keys == 0;
+        (if self.ready { keys } else { 0 }, connected)
     }
 }
 
@@ -136,6 +208,29 @@ fn stick(value: f32, positive: u16, negative: u16) -> u16 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn device_layouts_and_manual_overrides_agree() {
+        for (name, vendor, want) in [
+            ("USB SNES", None, 1),
+            ("NES", None, 1),
+            ("Xbox Wireless", None, 2),
+            ("Wireless Controller", Some(0x054c), 3),
+            ("DualSense", None, 3),
+            ("Steam Deck", Some(0x28de), 4),
+            ("Steam Controller", None, 5),
+            ("Virtual XInput", None, 2),
+            ("Unknown", None, 1),
+        ] {
+            assert_eq!(resolve(0, vendor, name), want);
+            assert_eq!(resolve(6, vendor, name), 6);
+        }
+        assert_eq!(faces(1), (Button::East, Button::South));
+        for profile in 2..=5 {
+            assert_eq!(faces(profile), (Button::South, Button::East));
+        }
+        assert_eq!(faces(6), (Button::South, Button::West));
+    }
 
     #[test]
     fn stick_needs_a_deliberate_deflection() {
