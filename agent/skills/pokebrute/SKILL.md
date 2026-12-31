@@ -27,6 +27,10 @@ are the same word with dashes (`max_battles` is `--max-battles`). The tool `star
 `starter-search`, `keep_best: true` is `--save best`, and `max_seconds`
 exists only on the server.
 
+## Language
+
+For Japanese support summaries set `language` to `ja` on `guide` and `party_goal`. Read `summary_ja` alongside the stable fields. A Japanese edition query such as `green-ja` is informational only. Never substitute a different edition or infer play support from translated text.
+
 ## Saved party goals
 
 Use `party_goal` with `session` and `action: status` after closing play.

@@ -406,3 +406,23 @@ fn planned_roms_match_only_exact_images_and_cannot_be_prepared() {
         }
     }
 }
+
+#[test]
+fn guide_language_never_changes_admission_or_evidence() {
+    for (id, ok) in [
+        ("crystal-en-1.1", true),
+        ("green-ja", false),
+        ("gold-en", false),
+        ("unknown", false),
+    ] {
+        let english = query(&["--game", id], ok);
+        let mut japanese = query(&["--game", id, "--language", "ja"], ok);
+        let summary = japanese
+            .as_object_mut()
+            .unwrap()
+            .remove("summary_ja")
+            .unwrap();
+        assert!(summary.as_str().unwrap().contains("セーブ"));
+        assert_eq!(english, japanese);
+    }
+}

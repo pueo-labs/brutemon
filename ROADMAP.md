@@ -10,7 +10,11 @@ This is the execution order for the [68 open issues](https://github.com/pueo-lab
 
 **Wave 1 progress (#318, #329).** [Saved party goals](docs/development.md#saved-party-goals) share one journal across library, CLI and MCP. Users can start, check, pause, resume and cancel against published saves. The job has zero input authority. The library refreshes the game card on handback and drops controls for a mismatched revision. A synthetic roster change exercises stale refusal. Live steering, selected team identities, budgets, real worker interruption, skill execution and handback after actual play remain open.
 
+**Wave 2 progress (#169, #171, #329).** [Local provider comparison](docs/development.md#local-decision-providers) supports schema-constrained Ollama choices and an opt-in NanoJev Choice adapter. Keep the offline ranker as a separate baseline. Protocol tests cover deferral and veto. A trained checkpoint, held-out calibration, reordered choices and performance under load still require independent qualification. No live promotion.
+
 **Next deliverable.** Run the same bounded goal through CLI and MCP on a protected copy. Pause it, take over, change the party or location, then resume after a worker restart. The supervisor must reject the old choice, explain the changed facts, rebuild legal options and produce one receipt. Repeat through desktop. Exercise both a GB and a GBA adapter with an existing skill each. The core owns the job, authority and proof. Adapters supply the facts and legal skills.
+
+**All editions and languages.** The eleven-title sequence is the first milestone. Use the [edition plan](docs/editions.md) throughout waves 0 to 5. Track every official region, revision and rerelease, including Japanese Green. Build English and Japanese UI, codecs and prompt tests independently of cartridge identity. Catalog lookups now include twelve Japanese edition families. The guide and saved party tracker have Japanese summaries. Japanese gameplay remains unverified. Qualify each build and each modern engine separately in later waves.
 
 ### Shared core
 
@@ -37,7 +41,7 @@ Existing footage-free fixtures and replay controls can run throughout core work.
 | 9. Admit six revisions | Guide identification is now available. Follow with Gold and Silver RTC and backup recovery, FireRed 1.1 and LeafGreen 1.1 flash and party parity, then Ruby and Sapphire 1.2 clock, save sections and distinct villain events (#320, #321, #322). | Per revision require blank boot, in-game save, independent import, damaged latest slot, party and PC agreement, verified menus, battle and takeover before enabling automation. Repeat wave 8 progression. No shared offsets by assumption. |
 | 10. Keep a collection | Complete played hunts, gifts and eggs. Map each Crystal species through access, capture, storage, breeding, evolution, nickname and source-specific stat constraints. Qualify local Red and Blue trades before other pairs (#83, #266, #324, #323, #333). | Distinguish seen, owned and held on one save. Replay legal inputs for claimed targets. Require two backups, explicit offers, disconnect recovery, both cold boots and a verified trade-back. Keep blocked sources visible. |
 | 11. Test special rules | Persist challenge history. Exercise solo Magikarp, permanent losses, no shops or nurses, fixed moves, indirect damage, pre-badge collection and Yellow surfing (#271, #272, #273, #274, #275, #276, #277, #281). | Inject a forbidden action and a missing prerequisite for each ruleset. Stop before violating a rule, log the reason and replay each claimed finish under its original rules. Verify surf access separately from score. |
-| Later | Keep alternative renderers and recompilation on hold (#187, #188, #189, #190, #191, #192). Keep glitch categories research-only (#327). Start DS qualification after all eleven classics (#332). | Require independent runtime, rights, input, clock, display and save decisions. No inherited compatibility or automatic new dependencies. |
+| Later | Qualify optional presentations and modern recompilations separately after the core (#187, #188, #189, #190, #191, #192). Keep glitch categories research-only (#327). Start DS qualification after all eleven classics (#332). | Require independent runtime, rights, input, clock, display and save decisions. No inherited compatibility or automatic new dependencies. |
 
 ### Review and repair cadence
 
@@ -60,7 +64,7 @@ The campaign order below starts after the [shared core](#shared-core). **Phase 1
 [qualification plan](docs/coverage-plan.md) lists twelve target builds,
 including two LeafGreen revisions. Six builds have adapters. Crystal has
 reopened Hall saves from checkpoints. No title has a continuous verified run
-from a fresh start through credits. Keep Gen1Recomp #187 through #192 on hold.
+from a fresh start through credits. Plan Gen1Recomp #187 through #192 as a separate optional integration.
 
 | Campaign order | Work still required |
 | --- | --- |
@@ -356,7 +360,7 @@ The product must deliver three modes: watching an agent play your game with cont
 
 mGBA 0.11.0, embedded through the pinned native bridge in isolated worker processes, is the production runtime for original ROMs. It already boots, plays, checkpoints, observes, and saves Yellow with deterministic replay.
 
-[Gen1Recomp](docs/gen1recomp.md) is an optional presentation and separate game project. Its random number generator differs from the cartridge's, and its GPLv3 Section 7 terms and launcher require a separate distribution decision. Keep mGBA for original games, hunts and replay proof. The owner placed [#187](https://github.com/pueo-labs/brutemon/issues/187) through [#192](https://github.com/pueo-labs/brutemon/issues/192) on hold. The [v0.4.21 upstream release](https://github.com/bryanthaboi/gen1recomp/releases/tag/v0.4.21) and its [import list](https://github.com/bryanthaboi/gen1recomp/blob/v0.4.21/README.md) now enumerate all eleven classic titles, including five in GBA beta. This is a research target, not a Brutémon adapter, completion claim or permission to ship linked software; the [separate-engine qualification](docs/capabilities.md#recreation-and-later-runtime-targets) remains required.
+[Gen1Recomp](docs/gen1recomp.md) is an optional presentation and separate game project. Its random number generator differs from the cartridge's, and its GPLv3 Section 7 terms and launcher require a separate distribution decision. Keep mGBA for original games, hunts and replay proof. Resume compatibility planning for #187 through #192. The [v0.4.34 importer](https://github.com/bryanthaboi/gen1recomp/blob/v0.4.34/README.md) lists specific English releases. Before adding dependencies or shipping any integration, the [separate-engine qualification](docs/capabilities.md#recreation-and-later-runtime-targets) remains required.
 
 ### Observation policy
 

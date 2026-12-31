@@ -400,6 +400,7 @@ pub fn tools() -> Vec<Value> {
                     "Goal operation",
                     crate::session::goals::ACTIONS,
                 );
+                choices(p, "language", "Summary language", crate::guide::LANGUAGES);
                 integer(p, "level", "Target level for start", 1, 100);
                 string(p, "expect", "Current status token for a change");
             },
@@ -452,11 +453,22 @@ pub fn tools() -> Vec<Value> {
         tool(
             "guide",
             "Check game support",
-            "Offline catalog only. Supply an exact game ID and optionally a goal. Check supported. No local files, gameplay or eligibility check. Omit goal to list all commands for the game.",
+            "Offline catalog only. Supply a build or edition ID and optionally a goal and summary language. Check supported. No local files, gameplay or eligibility check. Omit goal to list all commands for the game.",
             true,
             &["game"],
             |p| {
-                choices(p, "game", "Exact game ID", &crate::guide::catalog_ids());
+                choices(
+                    p,
+                    "game",
+                    "Build ID or unverified edition ID",
+                    &crate::guide::catalog_ids(),
+                );
+                choices(
+                    p,
+                    "language",
+                    "Guide summary language, independent of game language",
+                    crate::guide::LANGUAGES,
+                );
                 choices(p, "goal", "Command or event", &crate::guide::GOALS);
             },
         ),
@@ -1129,7 +1141,7 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
             })));
         }
         "party_goal" => {
-            arguments.only(&["session", "action", "expect", "level"])?;
+            arguments.only(&["session", "action", "expect", "level", "language"])?;
             let action = arguments
                 .choice("action", crate::session::goals::ACTIONS)?
                 .ok_or("Missing action")?;
@@ -1147,6 +1159,9 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
                 "--action",
                 action,
             ]);
+            if let Some(lang) = arguments.choice("language", crate::guide::LANGUAGES)? {
+                push(&["--language", lang]);
+            }
             if let Some(token) = expect {
                 if token.len() != 64 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
                     return Err("Invalid goal token".into());
@@ -1190,10 +1205,14 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
             (arguments.budget("max_seconds", 1, MAX_SECONDS)?, None)
         }
         "guide" => {
-            arguments.only(&["game", "goal"])?;
+            arguments.only(&["game", "goal", "language"])?;
+            let language = arguments
+                .choice("language", crate::guide::LANGUAGES)?
+                .unwrap_or("en");
             let game = arguments.required("game")?;
             let requested = arguments.choice("goal", &crate::guide::GOALS)?;
-            let report = crate::guide::catalog(game, requested).map_err(|e| e.to_string())?;
+            let report =
+                crate::guide::catalog(game, requested, language).map_err(|e| e.to_string())?;
             return serde_json::to_value(report)
                 .map(Plan::Read)
                 .map_err(|e| e.to_string());
