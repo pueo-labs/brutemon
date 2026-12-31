@@ -239,6 +239,12 @@ fn an_agent_discovers_lists_reads_and_is_refused_over_pipes() {
         report["structuredContent"],
         serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap()
     );
+    let planned = agent.call(204, "guide", json!({"game":"silver-en","goal":"play"}));
+    assert_eq!(planned["structuredContent"]["supported"], false);
+    assert_eq!(
+        planned["structuredContent"]["planned_build"]["id"],
+        "silver-en"
+    );
     let denied = agent.call(202, "guide", json!({"game":"red-en","goal":"campaign"}));
     assert_eq!(denied["structuredContent"]["supported"], false);
     for extra in ["rom", "session", "path", "backend", "keys", "input"] {

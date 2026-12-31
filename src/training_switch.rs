@@ -171,7 +171,11 @@ fn main_menu(o: &Observation, on_party: bool) -> Result<()> {
 pub(crate) fn menu(d: &mut impl Driver, mut o: Observation) -> Result<Observation> {
     let lead = member(party(&o)?, 1)?.clone();
     let mut opponent = None;
-    let mut advanced = false;
+    // The final punctuation can be visible before the game accepts B.
+    // Permit one retry after two further matching observations. Any
+    // intervening text change permanently retires the retry.
+    let mut first_press = None;
+    let mut retry = false;
     for _ in 0..32 {
         let mut key = 0;
         if o.battle.is_some() {
@@ -194,19 +198,29 @@ pub(crate) fn menu(d: &mut impl Driver, mut o: Observation) -> Result<Observatio
                 .flat_map(|s| s.split_whitespace())
                 .collect::<Vec<_>>()
                 .join(" ");
-            if !advanced && text.contains("Wild ") && text.contains("appeared!") {
-                let expected = format!(
-                    "Wild {} appeared!",
-                    crate::game::methods::species_name(b.opponent.species_index)
-                );
-                if !text
-                    .to_ascii_lowercase()
-                    .contains(&expected.to_ascii_lowercase())
-                {
+            let expected = format!(
+                "Wild {} appeared!",
+                crate::game::methods::species_name(b.opponent.species_index)
+            );
+            let greeting = text.strip_suffix(" \u{25bc}").unwrap_or(&text);
+            if greeting.eq_ignore_ascii_case(&expected) {
+                match first_press {
+                    None => {
+                        key = B;
+                        first_press = Some(o.frame);
+                        retry = true;
+                    }
+                    Some(frame) if retry && o.frame - frame >= 80 => {
+                        key = B;
+                        retry = false;
+                    }
+                    _ => {}
+                }
+            } else {
+                retry = false;
+                if text.contains("Wild ") && text.contains("appeared!") {
                     return Err("Greeting disagrees with the wild opponent".into());
                 }
-                key = B;
-                advanced = true;
             }
         } else if opponent.is_some()
             || o.menu.is_some()
@@ -411,6 +425,44 @@ mod tests {
             let mut d = Script::new([], fight.clone());
             assert!(menu(&mut d, bad).is_err());
             assert!(d.presses.is_empty());
+        }
+    }
+
+    #[test]
+    fn greeting_retries_once_only_while_the_same_prompt_remains_visible() {
+        let mut fight = opening();
+        fight.frame = 200;
+        let greeting = |frame| shown(&fight, frame, 0, &["Wild GOLBAT", "appeared!"]);
+        let blink = shown(&fight, 44, 0, &["Wild GOLBAT", "appeared!", "\u{25bc}"]);
+        let mut d = Script::new(
+            [blink.clone(), greeting(84), greeting(128), greeting(168)],
+            fight.clone(),
+        );
+        assert!(menu(&mut d, greeting(0)).is_ok());
+        assert_eq!(d.presses, [B, B]);
+
+        let mut d = Script::new(
+            [shown(&fight, 44, 0, &["Go!"]), greeting(84)],
+            fight.clone(),
+        );
+        assert!(menu(&mut d, greeting(0)).is_ok());
+        assert_eq!(d.presses, [B]);
+
+        let mut changed = greeting(84);
+        changed.battle.as_mut().unwrap().opponent.shiny = Some(true);
+        for bad in [
+            changed,
+            greeting(44),
+            shown(
+                &fight,
+                84,
+                0,
+                &["Wild GOLBAT appeared!", "Another question"],
+            ),
+        ] {
+            let mut d = Script::new([blink.clone(), bad], fight.clone());
+            assert!(menu(&mut d, greeting(0)).is_err());
+            assert_eq!(d.presses, [B]);
         }
     }
 

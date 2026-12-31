@@ -438,12 +438,7 @@ pub fn tools() -> Vec<Value> {
             true,
             &["game"],
             |p| {
-                choices(
-                    p,
-                    "game",
-                    "Exact game ID",
-                    &crate::game::Game::ALL.map(|g| g.id()),
-                );
+                choices(p, "game", "Exact game ID", &crate::guide::catalog_ids());
                 choices(p, "goal", "Command or event", &crate::guide::GOALS);
             },
         ),
@@ -1148,8 +1143,7 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
         }
         "guide" => {
             arguments.only(&["game", "goal"])?;
-            let game =
-                crate::game::Game::from_id(arguments.required("game")?).ok_or("Unknown game ID")?;
+            let game = arguments.required("game")?;
             let requested = arguments.choice("goal", &crate::guide::GOALS)?;
             let report = crate::guide::catalog(game, requested).map_err(|e| e.to_string())?;
             return serde_json::to_value(report)

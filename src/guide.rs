@@ -1,4 +1,5 @@
 //! Read-only availability and evidence. No session, worker or input authority.
+mod targets;
 use pokebrute::{
     Result,
     game::{self, Game, methods},
@@ -9,6 +10,14 @@ use pokebrute::{
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::Path};
+
+pub(crate) fn catalog_ids() -> Vec<&'static str> {
+    Game::ALL
+        .map(Game::id)
+        .into_iter()
+        .chain(targets::TARGETS.map(|t| t.id))
+        .collect()
+}
 
 const MATRIX: &str = "https://github.com/pueo-labs/brutemon/blob/main/docs/capabilities.md";
 pub(crate) const GOALS: [&str; 10] = [
@@ -245,6 +254,9 @@ const UNKNOWN: &str = "Unknown build. Check the exact edition before preparing a
 #[derive(Serialize)]
 pub(crate) struct Report<'a> {
     schema_version: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    planned_build: Option<targets::Target>,
+    campaign_next_check: Option<&'static str>,
     game_id: Option<&'static str>,
     source: &'static str,
     goal: Option<&'a str>,
@@ -258,14 +270,20 @@ pub(crate) struct Report<'a> {
     next_step: Option<&'static str>,
 }
 
-pub(crate) fn catalog(game: Game, requested: Option<&str>) -> Result<Report<'_>> {
-    report(Some(game), requested, None)
+pub(crate) fn catalog<'a>(id: &str, requested: Option<&'a str>) -> Result<Report<'a>> {
+    let game = Game::from_id(id);
+    let target = targets::by_id(id);
+    if game.is_none() && target.is_none() {
+        return Err("Unknown game ID".into());
+    }
+    report(game, requested, None, target)
 }
 
 fn report<'a>(
     game: Option<Game>,
     requested: Option<&'a str>,
     rom: Option<&[u8]>,
+    planned_build: Option<targets::Target>,
 ) -> Result<Report<'a>> {
     let goals: Vec<_> = game
         .into_iter()
@@ -284,6 +302,19 @@ fn report<'a>(
     };
     Ok(Report {
         schema_version: 1,
+        planned_build,
+        campaign_next_check: game.map(|g| match g {
+            Game::Crystal => {
+                "Qualify the level 50 League benchmark and replay a fresh start through credits."
+            }
+            Game::Red | Game::Blue => {
+                "Verify the first badge and blackout recovery on this edition."
+            }
+            Game::Yellow => "Verify the first badge, follower and blackout recovery.",
+            Game::LeafGreen | Game::Emerald => {
+                "Verify trainer battles, healing and the first badge on this build."
+            }
+        }),
         game_id: game.map(Game::id),
         source: if rom.is_some() { "rom" } else { "catalog" },
         goal: requested,
@@ -300,7 +331,9 @@ fn report<'a>(
         } else {
             None
         },
-        next_step: game.is_none().then_some(UNKNOWN),
+        next_step: planned_build
+            .map(|t| t.next_check)
+            .or_else(|| game.is_none().then_some(UNKNOWN)),
     })
 }
 
@@ -339,7 +372,15 @@ pub(crate) fn run(options: &BTreeMap<String, String>) -> Result<()> {
             );
         }
     };
-    let mut report = report(game, requested, rom.as_deref())?;
+    let planned = if game.is_none() {
+        match &rom {
+            Some(bytes) => targets::by_rom(bytes),
+            None => get("--game").and_then(targets::by_id),
+        }
+    } else {
+        None
+    };
+    let mut report = report(game, requested, rom.as_deref(), planned)?;
     let supported = report.supported;
     let mut encounters = None;
     if let (Some(g), Some(n)) = (game.filter(|_| supported), dex) {
@@ -380,6 +421,9 @@ pub(crate) fn run(options: &BTreeMap<String, String>) -> Result<()> {
                 }
             );
             println!("{SCOPE}");
+            if let Some(step) = report.campaign_next_check {
+                println!("Campaign evidence still needed: {step}");
+            }
             for item in &report.goals {
                 println!(
                     "{} [{}] {}",
@@ -433,6 +477,17 @@ pub(crate) fn run(options: &BTreeMap<String, String>) -> Result<()> {
                     "Gift availability unknown. Retries may be correlated. See --json for sources."
                 );
             }
+        } else if let Some(target) = planned {
+            let source = if rom.is_some() {
+                "exact ROM match"
+            } else {
+                "catalog lookup"
+            };
+            println!(
+                "{} ({source}) - planned build only. No playable adapter.",
+                target.id
+            );
+            println!("{}", target.next_check);
         } else {
             println!("{UNKNOWN}");
             println!("Known IDs: {}", report.known_ids.join(", "));

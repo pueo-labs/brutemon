@@ -512,7 +512,7 @@ const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "guide",
         usage: "Usage: brutemon guide (--game ID | --rom FILE) [--goal NAME] [--json]
-  --game ID    Look up an exact adapter ID without opening any files.
+  --game ID    Look up an adapter or planned build ID without opening files.
   --rom FILE   Identify a local ROM by its exact hash. Never import it.
   --goal NAME  Check one goal. Default: show all goals for the game.
   --json       Print structured results, including unsupported goals.

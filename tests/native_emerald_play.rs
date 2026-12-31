@@ -29,23 +29,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new(tag: &str) -> Self {
-        let path =
-            std::env::temp_dir().join(format!("pokebrute-native-{tag}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&path);
-        fs::create_dir(&path).unwrap();
-        Self(fs::canonicalize(path).unwrap())
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
+#[path = "support/scratch.rs"]
+mod scratch;
+use scratch::Scratch;
 
 fn env_or_fixture(var: &str, rel: &str) -> PathBuf {
     std::env::var_os(var)
@@ -106,7 +92,7 @@ fn emerald_walks_grass_and_completes_one_wild_battle_live() {
     let rom_bytes = fs::read(em_rom()).unwrap();
     assert_eq!(Game::identify(&rom_bytes).unwrap(), Game::Emerald);
 
-    let scratch = Scratch::new("emerald-play");
+    let scratch = Scratch::new();
     let sess = session::prepare(&em_rom(), Some(&em_save()), &scratch.0).unwrap();
     let program = env!("CARGO_BIN_EXE_pokebrute");
     let mut client = Client::spawn_headless(Path::new(program), &sess, &backend_path()).unwrap();
@@ -224,7 +210,7 @@ fn gen3_16_wait_divergence_leafgreen_and_emerald() {
     assert_eq!(Game::identify(&em_bytes).unwrap(), Game::Emerald);
 
     // LeafGreen 1.0: walk to tall grass on Route 4 (3, 22), checkpoint, run 16 fixed waits.
-    let lg_scratch = Scratch::new("lg-div");
+    let lg_scratch = Scratch::new();
     let lg_sess = session::prepare(&lg_rom(), Some(&lg_save()), &lg_scratch.0).unwrap();
     let program = env!("CARGO_BIN_EXE_pokebrute");
     let mut lg_client =
@@ -418,8 +404,8 @@ fn gen3_16_wait_divergence_leafgreen_and_emerald() {
     // Emerald 1.0: verify boot-seed=0 determinism AND measure 16 fixed wait delays
     // from one tall-grass checkpoint.
     let mut em_boots = Vec::new();
-    for run_idx in 0..2 {
-        let s = Scratch::new(&format!("em-boot-{run_idx}"));
+    for _ in 0..2 {
+        let s = Scratch::new();
         let sess = session::prepare(&em_rom(), Some(&em_save()), &s.0).unwrap();
         let mut c = Client::spawn_headless(Path::new(program), &sess, &backend_path()).unwrap();
         let mut d = WorkerDriver::start(&mut c).unwrap();
@@ -440,7 +426,7 @@ fn gen3_16_wait_divergence_leafgreen_and_emerald() {
         em_boots[0] == em_boots[1]
     );
 
-    let em_scratch = Scratch::new("em-div");
+    let em_scratch = Scratch::new();
     let em_sess = session::prepare(&em_rom(), Some(&em_save()), &em_scratch.0).unwrap();
     let mut em_client =
         Client::spawn_headless(Path::new(program), &em_sess, &backend_path()).unwrap();
@@ -659,7 +645,7 @@ fn emerald_completes_five_consecutive_wild_battles_live() {
     let rom_bytes = fs::read(em_rom()).unwrap();
     assert_eq!(Game::identify(&rom_bytes).unwrap(), Game::Emerald);
 
-    let scratch = Scratch::new("emerald-5");
+    let scratch = Scratch::new();
     let sess = session::prepare(&em_rom(), Some(&em_save()), &scratch.0).unwrap();
     let program = env!("CARGO_BIN_EXE_pokebrute");
     let mut client = Client::spawn_headless(Path::new(program), &sess, &backend_path()).unwrap();

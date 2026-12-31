@@ -1,4 +1,8 @@
 //! The guide works before any session, installation probe or game input.
+#[path = "support/scratch.rs"]
+mod scratch;
+use scratch::Scratch;
+
 use pokebrute::game::Game;
 use serde_json::{Value, json};
 use std::{fs, path::PathBuf, process::Command};
@@ -328,5 +332,77 @@ fn route_checks_corroborate_each_reviewed_route_1_table() {
         let mut expected = query(&["--game", game.id(), "--goal", "route-checks"], true);
         expected["evidence"]["checks"][0]["table"]["checked_against_rom"] = json!(true);
         assert_eq!(report["evidence"], expected["evidence"]);
+    }
+}
+
+#[test]
+fn planned_classics_never_offer_goals_or_adapter_ids() {
+    for id in [
+        "gold-en",
+        "silver-en",
+        "firered-en-1.1",
+        "leafgreen-en-1.1",
+        "ruby-en-1.2",
+        "sapphire-en-1.2",
+    ] {
+        let r = query(&["--game", id, "--goal", "campaign"], false);
+        assert_eq!(r["planned_build"]["id"], id);
+        assert_eq!(r["source"], "catalog");
+        assert!(r["game_id"].is_null());
+        assert_eq!(r["goals"], json!([]));
+        assert!(r["evidence"].is_null());
+        assert!(!r["known_ids"].as_array().unwrap().contains(&json!(id)));
+    }
+    assert!(query(&["--game", "ruby-en-1.1"], false)["planned_build"].is_null());
+    for game in Game::ALL {
+        let r = query(&["--game", game.id()], true);
+        assert!(r["campaign_next_check"].is_string());
+        assert!(r.get("planned_build").is_none());
+    }
+}
+
+#[test]
+#[ignore = "Requires POKEBRUTE_PLANNED_ROMS containing six private ROMs named by catalog ID"]
+fn planned_roms_match_only_exact_images_and_cannot_be_prepared() {
+    let dir = PathBuf::from(std::env::var_os("POKEBRUTE_PLANNED_ROMS").unwrap());
+    let dir_guard = Scratch::new();
+    let root = &dir_guard.0;
+    let scratch = root.join("unrelated.gb");
+    let sessions = root.join("sessions");
+    for id in [
+        "gold-en",
+        "silver-en",
+        "firered-en-1.1",
+        "leafgreen-en-1.1",
+        "ruby-en-1.2",
+        "sapphire-en-1.2",
+    ] {
+        let mut bytes = fs::read(dir.join(format!("{id}.rom"))).unwrap();
+        for variant in ["exact", "altered", "truncated"] {
+            let exact = variant == "exact";
+            match variant {
+                "altered" => bytes[0] ^= 1,
+                "truncated" => {
+                    bytes[0] ^= 1;
+                    bytes.pop();
+                }
+                _ => {}
+            }
+            fs::write(&scratch, &bytes).unwrap();
+            let report = query(&["--rom", scratch.to_str().unwrap()], false);
+            assert_eq!(report["source"], "rom");
+            assert!(report["game_id"].is_null());
+            assert_eq!(report["planned_build"]["id"].as_str(), exact.then_some(id));
+            let result = Command::new(env!("CARGO_BIN_EXE_brutemon"))
+                .args(["prepare", "--rom"])
+                .arg(&scratch)
+                .arg("--sessions")
+                .arg(&sessions)
+                .output()
+                .unwrap();
+            assert!(!result.status.success());
+            assert!(String::from_utf8_lossy(&result.stderr).contains("Unsupported ROM"));
+            assert!(!sessions.exists() || fs::read_dir(&sessions).unwrap().next().is_none());
+        }
     }
 }

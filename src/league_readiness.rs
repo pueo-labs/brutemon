@@ -107,6 +107,8 @@ fn supplies(obs: &Observation) -> Result<Option<Supplies>> {
 
 #[derive(Default)]
 struct Coverage {
+    pool: Vec<PartyMove>,
+    prospects: Vec<Vec<PartyMove>>,
     backups: Vec<usize>,
     advantages: [bool; FOES.len()],
 }
@@ -146,13 +148,27 @@ fn allocate(short: [u8; 4], spare: [u8; 4], attempts: u8, options: &[Alternative
         cost[alt][group] = -cost[group][alt];
     }
 
+    assign(&mut capacity, &cost, SOURCE, SINK, short.iter().sum());
+    options
+        .iter()
+        .map(|o| capacity[SPARE + o.alternative][GROUP + o.group])
+        .collect()
+}
+
+fn assign<const N: usize>(
+    capacity: &mut [[u8; N]; N],
+    cost: &[[i64; N]; N],
+    source: usize,
+    sink: usize,
+    limit: u8,
+) {
     // Successive shortest paths maximize covered uses, then minimize
     // total score loss. Bellman-Ford handles negative reverse costs.
-    // At most 33 units across 19 nodes, independent of observed PP.
-    for _ in 0..short.iter().sum::<u8>() {
+    // At most 33 units across 35 nodes, independent of observed PP.
+    for _ in 0..limit {
         let mut dist = [i64::MAX; N];
         let mut prev = [0; N];
-        dist[SOURCE] = 0;
+        dist[source] = 0;
         for _ in 1..N {
             let mut changed = false;
             for (from, row) in capacity.iter().enumerate() {
@@ -171,21 +187,82 @@ fn allocate(short: [u8; 4], spare: [u8; 4], attempts: u8, options: &[Alternative
                 break;
             }
         }
-        if dist[SINK] == i64::MAX {
+        if dist[sink] == i64::MAX {
             break;
         }
-        let mut to = SINK;
-        while to != SOURCE {
+        let mut to = sink;
+        while to != source {
             let from = prev[to];
             capacity[from][to] -= 1;
             capacity[to][from] += 1;
             to = from;
         }
     }
-    options
-        .iter()
-        .map(|o| capacity[SPARE + o.alternative][GROUP + o.group])
-        .collect()
+}
+
+#[derive(Clone)]
+struct PartyMove {
+    member: usize,
+    slot: usize,
+    name: &'static str,
+    pp: u8,
+    scores: [u32; FOES.len()],
+}
+
+#[derive(Serialize)]
+struct TeamBudget {
+    attempts_per_foe: u8,
+    required: u8,
+    uncovered: u8,
+    targets: Vec<Value>,
+}
+
+// Each slot owns its PP even if another teammate knows the same move.
+// Solve the full demand again at each depth, allowing earlier choices
+// to be reassigned when a later target has only one possible counter.
+fn party_budget(pool: &[PartyMove], attempts: u8) -> TeamBudget {
+    const GROUP: usize = 6 * 4;
+    const SOURCE: usize = GROUP + FOES.len();
+    const SINK: usize = SOURCE + 1;
+    const N: usize = SINK + 1;
+    let mut capacity = [[0u8; N]; N];
+    let mut cost = [[0i64; N]; N];
+    let mut required = 0;
+    for (i, (_, _, count)) in FOES.iter().enumerate() {
+        let demand = attempts * count;
+        required += demand;
+        capacity[GROUP + i][SINK] = demand;
+        for (j, m) in pool.iter().enumerate() {
+            if m.scores[i] > 0 {
+                capacity[SOURCE][j] = m.pp;
+                capacity[j][GROUP + i] = demand;
+                cost[j][GROUP + i] = -i64::from(m.scores[i]);
+                cost[GROUP + i][j] = i64::from(m.scores[i]);
+            }
+        }
+    }
+    assign(&mut capacity, &cost, SOURCE, SINK, required);
+    let mut missing = 0;
+    let mut targets = vec![];
+    for (i, (trainer, dex, _)) in FOES.into_iter().enumerate() {
+        let row = &capacity[GROUP + i];
+        let mut uses = vec![];
+        for (j, m) in pool.iter().enumerate() {
+            if row[j] > 0 {
+                uses.push(
+                    json!({"member":m.member,"move_slot":m.slot,"move":m.name,"uses":row[j]}),
+                );
+            }
+        }
+        missing += row[SINK];
+        targets.push(json!({"trainer":trainer,"species":species_name(dex),"uncovered":row[SINK],"allocation":uses}));
+    }
+    TeamBudget {
+        attempts_per_foe: attempts,
+        required,
+        uncovered: missing,
+        targets,
+    }
 }
 
 fn pp_scenarios(moves: &[Attack], mut options: Vec<Alternative>) -> [Value; 3] {
@@ -287,6 +364,17 @@ fn member(slot: usize, mon: &Pokemon, coverage: &mut Coverage) -> Result<Value> 
     let mut options = vec![];
     let healthy = mon.hp == mon.max_hp && mon.status == 0;
     let screened = healthy && mon.level >= BACKUP_LEVEL;
+    let mut pool: Vec<_> = moves
+        .iter()
+        .map(|m| PartyMove {
+            member: slot,
+            slot: m.slot,
+            name: m.name,
+            pp: m.pp,
+            scores: [0; FOES.len()],
+        })
+        .collect();
+
     for ((trainer, dex, count), advantage) in FOES.into_iter().zip(&mut coverage.advantages) {
         let target = species_types(Game::Crystal, dex).ok_or("Unknown League target")?;
         let candidates: Vec<_> = moves
@@ -294,7 +382,10 @@ fn member(slot: usize, mon: &Pokemon, coverage: &mut Coverage) -> Result<Value> 
             .enumerate()
             .filter_map(|(i, m)| {
                 let (score, factor) = candidate(m, types, target)?;
-                *advantage |= screened && factor > 10;
+                if factor > 10 {
+                    *advantage |= screened;
+                    pool[i].scores[matchups.len()] = score;
+                }
                 Some((score, factor, i))
             })
             .collect();
@@ -320,6 +411,11 @@ fn member(slot: usize, mon: &Pokemon, coverage: &mut Coverage) -> Result<Value> 
         matchups.push(
             json!({"trainer":trainer, "species":species_name(dex),"count":count, "choice":choice}),
         );
+    }
+    if screened {
+        coverage.pool.extend(pool);
+    } else if slot > 1 && healthy {
+        coverage.prospects.push(pool);
     }
     let pressure: Vec<_> = moves
         .iter()
@@ -396,6 +492,22 @@ fn assess_party(obs: &Observation) -> Result<(Value, Vec<&'static str>)> {
         .filter(|(_, covered)| !covered)
         .map(|((_, dex, _), _)| species_name(dex))
         .collect();
+    let budgets = [1, 2, 3].map(|n| party_budget(&coverage.pool, n));
+    let mut comparisons = vec![];
+    for reserve in coverage.prospects {
+        // attacks() rejects empty moves. Each reserve is added alone.
+        let slot = reserve[0].member;
+        let mut pool = coverage.pool.clone();
+        pool.extend(reserve);
+        let gains = budgets.each_ref().map(|before| {
+            let after = party_budget(&pool, before.attempts_per_foe);
+            before.uncovered - after.uncovered
+        });
+        comparisons.push(
+            json!({"slot":slot, "levels_needed": BACKUP_LEVEL-party[slot-1].level,
+            "additional_covered_attempts":gains}),
+        );
+    }
     let stock = supplies(obs)?;
     let mut cautions = vec![];
     if party[0].egg || party[0].hp == 0 {
@@ -416,6 +528,9 @@ fn assess_party(obs: &Observation) -> Result<(Value, Vec<&'static str>)> {
         json!({
             "result":"league_readiness","party":members,"backup_slots":coverage.backups,"backup_level":BACKUP_LEVEL,
             "no_super_effective_attack_at_level_floor":gaps,
+            "team_super_effective_pp":budgets,
+            "reserve_pp_comparison":comparisons,
+            "team_pp_scope":"Healthy level 40+ members only. Maximize super-effective attempts across Karen and Lance, then total move score. Each scenario starts with current PP. Neutral attacks, prior battles, switching costs, damage and survival are outside this estimate. Compare each healthy lower-level reserve alone at level 40 with unchanged species, moves and PP for one, two and three attempts per foe. No switch or training authorized.",
             "supplies":stock,"cautions":cautions,
             "pp_assumptions":"Each scenario independently budgets one member against Karen and Lance, counting repeated foes and skipping targets with no scored move. Each attempt costs one PP. Shortfalls precede substitutions. Reserve preferred PP first, then maximize covered uses with spare PP and minimize total score loss on ties. No earlier battles, PP recovery, hit or victory assumptions.",
             "scope":"Karen and Lance only. Gaps and backup slots consider healthy members from level 40 with PP. Per-member choices compare power, accuracy and typing, even for injured members. 10 is neutral. Fixed, variable-power and delayed hits are excluded. PP pressure means at most one use per preferred foe before earlier battles, misses or extra turns. No damage, survival, switch safety or win prediction."
@@ -773,6 +888,72 @@ mod tests {
             ..Default::default()
         });
         obs
+    }
+
+    #[test]
+    fn party_pool_reassigns_scarce_pp_and_counts_each_slot_once() {
+        let make = |member, a, b| PartyMove {
+            member,
+            slot: 1,
+            name: "Test",
+            pp: 1,
+            scores: [a, b, 0, 0, 0, 0, 0, 0, 0],
+        };
+        let pool = [make(1, 100, 1), make(2, 10, 0), make(3, 20, 0)];
+        let plan = party_budget(&pool, 1);
+        assert_eq!(plan.uncovered, 9);
+        assert_eq!(plan.targets[0]["allocation"][0]["member"], 3);
+        assert_eq!(plan.targets[1]["allocation"][0]["member"], 1);
+        assert_eq!(party_budget(&pool, 3).uncovered, 30);
+        assert_eq!(
+            party_budget(&pool[..2], 1).targets[0]["allocation"][0]["member"],
+            2
+        );
+    }
+
+    #[test]
+    fn team_budget_shares_ice_beam_across_three_dragonite_and_other_targets() {
+        let mut obs = center();
+        let party = obs.party.as_mut().unwrap();
+        party[0].level = 39;
+        party[1].moves.pp = [0, 3, 0, 0];
+        let report = assess(&obs).unwrap();
+        for (i, plan) in report["team_super_effective_pp"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .enumerate()
+        {
+            assert_eq!(plan["uncovered"], 11 * (i + 1) - 3);
+            assert_eq!(plan["targets"][6]["allocation"][0]["uses"], 3);
+            assert_eq!(plan["targets"][6]["uncovered"], 3 * i);
+        }
+        obs.party.as_mut().unwrap()[1].hp -= 1;
+        assert_eq!(
+            assess(&obs).unwrap()["team_super_effective_pp"][2]["uncovered"],
+            33
+        );
+    }
+
+    #[test]
+    fn reserve_comparisons_keep_the_baseline_and_other_reserves_fixed() {
+        let mut obs = center();
+        let party = obs.party.as_mut().unwrap();
+        party[0].level = 39;
+        party[1].level = 38;
+        party[1].moves.pp = [0, 3, 0, 0];
+        party.push(party[1].clone());
+        party.push(party[1].clone());
+        party[3].hp -= 1;
+        let report = assess(&obs).unwrap();
+        assert_eq!(report["team_super_effective_pp"][0]["uncovered"], 11);
+        assert_eq!(
+            report["reserve_pp_comparison"],
+            json!([
+               {"slot":2,"levels_needed":2,"additional_covered_attempts":[3,3,3]},
+               {"slot":3,"levels_needed":2,"additional_covered_attempts":[3,3,3]}
+            ])
+        );
     }
 
     #[test]

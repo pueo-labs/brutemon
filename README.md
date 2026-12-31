@@ -6,7 +6,7 @@ Brutémon is a free, unofficial, noncommercial homebrew passion project. It runs
 
 ## What works today
 
-**Current source recognizes six exact English builds.** Unknown games and revisions are refused. Check the [game and feature matrix](docs/capabilities.md) before planning a run. Opening a save does not mean every task can start there.
+**Current source can open six exact English builds.** The [read-only guide](docs/development.md#check-a-game-and-goal) can also identify six planned revisions and explain why play is unavailable. Unknown games and revisions are refused. Check the [game and feature matrix](docs/capabilities.md) before planning a run. Opening a save does not mean every task can start there.
 
 | Game | Available today |
 | --- | --- |
@@ -53,7 +53,7 @@ Open the gear for **Library**, **Play**, **Appearance** and **Reactions**. Choos
 - **Terminal** Run `brutemon help campaign` or try `brutemon name-preview --game crystal-en-1.1 --dex 152,19,185`. Follow the [Crystal CLI walkthrough](docs/quick-start.md) for a manual save, starter hunt or wild catch.
 - **Agent** Start `brutemon mcp` over local standard input and output. Call `guide` with a game ID and goal, then check its `supported` field before spending a frame budget. The [co-player skill](agent/skills/pokebrute/SKILL.md) uses [bounded commands](docs/development.md#agent-surface). It has no raw memory, save editing or button stream tool.
 
-The [roadmap](ROADMAP.md) starts with all eleven GB, GBC and GBA classics. The goal is to assess an unfamiliar save, respect your roster and rules, and play toward a badge, legal collection, named team or challenge. Linked trades, arbitrary-save campaigns and a general local decision harness remain planned. DS is phase two. A 6 GB VRAM profile is an optional model test target.
+The [roadmap in waves](ROADMAP.md#delivery-waves) starts with all eleven GB, GBC and GBA classics. The goal is to assess an unfamiliar save, respect your roster and rules, and play toward a badge, legal collection, named team or challenge. Linked trades, arbitrary-save campaigns and a general local decision harness remain planned. DS is phase two. A 6 GB VRAM profile is an optional model test target.
 
 Read the [architecture](docs/architecture.md), [hunt results](docs/hunt-analysis.md), [target mathematics](docs/mathematics.md#what-a-save-can-offer) and [research notes](docs/research.md).
 
