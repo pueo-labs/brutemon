@@ -1905,6 +1905,38 @@ Strict mode refuses a blocked table and includes `qualification` on
 success. Without `--strict`, even a favorable model verdict on a
 small table is exploratory. Neither command enables a live chooser.
 
+### Offline skill ranker
+
+Run a CPU comparison on a private decision table without a server.
+
+```sh
+brutemon model-eval --table "$TABLE" --offline-ranker --seed 1
+```
+
+The only optional argument is the random seed. Require a common milestone
+and frame horizon, consistent scoring, one trial per fixed wait, open and
+sealed rows, and separate run IDs across splits. A run must keep the same
+starter and cannot repeat a frame. The file cannot prove actual ancestry.
+
+The baseline pools successful milestone trials by skill family on open
+rows. It sees no state text, outcome, script choice or run ID at prediction
+time. For example, all travel destinations share a rate. Each forecast
+lists estimated clean win rates in basis points in the sealed row's option
+order. These are separate estimates per action and need not sum to one.
+An unseen family or tied leaders defer to the recorded script. Read the
+zero-based `resolved_index` for the scored action. Coverage counts picks
+before fallback. Regret includes fallback. Brier score averages squared
+error across known option trials including deferrals and is null when
+none were scored. Both regret and Brier score are better when smaller.
+
+On the [recorded pilot](../tests/native_local_model.rs), two open rows
+and four sealed rows produced two picks and two deferrals. Mean regret
+was 11.605 points against 0.3725 scripted and 22.59 random at seed 1.
+Brier score was 0.70017448 over 192 scored trial outcomes. The script
+remains the default. These data are too small to qualify a provider.
+This is a frequency baseline. No model weights, network, game session,
+live authority or promotion are involved.
+
 ### Offline route checks
 
 On main after v0.7.0, use `brutemon guide --game red-en --goal route-checks --json`

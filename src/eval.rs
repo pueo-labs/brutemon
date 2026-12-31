@@ -6,6 +6,8 @@
 //! deterministic random baseline, and any local-model or external choice table
 //! offline with zero network calls, zero save writes, and zero raw buttons.
 
+pub mod ranker;
+
 use crate::{
     Result,
     game::{read_json, write_no_follow},
@@ -1111,6 +1113,50 @@ mod tests {
             })
             .collect();
         table
+    }
+
+    #[test]
+    fn ranking_is_blind_to_sealed_outcomes_and_option_order() {
+        let mut table = qualification_fixture();
+        let score = |table: &DecisionTable| ranker::evaluate(table, 7).unwrap();
+        let report = score(&table);
+        assert_eq!((report.picks, report.deferrals), (200, 0));
+        assert_eq!(report.mean_regret_points, 0.0);
+        assert_eq!(report.script_regret_points, 18.0);
+        assert!((report.brier_score.unwrap() - 0.1).abs() < 1e-10);
+        let row = &mut table.decisions[100];
+        row.options.swap(0, 2);
+        row.options[0].option_index = 0;
+        row.options[2].option_index = 2;
+        assert_eq!(score(&table).forecasts[0].resolved_index, 0);
+        let row = &mut table.decisions[100];
+        let original = row.options[0].skill.clone();
+        row.options[0] = row.options[1].clone();
+        row.options[0].option_index = 0;
+        row.options[0].skill = original;
+        let changed = score(&table);
+        assert_eq!(
+            changed.forecasts[0].clean_win_bps,
+            [Some(9000), Some(0), Some(7000)]
+        );
+        assert_eq!(changed.forecasts[0].resolved_index, 0);
+        assert!(changed.mean_regret_points > 0.0);
+    }
+
+    #[test]
+    fn ranking_defers_on_ties_or_unseen_skills_and_refuses_leakage() {
+        let mut table = qualification_fixture();
+        table.decisions[100].options[1].skill = Skill::Heal;
+        table.decisions[101].options[1].skill = Skill::Save;
+        let report = ranker::evaluate(&table, 7).unwrap();
+        assert_eq!(report.deferrals, 2);
+        assert_eq!(report.forecasts[0].resolved_index, 0);
+        assert_eq!(report.forecasts[1].resolved_index, 0);
+        table.decisions[100].run_id = " run-0 ".into();
+        assert!(ranker::evaluate(&table, 7).is_err());
+        let mut table = qualification_fixture();
+        table.decisions[0].options[0].score_bps = 1;
+        assert!(ranker::evaluate(&table, 7).is_err());
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 Planning review, 2026-12-30. Use the [capability matrix](capabilities.md) for current evidence and the [roadmap](../ROADMAP.md) for implementation order. This is a test plan. A passing boot, a playable save and a continuous credits run answer different questions.
 
-The next milestone is to complete and replay Crystal on one traceable lineage. Build the recovery tests alongside that run. Use the same observations to explain why a specific save can continue, needs player help or has an unverified history. Record a new checkpoint only after verifying the expected transition. When blocked, retain the last good revision, the attempted decision and the observed discrepancy.
+First pass the [shared core checks](../ROADMAP.md#shared-core) with existing fixtures. The first new campaign milestone after that is to complete and replay Crystal on one traceable lineage. Build the recovery tests alongside that run. Use the same observations to explain why a specific save can continue, needs player help or has an unverified history. Record a new checkpoint only after verifying the expected transition. When blocked, retain the last good revision, the attempted decision and the observed discrepancy.
 
 ## Eleven core games, twelve build targets
 

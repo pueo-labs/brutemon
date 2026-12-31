@@ -121,6 +121,18 @@ Measure field accuracy, unknown/abstention rate, false shiny detections, menu-st
 
 If existing readers fail repeatedly, a small supervised classifier/detector becomes a candidate. Training follows evidence and a labeled dataset. Do not assume a model trained on one palette or menu layout generalizes to a fan remake.
 
+## Native Brute harness
+
+Planned shared supervisor for [durable goals](https://github.com/pueo-labs/brutemon/issues/318) and [decision providers](https://github.com/pueo-labs/brutemon/issues/329). Use the [Pi agent loop](https://github.com/earendil-works/pi/blob/main/packages/agent/README.md) as a design reference. Keep the runtime in Rust with existing dependencies. The app grants no general command execution, filesystem tools or raw emulator access to a model.
+
+1. **Accept a goal.** Bind one job ID to the exact build, protected session, parent revision, rules, controller epoch and budget. A duplicate request reads the existing receipt. Desktop, CLI and MCP share the same authority.
+2. **Observe.** Read a fresh snapshot. Describe unknown facts, blocked goals and legal typed options. The adapter owns game rules. The supervisor owns time, cancellation and the job journal.
+3. **Propose.** Start with CPU logic. A small local ranker can return scores or defer. A general local LLM can propose a bounded plan for review. Keep explanation separate from execution. Send only approved facts and options. Omit recordings, paths, names and future outcomes.
+4. **Check and act.** Recompute the menu and recheck its identity, observation, branch, epoch, cancellation and remaining budget before one action. Reject stale authority and stop. Fall back to the current script only when fresh state still permits it. Release UI locks before waiting.
+5. **Verify and journal.** Compare observed effects with the expected transition. Record cost and result. On interruption reconcile the last issued action against fresh observations before retrying. Steering invalidates pending proposals. Queue follow-ups behind the active job. A takeover revokes automation immediately.
+
+Today the typed skills, loopback client, offline evaluation and session controls exist separately. The [offline ranker](development.md#offline-skill-ranker) exercises choice and deferral. Durable cross-client execution and a trained local [Jev-style provider](https://docs.typesafe.ai/introduction) remain planned. Hosted Jev and paid routes stay disabled.
+
 ## Local decision provider
 
 Use a decision-provider interface so the game engine runs the same task with a scripted policy or an optional local model. The project incurs no paid cloud spend, so no provider may require an account, credential, or paid API. A local model runs behind a user-operated Ollama or llama.cpp endpoint; the supervisor talks to it over the local network only, and the base install never requires it. The earlier Jev/OpenRouter evaluation is withdrawn; its findings remain in [research](research.md) as history.

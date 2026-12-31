@@ -639,8 +639,11 @@ this engine, which says nothing about the proof.",
     CommandSpec {
         name: "model-eval",
         usage: "Usage: brutemon model-eval --table FILE --qualify-only [--seed N] [--margin P]
+       brutemon model-eval --table FILE --offline-ranker [--seed N]
        brutemon model-eval --table FILE --url URL --model NAME [options]
   --table FILE  DecisionTable JSON file to evaluate on its sealed split.
+  --offline-ranker  Estimate skill win rates on open rows and score sealed rows.
+                    No server, gameplay or promotion.
   --qualify-only  Print offline Crystal checks and maximum possible gain.
                   No server options. Read qualified and blockers in the JSON.
   --strict  Require qualification before contacting a local model.
@@ -657,6 +660,7 @@ Without --strict, model scores are exploratory. Illegal outputs veto promotion."
         options: &[
             value("--table"),
             flag("--qualify-only"),
+            flag("--offline-ranker"),
             flag("--strict"),
             value("--url"),
             value("--model"),
@@ -2952,6 +2956,19 @@ fn model_eval_report(options: &BTreeMap<String, String>) -> Result<serde_json::V
         local_model::{ModelPermission, evaluate_decision_table_loopback},
     };
     let table_path = Path::new(options.get("--table").ok_or("Missing --table")?);
+    if options.contains_key("--offline-ranker") {
+        if options
+            .keys()
+            .any(|k| !matches!(k.as_str(), "--table" | "--offline-ranker" | "--seed"))
+        {
+            return Err("--offline-ranker accepts only --table and --seed".into());
+        }
+        let (seed, _) = model_eval_baseline(options)?;
+        return Ok(serde_json::to_value(pokebrute::eval::ranker::evaluate(
+            &read_table(table_path)?,
+            seed,
+        )?)?);
+    }
     if options.contains_key("--qualify-only") {
         if options.keys().any(|key| {
             !matches!(
