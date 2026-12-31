@@ -1,5 +1,6 @@
 mod acting;
 mod audio;
+mod browser;
 mod companion;
 mod effects;
 mod fanout_view;
@@ -1572,6 +1573,19 @@ fn render(app: &App, state: &mut State, game: Game, shown: &mut Shown) {
         }
     }
     if let Some(hunt) = state.hunt.as_ref() {
+        let elapsed = (hunt.prior_time + hunt.started.elapsed()).as_secs();
+        let read = hunt
+            .prior_readable
+            .saturating_add(hunt.progress.readable.load(Ordering::Relaxed));
+        let clock = format!(
+            "{} read   ·   {}:{:02}",
+            thousands(u64::from(read)),
+            elapsed / 60,
+            elapsed % 60
+        );
+        if app.get_hunt_clock().as_str() != clock {
+            app.set_hunt_clock(clock.into());
+        }
         let progress = Arc::clone(&hunt.progress);
         if let Some(show) = state.show.as_mut() {
             show.absorb_dots(&progress);

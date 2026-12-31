@@ -48,6 +48,7 @@ struct Entry {
     title: String,
     player: String,
     team: String,
+    stats: String,
     when: String,
     /// Why it cannot be opened, or something to know about its saves.
     note: String,
@@ -659,6 +660,20 @@ fn entry(session: &SessionView, now: SystemTime) -> Entry {
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
     Entry {
+        stats: format!(
+            "{} publications   ·   {} unfinished   ·   {}",
+            session.revisions.len(),
+            session.unfinished,
+            session.dex.as_ref().map_or_else(
+                || "Dex unavailable".to_owned(),
+                |dex| format!(
+                    "Dex {}/{} owned at revision {}",
+                    dex.owned.len(),
+                    dex.species_total,
+                    dex.revision
+                )
+            )
+        ),
         title: session.game.clone().unwrap_or(folder),
         player: who.join("  \u{b7}  "),
         team: team.join(", "),
@@ -951,6 +966,7 @@ fn render(app: &StartWindow, model: &Model, shown: &VecModel<GameCard>) {
                 can_resume:goal.is_some_and(|r|r.next.contains(&"resume")),
                 title: entry.title.as_str().into(),
                 player: entry.player.as_str().into(),
+                stats: entry.stats.as_str().into(),
                 team: entry.team.as_str().into(),
                 when: entry.when.as_str().into(),
                 note: note.into(),
@@ -1059,6 +1075,7 @@ pub(super) fn saved_theme(settings: &Preferences, dark: bool) -> ThemeKind {
 
 fn current_preferences(app: &StartWindow, model: &Model) -> Preferences {
     Preferences {
+        import_folder: app.get_import_folder().into(),
         theme: app.get_theme_name().into(),
         show_brute: app.get_guide_visible(),
         buddy_name: app.get_buddy_name().into(),
@@ -1068,9 +1085,31 @@ fn current_preferences(app: &StartWindow, model: &Model) -> Preferences {
     }
 }
 
+// Require a neutral poll between menu actions. A held button from play
+// or a change of window focus must never choose a game.
+fn menu_step(keys: u16, armed: &mut bool, focused: bool) -> Option<i32> {
+    use super::gamepad::*;
+    let ready = *armed;
+    *armed = focused && keys == 0;
+    if !ready || !focused {
+        return None;
+    }
+    match keys {
+        A | START => Some(0),
+        B => Some(2),
+        DOWN => Some(1),
+        UP => Some(-1),
+        LEFT => Some(-3),
+        RIGHT => Some(3),
+        _ => None,
+    }
+}
+
 /// Show the screen until the player opens a game or closes it.
 pub fn choose(root: &Path, settings: Preferences) -> Result<Option<(PathBuf, Preferences)>> {
     let app = StartWindow::new()?;
+    super::browser::connect(&app);
+    app.set_import_folder(settings.import_folder.as_str().into());
     app.set_guide_visible(settings.show_brute);
     app.set_buddy_name(settings.buddy_name.as_str().into());
     app.set_name_input(app.get_buddy_name());
@@ -1102,9 +1141,14 @@ pub fn choose(root: &Path, settings: Preferences) -> Result<Option<(PathBuf, Pre
     {
         let weak = app.as_weak();
         let model = Rc::clone(&model);
+        let mut pads = super::gamepad::Pads::new();
+        let mut armed = false;
         timer.start(TimerMode::Repeated, Duration::from_millis(50), move || {
             if let Some(app) = weak.upgrade() {
                 tick(&app, &model, &shown, &events, &sender);
+                if let Some(step) = menu_step(pads.poll().0, &mut armed, app.get_menu_focus()) {
+                    app.invoke_navigate(step);
+                }
             }
         });
     }
@@ -1283,7 +1327,7 @@ fn connect(
                 let _ = window.upgrade_in_event_loop(move |app| {
                     app.set_saving_preferences(false);
                     app.set_preference_notice(match result {
-                        Ok(()) => "Appearance saved.".into(),
+                        Ok(()) => "Settings saved.".into(),
                         Err(error) => error.into(),
                     });
                 });
@@ -1773,6 +1817,27 @@ mod tests {
     }
 
     #[test]
+    fn menu_requires_focus_release_and_a_single_button() {
+        use super::super::gamepad::*;
+        let mut armed = false;
+        for (keys, focused, want) in [
+            (A, true, None),
+            (0, true, None),
+            (A, true, Some(0)),
+            (A, true, None),
+            (0, true, None),
+            (B, false, None),
+            (B, true, None),
+            (0, true, None),
+            (A | DOWN, true, None),
+            (0, true, None),
+            (DOWN, true, Some(1)),
+        ] {
+            assert_eq!(menu_step(keys, &mut armed, focused), want);
+        }
+    }
+
+    #[test]
     #[ignore = "Writes offscreen Let's Play start screen PNG/PPM for visual inspection"]
     fn render_lets_play_start_offscreen() {
         use slint::platform::{
@@ -1875,7 +1940,23 @@ mod tests {
         if let Some(parent) = out.parent() {
             std::fs::create_dir_all(parent).unwrap();
         }
+        save(&out.with_extension("menu.ppm"));
+        assert!(app.get_menu_open());
+        app.invoke_navigate(-1);
+        assert_eq!(app.get_cursor(), 4);
+        app.invoke_navigate(1);
+        app.invoke_navigate(0);
+        assert!(!app.get_menu_open());
         save(&out);
+        app.invoke_navigate(3);
+        save(&out.with_extension("stats.ppm"));
+        app.invoke_navigate(-3);
+        app.invoke_navigate(2);
+        app.invoke_navigate(1);
+        app.invoke_navigate(0);
+        save(&out.with_extension("watch.ppm"));
+        app.invoke_navigate(0);
+        save(&out.with_extension("return.ppm"));
         let clicked = Rc::new(RefCell::new(None));
         let received = Rc::clone(&clicked);
         app.on_goal_action(move |index, action, level| {
@@ -1941,5 +2022,18 @@ mod tests {
         save(&out.with_extension("appearance.ppm"));
         click(840., 154.);
         save(&out.with_extension("reactions.ppm"));
+        app.set_browser_kind(0);
+        app.set_browser_dir("Games".into());
+        app.set_browser_rows(ModelRc::new(VecModel::from(vec![
+            super::super::view::BrowserRow {
+                folder: false,
+                name: "Sample.gbc".into(),
+                path: "Games/Sample.gbc".into(),
+            },
+        ])));
+        save(&out.with_extension("browse.ppm"));
+        click(560., 152.);
+        assert_eq!(app.get_rom_path().as_str(), "Games/Sample.gbc");
+        assert_eq!(app.get_browser_kind(), -1);
     }
 }

@@ -37,6 +37,10 @@ Try `brutemon guide --game crystal-en-1.1 --language ja` for a Japanese summary.
 
 Crystal has reached the Hall of Fame from checkpoints. In a [60-attempt comparison](docs/development.md#three-league-policies-on-paired-starts), seven saves reopened in New Bark with the expected team. Those attempts shared two starting teams. **No game has a verified continuous run from a new game through the credits.**
 
+Choose **Play** for your library or **Let's Play** to set up a Crystal watch session. **Achievements** follows the whole collection. **Utilities** points to searches and backups. **Settings** keeps the folders and your co-player's appearance together.
+
+![Brutémon main menu with a companion portrait and five choices](docs/images/menu.png)
+
 ![The native library lists Crystal, Yellow, Red, Blue, LeafGreen and Emerald alongside the controls to add a game](docs/images/start.png)
 
 *Native desktop preview with fictional sessions. All images here use generated data and omit game footage.*
@@ -56,7 +60,7 @@ cargo build --locked --release --features desktop
 
 On Windows use `.\target\release\brutemon.exe` in PowerShell. [Doctor](docs/development.md#first-run-and-recovery) uses a generated test ROM. Windows and Linux have gameplay evidence. macOS has build and test coverage only. Steam Deck and Steam Machine qualification is [planned](docs/compatibility.md).
 
-1. **Choose your library.** Check the suggested folder. Add a game file and optionally its save, then select **Check the files**. Brutémon works on copies.
+1. **Choose your game.** Open **Play** and **Browse** for an extracted game and optional save. Select **Check the files**. To remember where to look, use **Settings > Library > Choose folder > Save settings**. Brutémon works on copies.
 2. **Pick a task.** Open a game and choose **Hand over**. Check the prerequisites. In Crystal, try watching Episode 1. Press **T** to take control during a task.
 3. **Review the result.** In a hunt, the winning worker can have a different save from the parent. Use the result's export and verify it by reopening a separate copy. Engine checkpoints cannot be written to a cartridge. See [save protection](docs/save-safety.md).
 
@@ -65,6 +69,12 @@ On Windows use `.\target\release\brutemon.exe` in PowerShell. [Doctor](docs/deve
 | ![Crystal tasks show which actions are available and how to take back control](docs/images/tasks.png) | ![A fictional shiny starter result shows stats, nickname, keep and decline controls](docs/images/result.png) |
 
 Open the gear for **Library**, **Play**, **Appearance** and **Reactions**. Choose a companion and a name, browse 56 reactions or turn motion off. See [settings, achievements, story and audience controls](docs/gallery.md).
+
+### While the search runs
+
+Watch the dots fill in or switch to **Wall of games** for sampled replays. The bar tracks the attempt budget. A full bar never guarantees a shiny. Compare the best roll, see how many attempts were readable and press **T** to stop.
+
+![Fictional starter search showing the attempt budget, elapsed time, near misses and best stats](docs/images/search.png)
 
 ## Play your way
 

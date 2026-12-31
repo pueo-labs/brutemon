@@ -14,6 +14,8 @@ use std::{
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Preferences {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub import_folder: String,
     pub theme: String,
     pub show_brute: bool,
     // Older appearance files have only theme and visibility.
@@ -49,6 +51,7 @@ pub fn valid_name(name: &str) -> bool {
 impl Default for Preferences {
     fn default() -> Self {
         Self {
+            import_folder: String::new(),
             theme: ThemeKind::System(false).name().into(),
             show_brute: true,
             buddy_name: default_buddy_name(),
@@ -61,6 +64,12 @@ impl Default for Preferences {
 
 impl Preferences {
     fn validate(&self) -> io::Result<()> {
+        if !self.import_folder.is_empty()
+            && (!Path::new(&self.import_folder).is_absolute()
+                || self.import_folder.chars().any(char::is_control))
+        {
+            return Err(io::Error::other("Choose an absolute import folder."));
+        }
         if !ThemeKind::ALL.iter().any(|kind| kind.name() == self.theme) {
             return Err(io::Error::other("Unknown theme."));
         }
@@ -287,6 +296,8 @@ mod tests {
         assert_eq!(prefs.buddy_name, "Brute");
         assert_eq!(prefs.avatar, 0);
         prefs.buddy_name = "Ray Ray".into();
+        assert!(prefs.import_folder.is_empty());
+        prefs.import_folder = dir.join("Games").to_str().unwrap().into();
         assert!(!prefs.still_portraits);
         prefs.still_portraits = true;
         prefs.avatar = 2;
