@@ -161,6 +161,10 @@ Automation must consume typed observations with game/session/branch identity, ca
 
 Evaluate memory-assisted and screen-only policies separately. Hidden stats inferred from visible values must retain valid ranges; a visual model's confidence is not proof. Test normal play, transitions, menus, battles, and rare-event fixtures. Optional OCR/vision must improve measured task-relevant results before adoption, without introducing a required Python runtime.
 
+### AI-02 Typed choice comparison
+
+Validate record order and any supplied menu before contacting an approved local endpoint. Constrain the generative Choice reply to one offered index. For a typed distribution require every offered option exactly once, finite weights in range summing to one within 0.00001, a matching state and agreement with the reported winner. Defer without a unique majority. Invalid output vetoes promotion. Neither protocol authorizes input.
+
 ### AI-01 Bounded provider decisions
 
 Decision providers run locally: a scripted policy, or an optional model the user runs on their own hardware (for example through Ollama or llama.cpp). No paid service, account, or credential may be required. A provider must use a versioned decision contract, finite deadlines, cancellation, and only the currently allowed actions. Send only relevant structured state. Deterministic rule calculations and control checks remain local.

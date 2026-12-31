@@ -131,7 +131,7 @@ Planned shared supervisor for [durable goals](https://github.com/pueo-labs/brute
 4. **Check and act.** Recompute the menu and recheck its identity, observation, branch, epoch, cancellation and remaining budget before one action. Reject stale authority and stop. Fall back to the current script only when fresh state still permits it. Release UI locks before waiting.
 5. **Verify and journal.** Compare observed effects with the expected transition. Record cost and result. On interruption reconcile the last issued action against fresh observations before retrying. Steering invalidates pending proposals. Queue follow-ups behind the active job. A takeover revokes automation immediately.
 
-Today the typed skills, loopback client, offline evaluation and session controls exist separately. The [offline ranker](development.md#offline-skill-ranker) exercises choice and deferral. Durable cross-client execution and a trained local [Jev-style provider](https://docs.typesafe.ai/introduction) remain planned. Hosted Jev and paid routes stay disabled.
+Today the typed skills, loopback client, offline evaluation and session controls exist separately. The [offline ranker](development.md#offline-skill-ranker) exercises choice and deferral. The [NanoJev adapter](development.md#local-decision-providers) accepts typed distributions for offline scoring. Durable cross-client execution and qualification of a trained local [Jev-style provider](https://docs.typesafe.ai/introduction) remain planned. Hosted Jev and paid routes stay disabled.
 
 ## Local decision provider
 

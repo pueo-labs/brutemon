@@ -679,7 +679,8 @@ Only records progress. No automatic training, game inputs or save writes.",
             Requires margin >= 3 points and timeout <= 2000 ms.
   --url URL  Loopback-only http:// URL (127.0.0.1, [::1], or localhost).
   --model NAME  Model name sent to the local server.
-  --backend NAME  ollama or llama-cpp. Default: ollama.
+  --backend NAME  ollama (default), llama-cpp or nanojev.
+  NanoJev uses /api/evaluate. --model labels the server-loaded checkpoint.
   --chooser NAME  Label for the candidate chooser. Default: local-model.
   --seed N  Seed for the deterministic random baseline. Default: 7.
   --margin POINTS  Regret gain vs script to promote. Default: 3.0.
@@ -2950,10 +2951,12 @@ fn parse_model_eval_config(
     let backend = match get("--backend").unwrap_or("ollama") {
         "ollama" => LocalBackend::OllamaGenerate,
         "llama-cpp" => LocalBackend::LlamaCppCompletion,
+        "nanojev" => LocalBackend::NanoJev,
         other => {
-            return Err(
-                format!("Unknown --backend '{other}' (expected ollama or llama-cpp)").into(),
-            );
+            return Err(format!(
+                "Unknown --backend '{other}' (expected ollama, llama-cpp or nanojev)"
+            )
+            .into());
         }
     };
     let chooser = get("--chooser").unwrap_or("local-model").to_owned();

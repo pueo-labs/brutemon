@@ -1942,6 +1942,29 @@ Strict mode refuses a blocked table and includes `qualification` on
 success. Without `--strict`, even a favorable model verdict on a
 small table is exploratory. Neither command enables a live chooser.
 
+### Local decision providers
+
+`model-eval` compares a saved decision table. It cannot control a game.
+The CPU baseline and [offline ranker](#offline-skill-ranker) need no server.
+For either optional backend first inspect the table, approve the local
+service and check that its own network access and cloud inference are off.
+Loopback address validation does not sandbox someone else's server.
+The following examples require an already running local service.
+
+```sh
+brutemon model-eval --table decisions.json --backend ollama --model qwen3.6:35b --url http://127.0.0.1:11434/api/generate --allow-local-server
+brutemon model-eval --table decisions.json --backend nanojev --model local-checkpoint --url http://127.0.0.1:8765/api/evaluate --allow-local-server
+```
+
+Use `--strict` for qualification. A small exploratory table cannot establish
+promotion. Never download a model automatically. A scorer needs evidence
+on unseen lineages, calibration and abstention, then a worker budget test.
+
+- Ollama Choice uses [structured outputs](https://docs.ollama.com/capabilities/structured-outputs), temperature zero and a 128-token output budget. Keep the exact ID and legal option indices. The local validator still checks every reply. Known `:cloud` and `-cloud` suffixes are refused. The general text request stays separate. Model names refer to installed models only.
+- NanoJev sends one state and a Choice question to the [reference evaluator](https://github.com/TianyuCodings/NanoJev/blob/72fd07cbf2d96757416b0fb280a6c1de340490a7/scripts/predict_toy_decisions.py). The model name records the operator's label. The server selects its loaded checkpoint. The state ID binds the decision, run, frame, observation and ordered skills. Keys map to numeric option indices regardless of JSON order. Never send wins, losses, labels or the scripted pick. A unique maximum above 0.5 is required. The threshold is an abstention rule, not calibrated confidence. Missing, duplicate, extra, contradictory and unnormalized values fail validation. Ties and low support count as deferrals, with the script used for comparison. Weighted Choice is the only supported primitive. A compatible test server is not evidence of trained performance.
+
+Run `cargo test --locked --lib local_model` for loopback fixtures including reordered menus, late answers, malformed distributions and stale IDs. Do not expose an external model service or allow direct input. [JevAgent](https://github.com/taoszhang/JevAgent) has separate code and checkpoint terms. [Local Jev](https://github.com/hanzhi227/local-jev) has a different protocol. Neither is bundled or assumed compatible with NanoJev. TypeSafe's [Choice, Score and Noul](https://docs.typesafe.ai/introduction) are design references only.
+
 ### Offline skill ranker
 
 Run a CPU comparison on a private decision table without a server.

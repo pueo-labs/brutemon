@@ -14,6 +14,8 @@
 //!     `DecisionRecord`, falling back cleanly to the scripted option on any
 //!     timeout, transport error, oversized reply, or invalid JSON (#171).
 
+mod nanojev;
+
 use crate::{
     Result,
     eval::{
@@ -80,6 +82,8 @@ pub enum LocalBackend {
     OllamaGenerate,
     /// llama.cpp non-streaming `/completion` JSON envelope.
     LlamaCppCompletion,
+    #[serde(rename = "nanojev")]
+    NanoJev,
 }
 
 /// Validated `http://` loopback-only endpoint (`127.0.0.1`, `[::1]`, or `localhost`).
@@ -252,6 +256,15 @@ impl LocalModelConfig {
     pub fn validate(&self) -> Result<()> {
         if !self.user_approved_local_server {
             return Err("Local model calls require explicit user opt-in".into());
+        }
+        if self.backend == LocalBackend::NanoJev && self.endpoint.path != "/api/evaluate" {
+            return Err("NanoJev requires /api/evaluate".into());
+        }
+        let name = self.model.trim().to_ascii_lowercase();
+        if self.backend == LocalBackend::OllamaGenerate
+            && (name.ends_with(":cloud") || name.ends_with("-cloud"))
+        {
+            return Err("Cloud model tags are not local models".into());
         }
         if self.model.trim().is_empty()
             || self.model.len() > 128
@@ -545,9 +558,50 @@ fn try_decode_chunked(wire: &[u8], max_body_bytes: usize) -> Result<Option<Vec<u
 struct OllamaRequest<'a> {
     model: &'a str,
     prompt: &'a str,
-    format: &'static str,
+    format: serde_json::Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    options: Option<ChoiceSampling>,
     stream: bool,
     think: bool,
+}
+
+#[derive(Serialize)]
+struct ChoiceSampling {
+    temperature: u8,
+    num_predict: u32,
+}
+
+fn ollama_request<'a>(
+    model: &'a str,
+    prompt: &'a str,
+    choice: Option<&DecisionRecord>,
+) -> OllamaRequest<'a> {
+    // The provider sees the offered indices, never their measured outcomes.
+    // Treat the response as untrusted even if the server supports schemas.
+    let format = match choice {
+        None => serde_json::json!("json"),
+        Some(record) => serde_json::json!({
+            "type":"object",
+            "properties":{
+                "decision_id":{"type":"string","enum":[record.id]},
+                "option_index":{"type":"integer","enum":(0..record.options.len()).collect::<Vec<_>>()},
+                "rationale":{"type":"string","minLength":1,"maxLength":MAX_RATIONALE_CHARS}
+            },
+            "required":["decision_id","option_index","rationale"],
+            "additionalProperties":false
+        }),
+    };
+    OllamaRequest {
+        model,
+        prompt,
+        format,
+        stream: false,
+        think: false,
+        options: choice.map(|_| ChoiceSampling {
+            temperature: 0,
+            num_predict: 128,
+        }),
+    }
 }
 
 #[derive(Deserialize)]
@@ -591,14 +645,19 @@ pub fn strip_think_blocks(raw: &str) -> String {
 /// raw text payload (`response` for Ollama, `content` for llama.cpp), stripping
 /// any complete `<think>...</think>` blocks.
 pub fn query_local_text(config: &LocalModelConfig, prompt: &str) -> Result<String> {
+    query_text(config, prompt, None)
+}
+
+fn query_text(
+    config: &LocalModelConfig,
+    prompt: &str,
+    choice: Option<&DecisionRecord>,
+) -> Result<String> {
     let request_bytes = match config.backend {
-        LocalBackend::OllamaGenerate => serde_json::to_vec(&OllamaRequest {
-            model: &config.model,
-            prompt,
-            format: "json",
-            stream: false,
-            think: false,
-        })?,
+        LocalBackend::NanoJev => return Err("NanoJev requires a typed decision".into()),
+        LocalBackend::OllamaGenerate => {
+            serde_json::to_vec(&ollama_request(&config.model, prompt, choice))?
+        }
         LocalBackend::LlamaCppCompletion => serde_json::to_vec(&LlamaCppRequest {
             prompt,
             n_predict: 512,
@@ -608,6 +667,7 @@ pub fn query_local_text(config: &LocalModelConfig, prompt: &str) -> Result<Strin
     };
     let response_bytes = post_json_loopback(config, &request_bytes)?;
     match config.backend {
+        LocalBackend::NanoJev => Err("NanoJev requires a typed decision".into()),
         LocalBackend::OllamaGenerate => {
             let parsed: OllamaResponse = serde_json::from_slice(&response_bytes)?;
             Ok(strip_think_blocks(&parsed.response))
@@ -686,8 +746,10 @@ pub fn parse_choice_proposal(
 /// Format a player-facing `Choose` prompt listing only legal offered skills.
 pub fn build_choice_prompt(record: &DecisionRecord, menu: Option<&SkillMenu>) -> String {
     let mut prompt = format!(
-        "Decision id: {}\nState: {}\nChoose exactly one legal option index and reply as JSON {{\"decision_id\":\"{}\",\"option_index\":N,\"rationale\":\"short reason under {MAX_RATIONALE_CHARS} chars\"}}.\nOptions:\n",
-        record.id, record.state_summary, record.id
+        "Decision id: {}\nState: {}\nChoose exactly one legal option index and reply as JSON {{\"decision_id\":{},\"option_index\":N,\"rationale\":\"brief reason in at most eight words\"}}.\nOptions:\n",
+        serde_json::json!(record.id),
+        serde_json::json!(record.state_summary),
+        serde_json::json!(record.id)
     );
     for option in &record.options {
         let label = menu
@@ -747,9 +809,35 @@ pub fn choose_skill_or_script(
         );
     }
     let started = Instant::now();
-    let prompt = build_choice_prompt(record, menu);
-    let raw = match query_local_text(config, &prompt) {
-        Ok(text) => text,
+    if record.validate().is_err()
+        || menu.is_some_and(|menu| {
+            menu.offered.len() != record.options.len()
+                || menu
+                    .offered
+                    .iter()
+                    .zip(&record.options)
+                    .any(|(offered, option)| offered.skill != option.skill)
+        })
+    {
+        return fallback(
+            FallbackReason::StaleDecision,
+            "Refresh the decision and its ordered skill menu".into(),
+            0,
+        );
+    }
+    let response = if config.backend == LocalBackend::NanoJev {
+        let (id, body) = match nanojev::request(record) {
+            Ok(request) => request,
+            Err(e) => return fallback(FallbackReason::Deferred, e.to_string(), 0),
+        };
+        post_json_loopback(config, &body).map(|bytes| nanojev::parse(&bytes, &id, record))
+    } else {
+        let prompt = build_choice_prompt(record, menu);
+        query_text(config, &prompt, Some(record))
+            .map(|raw| parse_choice_proposal(&raw, record, 0).map(Some))
+    };
+    let parsed = match response {
+        Ok(reply) => reply,
         Err(err) => {
             let latency_ms = started.elapsed().as_millis() as u64;
             let reason = if latency_ms > config.timeout_ms
@@ -763,8 +851,14 @@ pub fn choose_skill_or_script(
         }
     };
     let latency_ms = started.elapsed().as_millis() as u64;
-    match parse_choice_proposal(&raw, record, latency_ms) {
-        Ok(reply) => {
+    match parsed {
+        Ok(None) => fallback(
+            FallbackReason::Deferred,
+            "No unique majority".into(),
+            latency_ms,
+        ),
+        Ok(Some(mut reply)) => {
+            reply.latency_ms = latency_ms;
             let resolved = resolve_reply(record, Some(&reply), config.timeout_ms);
             let error = resolved
                 .fallback_reason
@@ -1223,6 +1317,8 @@ pub fn evaluate_model_budget(
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LocalModelEvalStats {
     pub decisions_queried: usize,
+    #[serde(default)]
+    pub deferrals: usize,
     pub accepted_replies: usize,
     pub illegal_outputs: usize,
     pub late_or_timeout_outputs: usize,
@@ -1282,6 +1378,7 @@ pub fn evaluate_decision_table_loopback(
     let started = Instant::now();
     let mut replies = Vec::with_capacity(sealed.len());
     let mut latencies = Vec::with_capacity(sealed.len());
+    let mut deferrals = 0;
     let mut accepted_replies = 0usize;
     let mut illegal_outputs = 0usize;
     let mut late_or_timeout_outputs = 0usize;
@@ -1307,6 +1404,7 @@ pub fn evaluate_decision_table_loopback(
                             | FallbackReason::StaleDecision
                             | FallbackReason::EmptyRationale,
                         ) => illegal_outputs += 1,
+                        Some(FallbackReason::Deferred) => deferrals += 1,
                         Some(FallbackReason::MissingReply) => transport_failures += 1,
                         None => {}
                     }
@@ -1320,6 +1418,7 @@ pub fn evaluate_decision_table_loopback(
                     | FallbackReason::StaleDecision
                     | FallbackReason::EmptyRationale,
                 ) => illegal_outputs += 1,
+                Some(FallbackReason::Deferred) => deferrals += 1,
                 Some(FallbackReason::MissingReply) | None => transport_failures += 1,
             },
         }
@@ -1372,6 +1471,7 @@ pub fn evaluate_decision_table_loopback(
         comparison,
         stats: LocalModelEvalStats {
             decisions_queried: sealed.len(),
+            deferrals,
             accepted_replies,
             illegal_outputs,
             late_or_timeout_outputs,
@@ -1401,7 +1501,7 @@ mod tests {
     };
     use std::{net::TcpListener, thread};
 
-    fn sample_decision() -> DecisionRecord {
+    pub(super) fn sample_decision() -> DecisionRecord {
         DecisionRecord {
             id: "azalea-0".into(),
             run_id: "run-0".into(),
@@ -1478,6 +1578,19 @@ mod tests {
             }
         });
         (endpoint, handle)
+    }
+
+    #[test]
+    fn refuses_cloud_model_tags_even_on_loopback() {
+        let endpoint = LocalEndpoint::parse("http://127.0.0.1:11434/api/generate").unwrap();
+        for name in ["model:cloud", "model:large-Cloud "] {
+            let cfg = LocalModelConfig::for_live_choice(
+                endpoint.clone(),
+                LocalBackend::OllamaGenerate,
+                name.into(),
+            );
+            assert!(cfg.validate().is_err());
+        }
     }
 
     #[test]
@@ -1790,7 +1903,9 @@ mod tests {
         );
     }
 
-    fn spawn_mock_http_queue(responses: Vec<Vec<u8>>) -> (LocalEndpoint, thread::JoinHandle<()>) {
+    pub(super) fn spawn_mock_http_queue(
+        responses: Vec<Vec<u8>>,
+    ) -> (LocalEndpoint, thread::JoinHandle<()>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
         let endpoint =
@@ -2085,15 +2200,92 @@ mod tests {
     }
 
     #[test]
-    fn ollama_request_disables_thinking_and_strips_complete_think_blocks() {
-        let req = serde_json::to_value(OllamaRequest {
-            model: "qwen3.6:35b",
-            prompt: "hi",
-            format: "json",
-            stream: false,
-            think: false,
-        })
+    fn ollama_choice_schema_excludes_labels_and_only_allows_offered_indices() {
+        let mut record = sample_decision();
+        record.id = "id containing \"quotes\"".into();
+        let request = |record: &DecisionRecord| {
+            let prompt = build_choice_prompt(record, None);
+            serde_json::to_value(ollama_request("local", &prompt, Some(record))).unwrap()
+        };
+        let body = request(&record);
+        let schema = &body["format"];
+        assert_eq!(schema["additionalProperties"], false);
+        assert_eq!(
+            schema["properties"]["decision_id"]["enum"],
+            serde_json::json!([record.id])
+        );
+        assert_eq!(
+            schema["properties"]["option_index"]["enum"],
+            serde_json::json!([0, 1])
+        );
+        assert_eq!(
+            schema["properties"]["rationale"]["maxLength"],
+            MAX_RATIONALE_CHARS
+        );
+        assert_eq!(body["options"]["temperature"], 0);
+        assert_eq!(body["options"]["num_predict"], 128);
+        assert_eq!(body["think"], false);
+        assert_eq!(body["stream"], false);
+        record.options[0].wins = 0;
+        record.options[0].score_bps = 0;
+        record.script_option = 1;
+        assert_eq!(request(&record), body);
+    }
+
+    #[test]
+    fn reordered_or_missing_menu_is_rejected_before_connecting() {
+        use crate::skill::{CostEstimate, OfferedSkill, Risk};
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let endpoint = LocalEndpoint::parse(&format!(
+            "http://{}/api/generate",
+            listener.local_addr().unwrap()
+        ))
         .unwrap();
+        let cfg = LocalModelConfig::for_live_choice(
+            endpoint,
+            LocalBackend::OllamaGenerate,
+            "local".into(),
+        );
+        let record = sample_decision();
+        let mut menu = SkillMenu {
+            offered: record
+                .options
+                .iter()
+                .rev()
+                .map(|o| OfferedSkill {
+                    skill: o.skill.clone(),
+                    targets: vec![],
+                    why_now: "reason".into(),
+                    cost: CostEstimate {
+                        frames_estimate: None,
+                        label: String::new(),
+                    },
+                    risk: Risk::Low,
+                    is_default: false,
+                })
+                .collect(),
+            unavailable: vec![],
+        };
+        for _ in 0..2 {
+            let result =
+                choose_skill_or_script(ModelPermission::Choose, &cfg, &record, Some(&menu));
+            assert_eq!(
+                result.resolved.fallback_reason,
+                Some(FallbackReason::StaleDecision)
+            );
+            assert!(result.reply.is_none());
+            assert_eq!(
+                listener.accept().unwrap_err().kind(),
+                std::io::ErrorKind::WouldBlock
+            );
+            menu.offered.pop();
+        }
+    }
+
+    #[test]
+    fn ollama_request_disables_thinking_and_strips_complete_think_blocks() {
+        let req = serde_json::to_value(ollama_request("qwen3.6:35b", "hi", None)).unwrap();
         assert_eq!(req["think"], false);
         assert_eq!(req["stream"], false);
         assert_eq!(req["format"], "json");

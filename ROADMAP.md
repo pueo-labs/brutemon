@@ -10,6 +10,8 @@ This is the execution order for the [68 open issues](https://github.com/pueo-lab
 
 **Wave 1 progress (#318, #329).** [Saved party goals](docs/development.md#saved-party-goals) share one journal across library, CLI and MCP. Users can start, check, pause, resume and cancel against published saves. The job has zero input authority. The library refreshes the game card on handback and drops controls for a mismatched revision. A synthetic roster change exercises stale refusal. Live steering, selected team identities, budgets, real worker interruption, skill execution and handback after actual play remain open.
 
+**Wave 2 progress (#169, #171, #329).** [Local provider comparison](docs/development.md#local-decision-providers) supports schema-constrained Ollama choices and an opt-in NanoJev Choice adapter. Keep the offline ranker as a separate baseline. Protocol tests cover deferral and veto. A trained checkpoint, held-out calibration, reordered choices and performance under load still require independent qualification. No live promotion.
+
 **Next deliverable.** Run the same bounded goal through CLI and MCP on a protected copy. Pause it, take over, change the party or location, then resume after a worker restart. The supervisor must reject the old choice, explain the changed facts, rebuild legal options and produce one receipt. Repeat through desktop. Exercise both a GB and a GBA adapter with an existing skill each. The core owns the job, authority and proof. Adapters supply the facts and legal skills.
 
 ### Shared core

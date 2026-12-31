@@ -463,6 +463,7 @@ pub struct ChoiceReply {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FallbackReason {
+    Deferred,
     MissingReply,
     StaleDecision,
     LateReply,
@@ -592,7 +593,7 @@ fn score_resolved(
             fallbacks += 1;
         }
         match resolved.fallback_reason {
-            Some(FallbackReason::MissingReply) => missing += 1,
+            Some(FallbackReason::MissingReply | FallbackReason::Deferred) => missing += 1,
             Some(FallbackReason::StaleDecision) => stale += 1,
             Some(FallbackReason::LateReply) => late += 1,
             Some(FallbackReason::IllegalChoice) => illegal += 1,
