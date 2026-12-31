@@ -30,7 +30,7 @@ Try `brutemon guide --game crystal-en-1.1 --language ja` for a Japanese summary.
 | Game | Available today |
 | --- | --- |
 | Red, Blue and Yellow | Manual play, starter stat searches and early Kanto tasks. These games have no in-game shiny trait. |
-| Crystal 1.1 | Manual and guided play, shiny hunts, checkpoint campaigns and selected team training tasks. |
+| Crystal 1.1 | Manual and guided play, shiny hunts, [campaigns to the Hall of Fame](docs/development.md#crystal-campaign-checkpoints) with a fresh boot check, and selected team training tasks. |
 | LeafGreen 1.0 | Manual play and command-line starter searches for shininess, nature or IV total. |
 | Emerald | Manual play and checkpoint replay. No starter search yet. |
 | Gold, Silver, Ruby, Sapphire and FireRed | Planned. No admitted builds yet. |
