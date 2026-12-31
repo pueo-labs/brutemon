@@ -9,6 +9,47 @@ archive without Git metadata reports an unknown revision.
 
 Current source builds both executables from the same Rust entry point. Cargo defaults to `brutemon`. For v0.7.0 and older checkouts use `pokebrute` in these examples. See [upgrading](upgrade.md) for stable identifiers and rollback. Run `python3 scripts/test_check_docs.py` before `python3 scripts/check-docs.py` to check coverage of both names.
 
+## Paired starter search baseline
+
+On Linux, build the release executable and native bridge first. Use private
+fixtures as described below. Run the synthetic checks before measuring.
+
+```sh
+python3 scripts/test_profile_starter_search.py
+python3 scripts/profile-starter-search.py --game yellow --budgets 8 32 128 --workers 1 2
+```
+
+Choose yellow, red, blue, crystal or leafgreen. Each budget starts with one worker,
+then one fresh session per additional worker count. The benchmark uses fixed
+admission, the default starter and the best result within the budget. It
+does not save the winner in game. It keeps the private session, ledger,
+checkpoints and command output under the printed scratch directory. Never
+publish that directory. Review any valuable finds before removing a run.
+
+Each JSON line includes elapsed wall time for the search command including
+the trip to the starter, the reported search duration, emulated worker
+frames and the distinct outcome count. Preparation is separate. The sampled
+Linux VmHWM in KiB is for the coordinator alone. A short-lived peak near exit
+may be missed. Recording a null value means no sample was available.
+Measure the workers separately before drawing conclusions about total memory.
+Keep host load, binary, backend and power policy constant. Repeat runs to
+check noise and order effects. The first measurement cannot establish a
+speedup, independence of rolls, or qualification of a new scheduler.
+
+For GB and GBC runs, `same_delays` requires an identical sequence of rolls
+and the same selected delay across worker counts. LeafGreen allocates
+blocks of 32768 delays by trainer game. A two-worker sample may play
+different games. For `split_games_replayed`, the script checks each
+contiguous prefix against a single-worker run from that game's first delay.
+It also checks the winner by IV sum and earliest delay. Verification runs
+are outside the timed sample. Never report a speedup across different
+schedules. Separate trainer IDs can change the outcomes.
+
+A mismatch in build, delay coverage, readability, recorded credit, ledger
+integrity, distinct counts or the chosen delay stops the comparison.
+Cancellation, crash recovery, rare candidate preservation, observed handback
+latency and cross-engine equivalence require separate tests.
+
 ## Catalog comparison
 
 Try `brutemon guide --game all --goal grind` or
