@@ -60,6 +60,15 @@ with a refreshed outer digest. With the private Yellow fixture and
 `cargo test --locked --test mcp_pipe native_goal_handback_after_play -- --ignored`
 to exercise pause, one battle on a disposable copy, stale rejection and retry.
 
+With the five starter-search fixtures and bridge, run
+`cargo test --locked --test mcp_pipe native_party_goal_survives_first_save_and_worker_exit -- --ignored`.
+It starts with a blank cartridge on each disposable copy, pauses a level
+goal, runs a separate four-attempt starter search and saves the best result
+in game. It verifies a new member in slot one, stale rejection and a
+deduplicated resume after the worker exits. Red and Blue then run one
+bounded training task from the newly played save. Successful starter
+acquisition does not establish uninterrupted campaign play.
+
 The local `party_goal` tool takes the same fields without dashes. Status
 takes the session writer lock too. Pending recovery and damaged GBA slots block scoring. Schema 1 binds the session, game, ROM,
 receipts and current observation into a change token. It guards against

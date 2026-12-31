@@ -780,3 +780,69 @@ fn compare_every_catalog_row_without_opening_games() {
     }
     agent.finish();
 }
+
+#[test]
+#[ignore = "Needs the five private starter search fixtures and POKEBRUTE_BACKEND"]
+fn native_party_goal_survives_first_save_and_worker_exit() {
+    for file in [
+        "red.gb",
+        "blue.gb",
+        "yellow.gb",
+        "crystal.gbc",
+        "leafgreen.gba",
+    ] {
+        let name = file.split('.').next().unwrap();
+        let rom = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(".local/fixtures")
+            .join(name)
+            .join(file);
+        let mut agent = Agent::start();
+        let dir = pokebrute::session::prepare(&rom, None, &agent.sessions).unwrap();
+        let status = json!({"session":dir,"action":"status"});
+        let idle = agent.call(1, "party_goal", status.clone());
+        let start=agent.call(2,"party_goal",json!({"session":dir,"action":"start","level":100,"expect":idle["structuredContent"]["token"]}));
+        let paused = agent.call(
+            3,
+            "party_goal",
+            json!({"session":dir,"action":"pause","expect":start["structuredContent"]["token"]}),
+        )["structuredContent"]
+            .clone();
+        assert_eq!(paused["progress"]["eligible"], 0);
+        let mut options =
+            json!({"session":dir,"attempts":4,"target":"best","keep_best":true,"max_seconds":90});
+        if matches!(name, "red" | "blue") {
+            options["starter"] = "bulbasaur".into();
+        }
+        let hunt = agent.call(4, "starter_search", options);
+        assert_eq!(hunt["isError"], false, "{name} starter");
+        let resume = |token: &Value| json!({"session":dir,"action":"resume","expect":token});
+        assert_eq!(
+            agent.call(5, "party_goal", resume(&paused["token"]))["isError"],
+            true,
+            "{name}"
+        );
+        let fresh = agent.call(6, "party_goal", status.clone())["structuredContent"].clone();
+        assert_eq!(fresh["state"], "paused", "{name}");
+        assert_eq!(fresh["progress"]["eligible"], 1, "{name}");
+        assert_eq!(fresh["progress"]["slot_changes"][0]["before"], Value::Null);
+        assert_eq!(
+            fresh["progress"]["slot_changes"][0]["after"],
+            fresh["current"]["party"][0]
+        );
+        let next = resume(&fresh["token"]);
+        let resumed = agent.call(7, "party_goal", next.clone())["structuredContent"].clone();
+        assert_eq!(resumed["events"], 3);
+        assert_eq!(resumed["progress"]["slot_changes"], json!([]));
+        assert_eq!(
+            agent.call(8, "party_goal", next)["structuredContent"],
+            resumed
+        );
+        if matches!(name, "red" | "blue") {
+            let played=agent.call(9,"grind",json!({"session":dir,"target_level":100,"max_battles":1,"save":true,"max_seconds":90}));
+            assert_eq!(played["structuredContent"]["saved"], true, "{name}");
+            let after = agent.call(10, "party_goal", status);
+            assert_eq!(after["structuredContent"]["changed_since_receipt"], true);
+        }
+        agent.finish();
+    }
+}

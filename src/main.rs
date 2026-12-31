@@ -540,7 +540,8 @@ const COMMANDS: &[CommandSpec] = &[
   --goal NAME  Check one goal. Default: show all goals for the game.
   --json       Print structured results, including unsupported goals.
 Goals: play, starter-search, hunt, odd-egg, habitat, campaign,
-       rotate-lead, train-reserve, route-checks, party-goal, grind, travel, export.
+       rotate-lead, train-reserve, route-checks, party-goal,
+       grind, travel, export.
   --dex N      Habitat only. Required species number from 1 through 251.
   --map NAME   Habitat only. Optional exact Crystal map such as ROUTE_46.
 Example: brutemon guide --game crystal-en-1.1 --goal odd-egg --json

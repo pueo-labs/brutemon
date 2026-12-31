@@ -22,7 +22,7 @@ See [twenty delivery waves](docs/next-waves.md) for the current work order, fail
 
 **Desktop progress.** The [launcher](docs/gallery.md) separates Play, Let's Play, Achievements, Utilities and Settings. A remembered import folder, per-game activity snapshot and hunt counters are available. Next test physical controllers, verify small windows across platforms and connect live job history to the selected save. Keep the saved publication count separate from hunt attempts.
 
-**Handoff progress.** A private Yellow test pauses a goal, plays one bounded battle through MCP, rejects the old token and resumes from the CLI. Check GBA, actual worker interruption and desktop handback next. The [catalog comparison](docs/development.md#catalog-comparison) separates command support from eligibility.
+**Handoff progress.** A private Yellow test pauses a goal, plays one bounded battle through MCP, rejects the old token and resumes from the CLI. A second test follows first saves in Red, Blue, Yellow, Crystal and LeafGreen, then checks bounded training from the new Red and Blue saves. Check actual worker interruption, Emerald gameplay and desktop handback next. The [catalog comparison](docs/development.md#catalog-comparison) separates command support from eligibility.
 
 **Next deliverable.** Run the same bounded goal through CLI and MCP on a protected copy. Pause it, take over, change the party or location, then resume after a worker restart. The supervisor must reject the old choice, explain the changed facts, rebuild legal options and produce one receipt. Repeat through desktop. Exercise both a GB and a GBA adapter with an existing skill each. The core owns the job, authority and proof. Adapters supply the facts and legal skills.
 
