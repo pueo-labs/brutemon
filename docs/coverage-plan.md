@@ -19,6 +19,17 @@ Follow [#267](https://github.com/pueo-labs/brutemon/issues/267) in dependency or
 | 5 | LeafGreen 1.1 and FireRed 1.1 | The [revision list](https://github.com/pret/pokefirered#readme) separates original, Rev 1 and Switch builds. Compare LeafGreen 1.1 with 1.0 using equivalent play decisions. Recheck [flash slot selection](https://github.com/pret/pokefirered/blob/master/src/save.c), party, map, battle and starter observations independently for both new builds. |
 | 6 | Ruby 1.2 and Sapphire 1.2 | Use the [Ruby Rev 2](https://github.com/pret/pokeruby/blob/master/ruby_rev2.sha1) and [Sapphire Rev 2](https://github.com/pret/pokeruby/blob/master/sapphire_rev2.sha1) manifests. Verify [save sections](https://github.com/pret/pokeruby/blob/master/src/save.c), clock continuity, encounter tables and distinct team events for each game. Do not assume Emerald observations apply. |
 
+### Identification references
+
+The [guide catalog](../src/guide/targets.rs) uses full-image SHA-256.
+Revision cross-checks on 2026-12-31 used the published SHA-1 listings for
+[Gold and Silver](https://github.com/pret/pokegold/blob/d82abcc4064b6b6718eb6f6cd9b837217815adc3/README.md),
+[FireRed and LeafGreen Rev 1](https://github.com/pret/pokefirered/blob/ce6406d8c2eaf46d543c8a2606de0c3cb1951982/README.md),
+[Ruby Rev 2](https://github.com/pret/pokeruby/blob/5784633ce4ef7ade1a7f2d2d0c288e3d5e6cdd7f/ruby_rev2.sha1)
+and [Sapphire Rev 2](https://github.com/pret/pokeruby/blob/5784633ce4ef7ade1a7f2d2d0c288e3d5e6cdd7f/sapphire_rev2.sha1).
+Names, headers and SHA-1 never grant access. Keep these entries outside
+the playable adapter list until the remaining checks pass.
+
 ### Promotion checks for each additional build
 
 1. **Identify only.** Cross-check the upstream revision and register a reviewed SHA-256 identity. Exercise an altered byte, a truncated image, a sibling release and an unsupported revision. A failed match must leave no session. Version the source references used for each adapter.

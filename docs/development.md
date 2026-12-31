@@ -94,7 +94,20 @@ catalog or `--rom FILE` to identify an actual ROM. Without a goal, read
 the supported flag on **each** row. With a goal, a valid but unsupported
 request prints a report and exits 1. Check `reason`, `known_ids`, the
 matrix and the row's `next_step`. Malformed arguments are CLI errors.
-An unknown build gets no game-specific suggestions.
+An unknown build gets no game-specific suggestions. For an admitted game,
+`campaign_next_check` describes missing campaign evidence independently of
+the requested command.
+
+The guide can also identify `gold-en`, `silver-en`, `firered-en-1.1`,
+`leafgreen-en-1.1`, `ruby-en-1.2` and `sapphire-en-1.2`. Try
+`brutemon guide --game silver-en --json` and expect exit 1. For compatibility,
+`reason` stays `unknown_build` for builds without adapters. A recognized
+target adds `planned_build.id` and `planned_build.next_check`. It has
+`supported: false`, a null game ID and no goals. Only source `rom` means
+the file was matched. Catalog lookups cannot verify a file. To repeat the
+private negative controls set `POKEBRUTE_PLANNED_ROMS` to a private directory
+with each raw image named by ID plus `.rom`, then run
+`cargo test --locked --test guide planned_roms_match_only_exact_images_and_cannot_be_prepared -- --ignored`.
 
 MCP `guide` accepts only an exact catalog `game` and optional `goal`.
 Check the returned `supported` flag even on a successful tool call.
@@ -2217,6 +2230,19 @@ brutemon plan-prep --session "$IMPORTED" --saved --league
 jq '{backup_slots, cautions, shopping, owned_machine_options}' readiness.json
 ```
 
+- `team_super_effective_pp` budgets the whole healthy level 40+ party
+  against Karen and Lance at one, two and three attempts per opponent.
+  Each scenario starts over with the observed PP. The allocation first
+  covers as many super-effective uses as possible, then maximizes total
+  move score. A teammate's slot can spend each point once. Three Ice Beam
+  PP can cover one attempt on each Dragonite or go to other foes.
+  `uncovered` counts missing super-effective attempts. Neutral moves
+  can still help. No damage, safe entry, hit or win is inferred.
+- `reserve_pp_comparison` adds each healthy reserve below level 40 to
+  the same baseline separately. Read `additional_covered_attempts` in
+  one, two and three attempt order. Even an overlapping move can help
+  if the current team lacks PP. These estimates hold species, moves and
+  PP fixed. Check the XP, move and evolution decisions before training.
 - `backup_slots` requires full HP, no status, at least level 40 and a
   scored attack against a listed opponent. Level 40 is [Will's opening
   level](https://github.com/pret/pokecrystal/blob/master/data/trainers/parties.asm).

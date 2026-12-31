@@ -3,6 +3,8 @@
 This page describes **current source**. For the older source release,
 see the [0.7.0 preview](releases/0.7.0.md). The [game reader](../src/game.rs)
 admits six exact English builds by ROM hash. Unknown revisions are refused.
+The [guide](development.md#check-a-game-and-goal) also identifies six planned
+revisions for support queries only. These have no adapter or playable goals.
 A working adapter lets you open a game. The tables below list the tasks
 with evidence for that build. No title has a verified uninterrupted
 new game through credits. See the [platform checks](development.md#supported-game-builds)

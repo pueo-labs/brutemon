@@ -28,6 +28,18 @@ from live eligibility. Distinguish conditional probabilities, selector
 counts and observed outcomes. Reopen an exported revision independently
 and preserve the supplied source files.
 
+A planned revision may appear in CLI and agent guide results only as an
+unsupported catalog target. Match files by complete digest. Keep the
+adapter ID null and the action list empty. Refuse session creation even
+for a matching target. A changed byte or truncated file must lose the match.
+
+For Crystal team PP estimates, allocate only healthy level 40 or higher
+members with scored super-effective attacks. Count repeated opponents.
+Maximize covered attempts then summed move score without sharing PP
+between scenarios or exceeding any move slot’s current PP. Compare each
+healthy lower-level reserve alone against that same baseline.
+Keep forecasts separate from switch or teaching permission.
+
 For planned training, reject inconsistent XP estimates. Report the next
 move or evolution decision and whether an open slot could disappear.
 Never convert an estimate into permission to train, teach or evolve.
