@@ -471,7 +471,25 @@ pub fn run_campaign_with_policy<D: SearchDriver>(
                     result
                 }
             }
-            "C24" => crate::champion::challenge(d, planner, current, pp, &mut report.league_fights),
+            "C24" => {
+                // A comparison resumed at Indigo starts by reading the checkpoint.
+                // Charge the same neutral observation to C24 after an uninterrupted
+                // approach. Ordinary campaigns keep their original input schedule.
+                let fresh;
+                let start = if pp.is_some() && report.completed.last().is_some_and(|id| id == "C23")
+                {
+                    fresh = observe_for_goal(d, Some(goal))?;
+                    if fresh.frame <= current.frame
+                        || !crate::champion::supported_start(&fresh, false)
+                    {
+                        return Err("Could not reconfirm the Indigo checkpoint".into());
+                    }
+                    &fresh
+                } else {
+                    current
+                };
+                crate::champion::challenge(d, planner, start, pp, &mut report.league_fights)
+            }
             "C25" => crate::hall::enter(d, current),
             _ => Err("Unsupported Crystal milestone".into()),
         },

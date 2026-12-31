@@ -1660,7 +1660,10 @@ budget is an upper limit. This can run for several minutes and can lose.
 brutemon campaign --session "$SESSION" --new --starter cyndaquil --until C25 --league-pp coverage --budget 10000000
 ```
 
-The League policy only affects the final battles. When a new game or
+When you explicitly choose a League policy, a continuous run reads the
+Indigo checkpoint with the same neutral input as a resume. These frames
+count toward C24. Omitting the flag preserves the original input schedule.
+When a new game or
 checkpoint run publishes a Hall save, the CLI opens that exact revision
 on a disposable copy in a fresh worker. Look for `hall_verification.booted`
 and `hall_verification.roster_matches`. The verified revision and extra

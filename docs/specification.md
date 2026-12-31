@@ -492,6 +492,9 @@ Distinguish unscored foes from uncovered uses. Show the assumptions.
 
 Compare standard, mixed and coverage policies on Crystal new-game and
 checkpoint runs to C24 or C25. Reject overrides on saved shrine runs.
+For explicit comparisons after C23, repeat the neutral observation used
+when starting from Indigo. Charge C24 and reject stale or unsupported
+observations before the first League action.
 For each new Hall publication require a cold boot of its exact revision,
 New Bark Town, the Hall flag, the original trainer and the matching team.
 Report verification frames separately. Never claim a new publication
