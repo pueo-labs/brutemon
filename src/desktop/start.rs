@@ -1076,6 +1076,7 @@ pub(super) fn saved_theme(settings: &Preferences, dark: bool) -> ThemeKind {
 fn current_preferences(app: &StartWindow, model: &Model) -> Preferences {
     Preferences {
         import_folder: app.get_import_folder().into(),
+        pad_profile: app.get_pad_profile(),
         theme: app.get_theme_name().into(),
         show_brute: app.get_guide_visible(),
         buddy_name: app.get_buddy_name().into(),
@@ -1095,7 +1096,9 @@ fn menu_step(keys: u16, armed: &mut bool, focused: bool) -> Option<i32> {
         return None;
     }
     match keys {
-        A | START => Some(0),
+        A => Some(0),
+        START => Some(4),
+        SELECT => Some(5),
         B => Some(2),
         DOWN => Some(1),
         UP => Some(-1),
@@ -1110,6 +1113,12 @@ pub fn choose(root: &Path, settings: Preferences) -> Result<Option<(PathBuf, Pre
     let app = StartWindow::new()?;
     super::browser::connect(&app);
     app.set_import_folder(settings.import_folder.as_str().into());
+    app.set_pad_profile(settings.pad_profile);
+    app.set_profiles(ModelRc::new(VecModel::from(
+        super::gamepad::PROFILES
+            .map(slint::SharedString::from)
+            .to_vec(),
+    )));
     app.set_guide_visible(settings.show_brute);
     app.set_buddy_name(settings.buddy_name.as_str().into());
     app.set_name_input(app.get_buddy_name());
@@ -1146,7 +1155,17 @@ pub fn choose(root: &Path, settings: Preferences) -> Result<Option<(PathBuf, Pre
         timer.start(TimerMode::Repeated, Duration::from_millis(50), move || {
             if let Some(app) = weak.upgrade() {
                 tick(&app, &model, &shown, &events, &sender);
-                if let Some(step) = menu_step(pads.poll().0, &mut armed, app.get_menu_focus()) {
+                if pads.profile != app.get_pad_profile() {
+                    pads.profile = app.get_pad_profile();
+                    armed = false;
+                }
+                let (keys, connected) = pads.poll();
+                if app.get_pad_hint().as_str() != pads.hint {
+                    app.set_pad_hint(pads.hint.into());
+                }
+                app.set_pad_count(connected as i32);
+                app.set_pad_keys(i32::from(keys));
+                if let Some(step) = menu_step(keys, &mut armed, app.get_menu_focus()) {
                     app.invoke_navigate(step);
                 }
             }
@@ -1887,7 +1906,7 @@ mod tests {
             .collect();
         model.apply(Event::Listed(Ok(library(sessions))), now());
         model.reader = Err("No reader connected".into());
-        model.theme = ThemeKind::IrisLight;
+        model.theme = ThemeKind::IrisDark;
         app.set_guide_visible(true);
         app.set_buddy_name("Brute".into());
         app.set_name_input(app.get_buddy_name());
@@ -1948,6 +1967,9 @@ mod tests {
         app.invoke_navigate(0);
         assert!(!app.get_menu_open());
         save(&out);
+        theme::apply_start(&app, ThemeKind::IrisLight);
+        save(&out.with_extension("light.ppm"));
+        theme::apply_start(&app, model.theme);
         app.invoke_navigate(3);
         save(&out.with_extension("stats.ppm"));
         app.invoke_navigate(-3);
@@ -2016,12 +2038,35 @@ mod tests {
         app.set_notebook_open(false);
         click(1076., 40.);
         save(&out.with_extension("settings.ppm"));
-        click(465., 154.);
+        click(432., 154.);
+        assert_eq!(app.get_section(), 1);
         save(&out.with_extension("play.ppm"));
-        click(665., 154.);
+        click(562., 154.);
+        assert_eq!(app.get_section(), 2);
         save(&out.with_extension("appearance.ppm"));
-        click(840., 154.);
+        click(693., 154.);
+        assert_eq!(app.get_section(), 3);
         save(&out.with_extension("reactions.ppm"));
+        app.set_profiles(ModelRc::new(VecModel::from(
+            super::super::gamepad::PROFILES
+                .map(slint::SharedString::from)
+                .to_vec(),
+        )));
+        click(834., 154.);
+        assert_eq!(app.get_section(), 4);
+        app.invoke_navigate(-3);
+        assert_eq!(app.get_pad_profile(), 6);
+        app.invoke_navigate(3);
+        assert_eq!(app.get_pad_profile(), 0);
+        app.invoke_navigate(0);
+        assert!(app.get_testing_pad());
+        app.invoke_navigate(3);
+        assert_eq!(app.get_pad_profile(), 0);
+        app.set_pad_keys(65);
+        app.set_pad_count(1);
+        save(&out.with_extension("controls.ppm"));
+        app.invoke_navigate(2);
+        assert!(!app.get_testing_pad());
         app.set_browser_kind(0);
         app.set_browser_dir("Games".into());
         app.set_browser_rows(ModelRc::new(VecModel::from(vec![
@@ -2034,6 +2079,20 @@ mod tests {
         save(&out.with_extension("browse.ppm"));
         click(560., 152.);
         assert_eq!(app.get_rom_path().as_str(), "Games/Sample.gbc");
+        assert_eq!(app.get_browser_kind(), -1);
+        app.set_browser_kind(1);
+        app.set_browser_rows(ModelRc::new(VecModel::from(
+            ["First.sav", "Next.sav"]
+                .map(|file| super::super::view::BrowserRow {
+                    folder: false,
+                    name: file.into(),
+                    path: file.into(),
+                })
+                .to_vec(),
+        )));
+        app.invoke_navigate(1);
+        app.invoke_navigate(0);
+        assert_eq!(app.get_save_path().as_str(), "Next.sav");
         assert_eq!(app.get_browser_kind(), -1);
     }
 }

@@ -771,8 +771,16 @@ fn play(
         let session = session.to_owned();
         let backend = backend.to_owned();
         let checkpoint = checkpoint.map(str::to_owned);
+        let profile = prefs.pad_profile;
         thread::spawn(move || {
-            if let Err(error) = supervise(&state, &session, &backend, sink, checkpoint.as_deref()) {
+            if let Err(error) = supervise(
+                &state,
+                &session,
+                &backend,
+                sink,
+                checkpoint.as_deref(),
+                profile,
+            ) {
                 let mut state = state.lock().unwrap();
                 state.owner = Owner::Paused;
                 state.failed = true;
@@ -2027,6 +2035,7 @@ fn supervise(
     backend: &Path,
     audio: Option<(u32, audio::Sink)>,
     checkpoint: Option<&str>,
+    profile: i32,
 ) -> Result<()> {
     let program = std::env::current_exe()?;
     let mut client = Client::spawn(&program, session, backend)?;
@@ -2039,6 +2048,7 @@ fn supervise(
     )
     .ok();
     let mut pads = gamepad::Pads::new();
+    pads.profile = profile;
     // Audio is captured only at normal speed; 0 disables it in the worker.
     let mut audio_rate = 0;
     if let Ok(Some(receipt)) = pokebrute::session::starter_result::load(session)

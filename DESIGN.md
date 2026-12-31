@@ -8,6 +8,10 @@ The goal is virtual couch co-op. You both play the same adventure, one controlle
 
 Start with an invitation to play, watch, check milestones, use a utility or configure the app. The library owns game-specific actions and activity. Setup may suggest a goal. The player still chooses a game and hands over explicitly. Show hunt progress where the action happens, with attempts, readable results and time beside the preview. Keep the source folder for imports separate from the managed library.
 
+### The screen and the controller
+
+Use the same visual language from the opening landscape through the library and battle panels. The gold pointer identifies a menu choice. Focus, selection, availability and press feedback must remain visible. Use pixel lettering for game controls and larger headings, with readable descriptions below. Keep the play area free of decorative overlays during clean capture. The input tester shows logical buttons so players can verify a controller before making a choice that affects a save.
+
 ## Shared agent priorities
 
 Build the [native Brute harness](docs/architecture.md#native-brute-harness) before expanding game campaigns. The player should be able to start, interrupt and resume one goal across clients. A local ranker can defer and an optional local LLM can propose plans. The controller stays with the player until a valid handoff. Evaluate every provider against offline CPU play. Keep rejected experiments available only for study.
