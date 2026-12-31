@@ -902,6 +902,9 @@ Hardening: file reads refuse anything but a regular file, so a named pipe at a s
 
 ### Agent surface
 
+Run `cargo test --locked --test guide`, `cargo test --locked --test mcp_pipe`, and `cargo test --locked --test cli_discovery` for offline checks. Pair them with the [agent walkthrough](agent-accessibility.md) for spoiler and handback scenarios.
+
+
 An agent reaches the application three ways, all over the same code and none adding a game capability: the skill file `agent/skills/pokebrute/SKILL.md`, the local server `brutemon mcp` (`src/mcp.rs`), and the plugin in `agent/` that bundles the skill with the server entry `agent/.mcp.json`. The server entry runs `brutemon mcp`, so the program must be on the path or the entry edited to name it.
 
 `brutemon mcp` is a Model Context Protocol server over standard input and output, one JSON-RPC message a line. It is built for protocol revision 2026-07-28, which has no handshake: every request names its revision in `_meta`, and `server/discover` describes the server. A client that opens with the `initialize` handshake of 2025-11-25 or 2025-06-18 is answered in that revision, and one that asks to initialize with any other revision, the current one included, is offered 2025-11-25. Any other revision on a request is refused with code -32022 and the supported list. A request with no revision and no handshake is refused with the revisions named. The server adds no crate, opens no socket, makes no network call, starts no model, and collects nothing. It writes only protocol messages to standard output, and it exits when its input closes, stopping whatever was running.
