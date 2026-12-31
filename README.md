@@ -19,6 +19,10 @@ Those are challenges we want to explore. For now, try watching Brute play the op
 
 Brutémon is a free, unofficial, noncommercial homebrew passion project. It runs locally on the CPU. Playing requires no account, network, model, GPU or paid API. Bring your own lawfully obtained game files and keep your backups.
 
+[日本語ガイド](docs/guide-ja.md) · [Edition and language plans](docs/editions.md)
+
+Try `brutemon guide --game crystal-en-1.1 --language ja` for a Japanese summary. The long-term goal includes every official revision, Japanese Green, modern rereleases and separately tested community engines. The guide can describe Japanese editions before they are playable.
+
 ## What works today
 
 **Current source can open six exact English builds.** The [read-only guide](docs/development.md#check-a-game-and-goal) can also identify six planned revisions and explain why play is unavailable. Unknown games and revisions are refused. Check the [game and feature matrix](docs/capabilities.md) before planning a run. Opening a save does not mean every task can start there.

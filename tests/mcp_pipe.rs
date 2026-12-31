@@ -239,6 +239,18 @@ fn an_agent_discovers_lists_reads_and_is_refused_over_pipes() {
         report["structuredContent"],
         serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap()
     );
+    let jp = agent.call(
+        207,
+        "guide",
+        json!({"game":"green-ja","goal":"play","language":"ja"}),
+    );
+    assert_eq!(jp["structuredContent"]["supported"], false);
+    assert!(
+        jp["structuredContent"]["summary_ja"]
+            .as_str()
+            .unwrap()
+            .contains("緑")
+    );
     let planned = agent.call(204, "guide", json!({"game":"silver-en","goal":"play"}));
     assert_eq!(planned["structuredContent"]["supported"], false);
     assert_eq!(
@@ -577,6 +589,16 @@ fn cross_client_party_goals() {
             drop(lock);
             let first = cli(&["status"]);
             assert_eq!(first, call(status.clone())["structuredContent"]);
+            let mut japanese =
+                call(json!({"session":dir,"action":"status","language":"ja"}))["structuredContent"]
+                    .clone();
+            let summary = japanese
+                .as_object_mut()
+                .unwrap()
+                .remove("summary_ja")
+                .unwrap();
+            assert!(summary.as_str().unwrap().contains("レベル目標"));
+            assert_eq!(japanese, first);
             let start = json!({"session":dir,"action":"start","level":100,"expect":first["token"]});
             let active = call(start.clone())["structuredContent"].clone();
             let party = first["current"]["party"].as_array().unwrap();

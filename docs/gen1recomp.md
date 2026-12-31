@@ -1,6 +1,6 @@
 # Gen1Recomp integration assessment
 
-Reviewed: 2026-09-24, and again on 2026-12-25. Status: on hold for #187 through #192. Proposed as an optional picture for Let's Play and as a game of its own ([decision of 2026-12-25](#decision-2026-12-25)). Nothing is built or tested yet. Releases inspected: [v0.2.67](https://github.com/bryanthaboi/gen1recomp/releases/tag/v0.2.67) (commit `b9d2f97f4c9fc7e1ff059965f80b2282862bf93b`) and [v0.3.7](https://github.com/bryanthaboi/gen1recomp/releases/tag/v0.3.7) (commit `381f5bfa5d0c311446a500b5ddbbc32d271b5727`, 2026-09-24).
+Reviewed: 2026-09-24, and again on 2026-12-25. Updated 2026-12-31. Compatibility planning for #187 through #192 is active again. See [the new qualification plan](editions.md). The earlier hold below is historical. No integration or distribution has been approved. Proposed as an optional picture for Let's Play and as a game of its own ([decision of 2026-12-25](#decision-2026-12-25)). Nothing is built or tested yet. Releases inspected: [v0.2.67](https://github.com/bryanthaboi/gen1recomp/releases/tag/v0.2.67) (commit `b9d2f97f4c9fc7e1ff059965f80b2282862bf93b`) and [v0.3.7](https://github.com/bryanthaboi/gen1recomp/releases/tag/v0.3.7) (commit `381f5bfa5d0c311446a500b5ddbbc32d271b5727`, 2026-09-24).
 
 ## Decision (2026-12-25)
 

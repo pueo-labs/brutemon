@@ -133,6 +133,10 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
     };
     match command {
         "party-goal" => {
+            let language = options.get("--language").map_or("en", String::as_str);
+            if !guide::LANGUAGES.contains(&language) {
+                return Err("Use --language en or ja".into());
+            }
             let report = session::goals::run(
                 Path::new(option("--session")?),
                 session::goals::Request {
@@ -141,7 +145,11 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
                     level: options.get("--level").map(|v| v.parse()).transpose()?,
                 },
             )?;
-            out(format_args!("{}", serde_json::to_string(&report)?));
+            let mut data = serde_json::to_value(&report)?;
+            if language == "ja" {
+                data["summary_ja"] = guide::party_summary_ja(&report).into();
+            }
+            out(format_args!("{}", serde_json::to_string(&data)?));
         }
         "guide" => guide::run(&options)?,
         "rotate-lead" | "train-reserve" => rotate_lead::run(
@@ -524,7 +532,9 @@ const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "guide",
         usage: "Usage: brutemon guide (--game ID | --rom FILE) [--goal NAME] [--json]
-  --game ID    Look up an adapter or planned build ID without opening files.
+  --game ID    Look up an exact build or edition family without opening files.
+  --language en|ja  Summary language. Does not change game compatibility.
+  Example: brutemon guide --game green-ja --language ja
   --rom FILE   Identify a local ROM by its exact hash. Never import it.
   --goal NAME  Check one goal. Default: show all goals for the game.
   --json       Print structured results, including unsupported goals.
@@ -536,6 +546,7 @@ Example: brutemon guide --game crystal-en-1.1 --goal odd-egg --json
 Check command support only. Run doctor separately for this installation.",
         options: &[
             value("--game"),
+            value("--language"),
             value("--rom"),
             value("--goal"),
             value("--dex"),
@@ -651,6 +662,7 @@ this engine, which says nothing about the proof.",
     CommandSpec {
         name: "party-goal",
         usage: "Usage: brutemon party-goal --session DIR --action ACTION [options]
+  --language en|ja  Add a Japanese summary with ja. The token stays the same.
   --action status  Show the newest saved party and token. Close play first.
   --action start   Set a target with --level 1..100 for all current non-eggs.
   --action check, pause, resume or cancel  Update this session's goal.
@@ -659,6 +671,7 @@ Only records progress. No automatic training, game inputs or save writes.",
         options: &[
             value("--session"),
             value("--action"),
+            value("--language"),
             value("--expect"),
             value("--level"),
             flag("--help"),

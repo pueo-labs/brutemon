@@ -1,4 +1,6 @@
 //! Read-only availability and evidence. No session, worker or input authority.
+mod editions;
+pub(crate) use editions::{LANGUAGES, party_summary_ja};
 mod targets;
 use pokebrute::{
     Result,
@@ -16,6 +18,7 @@ pub(crate) fn catalog_ids() -> Vec<&'static str> {
         .map(Game::id)
         .into_iter()
         .chain(targets::TARGETS.map(|t| t.id))
+        .chain(editions::EDITIONS.map(|e| e.id))
         .collect()
 }
 
@@ -256,6 +259,10 @@ pub(crate) struct Report<'a> {
     schema_version: u8,
     #[serde(skip_serializing_if = "Option::is_none")]
     planned_build: Option<targets::Target>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    edition: Option<editions::Edition>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    summary_ja: Option<String>,
     campaign_next_check: Option<&'static str>,
     game_id: Option<&'static str>,
     source: &'static str,
@@ -270,13 +277,20 @@ pub(crate) struct Report<'a> {
     next_step: Option<&'static str>,
 }
 
-pub(crate) fn catalog<'a>(id: &str, requested: Option<&'a str>) -> Result<Report<'a>> {
+pub(crate) fn catalog<'a>(
+    id: &str,
+    requested: Option<&'a str>,
+    language: &str,
+) -> Result<Report<'a>> {
     let game = Game::from_id(id);
     let target = targets::by_id(id);
-    if game.is_none() && target.is_none() {
+    let edition = editions::lookup(id);
+    if game.is_none() && target.is_none() && edition.is_none() {
         return Err("Unknown game ID".into());
     }
-    report(game, requested, None, target)
+    let mut r = report(game, requested, None, target)?;
+    r.describe(edition, language);
+    Ok(r)
 }
 
 fn report<'a>(
@@ -303,6 +317,8 @@ fn report<'a>(
     Ok(Report {
         schema_version: 1,
         planned_build,
+        edition: None,
+        summary_ja: None,
         campaign_next_check: game.map(|g| match g {
             Game::Crystal => {
                 "Qualify the level 50 League benchmark and replay a fresh start through credits."
@@ -339,6 +355,10 @@ fn report<'a>(
 
 pub(crate) fn run(options: &BTreeMap<String, String>) -> Result<()> {
     let get = |k: &str| options.get(k).map(String::as_str);
+    let language = get("--language").unwrap_or("en");
+    if !LANGUAGES.contains(&language) {
+        return Err("Use --language en or ja".into());
+    }
     let requested = get("--goal");
     if requested.is_some_and(|g| !GOALS.contains(&g)) {
         return Err("Unknown goal. Run brutemon help guide for the goal list.".into());
@@ -381,6 +401,7 @@ pub(crate) fn run(options: &BTreeMap<String, String>) -> Result<()> {
         None
     };
     let mut report = report(game, requested, rom.as_deref(), planned)?;
+    report.describe(get("--game").and_then(editions::lookup), language);
     let supported = report.supported;
     let mut encounters = None;
     if let (Some(g), Some(n)) = (game.filter(|_| supported), dex) {
@@ -408,6 +429,12 @@ pub(crate) fn run(options: &BTreeMap<String, String>) -> Result<()> {
     }
     if options.contains_key("--json") {
         println!("{}", serde_json::to_string(&report)?);
+    } else if let Some(summary) = &report.summary_ja {
+        println!("{summary}");
+        println!("{MATRIX}");
+        if !report.evidence.is_null() {
+            println!("{}", serde_json::to_string_pretty(&report.evidence)?);
+        }
     } else {
         if let Some(g) = game {
             println!(
@@ -477,6 +504,8 @@ pub(crate) fn run(options: &BTreeMap<String, String>) -> Result<()> {
                     "Gift availability unknown. Retries may be correlated. See --json for sources."
                 );
             }
+        } else if let Some(edition) = report.edition {
+            println!("{} - {}", edition.id, report.next_step.unwrap_or(UNKNOWN));
         } else if let Some(target) = planned {
             let source = if rom.is_some() {
                 "exact ROM match"

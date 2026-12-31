@@ -9,6 +9,12 @@ archive without Git metadata reports an unknown revision.
 
 Current source builds both executables from the same Rust entry point. Cargo defaults to `brutemon`. For v0.7.0 and older checkouts use `pokebrute` in these examples. See [upgrading](upgrade.md) for stable identifiers and rollback. Run `python3 scripts/test_check_docs.py` before `python3 scripts/check-docs.py` to check coverage of both names.
 
+## English and Japanese summaries
+
+Use `--language ja` with `guide` or `party-goal`, or `language: ja` in the corresponding local agent call. English is the default. Japanese output adds `summary_ja` in JSON. CLI guide text shows a Japanese summary with the existing technical evidence. Invalid language options are rejected before opening a session. Receipts, tokens and machine-readable status fields stay independent of presentation. See the [Japanese guide](guide-ja.md) and [edition IDs](editions.md). Game text, desktop, help and errors still need full localization.
+
+For translation review, pass only original labels and context to a local tool. Verify safety terms and placeholders by hand. In particular, a change to the save by another client requires review. Do not turn that warning into a successful-save notification. No translation runtime is required by the app.
+
 ## Saved party goals
 
 Close play. Choose **Level goal** beside **Play** in the library or run

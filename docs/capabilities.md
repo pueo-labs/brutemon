@@ -171,6 +171,8 @@ injection, arbitrary save or memory writes, glitches or fabricated results.
 
 ### Recreation and later runtime targets
 
+The [edition plan](editions.md) tracks official revisions and modern engines separately. The twelve Japanese edition IDs are read-only queries. Japanese output does not enable Japanese gameplay. The [v0.4.34 importer](https://github.com/bryanthaboi/gen1recomp/blob/v0.4.34/README.md) still specifies English releases. The following table describes the older snapshot.
+
 [Gen1Recomp v0.4.21](https://github.com/bryanthaboi/gen1recomp/releases/tag/v0.4.21)
 was the upstream latest release when checked on 2026-12-29. Its
 [pinned README import list](https://github.com/bryanthaboi/gen1recomp/blob/v0.4.21/README.md)
