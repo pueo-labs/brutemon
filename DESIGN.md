@@ -6,7 +6,7 @@ The goal is virtual couch co-op. You both play the same adventure, one controlle
 
 ## Read-only planning
 
-The guide separates a known target revision from a playable adapter. It can explain why the player cannot start a session without offering game actions. At Indigo, show how the whole team could spend limited super-effective PP alongside individual move estimates. A forecast leaves the controller idle.
+The guide separates a known target revision from a playable adapter. It can explain why the player cannot start a session without offering game actions. At Indigo, show how the whole team could spend limited super-effective PP alongside individual move estimates. A forecast leaves the controller idle. During authorized training, a missed wild greeting can be retried once while fresh observations confirm the same opponent and text.
 
 ## Native library and audience
 

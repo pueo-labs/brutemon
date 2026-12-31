@@ -2401,6 +2401,23 @@ verified greeting can advance in that state, with the party lead
 matching the decoder. The switch still requires fresh modifier data.
 The greeting and switch steps reject an unread opponent, a mismatched
 species label or an uncertain battle field, including nested fields.
+The first B press can arrive before the greeting accepts input. Allow one
+retry only after at least 80 more frames of the same observed greeting,
+ignoring the blinking triangle. Changed text cancels the retry. Keep the
+32-observation limit and recheck the opponent before each press.
+
+A Linux comparison on 2026-12-31 used one Indigo team, level 10 Krabby
+and Poliwag separately, delays 0, 1, 5, 14, 30 and 60, five requested
+trips, level cap 16 and 60,000 frames per request. Reopen the final
+verified checkpoint after a stop. The original policy recorded 11
+verified wins in 187,703 frames and three stalled Graveler greetings.
+The retry recorded 13 wins in 210,540 frames and zero greeting stalls.
+All twelve retry requests still stopped early. Five met Bind, five
+reached a move review, one lacked safe participant conditions and one
+found no encounter within sixteen passes. These related trials test
+progress and refusal behavior on one start. They do not measure a League
+win rate or qualify a complete training plan.
+
 At the first wild command menu it checks both trainer IDs again,
 rejects a trapped lead, and screens the veteran against the highest
 supported opening hit including critical and multi-hit damage. For two

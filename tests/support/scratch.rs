@@ -12,6 +12,7 @@ impl Scratch {
         static SERIAL: AtomicU64 = AtomicU64::new(0);
         let root = fs::canonicalize(std::env::temp_dir()).unwrap();
         let mut builder = fs::DirBuilder::new();
+        builder.recursive(false);
         #[cfg(unix)]
         {
             use std::os::unix::fs::DirBuilderExt;

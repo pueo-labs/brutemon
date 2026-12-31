@@ -40,6 +40,11 @@ between scenarios or exceeding any move slot’s current PP. Compare each
 healthy lower-level reserve alone against that same baseline.
 Keep forecasts separate from switch or teaching permission.
 
+A training greeting retry must require the same verified wild opponent
+and exact greeting on fresh observations for at least 80 frames after
+the first press. Allow at most one retry within the original wait bound.
+Any observed text change beyond the blinking prompt cancels the retry.
+
 For planned training, reject inconsistent XP estimates. Report the next
 move or evolution decision and whether an open slot could disappear.
 Never convert an estimate into permission to train, teach or evolve.

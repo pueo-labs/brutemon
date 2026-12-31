@@ -134,6 +134,8 @@ and a separate autopilot action with a fresh observation of the branch.
 
 ## League experiments
 
+Three stalled Victory Road training greetings now advance on the matched starts. All twelve five-trip requests still stopped early. Keep move and threat refusals intact. Next compare a safer training area and explicit move review before extending the loop (#286, #325).
+
 The [read-only team PP comparison](docs/development.md#crystal-league-readiness) now identifies shortfalls against repeated opponents and compares the additional attempts from training each healthy reserve individually. Next replay the same team before and after training. Measure actual PP spent before Karen and test safe entry separately.
 
 The [0.7.0 comparison](docs/development.md#comparing-league-starts)
