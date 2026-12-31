@@ -387,6 +387,24 @@ pub fn tools() -> Vec<Value> {
             |p| string(p, "session", SESSION),
         ),
         tool(
+            "party_goal",
+            "Track saved party levels",
+            "Use status first. Review the saved party before sending its token back as expect. Only start takes level. Tracks the current non-egg party without playing. Close play first.",
+            false,
+            &["session", "action"],
+            |p| {
+                string(p, "session", SESSION);
+                choices(
+                    p,
+                    "action",
+                    "Goal operation",
+                    crate::session::goals::ACTIONS,
+                );
+                integer(p, "level", "Target level for start", 1, 100);
+                string(p, "expect", "Current status token for a change");
+            },
+        ),
+        tool(
             "inspect",
             "Identify a ROM and check a save",
             "Identify a ROM by its hash and validate a save against it. Reads only. The result names hashes and the party, never file contents.",
@@ -1110,6 +1128,36 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
                 "exports": records(&directory.join("exports"), "receipt.json", export_record),
             })));
         }
+        "party_goal" => {
+            arguments.only(&["session", "action", "expect", "level"])?;
+            let action = arguments
+                .choice("action", crate::session::goals::ACTIONS)?
+                .ok_or("Missing action")?;
+            let expect = arguments.text("expect")?;
+            let level = arguments.number("level", 1, 100)?;
+            if (action == "start") != level.is_some() || (action != "status") != expect.is_some() {
+                return Err(
+                    "Only start requires level. All actions except status require expect".into(),
+                );
+            }
+            push(&[
+                "party-goal",
+                "--session",
+                arguments.required("session")?,
+                "--action",
+                action,
+            ]);
+            if let Some(token) = expect {
+                if token.len() != 64 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    return Err("Invalid goal token".into());
+                }
+                push(&["--expect", token]);
+            }
+            if let Some(n) = level {
+                push(&["--level", &n.to_string()]);
+            }
+            (120, None)
+        }
         "inspect" => {
             arguments.only(&["rom", "save"])?;
             push(&[
@@ -1523,7 +1571,7 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
 
 /// Commands that load the native bridge take the server's `--backend`.
 fn takes_backend(command: &str) -> bool {
-    !matches!(command, "inspect" | "prepare" | "export")
+    !matches!(command, "party-goal" | "inspect" | "prepare" | "export")
 }
 
 enum Stopped {
@@ -2359,6 +2407,7 @@ mod tests {
                 "doctor",
                 "library",
                 "session",
+                "party_goal",
                 "inspect",
                 "prepare",
                 "reach",

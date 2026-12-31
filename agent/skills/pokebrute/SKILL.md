@@ -14,7 +14,7 @@ This uses the local desktop CLI and requires no game session.
 There are two ways in, and they run the same code:
 
 - The `brutemon mcp` server, when its tools are listed (`doctor`, `library`,
-  `session`, `inspect`, `prepare`, `reach`, `hunt`, `finds`, `grind`, `travel`,
+  `session`, `party_goal`, `inspect`, `prepare`, `reach`, `hunt`, `finds`, `grind`, `travel`,
   `guide`, `name_preview`, `league_readiness`, `campaign`, `train_reserve`, `starter_search`, `export`).
 - The `brutemon` command line. The played commands and `library`,
   `inspect`, and `export` print JSON on standard output and messages on
@@ -26,6 +26,15 @@ The names below are the server's tool arguments. On the command line most
 are the same word with dashes (`max_battles` is `--max-battles`). The tool `starter_search` is the command
 `starter-search`, `keep_best: true` is `--save best`, and `max_seconds`
 exists only on the server.
+
+## Saved party goals
+
+Use `party_goal` with `session` and `action: status` after closing play.
+Review current slots and the last observation. A change requires the
+returned `token` as `expect`. Use only a listed next action. Only `start`
+takes `level` (1 to 100). Check or resume scores the current non-egg
+party, including replacements. Explain any changes before resuming.
+This records progress only. Never imply that it trains or authorizes play.
 
 ## Field notebook
 

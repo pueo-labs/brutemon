@@ -141,6 +141,18 @@ The start screen lists games under the same rules, except that the default sessi
 
 Folders an agent names as `session` or `sessions` must resolve, after symlinks, inside the sessions directory. The native bridge must never be loaded from a path relative to the working directory. `brutemon mcp` must speak the Model Context Protocol revision named in `docs/development.md` over standard input and output only, refuse any other revision with the supported list, open no socket, make no network call, start no model, and collect nothing. Its tools must be the bounded commands the command line has. No tool may write a stat, a DV, an item, RNG, memory, a save file, or a cartridge, take a button stream, or choose the native bridge. A played tool must require an explicit budget, take the session writer lock as its command does, and be refused on a session another controller owns. A cancelled or timed out tool must stop its command, nothing may be sent for a cancelled request afterwards, and a process that outlives the stop must be reported, never hidden. `export` must refuse when the newest revision could not be read. Results carry the command's JSON, hashes, and paths, never ROM or save bytes. An unknown or unread value must stay unknown in a result. The skill file and the tool descriptions must state the refusals: no save editor, no savestate frame search, no cartridge upload, and no claim that a kept Pokemon is legitimate.
 
+### AGENT-02 Saved party goals
+
+For one session, desktop, CLI and MCP must share one versioned journal.
+Require the writer lock and a verified newest save or a known blank start.
+Only start, check and resume may record completion. Require at least one
+non-egg and every current non-egg at or above the requested level (1 to 100).
+Pause and cancel never claim a win. Keep the previous observation separate
+from current status. Reject stale changes and invalid transitions. Repeating
+the last mutation on the same observation returns its receipt exactly once
+in the journal. Preserve the prior file on staging failure. Unknown journals,
+links, damaged GBA slots and pending recovery block goal operations. No action grants input.
+
 ## Observation and tasks
 
 ### OBS-01 Trustworthy local state
@@ -553,6 +565,6 @@ Release evidence must combine rules/parser fixtures, real runtime transitions, s
 
 Public renders must use generated pixels and fictional data even if a
 session frame exists. Reject unexpected pixels in reserved blank game
-areas before publication. Mark previews separately from gameplay results.
+areas before drawing an original pixel landscape for publication. Mark previews separately from gameplay results.
 The capability list must distinguish Crystal Episode 1 in the window
 from command-line routes and from Route 1 training in Kanto.

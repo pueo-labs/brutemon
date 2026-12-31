@@ -9,6 +9,43 @@ archive without Git metadata reports an unknown revision.
 
 Current source builds both executables from the same Rust entry point. Cargo defaults to `brutemon`. For v0.7.0 and older checkouts use `pokebrute` in these examples. See [upgrading](upgrade.md) for stable identifiers and rollback. Run `python3 scripts/test_check_docs.py` before `python3 scripts/check-docs.py` to check coverage of both names.
 
+## Saved party goals
+
+Close play. Choose **Level goal** beside **Play** in the library or run
+
+```sh
+brutemon party-goal --session DIR --action status
+brutemon party-goal --session DIR --action start --level 15 --expect TOKEN
+brutemon party-goal --session DIR --action pause --expect NEW_TOKEN
+```
+
+Use each response's new token. Save normally during manual play and close
+the game. Read status again. Compare `last.observed` with `current` including
+revision, hash, slots, species indices, eggs and levels. Use `resume` from
+paused or `check` from active to score that save. Use `cancel` to retire
+an unfinished goal. Start another after completion or cancellation.
+Completion follows the party on that save, even after trades or deposits.
+A blank game or eggs alone cannot complete it. No automatic play, model,
+worker, checkpoint restore or controller change occurs. Unsaved progress
+does not count. Close goal hides the controls without cancelling. Every goal response refreshes the game card. If a different revision arrives during that refresh, reopen Level goal.
+
+The local `party_goal` tool takes the same fields without dashes. Status
+takes the session writer lock too. Pending recovery and damaged GBA slots block scoring. Schema 1 binds the session, game, ROM,
+receipts and current observation into a change token. It guards against
+stale requests, not malicious rewriting by a local file owner. A retry
+of the last request on unchanged data returns the same report. For a
+lost reply, read status before deciding whether to send another request.
+`party-goals.json` is replaced atomically using the session publisher.
+The limit is 2 MiB and 1024 events per session. The last slot is reserved
+for cancellation. Full journals remain readable. No automatic pruning.
+
+Run `cargo test --locked --lib session::goals` for synthetic changes,
+invalid transitions, duplicates and Unix write failure and link checks.
+With the six private fixtures, run
+`cargo test --locked --test mcp_pipe cross_client_party_goals -- --ignored`
+for fresh and imported CLI and server handoffs. This checks saved data
+and lock exclusion. It does not demonstrate manual play or worker recovery.
+
 ## Native library and agent access
 
 In Appearance, select a portrait for a short description. Brute flexes
@@ -863,7 +900,7 @@ An agent reaches the application three ways, all over the same code and none add
 
 `brutemon mcp` is a Model Context Protocol server over standard input and output, one JSON-RPC message a line. It is built for protocol revision 2026-07-28, which has no handshake: every request names its revision in `_meta`, and `server/discover` describes the server. A client that opens with the `initialize` handshake of 2025-11-25 or 2025-06-18 is answered in that revision, and one that asks to initialize with any other revision, the current one included, is offered 2025-11-25. Any other revision on a request is refused with code -32022 and the supported list. A request with no revision and no handshake is refused with the revisions named. The server adds no crate, opens no socket, makes no network call, starts no model, and collects nothing. It writes only protocol messages to standard output, and it exits when its input closes, stopping whatever was running.
 
-The tools are `doctor`, `library`, `session`, `inspect`, `prepare`, `reach`, `guide`, `name_preview`, `league_readiness`, `campaign`, `train_reserve`, `hunt`, `finds`, `grind`, `travel`, `starter_search`, and `export`. `library` and `session` read files in the server process and take no lock; `session` adds the keep records and export receipts to the library's view of one session. The inline `name_preview` tool needs no session or worker. Every other tool runs the command of the same name (`league_readiness` runs `plan-prep`, `train_reserve` runs `train-reserve`, `finds` runs `hunt --finds`, or `hunt --set-aside`) as a child process with an argument list, never a shell, and returns the JSON that command printed as `structuredContent` and as text. Campaign plays on a new branch. Reserve training locks the parent to make a sibling and plays only on that sibling. Other played tools take the writer lock and agent ownership in their session, and a session a window or another worker owns is refused by that lock. `export` is also a new command, `brutemon export --session DIRECTORY`: it opens the session under the writer lock and writes the newest saved revision with the same receipt the window's export writes. It refuses a session with no saved revision, and it refuses when the newest revision could not be read and the store recovered an older one, because that older save is not the newest. A refused export still leaves `writer.lock` behind, as every opening of a session does. `doctor` is not marked read only: it changes no session, but it creates the sessions directory when missing, writes and removes a probe file there, and starts a worker.
+The tools are `doctor`, `library`, `session`, `party_goal`, `inspect`, `prepare`, `reach`, `guide`, `name_preview`, `league_readiness`, `campaign`, `train_reserve`, `hunt`, `finds`, `grind`, `travel`, `starter_search`, and `export`. `library` and `session` read files in the server process and take no lock; `session` adds the keep records and export receipts to the library's view of one session. The inline `name_preview` tool needs no session or worker. Every other tool runs the command of the same name (`party_goal` runs `party-goal`, `league_readiness` runs `plan-prep`, `train_reserve` runs `train-reserve`, `finds` runs `hunt --finds`, or `hunt --set-aside`) as a child process with an argument list, never a shell, and returns the JSON that command printed as `structuredContent` and as text. Campaign plays on a new branch. Reserve training locks the parent to make a sibling and plays only on that sibling. Other played tools take the writer lock and agent ownership in their session, and a session a window or another worker owns is refused by that lock. `export` is also a new command, `brutemon export --session DIRECTORY`: it opens the session under the writer lock and writes the newest saved revision with the same receipt the window's export writes. It refuses a session with no saved revision, and it refuses when the newest revision could not be read and the store recovered an older one, because that older save is not the newest. A refused export still leaves `writer.lock` behind, as every opening of a session does. `doctor` is not marked read only: it changes no session, but it creates the sessions directory when missing, writes and removes a probe file there, and starts a worker.
 
 Arguments are checked before anything starts. An unknown argument, a value that starts with a dash, a value outside its list, and a played tool without its budget (`frames`, `max_battles`, `attempts`, or `max_seconds`) are refused as a tool result the agent can read. The catch is its own argument on `hunt` and is off without it. The server cannot see whether the user agreed: "never without the user's word" in the tool descriptions and the skill is an instruction to the agent and not a guard. No tool takes buttons, an address, bytes, DVs, or the bridge path; the bridge is named only by `brutemon mcp --backend`. Budgets are the commands' own: `frames` up to 2,000,000, and `attempts` up to 20,000 because a search lists every attempt in its result. At most four command tools run at once, and a call under the id of one still running is refused.
 
@@ -2846,7 +2883,7 @@ of a catch or a complete Dex. These previews never start an emulator.
 
 ### Bounded campaign calls
 
-The local server exposes 17 tools. `guide` checks catalog support offline. `name_preview` takes inline JSON and
+The local server exposes 18 tools. `guide` checks catalog support offline. `name_preview` takes inline JSON and
 returns the CLI name report without needing a sessions directory.
 `campaign` requires session, checkpoint, until (C1 through C25), frames
 (1 to 10000000) and max_seconds (1 to 86400). It passes frames to the
@@ -3045,7 +3082,9 @@ The panel test creates a synthetic magenta smoke frame in a temporary
 session tree. The renderer always constructs its own solid frame.
 The check covers the full game rectangle for the handoff and result
 views before cropping. The script checks those rectangles and the
-replay viewport again. It encodes only RGB pixels without metadata.
+replay viewport again. Only after this check does it draw an original
+40 by 36 pixel landscape in the reserved region at 12x scale. The scene
+takes no game or image input. It encodes only RGB pixels without metadata.
 Do not publish from old renders or real sessions.
 
 Inspect every output and caption against the [gallery](gallery.md),

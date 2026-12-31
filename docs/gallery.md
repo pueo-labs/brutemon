@@ -13,6 +13,11 @@ FireRed cannot be added yet. Each game has its own saves.
 
 ![Library with six fictional game entries and a form for adding a game](images/start.png)
 
+Open **Level goal** for a saved party. The number is the minimum level
+you want each current non-egg member to reach. It starts a tracker only.
+
+![A fictional saved level of eight with a target of ten](images/goal.png)
+
 ## Set up the co-player
 
 Open the gear. Library changes the folder for this launch. Play sets
@@ -36,6 +41,10 @@ shows open goals with no XP earned.
 
 ## Hand over a task
 
+The original pixel sunset fills the game area for publication.
+
+![Full handoff window with a pixel sunset in place of gameplay](images/handoff.png)
+
 These are separate side panel crops. The first shows a Crystal start
 where Route 1 training is unavailable. The second shows a starter
 decision. Check the nickname and stats before keeping a result.
@@ -54,7 +63,7 @@ a fictional decision and timeline. These are separate views.
 ![Story demo showing the current goal, party and timeline markers](images/story.png)
 
 The replay operator can open the audience window with **C** or
-take control with **T**. The solid blue rectangle replaces gameplay
+take control with **T**. The pixel landscape replaces gameplay
 only in this fixture. Check what a real audience can see before sharing.
 
 ![Operator replay with the Audience, pause, speed and take control buttons](images/replay.png)

@@ -8,6 +8,15 @@ The goal is virtual couch co-op. You both play the same adventure, one controlle
 
 Build the [native Brute harness](docs/architecture.md#native-brute-harness) before expanding game campaigns. The player should be able to start, interrupt and resume one goal across clients. A local ranker can defer and an optional local LLM can propose plans. The controller stays with the player until a valid handoff. Evaluate every provider against offline CPU play. Keep rejected experiments available only for study.
 
+## Saved party progress
+
+The first shared job follows a target across openings of the same session.
+The player can pause, play by hand and check again from any client.
+Show current saved levels beside the last recorded goal state. A completed
+goal describes its recorded save even if the current team later changes.
+No worker stays alive between checks. A level target never grants permission
+to play, train, replace a team member or spend an item.
+
 ## Read-only planning
 
 The guide separates a known target revision from a playable adapter. It can explain why the player cannot start a session without offering game actions. At Indigo, show how the whole team could spend limited super-effective PP alongside individual move estimates. A forecast leaves the controller idle. During authorized training, a missed wild greeting can be retried once while fresh observations confirm the same opponent and text.
