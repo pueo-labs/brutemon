@@ -55,6 +55,14 @@ class CommandExamples(unittest.TestCase):
 
 
 class PlanCoverage(unittest.TestCase):
+    def test_issue_snapshot_is_typed_and_unique(self):
+        read = run_path(str(Path(__file__).with_name("check-docs.py")))["issue_ids"]
+        self.assertEqual(read('[{"number":3},{"number":7}]'), {3, 7})
+        for bad in ["", "null", "{}", "[1]", '[{"number":true}]', '[{"number":0}]',
+                    '[{"number":"3"}]', '[{"number":3},{"number":3}]']:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                read(bad)
+
     def test_missing_scope_duplicate_assignments_and_mislabeled_issues(self):
         root = Path(__file__).resolve().parents[1]
         check = run_path(str(root / "scripts/check-docs.py"))["check_plan"]

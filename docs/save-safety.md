@@ -105,6 +105,14 @@ This lookup takes no writer lock and grants no authority to play. The
 balance can change immediately after it is read. Quitting, early success,
 retries and worker failures never refund the reservation.
 
+The Unix power-cut test records the real file operations for a three-slot
+reservation and a final two-slot reservation. It reopens each modeled disk
+image and retries the original token, including a second simulated cut
+during that retry. The balance must converge to a single debit, the save
+must stay unchanged and a spent token must never launch the same job again.
+This exercise covers publication. It does not run an emulator or cut power
+to a physical drive.
+
 The [ledger](development.md#large-trial-histories) has a 256 MiB file limit.
 Preview and reservation each budget space for the full batch, allowing one
 line per outcome, a replacement header, a torn-line separator and a stop

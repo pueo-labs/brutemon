@@ -1,6 +1,6 @@
 # Development and current integration
 
-Updated 2026-12-29. Version 0.7.0 is a source-only development preview. <!-- current:version --> Review the [release notes](releases/0.7.0.md) and build it from this guide. There are no binary packages and no supported release. Source is hosted in the [public repository](https://github.com/pueo-labs/brutemon).
+Updated 2027-01-01. Version 0.7.0 is a source-only development preview. <!-- current:version --> Review the [release notes](releases/0.7.0.md) and build it from this guide. There are no binary packages and no supported release. Source is hosted in the [public repository](https://github.com/pueo-labs/brutemon).
 
 Check `brutemon --version` against `git rev-parse --short=12 HEAD` after a
 local build. Cargo watches the active Git branch as well as HEAD so a
@@ -167,6 +167,11 @@ with private Red, Blue, Yellow, Crystal and LeafGreen fixtures and the
 native bridge. Each splits twelve new trials among three fixed workers
 then finishes with a single slot. Yellow also races two approvals and
 kills the supervisor after charge publication to check the next preview.
+
+Use `cargo test --locked --lib allowance_power_cuts` on Unix for
+[interruption during a retry](save-safety.md#interrupted-goals-and-searches).
+Run the [issue comparison](next-waves.md#detailed-checks) after triage.
+The default documentation check stays offline.
 
 ## Large trial histories
 
