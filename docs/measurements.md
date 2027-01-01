@@ -383,3 +383,31 @@ One profiling process stopped during the final replay. The twelve-worker
 case and serial control were rerun together. At twelve workers the search
 took 16,342 ms and the coordinator alone reached a sampled 268,492 KiB.
 That excludes the separate worker processes and the replay cost.
+
+## 20. World observation and local coaching
+
+On 2027-01-01, a Linux headless debug build played a blank English
+Crystal 1.1 copy through the first five balls. The comparison used the
+same starter and endpoint with no advisor, the CPU script and the local
+Ollama `qwen3.6:35b` service. Every control reached Route 29 in 76,493
+frames with the same recorded inputs, milestone memory and SRAM checks.
+The script took 37 ms on this run. Its advice was to train. The episode
+stopped where requested.
+
+Four attempts with the installed model missed the two-second decision
+deadline. Observed time until fallback was 2,053, 2,066, 2,148 and
+2,128 ms, including host scheduling. The server was shared and load
+varied. A separate warm-up request took 159.7 s, including 158.3 s
+loading the model. Residency throughout the trials was unconfirmed.
+These are observations of the fallback path under contention. They
+cannot establish uncontended model latency or decision quality. Keep
+the script as the default. No NanoJev weights were evaluated here.
+
+The first model run delivered 37 snapshots, 384 deltas and a closing
+record. The script run delivered 14 snapshots, 201 deltas and a closing
+record. The game frames agree because sampling follows elapsed time
+and workers can advance at different speeds. Never use the message
+count as a gameplay budget. Repeat using the [live observation test
+recipes](development.md#follow-the-live-world) and report active runtime,
+cold load, host pressure, deferrals, advice quality and manual input
+latency separately.

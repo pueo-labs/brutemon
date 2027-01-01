@@ -107,6 +107,23 @@ pub(super) fn parse(
     id: &str,
     record: &DecisionRecord,
 ) -> Result<Option<ChoiceReply>> {
+    Ok(
+        winner(bytes, id, record.options.len())?.map(|(i, weight)| ChoiceReply {
+            decision_id: record.id.clone(),
+            option_index: i,
+            skill: record.options[i].skill.clone(),
+            rationale: format!("NanoJev ranked option {i} first with weight {weight:.4}"),
+            latency_ms: 0,
+        }),
+    )
+}
+
+/// Validate the same typed distribution for recorded choices and live advice.
+pub(super) fn winner(bytes: &[u8], id: &str, count: usize) -> Result<Option<(usize, f64)>> {
+    if !(2..=255).contains(&count) || bytes.iter().find(|b| !b.is_ascii_whitespace()) != Some(&b'{')
+    {
+        return Err("Invalid NanoJev choice envelope".into());
+    }
     let reply: Response = serde_json::from_slice(bytes)?;
     let [state] = reply.states;
     let answer = state.answers.action;
@@ -117,7 +134,7 @@ pub(super) fn parse(
         || state.id != id
         || answer.kind != "choice"
         || answer.choice != answer.value
-        || p.len() != record.options.len()
+        || p.len() != count
         || (p.iter().sum::<f64>() - 1.).abs() > 1e-5
     {
         return Err("Unexpected NanoJev reply".into());
@@ -134,13 +151,7 @@ pub(super) fn parse(
     if p[i] <= 0.5 || p.iter().filter(|v| **v == p[i]).count() != 1 {
         return Ok(None);
     }
-    Ok(Some(ChoiceReply {
-        decision_id: record.id.clone(),
-        option_index: i,
-        skill: record.options[i].skill.clone(),
-        rationale: format!("NanoJev ranked option {i} first with weight {:.4}", p[i]),
-        latency_ms: 0,
-    }))
+    Ok(Some((i, p[i])))
 }
 
 #[cfg(test)]

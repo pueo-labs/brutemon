@@ -404,6 +404,20 @@ pub fn newest_revision(directory: &Path) -> Result<u64> {
     Ok(revisions.last().map_or(0, |(sequence, _)| *sequence))
 }
 
+fn validate_schema(manifest: &Manifest) -> Result<()> {
+    // Schema 1 predates new-game sessions and always recorded an import.
+    if !(1..=SCHEMA_VERSION).contains(&manifest.schema_version)
+        || (manifest.schema_version == 1 && manifest.source_save.is_none())
+        || (manifest.schema_version < 3 && manifest.parent.is_some())
+        || (manifest.schema_version < 4
+            && manifest.parent.is_some()
+            && manifest.source_save.is_some())
+    {
+        return Err("Unsupported session schema".into());
+    }
+    Ok(())
+}
+
 /// A session's manifest, read without its lock.
 fn read_manifest(directory: &Path) -> Result<Manifest> {
     let manifest: Manifest = serde_json::from_slice(&game::read_bounded(
@@ -413,6 +427,24 @@ fn read_manifest(directory: &Path) -> Result<Manifest> {
     )?)?;
     if !(1..=SCHEMA_VERSION).contains(&manifest.schema_version) {
         return Err("Unsupported session schema".into());
+    }
+    Ok(manifest)
+}
+
+/// Validate the session identity used to label published receipts. This
+/// does not inspect the active save or give the reader a writer lease.
+fn observation_manifest(directory: &Path) -> Result<Manifest> {
+    no_link(&directory.join("session.json"))?;
+    let manifest = manifest_at(directory)?;
+    validate_schema(&manifest)?;
+    manifest_game(&manifest)?;
+    if !(1..=128).contains(&manifest.session_id.len())
+        || !manifest
+            .session_id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+    {
+        return Err("Invalid session identifier for published receipts".into());
     }
     Ok(manifest)
 }
@@ -869,16 +901,7 @@ impl Session {
     pub fn open(directory: &Path) -> Result<Self> {
         let directory = require_session(directory)?;
         let manifest = manifest_at(&directory)?;
-        // Schema 1 predates new-game sessions and always recorded an import.
-        if !(1..=SCHEMA_VERSION).contains(&manifest.schema_version)
-            || (manifest.schema_version == 1 && manifest.source_save.is_none())
-            || (manifest.schema_version < 3 && manifest.parent.is_some())
-            || (manifest.schema_version < 4
-                && manifest.parent.is_some()
-                && manifest.source_save.is_some())
-        {
-            return Err("Unsupported session schema".into());
-        }
+        validate_schema(&manifest)?;
         let game = manifest_game(&manifest)?;
         no_links(&directory)?;
         // The manifest is valid. Only then take the writer lock.

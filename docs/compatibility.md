@@ -165,6 +165,14 @@ Nintendo layout. Use the tester to check the logical buttons before playing.
 | USB two-button | South | West |
 
 The D-pad and left stick move. Shoulders or triggers provide L and R.
+In a hunt or Crystal watch session, press the top face button on its
+own to take control. In manual play it pauses and can resume its own
+uninterrupted pause. A pad without that button can stop a running hunt or
+watch session by holding Start and Select together for one second after
+a neutral sample. Use a single connected controller. Reconnects require
+a fresh release. Manual Start and Select stay available to the game.
+Synthetic button checks cannot establish adapter or hardware support.
+
 The controller's Start and Select equivalents depend on its OS mapping.
 For a Steam Deck or Steam Controller choose a gamepad template in
 [Steam Input](https://partner.steamgames.com/doc/features/steam_controller/legacy_mode).

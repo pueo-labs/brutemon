@@ -53,6 +53,30 @@ The first two cases exercise existing catalog behavior. The third is a
 human evaluation of the helper. Run the [pipe and CLI tests](development.md#agent-surface)
 for protocol coverage. None of these cases require a model or prove gameplay.
 
+## Follow a friend during play
+
+With `--access observe`, ask `session` for
+`{"session":"DIR","receipts":"goal"}`. Tell the player which save revision
+you are reading. For a hunt, try `{"session":"DIR","receipts":"allowances"}`
+and use the returned `next_after` as `after` for more. The list counts
+reservations. A charged attempt may still be waiting to start. The
+[same reads work from a terminal](development.md#check-progress-during-play).
+Neither view permits changing the goal or starting another batch.
+
+For live play, agree on the goal and stopping point before launch.
+With play access, enable the [world stream](world-stream.md) on a bounded
+trip. Give a short update when the map changes, someone faints or the
+goal becomes reachable. Skip routine footfalls. Explain what went
+unknown after a handoff and wait for a new snapshot. Avoid reading the
+player's private diagnostics aloud. Never assume the next prompt is
+still open just because it was in the latest update.
+
+A fast client can track every received delta. A slower client can keep
+one reconstructed view and request advice at a decision. The Crystal
+episode CLI demonstrates this with a script or optional local provider.
+Starting an episode requires consent to play. Asking a question alone
+does not grant that permission.
+
 ## What to design for
 
 Research informs the following proposals. No study here establishes that

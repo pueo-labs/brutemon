@@ -1,6 +1,8 @@
-//! Read-only availability and evidence. No session, worker or input authority.
+//! Read-only availability and evidence. No worker or input authority.
 mod editions;
 pub(crate) use editions::{LANGUAGES, history_ja, party_summary_ja, preview_ja};
+mod receipts;
+pub(crate) use receipts::{RECEIPTS, receipts};
 mod targets;
 use pokebrute::{
     Result,

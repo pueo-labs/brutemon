@@ -101,6 +101,13 @@ history cannot support a cumulative probability.
 
 ### VIEW-01 Live game and understandable controls
 
+Provide a dedicated takeover shortcut for watching and hunting. On pads
+with few buttons support a deliberate one-second Start and Select hold,
+armed only after release with one connected pad. A reconnect or a missed
+sample interval over 300 ms must disarm it. Never convert a result prompt
+or a recovery prompt into an approval. Show time since the last completed
+attempt after 15 seconds of quiet and remove a stale estimate.
+
 A replay takeover requires a presented frame. Ignore game keys before
 takeover, clear held keys at ownership changes and preserve the
 parent's pause setting on explicit return. A later manual resume
@@ -187,6 +194,13 @@ the last mutation on the same observation returns its receipt exactly once
 in the journal. Preserve the prior file on staging failure. Unknown journals,
 links, damaged GBA slots and pending recovery block goal operations. No action grants input.
 
+Hide egg contents on public goal reports, change lists and history.
+Keep the full observations in the local journal for verification.
+Allow observers to read the last published goal receipt during play. Return
+the recorded party and revision only. Keep current save checks under the
+writer lock. Bind the receipt to the session and validate the journal
+before exposing progress. Exclude tokens and save hashes.
+
 ### AGENT-03 Bounded starter batches
 
 Require a current starter checkpoint and exact engine, save revision, game,
@@ -197,8 +211,12 @@ before searching. Never credit an unused slot automatically. Count actual
 timings separately. Require explicit sharing for multiple workers. Clamp
 workers to remaining slots, count retries and report unused and unreported
 slots separately. Refuse a changed team or admission policy on confirmation.
-Read balances under a writer lock without issuing authority. Distinguish
-missing balances from exhausted ones. Forbid game saves and explicit replay. Ordinary searches remain outside this contract.
+Read balances while a worker owns the lock without issuing authority.
+Distinguish missing balances from exhausted ones. Offer discovery by
+checkpoint ID in bounded pages of 16. Reject an invalid or missing cursor,
+an unstable page and an oversized directory. Read-only CLI, MCP and desktop views
+must agree. Desktop must identify the selected game again after each
+read, clear failed results and offer a refresh without authorizing work. Forbid game saves and explicit replay. Ordinary searches remain outside this contract.
 
 Pause and takeover must invalidate pending choices. Ignore delayed task
 results after revocation and recheck manual controls after blocking work.
@@ -212,9 +230,30 @@ Automation must consume typed observations with game/session/branch identity, ca
 
 Evaluate memory-assisted and screen-only policies separately. Hidden stats inferred from visible values must retain valid ranges; a visual model's confidence is not proof. Test normal play, transitions, menus, battles, and rare-event fixtures. Optional OCR/vision must improve measured task-relevant results before adoption, without introducing a required Python runtime.
 
+A [world stream](world-stream.md) requires explicit opt-in. The first
+published view must be complete. Later deltas name the last published
+sequence. Scope each view to a worker, build, policy, frame, revision,
+owner and epoch. Clear invalid sections, reject missing bases and
+discard old state across worker restarts. Limit each record to 16 KiB.
+Never forward raw dialogue, private names, files or trainer IDs.
+Exercise slow readers and compare final inputs, frames and saves to
+unobserved runs. In MCP require play access and a progress token. Reserve active request
+IDs and tokens through the final response flush. Bound string tokens to
+128 UTF-8 bytes. Refuse duplicate active IDs or tokens, discard queued
+output after cancellation and keep child deadlines independent of
+progress or heartbeat writes. A closed or stalled observer cannot
+prevent a proof, save or checkpoint from being published.
+
 ### AI-02 Typed choice comparison
 
 Validate record order and any supplied menu before contacting an approved local endpoint. Constrain the generative Choice reply to one offered index. For a typed distribution require every offered option exactly once, finite weights in range summing to one within 0.00001, a matching state and agreement with the reported winner. Defer without a unique majority. Invalid output vetoes promotion. Neither protocol authorizes input.
+
+For Crystal episode advice build the offered menu from the exact current
+turn. Limit local service calls to explicitly approved providers with a
+deadline of at most two seconds. Recheck the cursor, budget and skill
+options after the reply. Treat a stale or unverifiable turn as unavailable.
+Never feed a display delta back into the controller. Verify that a
+suggestion, deferral or failure leaves the player's scripted route intact.
 
 ### AI-01 Bounded provider decisions
 
@@ -425,6 +464,15 @@ against the ROM, stock and available money. Preserve a 5,000 reserve.
 Require exact medicine recipient and stock changes between battles.
 Stop on a faint or a missing victory. Require the five consecutive
 victories and no Hall event in Lance's room before accepting C24.
+
+A new or checkpoint campaign may request 1 to 120 extra neutral frames
+before C23 or C24. Require the requested leg to be within the goal. Never
+send a wait after an already completed leg. Reject saved starts, zero,
+out-of-range counts and an inadequate budget. Require a fresh observation
+on the same tile with unchanged party, pockets, trainer and story and a
+supported starting scene. Count every frame once, including the initial
+observation equivalent on a continuous route. Compare against separately
+staged waits on copied checkpoints.
 
 Only C25 may continue that script. Confirm the Hall map, all five
 victories, first Hall entry and the cleared Red flag. When the CLI

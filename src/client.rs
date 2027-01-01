@@ -48,6 +48,7 @@ pub struct Client {
     /// When the outstanding request started, and how long it may take.
     pending: Arc<Mutex<Option<(Instant, Duration)>>>,
     running: Arc<AtomicBool>,
+    timed_out: Arc<AtomicBool>,
     /// The worker has answered once, so its session is open.
     opened: bool,
     /// A request got no reply.
@@ -55,6 +56,8 @@ pub struct Client {
     /// The session's newest revision as the last reply stated it.
     revision: Option<u64>,
     watchdog: Option<thread::JoinHandle<()>>,
+    world: Option<crate::world_state::Feed>,
+    turns: Option<crate::world_state::Turns>,
 }
 
 impl Client {
@@ -125,7 +128,9 @@ impl Client {
         let child = Arc::new(Mutex::new(child));
         let pending = Arc::new(Mutex::new(None::<(Instant, Duration)>));
         let running = Arc::new(AtomicBool::new(true));
+        let timed_out = Arc::new(AtomicBool::new(false));
         let watchdog = {
+            let timed_out = Arc::clone(&timed_out);
             let child = Arc::clone(&child);
             let pending = Arc::clone(&pending);
             let running = Arc::clone(&running);
@@ -136,9 +141,9 @@ impl Client {
                         .unwrap()
                         .is_some_and(|(start, limit)| start.elapsed() > limit);
                     if expired {
-                        // Without this line an ended worker looks the same as
-                        // one that crashed or was killed from outside.
-                        eprintln!("Brutémon: a worker did not answer in time and was ended");
+                        // Never wait for a diagnostics pipe before ending a
+                        // stalled worker. The request reports the cause.
+                        timed_out.store(true, Ordering::Release);
                         let _ = child.lock().unwrap().kill();
                         break;
                     }
@@ -153,10 +158,13 @@ impl Client {
             output: Some(output),
             pending,
             running,
+            timed_out,
             opened: false,
             broken: false,
             revision: None,
             watchdog: Some(watchdog),
+            world: None,
+            turns: None,
         })
     }
 
@@ -170,6 +178,34 @@ impl Client {
     /// writer lock, so no other writer's save is counted.
     pub fn revision(&self) -> Option<u64> {
         self.revision
+    }
+
+    /// Subscribe to existing paired samples. This never requests a frame
+    /// or changes the owner's input schedule. Only one local reader per client.
+    pub fn watch_world(
+        &mut self,
+        sink: impl FnMut(&crate::world_state::Packet) -> std::io::Result<()> + Send + 'static,
+    ) -> Result<()> {
+        if self.world.is_some() {
+            return Err("Already observing this worker".into());
+        }
+        self.world = Some(crate::world_state::Feed::open(&self.session, sink)?);
+        Ok(())
+    }
+
+    /// Track the exact worker reply used by a local advisor. The identity
+    /// expires with the next request, including a failed request.
+    pub fn track_turns(&mut self) -> Result<()> {
+        self.turns = Some(crate::world_state::Turns::new()?);
+        Ok(())
+    }
+
+    pub fn current_turn(&mut self) -> Option<crate::world_state::Cursor> {
+        let cursor = self.turns.as_ref()?.current.as_ref()?;
+        if self.broken || self.child.lock().ok()?.try_wait().ok()?.is_some() {
+            return None;
+        }
+        Some(cursor.clone())
     }
 
     pub fn request(&mut self, command: Command) -> Result<Reply> {
@@ -203,6 +239,15 @@ impl Client {
         self.revision = result.as_ref().ok().map(|reply| reply.header.revision);
         let result = result.map_err(|error| self.ended(error));
         self.opened |= result.is_ok();
+        if let Some(turns) = &mut self.turns {
+            turns.update(result.as_ref().ok());
+        }
+        if let Some(feed) = &mut self.world {
+            match &result {
+                Ok(reply) => feed.observe(&command, reply),
+                Err(_) => feed.close(),
+            }
+        }
         result
     }
 
@@ -212,6 +257,9 @@ impl Client {
         &self,
         error: Box<dyn std::error::Error + Send + Sync>,
     ) -> Box<dyn std::error::Error + Send + Sync> {
+        if self.timed_out.load(Ordering::Acquire) {
+            return "The worker did not answer in time and was ended".into();
+        }
         if error.downcast_ref::<std::io::Error>().is_none() {
             return error;
         }
@@ -249,6 +297,9 @@ impl Client {
             let status = self.child.lock().unwrap().try_wait()?;
             if let Some(status) = status {
                 *self.pending.lock().unwrap() = None;
+                if self.timed_out.load(Ordering::Acquire) {
+                    return Err("Worker shutdown timed out".into());
+                }
                 if !status.success() {
                     return Err("Worker failed during shutdown".into());
                 }

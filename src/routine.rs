@@ -288,15 +288,24 @@ impl<'a> WorkerDriver<'a> {
     pub fn decode(reply: &Reply, rom: Option<&[u8]>) -> Result<Observation> {
         let game = crate::game::Game::from_id(&reply.header.game_id)
             .ok_or("Worker reported an unsupported game")?;
+        Self::decode_samples(game, reply.header.frame, &reply.memory, rom)
+    }
+
+    pub(crate) fn decode_samples(
+        game: crate::game::Game,
+        frame: u64,
+        memory: &[u8],
+        rom: Option<&[u8]>,
+    ) -> Result<Observation> {
         if game.gen3() {
             return Err(crate::game::unread(game));
         }
-        if reply.memory.len() != 2 * SNAPSHOT_BYTES {
+        if memory.len() != 2 * SNAPSHOT_BYTES {
             return Err("Worker returned no memory samples".into());
         }
-        let previous = Snapshot::new(reply.memory[..SNAPSHOT_BYTES].to_vec())?;
-        let current = Snapshot::new(reply.memory[SNAPSHOT_BYTES..].to_vec())?;
-        crate::game::observe(game, rom, &previous, &current, reply.header.frame)
+        let previous = Snapshot::new(memory[..SNAPSHOT_BYTES].to_vec())?;
+        let current = Snapshot::new(memory[SNAPSHOT_BYTES..].to_vec())?;
+        crate::game::observe(game, rom, &previous, &current, frame)
     }
 }
 
@@ -330,13 +339,24 @@ impl Driver for WorkerDriver<'_> {
 pub struct Traced<'a, D: Driver> {
     pub inner: &'a mut D,
     last: String,
+    output: fn(std::fmt::Arguments<'_>),
 }
 
 impl<'a, D: Driver> Traced<'a, D> {
     pub fn new(inner: &'a mut D) -> Self {
+        Self::with_output(inner, Self::stderr)
+    }
+
+    pub fn stderr(text: std::fmt::Arguments<'_>) {
+        use std::io::Write;
+        let _ = writeln!(std::io::stderr().lock(), "{text}");
+    }
+
+    pub fn with_output(inner: &'a mut D, output: fn(std::fmt::Arguments<'_>)) -> Self {
         Self {
             inner,
             last: String::new(),
+            output,
         }
     }
 }
@@ -377,11 +397,11 @@ impl<D: Driver> Driver for Traced<'_, D> {
             observation.scene
         );
         if line != self.last {
-            eprintln!(
+            (self.output)(format_args!(
                 "trace {} keys={:?} {line}",
                 self.inner.frames(),
                 segments.first().map(|segment| segment.keys)
-            );
+            ));
             self.last = line;
         }
         Ok(observation)

@@ -2,6 +2,7 @@
 
 use gilrs::{Axis, Button, Gilrs};
 use pokebrute::Result;
+use std::time::{Duration, Instant};
 
 pub const A: u16 = 1;
 pub const B: u16 = 2;
@@ -19,6 +20,11 @@ const STICK_THRESHOLD: f32 = 0.5;
 pub trait GamepadBackend: Send {
     /// Current button mask (A=0..Down=7, R=8, L=9) across connected pads and the number connected.
     fn poll(&mut self) -> (u16, usize);
+    /// One isolated press of the desktop shortcut, never a worker key.
+    fn north_pressed(&self) -> bool {
+        false
+    }
+    fn wait_for_release(&mut self) {}
 }
 
 /// These indexes are persisted in user settings. Append new profiles at the end.
@@ -74,10 +80,61 @@ fn hints(profile: i32) -> &'static str {
     }
 }
 
+/// A deliberate alternative for pads without a north face button. Only
+/// active in protected tasks, never in manual play or on a result prompt.
+#[derive(Default)]
+pub(super) struct StopHold {
+    armed: bool,
+    since: Option<Instant>,
+    last: Option<Instant>,
+}
+
+impl StopHold {
+    pub(super) fn sample(&mut self, now: Instant, keys: u16, connected: usize) -> bool {
+        const PAIR: u16 = START | SELECT;
+        let gap = self
+            .last
+            .replace(now)
+            .is_some_and(|at| now.saturating_duration_since(at) > Duration::from_millis(300));
+        if connected != 1 || keys & !PAIR != 0 || gap {
+            self.armed = false;
+            self.since = None;
+        }
+        if keys == 0 && connected == 1 {
+            self.armed = true;
+        }
+        if !self.armed || keys != PAIR {
+            self.since = None;
+            return false;
+        }
+        let start = self.since.get_or_insert(now);
+        if now.saturating_duration_since(*start) < Duration::from_secs(1) {
+            return false;
+        }
+        self.armed = false;
+        self.since = None;
+        true
+    }
+}
+
+#[derive(Default)]
+struct Shortcut {
+    armed: bool,
+    pressed: bool,
+}
+
+impl Shortcut {
+    fn update(&mut self, north: bool, keys: u16, changed: bool) {
+        self.pressed = self.armed && !changed && north && keys == 0;
+        self.armed = !north && keys == 0;
+    }
+}
+
 pub struct Pads {
     gilrs: Option<Gilrs>,
     pub profile: i32,
     pub hint: &'static str,
+    shortcut: Shortcut,
     ready: bool,
     connected: usize,
 }
@@ -85,6 +142,13 @@ pub struct Pads {
 impl GamepadBackend for Pads {
     fn poll(&mut self) -> (u16, usize) {
         self.poll()
+    }
+    fn north_pressed(&self) -> bool {
+        self.shortcut.pressed
+    }
+    fn wait_for_release(&mut self) {
+        self.ready = false;
+        self.shortcut = Shortcut::default();
     }
 }
 
@@ -101,6 +165,7 @@ pub struct TestPad {
     pub keys: Arc<AtomicU16>,
     pub connected: usize,
     pub polls: usize,
+    pub north: bool,
 }
 
 #[cfg(test)]
@@ -112,6 +177,7 @@ impl TestPad {
                 keys: Arc::clone(&keys),
                 connected: 1,
                 polls: 0,
+                north: false,
             },
             keys,
         )
@@ -123,6 +189,9 @@ impl GamepadBackend for TestPad {
     fn poll(&mut self) -> (u16, usize) {
         self.polls += 1;
         (self.keys.load(Ordering::Relaxed), self.connected)
+    }
+    fn north_pressed(&self) -> bool {
+        self.north
     }
 }
 
@@ -143,6 +212,7 @@ impl Pads {
             gilrs: Gilrs::new().ok(),
             profile: 0,
             hint: hints(0),
+            shortcut: Shortcut::default(),
             ready: false,
             connected: 0,
         }
@@ -153,12 +223,20 @@ impl Pads {
         let Some(gilrs) = self.gilrs.as_mut() else {
             return (0, 0);
         };
-        while gilrs.next_event().is_some() {}
+        let mut changed = false;
+        while let Some(event) = gilrs.next_event() {
+            changed |= matches!(
+                event.event,
+                gilrs::EventType::Connected | gilrs::EventType::Disconnected
+            );
+        }
+        let mut north = false;
         let mut keys = 0u16;
         let mut connected = 0;
         self.hint = hints(self.profile);
         for (_, pad) in gilrs.gamepads() {
             connected += 1;
+            north |= pad.is_pressed(Button::North);
             let profile = resolve(self.profile, pad.vendor_id(), pad.name());
             let (confirm, back) = faces(profile);
             if connected == 1 {
@@ -186,11 +264,13 @@ impl Pads {
             keys |= stick(pad.value(Axis::LeftStickY), UP, DOWN);
         }
         // A button held during launch or connection must not leak into play.
-        if connected != self.connected {
+        changed |= connected != self.connected;
+        self.shortcut.update(north, keys, changed);
+        if changed {
             self.ready = false;
             self.connected = connected;
         }
-        self.ready |= keys == 0;
+        self.ready |= keys == 0 && !north;
         (if self.ready { keys } else { 0 }, connected)
     }
 }
@@ -208,6 +288,53 @@ fn stick(value: f32, positive: u16, negative: u16) -> u16 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stop_chord_rejects_held_inputs_mixed_pads_and_sleep_gaps() {
+        let mut hold = StopHold::default();
+        let pair = START | SELECT;
+        let start = Instant::now();
+        let mut sample =
+            |ms, keys, count| hold.sample(start + Duration::from_millis(ms), keys, count);
+        for i in 0..12 {
+            assert!(!sample(i * 100, pair, 1));
+        }
+        assert!(!sample(1200, 0, 1));
+        assert!(!sample(1300, pair, 2));
+        assert!(!sample(1400, pair, 1));
+        assert!(!sample(1500, 0, 1));
+        assert!(!sample(1600, pair, 1));
+        assert!(!sample(3100, pair, 1));
+        assert!(!sample(3200, 0, 1));
+        assert!(!sample(3300, START, 1));
+        for i in 0..10 {
+            assert!(!sample(3400 + i * 100, pair, 1));
+        }
+        assert!(sample(4400, pair, 1));
+        assert!(!sample(4500, pair, 1));
+    }
+
+    #[test]
+    fn shortcut_needs_a_neutral_sample_after_reconnection_or_a_chord() {
+        let mut shortcut = Shortcut::default();
+        for (north, keys, changed, want) in [
+            (true, 0, false, false),
+            (false, 0, false, false),
+            (true, 0, false, true),
+            (true, 0, false, false),
+            (false, 0, false, false),
+            (true, A, false, false),
+            (true, 0, false, false),
+            (false, 0, false, false),
+            (true, 0, true, false),
+            (true, 0, false, false),
+            (false, 0, false, false),
+            (true, 0, false, true),
+        ] {
+            shortcut.update(north, keys, changed);
+            assert_eq!(shortcut.pressed, want);
+        }
+    }
 
     #[test]
     fn device_layouts_and_manual_overrides_agree() {

@@ -113,7 +113,9 @@ Reactions offers a preview, motion controls and a way to save the look.
 
 Choose **Achievements** on the main menu. Left and Right switch between
 All, Open and Earned. Up and Down scroll the cards while the filters
-stay visible. Home and End jump to the first and last rows.
+stay visible. Home and End jump to the first and last rows. Press the
+confirm button or Enter to switch the achievement names and requirements
+between English and Japanese.
 
 Published saves across games and search copies in the current library
 count toward one notebook. Each milestone earns 25 XP once. Removing
@@ -220,7 +222,10 @@ are original sample tiles for this tour.
 Scroll the activity details or use Page Up and Page Down. The Stop
 button stays visible. Press **T** with the game focused or choose
 **Stop search** or **Stop episode** to take control during a hunt or
-Crystal episode. Stray game buttons leave the task running. If play
+Crystal episode. Alternatively, press the top face button. With a single
+controller you can also release the controls and hold Start and Select
+together for a second. After 15 seconds without a fresh result the estimate
+gives way to the wait time and the number of active copies. If play
 is paused, use **Resume** to continue.
 
 ![Wall of 24 pixel landscapes with hunt progress and Stop visible](images/wall.png)

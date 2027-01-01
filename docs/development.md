@@ -95,8 +95,31 @@ A fresh core resumes using only the first save, moves twice and saves
 again. In the Linux run, restarting from a sample during overwrite
 (frame 1964 on GB or 2000 on GBA from restart) recovered the old room.
 The completed second save recovered the moved position. Each one-byte
-truncation was rejected. These checks cover one timing per build. Further
-validation of save structure, clocks, recovery and campaign play is open.
+truncation was rejected. These checks cover one timing per build.
+
+The [record checks](coverage-plan.md#reading-the-two-new-game-saves)
+compare the moved trainer, play timer, empty party and empty boxes.
+Gold and Silver restored the earlier position from the backup after the
+primary checksum failed. Both clocks lost 71 seconds on the cold path.
+Run with `--ignored --nocapture` to see the signed clock changes. The
+four GBA builds kept all 14 sections of the earlier slot while writing
+four or eight new sections. None of these tests enables a session.
+Occupied storage, clock recovery and campaign play remain open.
+
+## Check a hunt budget on desktop
+
+Open **Play**, pick a game and press Right for **Stats & activity**.
+A ready session loads the same recorded allowances as
+`library --session DIR --receipts allowances` in the background.
+Left and Right move through checkpoint balances. Click **Previous**
+or **Next** for the same actions. Refresh starts over at the first
+checkpoint. Closing and reopening stats also rereads the list.
+
+Read "charged" as reserved, including any slots lost to interruption.
+An empty result means no shared budget has been recorded. A failed
+read discards the previous display. Entries are snapshots. A running
+worker may have reserved more since the last read. This screen cannot
+start a batch or approve a charge.
 
 ## Watching a starter hunt
 
@@ -106,6 +129,20 @@ size. Release before pressing again. The estimated duration is time to
 the attempt limit at the observed rate. A rare result may never appear.
 Use the wheel or Page Up and Page Down for activity details. Stop stays
 visible even with long diagnostics at 900 by 600.
+
+If a running batch has no new result for 15 seconds, the hunt replaces
+its estimate with the time since the last result and active worker count.
+An update or another batch resets the timer. Silence alone never cancels
+a search. Use Stop, **T**, or the top face button to take over from a
+hunt or watch session. With one controller, release all buttons first
+and hold Start and Select together for one second. A disconnect, another
+pad or an input gap over 300 ms disarms the hold. A result prompt still
+requires its own answer.
+
+In **Achievements**, press the confirm button or Enter to switch between
+English and Japanese descriptions. This changes the interface language
+setting, independently of the edition being played. Test the filters,
+the first and last entries and the return path at handheld width.
 
 ## Mid-task takeover
 
@@ -172,6 +209,80 @@ Use `cargo test --locked --lib allowance_power_cuts` on Unix for
 [interruption during a retry](save-safety.md#interrupted-goals-and-searches).
 Run the [issue comparison](next-waves.md#detailed-checks) after triage.
 The default documentation check stays offline.
+
+## Follow the live world
+
+At normal desktop speed the first observed frame after a gap primes the
+worker. Only the second can supply the two snapshots used for verification.
+A missing expected pair clears the view. Deliberate gaps keep the last
+published base. Cancelling a local MCP request also releases queued progress
+writers without waiting for the terminal to start reading again.
+
+For movement, HP and inventory use the [world stream](world-stream.md).
+For saved goal history and charged attempts use the receipt commands
+below. A session may have many live turns between two saved records.
+
+```sh
+cargo test --locked --lib world_state::
+cargo test --locked --test native_world_stream -- --ignored --test-threads=1
+```
+
+The second command needs the six private fixtures and
+`POKEBRUTE_BACKEND`. Compare matching inputs with and without an
+observer. Verify the last frame, paired memory, state and save. Rewind
+or transfer control and reject old updates. Exercise a reader that
+stops consuming while the client shuts down. Check a real menu change
+in each GB and GBC session. Treat unread GBA pockets as unknown.
+
+The [episode advisor](world-stream.md#ask-for-coaching) is optional.
+It uses a separate fresh turn at a verified stop. A scripted comparison
+needs no service. A provider trial sends only the decision fields to
+an explicitly approved local endpoint. The episode still follows the
+selected starter and milestones. Use these private tests for isolation.
+
+```sh
+cargo test --locked --test native_episode_advice -- --ignored --test-threads=1
+cargo test --locked --test native_shared_interrupt -- --ignored --test-threads=1
+```
+
+Verify the Route 29 proof with an active, closed and unread observer.
+Cancel a Crystal batch after the debit, compare the surviving ledger with
+the CLI, reject the old token and resume at the first available delay.
+Restart a world stream before its closing packet and reject the old
+suggestion even with the same menu and game frame.
+
+MCP reserves a request ID and progress token until it finishes writing
+the result. A token is a number or at most 128 UTF-8 bytes of text. No
+queued notification or result can start after cancellation is observed.
+The watchdog runs independently of heartbeat writes. A reader that
+inherits an open pipe shares the remaining deadline for cleanup.
+
+## Check progress during play
+
+Keep the game open. Replace `DIR` with one session directory. Both commands
+read published records without a writer lock, native bridge or model.
+
+```sh
+brutemon library --session DIR --receipts goal
+brutemon library --session DIR --receipts allowances
+```
+
+MCP `session` in observe or play mode returns the same reports. Set
+`receipts` to `goal` or `allowances`. For Japanese summaries add
+`--language ja` or `"language":"ja"`.
+
+* A goal report shows the last recorded party, its save revision, levels
+  still needed and changes since the preceding entry for that job. A null
+  `last` means no record. A friend may already have changed the party.
+  Close play and read `party-goal --action status` for a fresh check.
+* Allowances list up to 16 charged checkpoints in ID order. Use
+  `--after ID` or `after` with the returned `next_after` for the next page.
+  Charges include interrupted batches. Start a new scan at the beginning
+  so earlier additions are visible.
+
+These views issue no tokens. A directory with more than 4,096 entries
+cannot be listed. A changing page, broken record or missing cursor fails
+the read. Check the session and start a fresh read before acting.
 
 ## Large trial histories
 
@@ -760,6 +871,12 @@ What a verified proof shows: these inputs, on this ROM and engine, from this sta
 Evidence on 2026-12-23 (Linux, release build, `tests/native_proof.rs` and `tests/native_hunt.rs`): starters found and saved in Crystal (by three workers), Yellow, Red, and Blue verified from power-on, 9,195 to 14,589 frames and 6 to 8 KB each. So did a Route 29 Pidgey at the match alone, the same one caught by a later command from its checkpoint, one caught and saved in one run, and a kept Odd Egg. Pressing the button that rolls the Crystal starter one frame earlier failed both memory checks, and changed DVs, another starting save, and another ROM failed too. The Windows and macOS builds have not been tried, nor has a proof made on one machine and checked on another.
 
 ### Worker admission
+
+A wild worker holding a find can be waiting for the scheduler to finish
+before it can report a failed write. Once every seat has started and only
+writers and resting workers remain, end the measurement and wake the
+resting workers. The scheduler cannot measure throughput while nobody
+can play. The original worker still reports where the find was preserved.
 
 With more than one worker, admission is measured by default (`src/search/admission.rs`). The search starts one worker and, after that worker's first attempt, measures throughput for at least 1 s and 20 attempts per running worker (at most 30 s). It then starts as many more as are running and measures again: 1, 2, 4, 8, and so on, never past the requested count, the CPU limit, or the memory room. Admission continues while the second worker adds at least half of the first one's throughput, and while each worker of a larger group adds at least a fifth of the average before the group joined. The machine is shared, so a rate measured some seconds ago is not a fair baseline. When a window falls short, the newest group rests after its current attempts and the search is measured without it and then with it, one after the other, for at least 2 s each. If it still adds less, it rests again and is compared again later: after 10 s, then after twice as long each time, up to 2 minutes. It is compared sooner, though never before 2 s that double as well, when the workers that kept running become more than a quarter faster or slower, which means other work came or went. In the Game Boy games a worker that wakes has to wait through every delay the others took, and that takes CPU from them, the more the longer it rested. A group that would bring such a search to more than half the CPU limit is therefore compared again only once the others have become at least half as fast again, which means other work ended. A group that adds enough then stays, and admission goes on from there. So a burst of other work costs a search some seconds and not its workers. The count before a group that is resting at the end is reported as supported for that search on that host. A resting worker keeps its place and its memory. A wait is sent 120 frames at a time, because a worker that does not answer within 5 s is ended: at 3,600 frames that happened to a worker that shared one CPU with eight busy processes. Memory is read every second meanwhile, and when it falls below the budget the resting workers are retired. Admission also stops at the requested count and at one fewer worker than the host's logical CPUs, so the foreground session keeps a CPU. After each measurement it reads host memory. The newest worker's resident size is the cost of another worker. Admission holds when available memory is below twice that size, leaving one worker of that size for the foreground session. The command line and the desktop search pass the same reader. The report's `admission` section records the mode, requested and admitted counts, the reason, the CPU limit, each measured step, and, when the read succeeds, the available bytes and that resident size. `--admission fixed` starts exactly the requested count and does not apply the memory budget, for benchmarks and tests. If the host does not report memory, the CPU and throughput limits still apply and those two fields stay empty.
 
@@ -2253,6 +2370,10 @@ For either optional backend first inspect the table, approve the local
 service and check that its own network access and cloud inference are off.
 Loopback address validation does not sandbox someone else's server.
 The following examples require an already running local service.
+The client uses literal IPv4 and IPv6 loopback for `localhost`. A single
+elapsed deadline covers connection attempts, partial writes and reads.
+The [Route 29 comparison](measurements.md#20-world-observation-and-local-coaching)
+records what happened when a running provider missed the limit.
 
 ```sh
 brutemon model-eval --table decisions.json --backend ollama --model qwen3.6:35b --url http://127.0.0.1:11434/api/generate --allow-local-server
@@ -3458,6 +3579,21 @@ Do not use them to judge a model on unseen decisions. The staged tests
 start new games, stop at the shrine, then play the selected waits on
 separate copies. They also require both exports to continue at home in
 New Bark, with eight badges, the Hall flag set and Red still unbeaten.
+
+To try a [continuous timed approach](quick-start.md#try-a-different-league-timing)
+use `campaign --new` or `--checkpoint`. Set `--road-wait` for the C23 leg
+and `--league-wait` for C24. Each accepts 1 to 120 extra neutral frames.
+Omit either to retain the usual timing. The MCP checkpoint tool spells
+them `road_wait` and `league_wait`. A saved game start excludes both.
+
+A wait runs only if its leg starts. Recheck the tile, party, story,
+pockets and supported start before attempting the route. The command
+charges any extra two-frame observation on a continuous approach against
+the same leg. Read the requested extras in `report.wait_frames` and use
+`milestone_frames` for costs. Never add the waits to the total twice.
+Compare a continuous attempt and one resumed from C22 to independent
+staged runs. Check the resulting save bytes and cold boot each one.
+Keep the earlier table as evidence of the staged experiment.
 
 Set `POKEBRUTE_BACKEND` to the trusted native bridge and supply your own
 private fixture. Run all three cases with

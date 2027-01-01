@@ -14,6 +14,7 @@ macro_rules! println {
 #[macro_use]
 mod say;
 
+mod advice;
 mod campaign_recording;
 mod cart_plan;
 #[cfg(feature = "desktop")]
@@ -25,6 +26,7 @@ mod hostmem;
 mod interrupt;
 mod mcp;
 mod milestone_save;
+mod monitor;
 mod rotate_lead;
 pub(crate) mod runtime;
 #[cfg(unix)]
@@ -93,9 +95,11 @@ fn main() {
         std::process::exit(2);
     }
     if let Err(error) = run(&command, args) {
-        eprintln!("Brutémon: {}", printable(&error.to_string()));
+        monitor::note(format_args!("Brutémon: {}", printable(&error.to_string())));
+        monitor::finish();
         std::process::exit(1);
     }
+    monitor::finish();
 }
 
 /// Write a line to standard output, and flush it.
@@ -109,10 +113,13 @@ fn write_out(text: std::fmt::Arguments) -> Result<()> {
 
 fn out(text: std::fmt::Arguments) {
     if let Err(error) = write_out(text) {
-        eprintln!("Brutémon: {error}");
+        monitor::note(format_args!("Brutémon: {error}"));
+        monitor::finish();
         std::process::exit(1);
     }
 }
+
+use monitor::attach as attach_world;
 
 fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
     let mut args = args.peekable();
@@ -124,6 +131,9 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
     if options.contains_key("--help") || options.contains_key("-h") {
         println!("{}", command_help(command));
         return Ok(());
+    }
+    if options.contains_key("--world-stream") {
+        monitor::open()?;
     }
     let option = |key: &str| -> Result<&str> {
         options
@@ -353,7 +363,11 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
                 &backend(&options)?,
                 options.get("--checkpoint").map(String::as_str),
                 options.get("--companion").map(Path::new),
+                options.contains_key("--world-stream"),
             )?,
+            (None, _) if options.contains_key("--world-stream") => {
+                return Err("Use --world-stream with one --session".into());
+            }
             (None, _) if options.contains_key("--checkpoint") => {
                 return Err("--checkpoint needs the --session it belongs to".into());
             }
@@ -374,6 +388,23 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
             }
         },
         "library" => {
+            if ["--session", "--receipts", "--after", "--language"]
+                .iter()
+                .any(|key| options.contains_key(*key))
+            {
+                if options.contains_key("--sessions") || options.contains_key("--notebook") {
+                    return Err(
+                        "Use --session and --receipts without --sessions or --notebook".into(),
+                    );
+                }
+                let report = guide::receipts(
+                    Path::new(option("--session")?),
+                    option("--receipts")?,
+                    options.get("--after").map(String::as_str),
+                    options.get("--language").map_or("en", String::as_str),
+                )?;
+                return write_out(format_args!("{}", serde_json::to_string_pretty(&report)?));
+            }
             let root = options
                 .get("--sessions")
                 .map_or_else(doctor::session_root, PathBuf::from);
@@ -773,10 +804,25 @@ Without --strict, model scores are exploratory. Illegal outputs veto promotion."
     },
     CommandSpec {
         name: "library",
-        usage: "Usage: brutemon library [--sessions DIRECTORY] [--notebook]\n  --notebook  Show shared levels and achievements from published saves instead.\n  --sessions DIRECTORY  Where the sessions are. Default: the app's sessions.\nList sessions, their saved revisions, and what each holds, as JSON.\nReads only: no session lock, no file written, no save edited.\nOnly an identified ROM is counted. An unread box leaves a count incomplete.",
+        usage: "Usage: brutemon library [--sessions DIRECTORY] [--notebook]
+       brutemon library --session DIR --receipts goal|allowances [options]
+  --notebook  Show shared levels and achievements from published saves instead.
+  --sessions DIRECTORY  Where the sessions are. Default: the app's sessions.
+  --session DIR  Read published receipts for one session, even during play.
+  --receipts goal  Show the last party goal record. No live status or token.
+  --receipts allowances  List up to 16 charged starter checkpoints.
+  --after ID  For another page of allowances, pass the previous next_after.
+  --language en|ja  Language for a receipt summary. Default: en.
+List sessions, their saved revisions, and what each holds, as JSON.
+Reads only: no session lock, no file written, no save edited.
+Only an identified ROM is counted. An unread box leaves a count incomplete.",
         options: &[
             flag("--notebook"),
             value("--sessions"),
+            value("--session"),
+            value("--receipts"),
+            value("--after"),
+            value("--language"),
             flag("--help"),
             flag("-h"),
         ],
@@ -893,8 +939,9 @@ a fresh boot and export the new revision there. Keep the original untouched.",
     },
     CommandSpec {
         name: "play",
-        usage: "Usage: brutemon play [--session DIRECTORY | --sessions DIRECTORY]\n       [--checkpoint ID] [--backend LIBRARY] [--companion FILE]\n       brutemon play --check-companion FILE\n  --companion FILE  Preview a local co-player profile on launch.\n  --check-companion FILE  Validate a profile without opening a window.\n  --session DIRECTORY  Open this game. Default: choose one in the window.\n  --checkpoint ID  With --session, start paused at this\n                   checkpoint, such as a hunt's match.\n  --sessions DIRECTORY  Folder of games to choose from. Default: the app's\n                        sessions.\nRun the desktop window with live game view and controller handoff. Without\n--session it opens on your games, where you can add one from files or read\none from a cartridge in a GB Operator. The cartridge is only read.",
+        usage: "Usage: brutemon play [--session DIRECTORY | --sessions DIRECTORY]\n       [--checkpoint ID] [--backend LIBRARY] [--companion FILE]\n       brutemon play --check-companion FILE\n  --companion FILE  Preview a local co-player profile on launch.\n  --check-companion FILE  Validate a profile without opening a window.\n  --session DIRECTORY  Open this game. Default: choose one in the window.\n  --checkpoint ID  With --session, start paused at this\n                   checkpoint, such as a hunt's match.\n  --sessions DIRECTORY  Folder of games to choose from. Default: the app's\n                        sessions.\nRun the desktop window with live game view and controller handoff. Without\n--session it opens on your games, where you can add one from files or read\none from a cartridge in a GB Operator. The cartridge is only read.\n  --world-stream  Emit @world JSON on stderr. Requires --session.",
         options: &[
+            flag("--world-stream"),
             value("--companion"),
             value("--check-companion"),
             value("--session"),
@@ -986,6 +1033,9 @@ a fresh boot and export the new revision there. Keep the original untouched.",
            C25 records and checks replay and a cold boot after play.
   --league-pp MODE  Compare standard, mixed or coverage attacks.
       New game or checkpoint to C24 or C25. Print lead and menu samples.
+  --road-wait N  Add 1 to 120 neutral frames before starting C23.
+  --league-wait N  Add 1 to 120 neutral frames before starting C24.
+      New games and checkpoints only. Waits count against the frame budget.
   --rest-road  If hurt at the Route 26 gate, revisit the rest house once.
                C23 or --saved to C25. The return walk risks more battles.
   --conserve-road  Try RUN in Victory Road wild fights below full HP.
@@ -1010,8 +1060,9 @@ a fresh boot and export the new revision there. Keep the original untouched.",
 Choose --new, --checkpoint or --saved. New games use campaign-branches.
 Resume at a supported checkpoint. Keep each verified milestone.
 Print JSON with the branch path, final engine checkpoint and run report.
-The parent save stays unchanged. If play fails, keep the branch for recovery.",
+The parent save stays unchanged. If play fails, keep the branch for recovery.\n  --world-stream  Send sampled world changes to stderr as @world JSON.",
         options: &[
+            flag("--world-stream"),
             value("--session"),
             value("--checkpoint"),
             flag("--new"),
@@ -1019,6 +1070,8 @@ The parent save stays unchanged. If play fails, keep the branch for recovery.",
             flag("--conserve-road"),
             flag("--rest-road"),
             value("--league-pp"),
+            value("--road-wait"),
+            value("--league-wait"),
             value("--starter"),
             value("--until"),
             value("--budget"),
@@ -1029,8 +1082,14 @@ The parent save stays unchanged. If play fails, keep the branch for recovery.",
     },
     CommandSpec {
         name: "episode",
-        usage: "Usage: brutemon episode --session DIRECTORY [options]\n  --session DIRECTORY  English Crystal 1.1 session. Required.\n  --backend LIBRARY  Native bridge. Default: beside the program or build/native.\n  --starter NAME  chikorita, cyndaquil, or totodile. Default: cyndaquil.\n  --until MILESTONE  poke-balls, zephyr, old-rod, hive, or headbutt.\n      Default: headbutt.\n  --budget N  Frame budget per milestone. Default: 1600000.\n  --fanout N  Fork N copies at Azalea Gym door (hive/headbutt, 1 to 64).\n  --workers W  Parallel workers for --fanout (1 to 64). Default: 1.\nPlay Crystal Episode 1 milestones from a blank or current save through\nthe typed skill layer and write run-proof.json (schema 3) plus\nfanout-plan.json atomically into the session directory. Badge milestones\nalso save a side-branch checkpoint inside session/episode-branches.",
+        usage: "Usage: brutemon episode --session DIRECTORY [options]\n  --session DIRECTORY  English Crystal 1.1 session. Required.\n  --backend LIBRARY  Native bridge. Default: beside the program or build/native.\n  --starter NAME  chikorita, cyndaquil, or totodile. Default: cyndaquil.\n  --until MILESTONE  poke-balls, zephyr, old-rod, hive, or headbutt.\n      Default: headbutt.\n  --budget N  Frame budget per milestone. Default: 1600000.\n  --fanout N  Fork N copies at Azalea Gym door (hive/headbutt, 1 to 64).\n  --workers W  Parallel workers for --fanout (1 to 64). Default: 1.\nPlay Crystal Episode 1 milestones from a blank or current save through\nthe typed skill layer and write run-proof.json (schema 3) plus\nfanout-plan.json atomically into the session directory. Badge milestones\nalso save a side-branch checkpoint inside session/episode-branches.\n  --world-stream  Send sampled world changes to stderr as @world JSON.\n  --advisor MODE  Show next-step advice only. The route stays scripted.\n      script (offline), ollama, llama-cpp or nanojev. Default: off.\n  --model NAME --url URL --allow-local-server  For local providers only.\n  --timeout-ms N  Local answer deadline, 1..2000 ms. Default: 2000.",
         options: &[
+            value("--advisor"),
+            value("--model"),
+            value("--url"),
+            flag("--allow-local-server"),
+            value("--timeout-ms"),
+            flag("--world-stream"),
             value("--session"),
             value("--backend"),
             value("--starter"),
@@ -1044,8 +1103,9 @@ The parent save stays unchanged. If play fails, keep the branch for recovery.",
     },
     CommandSpec {
         name: "reach",
-        usage: "Usage: brutemon reach --session DIRECTORY [options]\n  --session DIRECTORY  English Crystal 1.1 session. Required.\n  --backend LIBRARY  Native bridge. Default: beside the program or build/native.\n  --starter NAME  chikorita, cyndaquil, or totodile. Default: cyndaquil.\n  --until STOP  grass, poke-balls, old-rod, headbutt, or day-care.\n      Default: grass.\n  --gym-level N  The lead challenges Falkner at this level, 1 to 30.\n      Default: 14.\n  --heal-below PERCENT  Go back to heal below this share of HP. Default: 50.\n      With less than 40, the lead also runs from wild battles later,\n      but not on the way to the grass and the Poke Balls.\n  --checkpoint ID  Go on from the recording an earlier reach ended with.\n      Keeps that run's starter, so not with --starter, and, unless\n      given, its settings.\n  --trace  Write scene, place, battle, and text changes to standard error.\nPlay from a new game, or the current save, to Route 29.\nStop on land once grass is visible, then save in the game.\nWith poke-balls, first carry the Mystery Egg from Route 30 to Elm,\nwhich is how the game hands over its first five Poke Balls.\nWith old-rod, play on from there: train on Route 31, win Falkner's badge,\ntake the egg from Elm's aide, cross Route 32, accept the Old Rod, put it\non SELECT, and stop on Route 32 facing water. It fights trainers and wild\nPokemon with the local move policy and heals at the Pokemon Centers.\nWith headbutt, play on again: Union Cave, Azalea Town, Kurt and the\nSlowpoke Well, Bugsy's badge, the rival, the Farfetch'd in Ilex Forest,\nHM01, and TM02. For Cut and then for Headbutt the lead forgets a move:\nits first with no power, or else its weakest. The game does not let\nCut be forgotten. The stop is in Ilex Forest facing a tree.\nWith day-care, play on north through the gate and up Route 34 into the\nDay Care, and stop facing the Day-Care Man without talking to him.\nThe report counts faints, lost battles, and blackouts, and names the\nrecording: every input from power-on to the save, kept in the session.\nThe recording is not replayed here. Without --checkpoint, a save that was\nplayed before counts losses only since this power-on.\nThis does not hunt and does not seal a result.",
+        usage: "Usage: brutemon reach --session DIRECTORY [options]\n  --session DIRECTORY  English Crystal 1.1 session. Required.\n  --backend LIBRARY  Native bridge. Default: beside the program or build/native.\n  --starter NAME  chikorita, cyndaquil, or totodile. Default: cyndaquil.\n  --until STOP  grass, poke-balls, old-rod, headbutt, or day-care.\n      Default: grass.\n  --gym-level N  The lead challenges Falkner at this level, 1 to 30.\n      Default: 14.\n  --heal-below PERCENT  Go back to heal below this share of HP. Default: 50.\n      With less than 40, the lead also runs from wild battles later,\n      but not on the way to the grass and the Poke Balls.\n  --checkpoint ID  Go on from the recording an earlier reach ended with.\n      Keeps that run's starter, so not with --starter, and, unless\n      given, its settings.\n  --trace  Write scene, place, battle, and text changes to standard error.\nPlay from a new game, or the current save, to Route 29.\nStop on land once grass is visible, then save in the game.\nWith poke-balls, first carry the Mystery Egg from Route 30 to Elm,\nwhich is how the game hands over its first five Poke Balls.\nWith old-rod, play on from there: train on Route 31, win Falkner's badge,\ntake the egg from Elm's aide, cross Route 32, accept the Old Rod, put it\non SELECT, and stop on Route 32 facing water. It fights trainers and wild\nPokemon with the local move policy and heals at the Pokemon Centers.\nWith headbutt, play on again: Union Cave, Azalea Town, Kurt and the\nSlowpoke Well, Bugsy's badge, the rival, the Farfetch'd in Ilex Forest,\nHM01, and TM02. For Cut and then for Headbutt the lead forgets a move:\nits first with no power, or else its weakest. The game does not let\nCut be forgotten. The stop is in Ilex Forest facing a tree.\nWith day-care, play on north through the gate and up Route 34 into the\nDay Care, and stop facing the Day-Care Man without talking to him.\nThe report counts faints, lost battles, and blackouts, and names the\nrecording: every input from power-on to the save, kept in the session.\nThe recording is not replayed here. Without --checkpoint, a save that was\nplayed before counts losses only since this power-on.\nThis does not hunt and does not seal a result.\n  --world-stream  Send sampled world changes to stderr as @world JSON.",
         options: &[
+            flag("--world-stream"),
             value("--session"),
             value("--backend"),
             value("--starter"),
@@ -1060,8 +1120,9 @@ The parent save stays unchanged. If play fails, keep the branch for recovery.",
     },
     CommandSpec {
         name: "grind",
-        usage: "Usage: brutemon grind --session DIRECTORY --target-level N [options]\n  --session DIRECTORY  Red, Blue, or Yellow session to continue. Required.\n  --backend LIBRARY  Native bridge. Default: beside the program or build/native.\n  --target-level N  Party-lead level to reach. Required.\n  --heal-below PERCENT  Heal below this HP percent. Default: 40.\n  --heal-at PLACE  auto, home, or center. Default: auto.\n  --wild POLICY  fight, flee, or catch. Default: fight.\n  --max-battles N  Stop after this many battles. Default: 100.\n  --save  Save in the game afterwards. Default: off. Also accepts true.\n    Nothing is saved when the controller comes back.\nLocal scripted co-player raising the party lead on Route 1.\nauto heals at the Viridian Pokemon Center once the save has been to\nViridian City, and with Mom until then.\nA battle or text that is open when the run is over is played to its\nend first, which can be one battle more than --max-battles.\nThe controller comes back when the lead faints, a move that does not\nfit is offered, a catch cannot be made, or what is open does not end.\n\"handback\" then says why.",
+        usage: "Usage: brutemon grind --session DIRECTORY --target-level N [options]\n  --session DIRECTORY  Red, Blue, or Yellow session to continue. Required.\n  --backend LIBRARY  Native bridge. Default: beside the program or build/native.\n  --target-level N  Party-lead level to reach. Required.\n  --heal-below PERCENT  Heal below this HP percent. Default: 40.\n  --heal-at PLACE  auto, home, or center. Default: auto.\n  --wild POLICY  fight, flee, or catch. Default: fight.\n  --max-battles N  Stop after this many battles. Default: 100.\n  --save  Save in the game afterwards. Default: off. Also accepts true.\n    Nothing is saved when the controller comes back.\nLocal scripted co-player raising the party lead on Route 1.\nauto heals at the Viridian Pokemon Center once the save has been to\nViridian City, and with Mom until then.\nA battle or text that is open when the run is over is played to its\nend first, which can be one battle more than --max-battles.\nThe controller comes back when the lead faints, a move that does not\nfit is offered, a catch cannot be made, or what is open does not end.\n\"handback\" then says why.\n  --world-stream  Send sampled world changes to stderr as @world JSON.",
         options: &[
+            flag("--world-stream"),
             value("--session"),
             value("--backend"),
             value("--target-level"),
@@ -1076,8 +1137,9 @@ The parent save stays unchanged. If play fails, keep the branch for recovery.",
     },
     CommandSpec {
         name: "travel",
-        usage: "Usage: brutemon travel --session DIRECTORY --to PLACE [options]\n  --session DIRECTORY  Red, Blue, or Yellow session to continue. Required.\n  --backend LIBRARY  Native bridge. Default: beside the program or build/native.\n  --to PLACE  viridian-city, center, or route-1. Required.\n  --wild POLICY  fight, flee, or catch. Default: flee.\n  --save  Save in the game afterwards. Default: off.\n  --trace  Write scene, place, battle, and text changes to standard error.\nLocal scripted co-player walking one segment of Red, Blue, or Yellow.\nStart on Route 1, in Viridian City, or in its Pokemon Center.\ncenter heals at the Viridian Pokemon Center and stops at its door.\nroute-1 stops on the nearest Route 1 grass.\nThe controller comes back when the lead faints or a move is offered.",
+        usage: "Usage: brutemon travel --session DIRECTORY --to PLACE [options]\n  --session DIRECTORY  Red, Blue, or Yellow session to continue. Required.\n  --backend LIBRARY  Native bridge. Default: beside the program or build/native.\n  --to PLACE  viridian-city, center, or route-1. Required.\n  --wild POLICY  fight, flee, or catch. Default: flee.\n  --save  Save in the game afterwards. Default: off.\n  --trace  Write scene, place, battle, and text changes to standard error.\nLocal scripted co-player walking one segment of Red, Blue, or Yellow.\nStart on Route 1, in Viridian City, or in its Pokemon Center.\ncenter heals at the Viridian Pokemon Center and stops at its door.\nroute-1 stops on the nearest Route 1 grass.\nThe controller comes back when the lead faints or a move is offered.\n  --world-stream  Send sampled world changes to stderr as @world JSON.",
         options: &[
+            flag("--world-stream"),
             value("--session"),
             value("--backend"),
             value("--to"),
@@ -2349,6 +2411,8 @@ fn episode(options: &BTreeMap<String, String>) -> Result<()> {
     use std::time::Instant;
 
     let get = |key: &str| options.get(key).map(String::as_str);
+    let advisor = advice::Advisor::parse(options)?;
+    let mut advice = Vec::new();
     let directory = Path::new(get("--session").ok_or("Missing --session")?);
     let backend_path = backend(options)?;
     let bridge = find::Bridge::read(&backend_path)?;
@@ -2416,6 +2480,10 @@ fn episode(options: &BTreeMap<String, String>) -> Result<()> {
     let started = Instant::now();
     let executable = std::env::current_exe()?;
     let mut client = Client::spawn_headless(&executable, directory, &backend_path)?;
+    attach_world(&mut client, options.contains_key("--world-stream"))?;
+    if advisor.is_some() {
+        client.track_turns()?;
+    }
     let mut driver = WorkerDriver::start(&mut client)?;
     let mut run = Run::new(&mut driver);
     let mut recorder = EpisodeRecorder::new();
@@ -2441,6 +2509,22 @@ fn episode(options: &BTreeMap<String, String>) -> Result<()> {
             return Err(format!("Milestone '{name}' failed: {:?}", report.outcome).into());
         }
         let obs = run.run(&[Segment { keys: 0, frames: 2 }])?;
+        if let Some(advisor) = &advisor {
+            let goal = match milestone {
+                Milestone::PokeBalls => Milestone::ZephyrBadge,
+                Milestone::ZephyrBadge => Milestone::OldRodReady,
+                Milestone::OldRodReady => Milestone::HiveBadge,
+                Milestone::HiveBadge => Milestone::TmHeadbutt,
+                Milestone::TmHeadbutt => Milestone::DayCare,
+                _ => return Err("Unrecognized coaching milestone".into()),
+            };
+            let mut review = advisor.review(|| run.current_turn(), &obs, &ctx, goal, budget);
+            review["after"] = (*name).into();
+            if options.contains_key("--world-stream") {
+                monitor::note(format_args!("@advice {review}"));
+            }
+            advice.push(review);
+        }
         let frame = run.frames();
         let mem = run.sampled().to_vec();
         if mem.is_empty() {
@@ -2746,7 +2830,7 @@ fn episode(options: &BTreeMap<String, String>) -> Result<()> {
         serde_json::Value::Null
     };
 
-    let summary = serde_json::json!({
+    let mut summary = serde_json::json!({
         "game": Game::Crystal.id(),
         "starter": starter_name,
         "until": until,
@@ -2766,6 +2850,9 @@ fn episode(options: &BTreeMap<String, String>) -> Result<()> {
         "fanout_plan_path": fanout_plan_path.display().to_string(),
         "fanout": fanout_summary,
     });
+    if advisor.is_some() {
+        summary["advice"] = serde_json::Value::Array(advice);
+    }
     out(format_args!("{}", serde_json::to_string_pretty(&summary)?));
     Ok(())
 }
@@ -3882,7 +3969,7 @@ fn report_road_stop(
     completed: Option<&pokebrute::road_evidence::RoadEvidence>,
 ) {
     if let Some(diagnostic) = road_stop_diagnostic(error, completed) {
-        eprintln!("{diagnostic}");
+        monitor::note(format_args!("{diagnostic}"));
     }
 }
 
@@ -3897,6 +3984,17 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
     let saved = options.contains_key("--saved");
     let conserve = options.contains_key("--conserve-road");
     let rest_road = options.contains_key("--rest-road");
+    let waits = runner::CampaignWaits {
+        road: options.get("--road-wait").map(|s| s.parse()).transpose()?,
+        league: options
+            .get("--league-wait")
+            .map(|s| s.parse())
+            .transpose()?,
+    };
+    if saved && (waits.road.is_some() || waits.league.is_some()) {
+        return Err("Use waits only with --new or --checkpoint".into());
+    }
+    waits.validate(until, budget)?;
     let pp = options
         .get("--league-pp")
         .map(|value| value.parse::<runner::LeaguePp>())
@@ -3947,23 +4045,31 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
             None,
         )
     };
-    eprintln!(
+    monitor::note(format_args!(
         "Campaign branch {}",
         printable(&branch.display().to_string())
-    );
+    ));
     let mut checkpoints = BTreeMap::new();
     let mut hall_publication = None;
     let result = (|| -> Result<()> {
         if let Some(revision) = revision
             && until == "C25"
         {
-            let output =
-                campaign_recording::run(&branch, &backend, revision, budget, conserve, rest_road)?;
+            let output = campaign_recording::run(
+                &branch,
+                &backend,
+                revision,
+                budget,
+                conserve,
+                rest_road,
+                options.contains_key("--world-stream"),
+            )?;
             return write_out(format_args!("{output}"));
         }
         let rom = game::read_bounded(&branch.join("game.gb"), game::MAX_ROM_SIZE, "ROM")?;
         let planner = Planner::from_rom(&rom)?;
         let mut client = Client::spawn_headless(&executable, &branch, &backend)?;
+        attach_world(&mut client, options.contains_key("--world-stream"))?;
         let mut driver = WorkerDriver::start(&mut client)?;
         if let Some(copy) = &copy {
             checkpoints.insert("start".to_owned(), copy.clone());
@@ -4000,6 +4106,7 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
                 runner::CampaignPolicy {
                     league_pp: pp,
                     rest_road,
+                    waits,
                 },
                 |driver, step| {
                     if step == "C24" && until == "C25" {
@@ -4332,6 +4439,7 @@ fn grind(options: &BTreeMap<String, String>, program: &Path) -> Result<()> {
     }
     let save = options.contains_key("--save");
     let mut client = Client::spawn_headless(program, directory, &backend)?;
+    attach_world(&mut client, options.contains_key("--world-stream"))?;
     let mut driver = WorkerDriver::start(&mut client)?;
     let before = driver.client.revision();
     routine::continue_saved_game(&mut driver, 6000)?;
@@ -4344,7 +4452,7 @@ fn grind(options: &BTreeMap<String, String>, program: &Path) -> Result<()> {
         3_000_000,
         |report| {
             if let Some(event) = report.events.last() {
-                eprintln!("{}: {}", event.kind, event.detail);
+                monitor::note(format_args!("{}: {}", event.kind, event.detail));
             }
             last = Some(report.clone());
         },
@@ -4474,6 +4582,7 @@ fn travel(options: &BTreeMap<String, String>, program: &Path) -> Result<()> {
     let save = options.contains_key("--save");
     let backend = backend(options)?;
     let mut client = Client::spawn_headless(program, directory, &backend)?;
+    attach_world(&mut client, options.contains_key("--world-stream"))?;
     let mut driver = WorkerDriver::start(&mut client)?;
     let before = driver.client.revision();
     fn go(driver: &mut impl routine::Driver, to: &str, wild: Wild) -> Result<Walked> {
@@ -4485,7 +4594,11 @@ fn travel(options: &BTreeMap<String, String>, program: &Path) -> Result<()> {
         }
     }
     let walked = if options.contains_key("--trace") {
-        go(&mut Traced::new(&mut driver), to, wild)
+        go(
+            &mut Traced::with_output(&mut driver, monitor::note),
+            to,
+            wild,
+        )
     } else {
         go(&mut driver, to, wild)
     };
@@ -4713,6 +4826,7 @@ fn reach(options: &BTreeMap<String, String>) -> Result<()> {
         Ok(session::Session::open(directory)?.save.clone())
     })?;
     let mut client = Client::spawn_headless(&std::env::current_exe()?, directory, &backend)?;
+    attach_world(&mut client, options.contains_key("--world-stream"))?;
     let mut worker = WorkerDriver::start(&mut client)?;
     if worker.game != game::Game::Crystal {
         return Err(format!(
@@ -4723,7 +4837,8 @@ fn reach(options: &BTreeMap<String, String>) -> Result<()> {
     }
     let mut driver = Run::new(&mut worker);
     let trace = options.contains_key("--trace");
-    let (standing, memory) = opening.play(&mut driver, starter, until, trace)?;
+    let (standing, memory) =
+        opening.play_with_output(&mut driver, starter, until, trace.then_some(monitor::note))?;
     reach::arrived(until, &standing)?;
     let before = driver.flush()?;
     let saved = search::save_in_game(&mut driver)?;
@@ -6105,6 +6220,11 @@ mod tests {
             run("campaign", args).unwrap_err().to_string()
         };
         assert_eq!(error(&[]), "Missing --until");
+        assert!(error(&["--until", "C22", "--road-wait", "1"]).contains("C23"));
+        assert!(error(&["--until", "C23", "--league-wait", "1"]).contains("C24"));
+        assert!(error(&["--until", "C24", "--league-wait", "121"]).contains("120"));
+        assert!(error(&["--until", "C25", "--road-wait", "0"]).contains("120"));
+        assert!(error(&["--until", "C25", "--road-wait", "4", "--budget", "4"]).contains("budget"));
         assert!(error(&["--until", "C23", "--league-pp", "mixed"]).contains("C24"));
         for (mode, goal) in [("--saved", "C25"), ("--new", "C23")] {
             let args = [

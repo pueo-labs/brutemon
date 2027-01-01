@@ -1,5 +1,5 @@
 //! One saved-party objective per session. Never drives a game or publishes a save.
-use super::{Session, durable, no_link};
+use super::{Manifest, Session, durable, no_link, observation_manifest, require_session};
 use crate::{Result, game};
 use serde::{Deserialize, Serialize};
 use std::{fs, io::ErrorKind, path::Path};
@@ -28,6 +28,19 @@ pub struct Member {
     pub species_index: u16,
     pub level: u8,
     pub egg: bool,
+}
+
+impl Member {
+    // Match the party records accepted by the corresponding save readers.
+    fn valid(&self, game: game::Game) -> bool {
+        use game::Game::*;
+        (1..=100).contains(&self.level)
+            && match game {
+                Red | Blue | Yellow => !self.egg && (1..=190).contains(&self.species_index),
+                Crystal => (1..=251).contains(&self.species_index),
+                LeafGreen | Emerald => matches!(self.species_index, 1..=251 | 277..=411),
+            }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -137,6 +150,51 @@ struct Stored {
     digest: String,
 }
 
+// The journal and stale-choice tokens need the exact observed bytes. Keep
+// their serialization separate from the public report and receipt views.
+mod visible {
+    use super::{Member, Observation, Receipt};
+    use serde::{Serialize, Serializer};
+    use serde_json::{Value, json};
+
+    fn member(m: &Member) -> Value {
+        if m.egg {
+            json!({"slot":m.slot,"egg":true})
+        } else {
+            json!({"slot":m.slot,"egg":false,"species_index":m.species_index,"level":m.level})
+        }
+    }
+
+    fn observed(o: &Observation) -> Value {
+        json!({"revision":o.revision, "save_sha256":o.save_sha256,
+            "party":o.party.iter().map(member).collect::<Vec<_>>()})
+    }
+
+    pub fn observation<S: Serializer>(o: &Observation, s: S) -> Result<S::Ok, S::Error> {
+        observed(o).serialize(s)
+    }
+
+    pub fn last<S: Serializer>(receipt: &Option<Receipt>, s: S) -> Result<S::Ok, S::Error> {
+        receipt
+            .as_ref()
+            .map(|r| {
+                json!({
+                    "job":r.job,"target":r.target,"state":r.state,
+                    "observed":observed(&r.observed),"request":r.request
+                })
+            })
+            .serialize(s)
+    }
+
+    pub fn party<S: Serializer>(members: &[Member], s: S) -> Result<S::Ok, S::Error> {
+        s.collect_seq(members.iter().map(member))
+    }
+
+    pub fn slot<S: Serializer>(m: &Option<Member>, s: S) -> Result<S::Ok, S::Error> {
+        m.as_ref().map(member).serialize(s)
+    }
+}
+
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Report {
     pub schema_version: u8,
@@ -144,8 +202,10 @@ pub struct Report {
     pub game_id: String,
     pub state: State,
     pub token: String,
+    #[serde(serialize_with = "visible::observation")]
     pub current: Observation,
     pub changed_since_receipt: bool,
+    #[serde(serialize_with = "visible::last")]
     pub last: Option<Receipt>,
     pub next: &'static [&'static str],
     pub events: usize,
@@ -156,7 +216,9 @@ pub struct Report {
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct SlotChange {
     pub slot: usize,
+    #[serde(serialize_with = "visible::slot")]
     pub before: Option<Member>,
+    #[serde(serialize_with = "visible::slot")]
     pub after: Option<Member>,
 }
 
@@ -195,7 +257,10 @@ impl Progress {
             .collect();
         pending.sort_unstable_by_key(|m| (m.level, m.slot));
         let slot_changes = (0..prior.len().max(party.len()))
-            .filter(|&i| prior.get(i) != party.get(i))
+            .filter(|&i| match (prior.get(i), party.get(i)) {
+                (Some(a), Some(b)) if a.egg && b.egg => false,
+                (a, b) => a != b,
+            })
             .map(|i| SlotChange {
                 slot: i + 1,
                 before: prior.get(i).cloned(),
@@ -235,6 +300,7 @@ pub struct HistoryEntry {
     pub state: State,
     pub revision: u64,
     pub previous_revision: Option<u64>,
+    #[serde(serialize_with = "visible::party")]
     pub party: Vec<Member>,
     pub previous_target: Option<u8>,
     pub progress: Progress,
@@ -244,6 +310,40 @@ pub fn history(directory: &Path, before: Option<usize>) -> Result<History> {
     let session = Session::open(directory)?;
     let (journal, _) = verified_snapshot(&session)?;
     journal.page(before)
+}
+
+#[derive(Debug, Serialize)]
+pub struct Latest {
+    pub schema_version: u8,
+    pub session_id: String,
+    pub game_id: String,
+    pub events: usize,
+    pub state: State,
+    pub last: Option<HistoryEntry>,
+    pub authorizes_input: bool,
+}
+
+/// Read the last published receipt while the writer may still be playing.
+/// Progress compares receipts within this job, never live or unreviewed saves.
+/// A missing journal means no recorded goal. No action or retry token is exposed.
+pub fn latest(directory: &Path) -> Result<Latest> {
+    let directory = require_session(directory)?;
+    let manifest = observation_manifest(&directory)?;
+    let journal = Journal::open(&manifest, &directory.join(FILE))?;
+    let after = observation_manifest(&directory)?;
+    if after.session_id != manifest.session_id || after.game_id != manifest.game_id {
+        return Err("Session changed while reading party goal receipts".into());
+    }
+    let last = journal.page(None)?.entries.into_iter().next();
+    Ok(Latest {
+        schema_version: 1,
+        session_id: journal.session_id,
+        game_id: journal.game_id,
+        events: journal.events.len(),
+        state: last.as_ref().map_or(State::Idle, |r| r.state),
+        last,
+        authorizes_input: false,
+    })
 }
 
 impl Journal {
@@ -294,15 +394,16 @@ fn digest(value: &impl Serialize) -> Result<String> {
 }
 
 impl Journal {
-    fn open(session: &Session, path: &Path) -> Result<Self> {
+    fn open(manifest: &Manifest, path: &Path) -> Result<Self> {
+        let game = super::manifest_game(manifest)?;
         no_link(path)?;
         match fs::symlink_metadata(path) {
             Err(e) if e.kind() == ErrorKind::NotFound => {
                 return Ok(Self {
                     schema_version: 1,
-                    session_id: session.manifest.session_id.clone(),
-                    game_id: session.game.id().into(),
-                    rom_sha256: session.manifest.rom_sha256.clone(),
+                    session_id: manifest.session_id.clone(),
+                    game_id: manifest.game_id.clone(),
+                    rom_sha256: manifest.rom_sha256.clone(),
                     events: vec![],
                 });
             }
@@ -313,21 +414,21 @@ impl Journal {
         let stored: Stored = game::read_json(path, LIMIT, "party goal journal")?;
         let mut j = stored.journal;
         if j.schema_version != 1
-            || j.session_id != session.manifest.session_id
-            || j.game_id != session.game.id()
-            || j.rom_sha256 != session.manifest.rom_sha256
+            || j.session_id != manifest.session_id
+            || j.game_id != manifest.game_id
+            || j.rom_sha256 != manifest.rom_sha256
             || j.events.is_empty()
             || j.events.len() > EVENTS
             || digest(&j)? != stored.digest
         {
             return Err("Invalid or mismatched party goal journal".into());
         }
-        j.verify_history()?;
+        j.verify_history(game)?;
         Ok(j)
     }
     // Replay the original optimistic tokens in linear time. Hash each
     // serialized event once and close a clone of the prefix at each boundary.
-    fn verify_history(&mut self) -> Result<()> {
+    fn verify_history(&mut self, game: game::Game) -> Result<()> {
         use sha2::{Digest, Sha256};
         let events = std::mem::take(&mut self.events);
         let empty = serde_json::to_vec(self)?;
@@ -349,7 +450,7 @@ impl Journal {
                     .party
                     .iter()
                     .enumerate()
-                    .any(|(n, m)| m.slot != n + 1 || (!m.egg && !(1..=100).contains(&m.level)))
+                    .any(|(n, m)| m.slot != n + 1 || !m.valid(game))
                 || previous.last().is_some_and(|p| !view.follows(&p.observed))
                 || transition(previous, &event.request, view)? != *event
             {
@@ -407,7 +508,7 @@ fn verified_snapshot(session: &Session) -> Result<(Journal, Observation)> {
         return Err("Review recovery before using party goals".into());
     }
     let path = session.directory.join(FILE);
-    let journal = Journal::open(session, &path)?;
+    let journal = Journal::open(&session.manifest, &path)?;
     let current = Observation::read(session.game, session.revision(), session.newest_save())?;
     if journal
         .events
@@ -553,6 +654,157 @@ mod tests {
             action: action.into(),
             expect: prior.map(|r| r.token.clone()),
             level,
+        }
+    }
+
+    fn prepared(scratch: &crate::testkit::Scratch) -> std::path::PathBuf {
+        let rom = scratch.0.join("game.gb");
+        fs::write(&rom, game::tests::SYNTHETIC_CRYSTAL).unwrap();
+        super::super::prepare(&rom, None, &scratch.0.join("sessions")).unwrap()
+    }
+
+    #[test]
+    fn unhatched_contents_stay_in_the_journal_and_out_of_public_comparisons() {
+        use serde_json::json;
+        let scratch = crate::testkit::Scratch::new("private-eggs");
+        let dir = prepared(&scratch);
+        let session = Session::open(&dir).unwrap();
+        let idle = apply(&session, request("status", None, None)).unwrap();
+        let mut report = apply(&session, request("start", Some(&idle), Some(20))).unwrap();
+        let hidden = Member {
+            slot: 1,
+            species_index: 155,
+            level: 18,
+            egg: true,
+        };
+        let shown = Member {
+            slot: 1,
+            species_index: 158,
+            level: 5,
+            egg: false,
+        };
+        report.current.party = vec![hidden.clone()];
+        let r = report.last.as_mut().unwrap();
+        r.observed.party = vec![hidden.clone()];
+        let private = json!(r);
+        assert_eq!(private["observed"]["party"][0]["species_index"], 155);
+        assert_eq!(private["observed"]["party"][0]["level"], 18);
+        let egg = json!({"slot":1,"egg":true});
+        let public = json!(report);
+        assert_eq!(public["current"]["party"][0], egg);
+        assert_eq!(public["last"]["observed"]["party"][0], egg);
+        let mut old = report.current.clone();
+        old.party[0].species_index = 152;
+        assert!(
+            Progress::between(&old, &report.current, 20)
+                .slot_changes
+                .is_empty()
+        );
+        old.party[0] = shown.clone();
+        let changed = Progress::between(&old, &report.current, 20);
+        assert_eq!(json!(changed)["slot_changes"][0]["before"], json!(shown));
+        assert_eq!(json!(changed)["slot_changes"][0]["after"], egg);
+        let history = HistoryEntry {
+            event: 1,
+            job: 1,
+            action: "check".into(),
+            state: State::Active,
+            revision: 2,
+            previous_revision: Some(1),
+            party: vec![hidden],
+            previous_target: Some(20),
+            progress: changed,
+        };
+        assert_eq!(json!(history)["party"][0], egg);
+        let hatched = Progress::between(&report.current, &old, 20);
+        assert_eq!(json!(hatched)["slot_changes"][0]["before"], egg);
+        assert_eq!(json!(hatched)["slot_changes"][0]["after"], json!(shown));
+    }
+
+    #[test]
+    fn latest_only_shows_recorded_party_even_under_the_writer_lock() {
+        let scratch = crate::testkit::Scratch::new("goal-observer");
+        let dir = prepared(&scratch);
+        let read = || latest(&dir).unwrap();
+        let empty = read();
+        assert!(empty.last.is_none());
+        assert_eq!(empty.state, State::Idle);
+        assert!(!dir.join("writer.lock").exists());
+        assert!(!dir.join(FILE).exists());
+        let mut s = Session::open(&dir).unwrap();
+        s.persist(&crystal_save(&[(152, [1, 2])])).unwrap();
+        let idle = apply(&s, request("status", None, None)).unwrap();
+        let active = apply(&s, request("start", Some(&idle), Some(10))).unwrap();
+        let before = fs::read(dir.join(FILE)).unwrap();
+        s.persist(&crystal_save(&[(155, [3, 4]), (158, [1, 2])]))
+            .unwrap();
+        let view = read();
+        assert_eq!(view.events, 1);
+        assert!(!view.authorizes_input);
+        let json = serde_json::to_string(&view).unwrap();
+        for private in [
+            "token",
+            "expect",
+            "save_sha256",
+            "next",
+            "current",
+            &active.token,
+        ] {
+            assert!(!json.contains(private));
+        }
+        let first = view.last.unwrap();
+        assert_eq!(first.revision, active.current.revision);
+        assert!(first.revision < s.revision());
+        assert_eq!(first.party, active.current.party);
+        assert_eq!(first.progress.remaining_levels, 7);
+        assert_eq!(fs::read(dir.join(FILE)).unwrap(), before);
+        let status = apply(&s, request("status", None, None)).unwrap();
+        apply(&s, request("pause", Some(&status), None)).unwrap();
+        let latest = read().last.unwrap();
+        assert_eq!(latest.job, first.job);
+        assert_eq!(latest.state, State::Paused);
+        assert_eq!(latest.previous_revision, Some(first.revision));
+        assert_eq!(latest.progress.slot_changes.len(), 2);
+        assert_eq!(latest.progress.remaining_levels, 14);
+        assert_eq!(latest.party, status.current.party);
+    }
+
+    #[test]
+    fn latest_rejects_foreign_damaged_or_oversized_journals() {
+        let scratch = crate::testkit::Scratch::new("goal-untrusted");
+        let dir = prepared(&scratch);
+        let path = dir.join(FILE);
+        let mut s = Session::open(&dir).unwrap();
+        s.persist(&crystal_save(&[(152, [1, 2])])).unwrap();
+        let idle = apply(&s, request("status", None, None)).unwrap();
+        apply(&s, request("start", Some(&idle), Some(10))).unwrap();
+        let other = prepared(&scratch);
+        fs::copy(&path, other.join(FILE)).unwrap();
+        assert!(latest(&other).is_err());
+        assert!(!other.join("writer.lock").exists());
+
+        // Even with a rebuilt token and envelope an impossible party fails.
+        let mut stored: Stored = game::read_json(&path, LIMIT, "test").unwrap();
+        let mut event = stored.journal.events.pop().unwrap();
+        event.observed.party[0].species_index = 252;
+        event.request.expect =
+            Some(digest(&(digest(&stored.journal).unwrap(), &event.observed)).unwrap());
+        stored.journal.events.push(event);
+        stored.digest = digest(&stored.journal).unwrap();
+        fs::write(&path, serde_json::to_vec(&stored).unwrap()).unwrap();
+        assert!(latest(&dir).is_err());
+        fs::write(&path, "{").unwrap();
+        assert!(latest(&dir).is_err());
+        fs::File::create(&path)
+            .unwrap()
+            .set_len((LIMIT + 1) as u64)
+            .unwrap();
+        assert!(latest(&dir).unwrap_err().to_string().contains("exceeds"));
+        #[cfg(unix)]
+        {
+            fs::remove_file(&path).unwrap();
+            std::os::unix::fs::symlink(other.join(FILE), &path).unwrap();
+            assert!(latest(&dir).is_err());
         }
     }
 

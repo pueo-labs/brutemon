@@ -8,6 +8,22 @@ This is the execution order for the [73 open issues](https://github.com/pueo-lab
 
 See [twenty delivery waves and fifty acceptance checks](docs/next-waves.md) for the current work order, failure tests and release checks.
 
+**Desktop controls (#318, #329).** [Check recorded hunt budgets](docs/development.md#check-a-hunt-budget-on-desktop), read achievement conditions in Japanese or English, and take control from a hunt or watch session with a pad. Exercise real hardware and desktop approvals separately.
+
+**Observations and advice (#169, #171, #318, #329).** [Watch a worker](docs/world-stream.md) through the CLI or MCP. Keep slow changes to the trainer and roster separate from the scene, movement and battle updates. On Crystal, compare a scripted next step to optional local advice at episode milestones. Require intervention and held-out evaluation before considering provider control.
+
+**Crystal practice (#143, #166).** [Expose the chosen neutral waits](docs/quick-start.md#try-a-different-league-timing) before Victory Road and the League. Compare saved bytes and total frames across continuous and staged play. Keep fixed first attempts separate from practice-selected timings.
+
+**Review fixes (#110, #318, #329).** Normal-speed observation keeps its base across deliberate gaps. Cancelled progress writers leave the queue even with stdout blocked. If a wild worker cannot publish a find and only writers and resting workers remain, the scheduler ends measurement and lets the remaining workers play. Continue failure checks on all three desktop hosts.
+
+**Storage evidence (#320, #321, #322).** [Record checks](docs/coverage-plan.md#reading-the-two-new-game-saves) found a valid Gold and Silver backup under a damaged primary and a complete previous slot during all four GBA overwrites. Gold and Silver lost 71 clock seconds after a fresh start. Verify clock recovery, occupied parties and PC boxes before admitting any build.
+
+**Waves 2 to 4 (#318, #329).** The CLI and local agent can [check progress
+during play](docs/development.md#check-progress-during-play) without taking
+the controller. A player can find earlier reservations even after losing a
+checkpoint ID. The goal view reports the last recorded team. Live steering
+and desktop spending still need separate validation.
+
 **Build the shared core first.** Waves 1 through 10 apply to every game and take precedence over title-specific lists below. Use existing game fixtures to test shared behavior. Fix regressions immediately. Defer new routes, revision admissions and title-specific optimizations until the core passes. A provider that fails evaluation stays off. It cannot block CPU play.
 
 **Wave 3 progress (#318, #329).** [Saved party goals](docs/development.md#saved-party-goals) share one journal across library, CLI and MCP. Users can start, retarget, check, pause, resume and cancel against published saves. The job has zero input authority. The library refreshes the game card on handback and drops controls for a mismatched revision. A synthetic roster change exercises stale refusal. Library, CLI and MCP browse earlier handoffs. Returning from desktop history reloads status. CLI and MCP can preview each change without a receipt. The Unix power-cut model tests all six goal updates and duplicate retries. Private tests cover a Yellow battle and abrupt worker exit between commands on Yellow and LeafGreen. Live steering, team identity, budgets, physical power-loss recovery and skill execution remain open.

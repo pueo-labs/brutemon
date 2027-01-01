@@ -88,6 +88,23 @@ Party entries can include nicknames, status, moves, PP, stats and experience. Cr
 
 The [worker reply](../src/protocol.rs) carries the game ID, frame, owner, control epoch and published save revision. That revision can stay unchanged through many gameplay decisions. Frame numbers can move backward on restore. A successful restore or rewind advances the control epoch even when ownership stays the same. Epochs are local to one worker lifetime. On restart, recheck the session, branch, checkpoint and latest save before resuming.
 
+### Watching a running worker
+
+The [world feed](world-stream.md) and local decision sequence share
+paired reads from the worker client. The feed keeps one replaceable
+sample, decodes off the gameplay thread, limits updates to five per
+second during play and refreshes the entire view after five seconds
+when samples arrive. Retain the last **published** view to compute
+deltas. Carry invalidation across a replaced sample. Reset on a failed
+read, restore or handoff, or replace the entire view before continuing.
+Do not block a save on the display sink.
+
+A decision has a different clock. Every worker reply invalidates the
+previous turn. Construct options locally on a fresh observation and
+compare the current owner, epoch, save, frame, budget and options before
+returning any advice. A display cache, model output or saved receipt
+cannot supply a decision context.
+
 ### Observation policy
 
 | Policy | What decisions may use | Consequence |
