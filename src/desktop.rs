@@ -968,7 +968,25 @@ fn handle_open_set_aside(state: &mut State) {
     }
 }
 
+fn handle_pause_button(state: &mut State, resume: bool) {
+    // A save failure can pause the worker after the window drew "Pause".
+    // Never interpret that stale click as permission to resume.
+    if state.failed || state.closed || resume != (state.owner == Owner::Paused) {
+        return;
+    }
+    if resume && state.recovering {
+        state.acknowledge_recovery = true;
+    }
+    state.owner = if resume { Owner::Manual } else { Owner::Paused };
+    state.bump_intent();
+    state.keys = 0;
+}
+
 fn handle_takeover_key(state: &mut State) {
+    if state.failed || state.closed || state.owner == Owner::Paused {
+        return;
+    }
+    // Even before a task has taken control this invalidates its startup.
     state.bump_intent();
     if state.task_running || state.hunting || state.episode_running {
         state.owner = Owner::Manual;
@@ -979,18 +997,20 @@ fn handle_key_input(state: &mut State, keys: i32, down: bool) {
     // During the starter hunt show, Episode 1 watch, or result choice, stray
     // game keys must never stop the show or dismiss a find. Only the explicit
     // Stop button or pressing T takes control back.
-    if state.choosing || state.hunting || state.episode_running {
+    if state.choosing
+        || state.hunting
+        || state.episode_running
+        || state.failed
+        || state.closed
+        || state.owner == Owner::Paused
+    {
         return;
     }
     state.input_seen = true;
     if down {
-        state.bump_intent();
+        handle_takeover_key(state);
     }
-    if down && state.task_running {
-        // Any key takes the controller back immediately.
-        state.owner = Owner::Manual;
-    }
-    if state.failed || state.closed || state.owner != Owner::Manual {
+    if state.owner != Owner::Manual {
         return;
     }
     if down {
@@ -1018,24 +1038,17 @@ fn connect(
             _ => 1,
         };
     }));
-    app.on_toggle_pause(shared(|state| {
-        if state.recovering {
-            state.acknowledge_recovery = true;
-        }
-        state.owner = if state.owner == Owner::Paused {
-            Owner::Manual
-        } else {
-            Owner::Paused
-        };
-        state.bump_intent();
-        state.keys = 0;
-    }));
-    app.on_take_control(shared(|state| {
-        state.bump_intent();
-        if state.task_running {
-            state.owner = Owner::Manual;
-        }
-    }));
+    {
+        let weak = app.as_weak();
+        let state = Arc::clone(state);
+        app.on_toggle_pause(move || {
+            if let Some(app) = weak.upgrade() {
+                let resume = app.get_owner_kind() == 2;
+                handle_pause_button(&mut state.lock().unwrap(), resume);
+            }
+        });
+    }
+    app.on_take_control(shared(handle_takeover_key));
     app.on_takeover_key(shared(handle_takeover_key));
     app.on_toggle_flash_limiter(shared(|state| {
         let next = !state.flash_limiter.enabled();
@@ -1348,6 +1361,7 @@ fn connect(
                 return CloseRequestResponse::HideWindow;
             }
             state.closed = true;
+            state.bump_intent();
             state.keys = 0;
             state.activity = Activity::idle("Closing", "Preserving saved progress before closing.");
             CloseRequestResponse::KeepWindowShown
@@ -2037,6 +2051,19 @@ fn poll_run_proof_badge(
     *last_sig = Some(sig);
 }
 
+/// Recheck ownership after audio, control or export IPC. Use live keyboard
+/// state so a release or loss of focus during a wait cannot replay a key.
+fn manual_frame_keys(state: &State, worker: Owner, generation: u64, pad: u16) -> Option<u16> {
+    (worker == Owner::Manual
+        && state.owner == Owner::Manual
+        && state.intent_generation == generation
+        && !state.task_running
+        && !state.closed
+        && !state.failed
+        && !state.recovering)
+        .then_some(state.keys | pad)
+}
+
 fn supervise(
     state: &Arc<Mutex<State>>,
     session: &Path,
@@ -2123,23 +2150,13 @@ fn supervise(
             poll_run_proof_badge(&proof_path, &mut last_proof_sig, state);
         }
         let started = Instant::now();
-        let (pad_keys, connected) = pads.poll();
-        let (desired, mut keys, export, closed, force_close, acknowledge, speed) = {
-            let mut state = state.lock().unwrap();
-            state.gamepads = connected;
-            if pad_keys != 0 {
-                state.input_seen = true;
-            }
-            let keys = state.keys | pad_keys;
-            let export = std::mem::take(&mut state.export);
-            let acknowledge = std::mem::take(&mut state.acknowledge_recovery);
+        let (desired, generation, closed, force_close, speed) = {
+            let state = state.lock().unwrap();
             (
                 state.owner,
-                keys,
-                export,
+                state.intent_generation,
                 state.closed,
                 state.force_close,
-                acknowledge,
                 state.speed,
             )
         };
@@ -2250,6 +2267,18 @@ fn supervise(
             )?;
             continue;
         }
+        // A queued task can consume the iteration. Leave these requests
+        // pending until the supervisor will actually service them.
+        let (acknowledge, export) = {
+            let mut state = state.lock().unwrap();
+            if state.closed || state.intent_generation != generation {
+                continue;
+            }
+            (
+                std::mem::take(&mut state.acknowledge_recovery),
+                std::mem::take(&mut state.export),
+            )
+        };
         if acknowledge {
             let reply = client.request(Command::AcknowledgeRecovery)?;
             if let Some(error) = reply.header.error {
@@ -2261,6 +2290,9 @@ fn supervise(
             let reply = client.request(Command::Control { owner: desired })?;
             if let Some(error) = reply.header.error {
                 return Err(error.into());
+            }
+            if reply.header.owner != desired || reply.header.epoch <= epoch {
+                return Err("The worker did not confirm the requested controller change.".into());
             }
             epoch = reply.header.epoch;
             // Leaving a co-player task keeps the task's own closing message.
@@ -2300,7 +2332,14 @@ fn supervise(
                 }
             }
         }
-        if owner != Owner::Paused {
+        let (pad_keys, connected) = pads.poll();
+        let frame_keys = {
+            let mut state = state.lock().unwrap();
+            state.gamepads = connected;
+            state.input_seen |= pad_keys != 0;
+            manual_frame_keys(&state, owner, generation, pad_keys)
+        };
+        if let Some(mut keys) = frame_keys {
             if keys & 48 == 48 {
                 keys &= !48;
             }
@@ -3748,6 +3787,79 @@ mod tests {
                 .flat_map(|pixel| [pixel.red, pixel.green, pixel.blue]),
         );
         std::fs::write(out, ppm).unwrap();
+    }
+
+    #[test]
+    fn paused_task_waits_for_resume_even_during_handback() {
+        let mut state = State::new();
+        state.owner = Owner::Agent;
+        state.task_running = true;
+        handle_pause_button(&mut state, false);
+        let paused = state.intent_generation;
+        handle_key_input(&mut state, 1, true);
+        handle_key_input(&mut state, 1, false);
+        handle_takeover_key(&mut state);
+        handle_pause_button(&mut state, false);
+        assert_eq!(state.owner, Owner::Paused);
+        assert_eq!(state.keys, 0);
+        assert_eq!(state.intent_generation, paused);
+        state.task_running = false;
+        handle_pause_button(&mut state, true);
+        assert_eq!(state.owner, Owner::Manual);
+        assert_eq!(manual_frame_keys(&state, Owner::Manual, paused, 1), None);
+        assert_eq!(
+            manual_frame_keys(&state, Owner::Manual, state.intent_generation, 0),
+            Some(0)
+        );
+    }
+
+    #[test]
+    fn close_and_failure_block_late_keyboard_and_takeover_events() {
+        for closed in [false, true] {
+            let mut state = State::new();
+            state.owner = Owner::Agent;
+            state.task_running = true;
+            state.closed = closed;
+            state.failed = !closed;
+            handle_key_input(&mut state, 1, true);
+            handle_takeover_key(&mut state);
+            assert_eq!(state.owner, Owner::Agent);
+            assert_eq!(state.keys, 0);
+            state.owner = Owner::Paused;
+            handle_pause_button(&mut state, true);
+            assert_eq!(state.owner, Owner::Paused);
+        }
+    }
+
+    #[test]
+    fn late_manual_frames_recheck_ownership_and_key_release() {
+        let mut state = State::new();
+        handle_key_input(&mut state, 2, true);
+        let generation = state.intent_generation;
+        assert_eq!(
+            manual_frame_keys(&state, Owner::Manual, generation, 1),
+            Some(3)
+        );
+        handle_key_input(&mut state, 2, false);
+        assert_eq!(
+            manual_frame_keys(&state, Owner::Manual, generation, 1),
+            Some(1)
+        );
+        assert_eq!(manual_frame_keys(&state, Owner::Agent, generation, 1), None);
+        state.owner = Owner::Paused;
+        assert_eq!(
+            manual_frame_keys(&state, Owner::Manual, generation, 1),
+            None
+        );
+        state.recovering = true;
+        handle_pause_button(&mut state, false);
+        assert!(!state.acknowledge_recovery);
+        handle_pause_button(&mut state, true);
+        assert!(state.acknowledge_recovery);
+        assert_eq!(
+            manual_frame_keys(&state, Owner::Manual, state.intent_generation, 1),
+            None
+        );
     }
 
     #[test]

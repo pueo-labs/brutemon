@@ -1161,6 +1161,57 @@ mod tests {
     }
 
     #[test]
+    fn ranker_scorecard_separates_picks_from_deferred_script_cost() {
+        let mut table = qualification_fixture();
+        table.decisions.truncate(103);
+        table.decisions[100].options[1].skill = Skill::Heal;
+        table.decisions[101].options[1].skill = Skill::Save;
+        table.decisions[101].script_option = 2;
+        table.decisions[102].options.truncate(2);
+        let report = ranker::evaluate(&table, 7).unwrap();
+        let card = report.scorecard;
+        assert_eq!(card.order.eligible_rows, 3);
+        assert_eq!(card.order.comparisons, 5);
+        assert_eq!(card.order.changed_decisions, 0);
+        assert_eq!(card.order.changed_forecasts, 0);
+        assert_eq!((card.tied_leaders, card.unseen_skill), (1, 1));
+        assert_eq!(card.pick_regret_points, Some(0.0));
+        assert_eq!(card.deferred_script_regret_points, Some(9.0));
+        assert_eq!(report.mean_regret_points, 6.0);
+
+        // The unknown skill has no probability. The known but mistaken
+        // 90% prediction on the tied menu contributes 90 of 700 trials.
+        assert_eq!(report.scored_trials, 700);
+        let calibration = card.calibration.unwrap();
+        assert_eq!(calibration.bins.len(), 3);
+        let top = &calibration.bins[2];
+        assert_eq!((top.lower_bps, top.trials), (9000, 300));
+        assert_eq!((top.predicted_pct, top.observed_pct), (90.0, 60.0));
+        assert!((calibration.expected_error_points - 90.0 / 7.0).abs() < 1e-10);
+    }
+
+    #[test]
+    fn ranker_scorecard_has_no_estimate_for_unseen_only_or_empty_groups() {
+        let mut table = qualification_fixture();
+        table.decisions.truncate(101);
+        table.decisions[100].options.truncate(1);
+        table.decisions[100].options[0].skill = Skill::Save;
+        let report = ranker::evaluate(&table, 7).unwrap();
+        assert!(report.scorecard.calibration.is_none());
+        assert_eq!(report.scorecard.order.comparisons, 0);
+        assert!(report.scorecard.pick_regret_points.is_none());
+        assert_eq!(report.scorecard.deferred_script_regret_points, Some(0.0));
+
+        table.decisions[100].options[0].skill = Skill::Heal;
+        let report = ranker::evaluate(&table, 7).unwrap();
+        assert!(report.scorecard.deferred_script_regret_points.is_none());
+        assert_eq!(
+            report.scorecard.calibration.unwrap().expected_error_points,
+            20.0
+        );
+    }
+
+    #[test]
     fn strict_table_gate_reports_headroom_and_preserves_exploratory_scoring() {
         let pilot = skewed_table();
         let report = qualify_crystal_table(&pilot, 42, 3.0).unwrap();

@@ -90,6 +90,22 @@ impl Key {
     }
 }
 
+/// Bind an allowance preview to the exact search history. The caller
+/// holds the session writer lock. Never create a ledger during preview.
+pub fn snapshot(session: &Path, key: &Key) -> Result<Option<String>> {
+    let path = session.join("ledger").join(format!("{}.jsonl", key.id()?));
+    match fs::symlink_metadata(&path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+        Ok(m) if !m.file_type().is_file() => Err("Invalid hunt ledger file".into()),
+        Ok(_) => Ok(Some(game::sha256(&game::read_bounded(
+            &path,
+            MAX_BYTES,
+            "hunt ledger",
+        )?))),
+    }
+}
+
 /// One line of the file. Exactly one kind of field is set.
 #[derive(Default, Serialize, Deserialize)]
 struct Line<'a> {

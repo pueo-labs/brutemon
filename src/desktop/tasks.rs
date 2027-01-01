@@ -76,12 +76,16 @@ impl UiDriver<'_> {
             let fresh = pad_keys & !self.held_pad_mask;
             if fresh != 0 {
                 let mut state = self.state.lock().unwrap();
+                if state.closed || state.owner != Owner::Agent {
+                    return;
+                }
                 if state.choosing || state.hunting || state.episode_running {
                     // Held now, so it is not a new press after the hunt, episode, or answer.
                     self.held_pad_mask |= fresh;
                     return;
                 }
                 state.input_seen = true;
+                state.bump_intent();
                 state.owner = Owner::Manual;
                 state.keys = pad_keys;
                 state.gamepads = connected;
@@ -98,30 +102,54 @@ impl UiDriver<'_> {
         Ok(())
     }
 
-    /// Send a state-changing request as the agent. Refuses once the user has
-    /// the controller, and reports a rejected epoch as a takeover.
+    /// Send a state-changing request without holding the UI lock.
     fn agent_request(&mut self, command: Command) -> Result<Reply> {
+        self.request_with(command, |client, command| {
+            client
+                .expect("Client required for agent request")
+                .request(command)
+        })
+    }
+
+    fn request_with(
+        &mut self,
+        command: Command,
+        send: impl FnOnce(Option<&mut Client>, Command) -> Result<Reply>,
+    ) -> Result<Reply> {
         self.still_agent()?;
-        let client = self
-            .client
-            .as_mut()
-            .expect("Client required for agent request");
-        let reply = client.request(command)?;
-        if let Some(error) = reply.header.error.clone() {
-            self.still_agent()?;
-            return Err(error.into());
+        let restore = matches!(command, Command::Restore { .. } | Command::Rewind { .. });
+        let reply = send(self.client.as_deref_mut(), command)?;
+        // Checkpoint publication can fail without changing the worker's
+        // owner. Return its actual owner so the supervisor still sends Pause.
+        self.worker_owner = reply.header.owner;
+        let advance = restore && reply.header.error.is_none();
+        if reply.header.save_error.is_some()
+            || reply.header.owner != Owner::Agent
+            || self.epoch.checked_add(u64::from(advance)) != Some(reply.header.epoch)
+            || reply.header.game_id != self.game.id()
+        {
+            let mut state = self.state.lock().unwrap();
+            state.owner = Owner::Paused;
+            state.bump_intent();
+            state.keys = 0;
+            if let Some(error) = reply.header.save_error {
+                self.epoch = reply.header.epoch;
+                return Err(format!("Save preservation failed: {error}").into());
+            }
+            return Err("Unexpected worker authority or game".into());
         }
-        if let Some(error) = reply.header.save_error.clone() {
-            self.epoch = reply.header.epoch;
-            self.worker_owner = Owner::Paused;
-            self.state.lock().unwrap().owner = Owner::Paused;
-            return Err(format!("Save preservation failed: {error}").into());
-        }
+        // The worker may have restored a checkpoint or published a save
+        // before the user interrupted it. Keep those facts for handback,
+        // but never feed a late observation or export into the routine.
         self.epoch = reply.header.epoch;
         self.state
             .lock()
             .unwrap()
             .note_revision(reply.header.revision);
+        self.still_agent()?;
+        if let Some(error) = reply.header.error {
+            return Err(error.into());
+        }
         Ok(reply)
     }
 }
@@ -348,12 +376,6 @@ where
         }
     }
     let reply = request_control(Owner::Agent)?;
-    if let Some(error) = reply.header.error {
-        let mut state = state.lock().unwrap();
-        state.activity = Activity::idle("The co-player could not start", &error);
-        return Ok(None);
-    }
-    let game = Game::from_id(&reply.header.game_id).ok_or("Worker reported an unsupported game")?;
     let mut state = state.lock().unwrap();
     if state.closed
         || state.owner == Owner::Paused
@@ -361,6 +383,17 @@ where
     {
         return Ok(None);
     }
+    if let Some(error) = reply.header.error {
+        state.activity = Activity::idle("The co-player could not start", &error);
+        return Ok(None);
+    }
+    if reply.header.owner != Owner::Agent || reply.header.epoch == 0 {
+        state.owner = Owner::Paused;
+        state.activity =
+            Activity::idle("The co-player could not start", "Control was not granted.");
+        return Ok(None);
+    }
+    let game = Game::from_id(&reply.header.game_id).ok_or("Worker reported an unsupported game")?;
     state.owner = Owner::Agent;
     state.task_running = true;
     state.choice = None;
@@ -518,6 +551,7 @@ pub fn co_play(
     })();
     let epoch = driver.epoch;
     let worker_owner = driver.worker_owner;
+    let paused = state.lock().unwrap().owner == Owner::Paused;
     match result {
         Ok(report) => finish(
             state,
@@ -535,7 +569,7 @@ pub fn co_play(
         Err(error) => finish(
             state,
             "Co-player paused",
-            if worker_owner == Owner::Paused {
+            if paused {
                 format!("{error}. Game paused to protect your save.")
             } else {
                 format!("{error}. You have the controller.")
@@ -659,7 +693,9 @@ pub fn watch_episode_one(
             "Episode 1 watch unavailable",
             "Live Episode 1 story watch is built for Crystal 1.1 only.".into(),
         );
-        return Ok((Owner::Manual, epoch));
+        // Control was granted before the game check. The supervisor must
+        // still revoke the agent's epoch on its next iteration.
+        return Ok((Owner::Agent, epoch));
     }
     let previous_speed = {
         let mut s = state.lock().unwrap();
@@ -834,6 +870,7 @@ pub fn watch_episode_one(
 
     let epoch = driver.epoch;
     let worker_owner = driver.worker_owner;
+    let paused = state.lock().unwrap().owner == Owner::Paused;
     match result {
         Ok(summary) => finish(state, "Episode 1 watch finished", summary),
         Err(error) if error.to_string() == TAKEN_OVER => finish(
@@ -844,7 +881,7 @@ pub fn watch_episode_one(
         Err(error) => finish(
             state,
             "Episode 1 watch paused",
-            if worker_owner == Owner::Paused {
+            if paused {
                 format!("{error}. Game paused to protect your save.")
             } else {
                 format!("{error}. You have the controller.")
@@ -948,6 +985,7 @@ pub fn hunt(
     let result = run_hunt(&mut driver, files, request);
     let epoch = driver.epoch;
     let worker_owner = driver.worker_owner;
+    let paused = state.lock().unwrap().owner == Owner::Paused;
     match result {
         Ok((title, text)) => finish(state, &title, text),
         Err(error) if error.to_string() == TAKEN_OVER => finish(
@@ -958,7 +996,7 @@ pub fn hunt(
         Err(error) => finish(
             state,
             "Starter search stopped",
-            if worker_owner == Owner::Paused {
+            if paused {
                 format!("{error}. Game paused to protect your save.")
             } else {
                 format!("{error}. You have the controller.")
@@ -984,11 +1022,12 @@ fn choose(driver: &mut UiDriver<'_>) -> Choice {
         driver.poll_takeover();
         {
             let mut state = driver.state.lock().unwrap();
+            if state.owner != Owner::Agent || state.closed {
+                state.choice = None;
+                break Choice::Later;
+            }
             if let Some(choice) = state.choice.take() {
                 break choice;
-            }
-            if state.owner != Owner::Agent || state.closed {
-                break Choice::Later;
             }
         }
         thread::sleep(Duration::from_millis(50));
@@ -1440,6 +1479,9 @@ fn run_hunt(
             target: request.target,
             memory: Some(crate::hostmem::sample),
         };
+        // Loading the ledger or stopping a previous replay can take time.
+        // Do not start another batch on an answer the player has revoked.
+        driver.still_agent()?;
         let mut wall_sampler: Option<show::WallSampler> = None;
         let report = thread::scope(|scope| {
             let search = scope.spawn(|| search::search_parallel(&options, &progress));
@@ -1674,6 +1716,7 @@ fn run_hunt(
             replay.stop();
         }
         state.lock().unwrap().replay_control = None;
+        driver.still_agent()?;
         match choice {
             Choice::More => {
                 if first_delay >= search::MAX_ATTEMPTS {
@@ -1926,6 +1969,32 @@ mod tests {
     }
 
     #[test]
+    fn pause_supersedes_a_search_more_answer_before_it_is_consumed() {
+        struct Interrupt(Arc<Mutex<State>>);
+        impl GamepadBackend for Interrupt {
+            fn poll(&mut self) -> (u16, usize) {
+                let mut state = self.0.lock().unwrap();
+                assert!(state.choosing);
+                state.choice = Some(Choice::More);
+                state.owner = Owner::Paused;
+                state.bump_intent();
+                (A, 1)
+            }
+        }
+        let state = Arc::new(Mutex::new(State::new()));
+        state.lock().unwrap().owner = Owner::Agent;
+        let (mut pad, _) = TestPad::new();
+        let mut interrupt = Interrupt(Arc::clone(&state));
+        let mut driver = test_driver(&state, &mut pad, 0);
+        driver.pads = Some(&mut interrupt);
+        assert_eq!(choose(&mut driver), Choice::Later);
+        let ui = state.lock().unwrap();
+        assert_eq!(ui.owner, Owner::Paused);
+        assert!(ui.choice.is_none());
+        assert!(!ui.choosing);
+    }
+
+    #[test]
     fn search_wait_takeover_by_gamepad_press() {
         let state = Arc::new(Mutex::new(State::new()));
         state.lock().unwrap().owner = Owner::Agent;
@@ -1980,6 +2049,100 @@ mod tests {
             pixels: Vec::new(),
             memory: Vec::new(),
             audio: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn interruption_during_restore_keeps_worker_epoch_but_blocks_the_next_request() {
+        for owner in [Owner::Manual, Owner::Paused] {
+            let state = Arc::new(Mutex::new(State::new()));
+            {
+                let mut ui = state.lock().unwrap();
+                ui.owner = Owner::Agent;
+                ui.task_running = true;
+            }
+            let (mut pad, buttons) = TestPad::new();
+            let mut driver = test_driver(&state, &mut pad, 0);
+            let result = driver.request_with(
+                Command::Restore {
+                    epoch: 1,
+                    owner: Owner::Agent,
+                    checkpoint: "start".into(),
+                    instead_of: None,
+                },
+                |_, _| {
+                    // Input arrives after dispatch and must not undo Pause.
+                    let mut ui = state.try_lock().expect("UI locked during IPC");
+                    ui.owner = owner;
+                    ui.bump_intent();
+                    buttons.store(A, Ordering::Relaxed);
+                    let mut reply = ok_control_reply(2);
+                    reply.header.revision = 5;
+                    Ok(reply)
+                },
+            );
+            assert_eq!(result.err().unwrap().to_string(), TAKEN_OVER);
+            assert_eq!((driver.worker_owner, driver.epoch), (Owner::Agent, 2));
+            assert!(
+                driver
+                    .request_with(Command::Export, |_, _| panic!("export after takeover"))
+                    .is_err()
+            );
+            let ui = state.lock().unwrap();
+            assert_eq!(ui.revision, Some(5));
+            assert_eq!(ui.owner, owner);
+            assert_eq!(ui.keys, 0);
+        }
+    }
+
+    #[test]
+    fn late_pad_takeover_discards_export_and_invalidates_pending_tasks() {
+        let state = Arc::new(Mutex::new(State::new()));
+        state.lock().unwrap().owner = Owner::Agent;
+        let (mut pad, buttons) = TestPad::new();
+        let mut driver = test_driver(&state, &mut pad, 0);
+        let result = driver.request_with(Command::Export, |_, _| {
+            buttons.store(A, Ordering::Relaxed);
+            let mut reply = ok_control_reply(1);
+            reply.header.export = Some("late".into());
+            Ok(reply)
+        });
+        assert_eq!(result.err().unwrap().to_string(), TAKEN_OVER);
+        let ui = state.lock().unwrap();
+        assert_eq!(ui.owner, Owner::Manual);
+        assert_eq!(ui.intent_generation, 1);
+    }
+
+    #[test]
+    fn rejected_authority_and_checkpoint_failures_pause_before_another_request() {
+        for (owner, epoch, failed) in [
+            (Owner::Manual, 2, false),
+            (Owner::Paused, 2, false),
+            (Owner::Agent, 0, false),
+            (Owner::Agent, 2, false),
+            (Owner::Agent, 1, true),
+        ] {
+            let state = Arc::new(Mutex::new(State::new()));
+            state.lock().unwrap().owner = Owner::Agent;
+            let (mut pad, _) = TestPad::new();
+            let mut driver = test_driver(&state, &mut pad, 0);
+            let result = driver.request_with(
+                Command::Checkpoint {
+                    epoch: 1,
+                    owner: Owner::Agent,
+                    label: "test".into(),
+                },
+                |_, _| {
+                    let mut reply = ok_control_reply(epoch);
+                    reply.header.owner = owner;
+                    reply.header.save_error = failed.then(|| "disk full".into());
+                    Ok(reply)
+                },
+            );
+            assert!(result.is_err());
+            assert_eq!((driver.worker_owner, driver.epoch), (owner, 1));
+            assert_eq!(state.lock().unwrap().owner, Owner::Paused);
+            assert!(driver.still_agent().is_err());
         }
     }
 

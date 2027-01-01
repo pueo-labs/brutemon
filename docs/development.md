@@ -89,6 +89,48 @@ each frame with a second cold boot, then restores the first core's frame
 playable adapter, input mapping, save validation or story progress is
 established by that check.
 
+## Mid-task takeover
+
+Pause stops further task requests even if a pad or keyboard event arrives
+while an earlier request finishes. The supervisor checks the latest manual
+input after blocking work. A worker may already have applied the last
+command. The task retains the worker epoch and revision for handback and
+discards late observations. Use Resume explicitly after a pause. A pending
+Search more answer does not survive a takeover.
+
+## Starter search allowances
+
+For a long hunt in short sessions, take `report.base_checkpoint` from a
+previous starter search. Budget **future batches** from that checkpoint.
+The original run is outside the allowance. For example, request up to
+20 attempts at a time with room for 100 overall.
+
+```sh
+brutemon starter-search --session DIR --checkpoint ID --target shiny --attempts 20 --allowance 100 --preview
+brutemon starter-search --session DIR --checkpoint ID --target shiny --attempts 20 --allowance 100 --expect TOKEN
+```
+
+Review `target`, `batch`, `remaining_before` and `remaining_after` first.
+A preview plays nothing. The first reservation fixes the allowance and
+method in that session. Repeat the preview before each batch. The last
+batch shrinks to fit. At zero the preview returns no usable token. A
+new target or batch size requires a new preview. On Game Boy the checkpoint
+fixes the starter. On LeafGreen repeat the same starter selection.
+MCP uses `starter_search` with `checkpoint`, `allowance`, `attempts` and
+either `preview: true` or `expect`. Keep the same server and engine.
+
+The session writer reserves the full batch before worker launch. Quitting,
+early success, errors and lost replies do not refund slots. Check a fresh
+preview after interruption. Actual results remain in `report.ledger`.
+Each batch skips previous timings, including previous hits. It uses one
+worker with no save, short wait, explicit delays or replay options.
+The limit covers these calls only. Other checkpoints, ordinary searches,
+the desktop, copied sessions and restored backups have no shared cap.
+Never delete or restore an allowance file to retry a failed command.
+
+Run `cargo test --locked --test mcp_pipe starter_allowance -- --ignored`
+with private Yellow fixtures and the native bridge for a cross-client check.
+
 ## Saved party goals
 
 Close play. Choose **Level goal** beside **Play** in the library or run
@@ -2192,6 +2234,14 @@ Brier score was 0.70017448 over 192 scored trial outcomes. The script
 remains the default. These data are too small to qualify a provider.
 This is a frequency baseline. No model weights, network, game session,
 live authority or promotion are involved.
+
+The offline ranker also returns `scorecard`. For each sealed menu with at
+least two options it reverses the menu and, for three or more, rotates
+it left once. It compares decisions and forecasts by original position
+before fallback. Read unseen skills and tied leaders separately from
+picked and deferred regret. The calibration bins cover known predictions
+only. Each trial has equal weight and the last bin includes 100 percent.
+Empty groups report null. These tests do not evaluate Ollama or NanoJev.
 
 ### Offline route checks
 

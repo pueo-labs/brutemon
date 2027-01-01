@@ -10,6 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub mod allowance;
 pub mod checkpoint;
 #[cfg(all(test, unix))]
 mod crash_tests;

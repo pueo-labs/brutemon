@@ -224,6 +224,12 @@ a session. For a Crystal stat and prerequisite check use the CLI
   it gives that starter again. `another: true` looks for one more. In the result, `ledger.new` is what
   this call added and `ledger.cumulative.attempts` is every distinct
   attempt so far: quote that one for luck, and never add calls together.
+  For a fixed allowance on future batches use the prior
+  `report.base_checkpoint` as `checkpoint`, set `attempts` and `allowance`,
+  and request `preview: true`. Review the proposed batch and remaining
+  slots. For approved play replace preview with `expect` and the returned
+  token. No refunds after reservation, including on a lost reply. Never
+  fall back to ordinary search on refusal. Use one worker and no save.
   A `hunt` in grass, water, or a tree plays new trials when it is called
   again from the same save. Set `wait` only when an `again` or `play_again`
   line has it: that meets an earlier encounter again.
