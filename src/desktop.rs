@@ -273,11 +273,14 @@ struct State {
 const PLAYING: &str =
     "Use the keyboard or a gamepad. Hand over when you want the co-player to take a turn.";
 
+const MANUAL_ONLY: &str =
+    "Use the keyboard (Q is L, E is R) or a gamepad. The co-player cannot play this game yet.";
+
 /// What the window says while the player has the controller. It promises no
 /// co-player for a game whose memory is not read.
 fn playing(game: Option<Game>) -> Activity {
     let text = if game.is_some_and(Game::gen3) {
-        "Use the keyboard (Q is L, E is R) or a gamepad. The co-player cannot play this game yet."
+        MANUAL_ONLY
     } else {
         PLAYING
     };
@@ -537,8 +540,16 @@ fn thousands(value: u64) -> String {
     out
 }
 
-fn ago(since: Instant) -> String {
-    match since.elapsed().as_secs() {
+fn ago(since: Instant, japanese: bool) -> String {
+    let seconds = since.elapsed().as_secs();
+    if japanese {
+        return match seconds {
+            0..60 => "たった今".into(),
+            60..3600 => format!("{}分前", seconds / 60),
+            _ => format!("{}時間前", seconds / 3600),
+        };
+    }
+    match seconds {
         0..60 => "just now".into(),
         seconds @ 60..3600 => format!("{} min ago", seconds / 60),
         seconds => format!("{} h ago", seconds / 3600),
@@ -588,7 +599,11 @@ fn tasks(
                 "Tries many timings for Pikachu's hidden stats in background copies, then lets you keep the best.".to_owned(),
                 true,
             ),
-            Game::Crystal | Game::Blue | Game::Red | Game::LeafGreen | Game::Emerald => (
+            Game::Blue | Game::Red => (
+                "Tries different timings on background copies and lets you review the best starter stats.".to_owned(),
+                true,
+            ),
+            Game::Crystal | Game::LeafGreen | Game::Emerald => (
                 "Tries many timings for the starter's hidden stats or a shiny in background copies, then lets you keep it.".to_owned(),
                 true,
             ),
@@ -1499,6 +1514,7 @@ fn party_cue(previous: &[Member], current: &[Member]) -> Option<i32> {
 /// Models last pushed to the window, so they are rebuilt only on change.
 #[derive(Default)]
 struct Shown {
+    japanese: bool,
     reaction_until: Option<Instant>,
     hunt_sample: Option<(Instant, u32, Duration)>,
     team: Option<Vec<Member>>,
@@ -1675,7 +1691,80 @@ fn search_activity(hunt: &HuntView, title: &str) -> Activity {
     }
 }
 
+// Translate the status at the presentation boundary. Never rewrite paths,
+// recovery instructions from the worker, or error details.
+fn activity_copy(activity: &Activity, japanese: bool) -> (&str, &str) {
+    let original = (activity.title.as_str(), activity.text.as_str());
+    if !japanese {
+        return original;
+    }
+    let (_, detail) = original;
+    match original.0 {
+        "You're playing" if detail == PLAYING => (
+            "プレイ中",
+            "キーボードかコントローラーで遊べます。交代したいときは「相棒に任せる」を選びましょう。",
+        ),
+        "You're playing" if detail == MANUAL_ONLY => (
+            "プレイ中",
+            "キーボード（Q は L、E は R）かコントローラーで遊べます。このゲームは手動操作のみです。",
+        ),
+        "Paused" if detail == "The game is stopped. Save inside the game to keep new progress." => {
+            (
+                "一時停止中",
+                "続きから遊ぶには「再開」を選びます。進行状況はゲーム内でセーブしてください。",
+            )
+        }
+        "The game is paused" => (
+            "一時停止中",
+            "作業は開始していません。再開してからもう一度「相棒に任せる」を選んでください。",
+        ),
+        "Opened at a checkpoint" => (
+            "チェックポイントを開きました",
+            "記録した場面で一時停止中です。再開後はゲーム内でセーブしてください。",
+        ),
+        "Closing" => ("終了中", "セーブを保管してから終了します。"),
+        "Recovered progress needs your review" => ("復旧したセーブを確認してください", detail),
+        "Save preservation failed" => ("セーブを保管できませんでした", detail),
+        "Export failed" => ("書き出しに失敗しました", detail),
+        "Exported saved progress" => ("セーブを書き出しました", detail),
+        "The co-player could not start" => ("相棒に交代できませんでした", detail),
+        "You took control" => ("操作を取り戻しました", detail),
+        "Co-player: grinding a level" => (
+            "相棒がレベル上げ中",
+            if detail == "Starting. Press any key to take the controller." {
+                "準備中です。ゲームのキーを押すと操作を取り戻せます。"
+            } else {
+                detail
+            },
+        ),
+        _ => original,
+    }
+}
+
+fn event_line(text: &str, when: Instant, japanese: bool) -> String {
+    let time = ago(when, japanese);
+    if !japanese {
+        return format!("{text}, {time}");
+    }
+    let label = match text {
+        "Healed" => "回復しました",
+        "Saved in game" => "ゲーム内でセーブしました",
+        "Exported saved progress" => "セーブを書き出しました",
+        "You took control" => "操作を取り戻しました",
+        _ => {
+            if let Some(place) = text.strip_prefix("Saved in game at ") {
+                return format!("{place}でセーブしました（{time}）");
+            }
+            text
+        }
+    };
+    format!("{label}（{time}）")
+}
+
 fn render(app: &App, state: &mut State, game: Game, shown: &mut Shown) {
+    let japanese = app.get_japanese();
+    let language_changed = shown.japanese != japanese;
+    shown.japanese = japanese;
     state.shortcuts_enabled = app.get_shortcuts_enabled();
     let ts_ms = state.render_clock.elapsed().as_millis() as u64;
     if let Some(mut pixels) = state.pixels.take() {
@@ -1958,13 +2047,31 @@ fn render(app: &App, state: &mut State, game: Game, shown: &mut Shown) {
             let stale = when.elapsed() > Duration::from_secs(15 * 60);
             let place = place
                 .as_ref()
-                .map(|place| format!(" at {place}"))
+                .map(|place| {
+                    if japanese {
+                        format!("（{place}）")
+                    } else {
+                        format!(" at {place}")
+                    }
+                })
                 .unwrap_or_default();
             (
-                format!("Saved in game {}{place}", ago(*when)),
+                if japanese {
+                    format!("ゲーム内セーブ：{}{place}", ago(*when, true))
+                } else {
+                    format!("Saved in game {}{place}", ago(*when, false))
+                },
                 stale && state.owner == Owner::Manual,
             )
         }
+        None if japanese && state.unsaved => (
+            "まだセーブしていません。ゲーム内でセーブしてください。".to_owned(),
+            false,
+        ),
+        None if japanese => (
+            "前回のセーブからプレイ中。進行状況はゲーム内でセーブしてください。".to_owned(),
+            false,
+        ),
         None if state.unsaved => (
             "This game has not been saved yet. Save inside the game to keep your progress."
                 .to_owned(),
@@ -1988,6 +2095,16 @@ fn render(app: &App, state: &mut State, game: Game, shown: &mut Shown) {
         }
     };
     app.set_owner_kind(kind);
+    let owner = if japanese {
+        match kind {
+            0 => "あなた",
+            1 => "相棒",
+            2 => "一時停止中",
+            _ => "停止中",
+        }
+    } else {
+        owner
+    };
     app.set_owner_text(owner.into());
     app.set_speed_text(format!("{}x", state.speed).into());
     app.set_failed(state.failed);
@@ -2003,7 +2120,7 @@ fn render(app: &App, state: &mut State, game: Game, shown: &mut Shown) {
         app.set_team_reaction(-1);
         shown.reaction_until = None;
     }
-    if shown.team.as_ref() != state.team.as_ref() || shown.team.is_none() {
+    if language_changed || shown.team.as_ref() != state.team.as_ref() || shown.team.is_none() {
         if let (Some(previous), Some(current)) = (&shown.team, &state.team)
             && let Some(cue) = party_cue(previous, current)
         {
@@ -2019,12 +2136,20 @@ fn render(app: &App, state: &mut State, game: Game, shown: &mut Shown) {
                 level: i32::from(member.level),
                 hp: i32::from(member.hp),
                 max_hp: i32::from(member.max_hp),
-                note: if member.shiny { "Shiny" } else { "" }.into(),
+                note: match (member.shiny, japanese) {
+                    (false, _) => "",
+                    (true, false) => "Shiny",
+                    (true, true) => "色違い",
+                }
+                .into(),
             })
             .collect();
         app.set_team(ModelRc::new(VecModel::from(members)));
         app.set_team_note(
             match &state.team {
+                Some(_) if japanese => "手持ちはまだいません。",
+                None if japanese && game.gen3() => "プレイ中は手持ちを読み取りません。ライブラリでセーブごとの手持ちを確認できます。",
+                None if japanese => "ゲームで確認できると、ここに手持ちが表示されます。",
                 Some(_) => "No Pokémon yet.",
                 None if game.gen3() => "This game's team is not read during play. The Library shows the team in each save.",
                 None => "Your team appears once the game shows it.",
@@ -2048,9 +2173,17 @@ fn render(app: &App, state: &mut State, game: Game, shown: &mut Shown) {
         },
         None => state.activity.clone(),
     };
-    if shown.activity.as_ref() != Some(&activity) {
-        app.set_activity_title(activity.title.clone().into());
-        app.set_activity_text(activity.text.clone().into());
+    if language_changed || shown.activity.as_ref() != Some(&activity) {
+        let (title, detail) = if japanese
+            && app.get_panel() == "budget"
+            && let Some((title, text)) = state.budget.as_ref().and_then(|b| b.japanese.as_ref())
+        {
+            (title.as_str(), text.as_str())
+        } else {
+            activity_copy(&activity, japanese)
+        };
+        app.set_activity_title(title.into());
+        app.set_activity_text(detail.into());
         app.set_progress_visible(activity.progress.is_some());
         if let Some((fraction, caption)) = &activity.progress {
             app.set_progress(*fraction);
@@ -2071,7 +2204,13 @@ fn render(app: &App, state: &mut State, game: Game, shown: &mut Shown) {
         app.set_stats_title(activity.stats_title.clone().into());
         app.set_primary_text(
             if activity.primary.is_empty() {
-                "Take control"
+                if japanese {
+                    "操作を取り戻す"
+                } else {
+                    "Take control"
+                }
+            } else if japanese && activity.primary == "Take control" {
+                "操作を取り戻す"
             } else {
                 &activity.primary
             }
@@ -2083,25 +2222,59 @@ fn render(app: &App, state: &mut State, game: Game, shown: &mut Shown) {
     let events: Vec<String> = state
         .events
         .iter()
-        .map(|(when, text)| format!("{text}, {}", ago(*when)))
+        .map(|(when, text)| event_line(text, *when, japanese))
         .collect();
     if shown.events != events {
         app.set_events(strings(&events));
         shown.events = events;
     }
     let options = tasks(game, state.team.as_deref(), state.saved_starter.as_ref());
-    if shown.tasks != options {
+    if language_changed || shown.tasks != options {
         app.set_tasks(ModelRc::new(VecModel::from(
             options
                 .iter()
-                .map(|(title, detail, available)| TaskOption {
-                    title: title.clone().into(),
-                    detail: detail.clone().into(),
-                    available: *available,
+                .map(|(title, detail, available)| {
+                    let (title, detail) = match (japanese, title.as_str()) {
+                        (true, "Grind a level on Route 1") => ("１番道路でレベル上げ", if *available {
+                            "１番道路で技を選んで戦い、家で回復します。レベルが１つ上がったら終了します。"
+                        } else if game.gen1() {
+                            "先にポケモンを仲間にしてください。"
+                        } else {
+                            "１番道路のレベル上げは赤・青・ピカチュウで使えます。"
+                        }),
+                        (true, "Find a starter") => ("最初の１匹を探す", match game {
+                            Game::LeafGreen => "この画面では未対応です。新規ゲームでコマンド brutemon starter-search を使えます。",
+                            Game::Emerald => "エメラルドの最初の１匹探しにはまだ対応していません。",
+                            Game::Crystal if !*available => "すでに仲間がいます。最初の１匹を受け取る前のセーブを選んでください。",
+                            _ if !*available => "すでに仲間がいます。新規ゲームから始めてください。",
+                            Game::Crystal => "コピーでタイミングを変え、個体値や色違いを調べます。残すかどうかは結果を見て選べます。",
+                            Game::Yellow => "コピーでタイミングを変え、ピカチュウの個体値を調べます。結果を見て選べます。",
+                            Game::Red | Game::Blue => "コピーでタイミングを変え、最初の１匹の個体値を調べます。結果を見て選べます。",
+                        }),
+                        (true, "Review preserved starter") => ("保管した１匹を確認", "以前の探索で保管した候補の詳細を確認します。"),
+                        (true, "Watch Crystal Episode 1") => ("クリスタル 第１話を見る", "モンスターボール、ウイングバッジ、ボロのつりざお、インセクトバッジ、ずつきまで進みます。T、上のフェイスボタン、停止ボタンで交代できます。"),
+                        _ => (title.as_str(), detail.as_str()),
+                    };
+                    TaskOption { title: title.into(), detail: detail.into(), available: *available }
                 })
                 .collect::<Vec<_>>(),
         )));
         shown.tasks = options;
+    }
+    if japanese {
+        let revision = state
+            .revision
+            .map_or_else(|| "不明".to_owned(), |r| r.to_string());
+        let muted = if state.speed > 1 {
+            "（倍速時は消音）"
+        } else {
+            ""
+        };
+        app.set_details_text(format!(
+            "フレーム {}、セーブ履歴 {}、{} ms 前に更新。\n{}{muted}。接続中のコントローラー：{} 台。\n相棒はローカルで動作し、モデルや通信は使いません。",
+            state.frame, revision, state.frame_received.elapsed().as_millis(), state.audio, state.gamepads
+        ).into());
+        return;
     }
     let muted = if state.speed > 1 {
         " (muted while fast)"
@@ -3074,7 +3247,10 @@ mod tests {
                     ThemeKind::Snes => "-snes",
                     ThemeKind::Personal(i, _) => ["-custom1", "-custom2", "-custom3"][i],
                 };
-                if name == "tasks-crystal" || name == "result-crystal" {
+                if matches!(
+                    name,
+                    "tasks-crystal" | "result-crystal" | "setup-crystal" | "budget-crystal"
+                ) {
                     // At 1120 by 700 the 160 by 144 viewport is scaled 3x.
                     for row in buffer.chunks_exact(width as usize).skip(152).take(432) {
                         assert!(
@@ -3225,6 +3401,7 @@ mod tests {
     #[test]
     #[ignore = "Writes offscreen show renders for visual inspection"]
     fn render_show_offscreen() {
+        use slint::Model as _;
         use slint::platform::{
             Platform, WindowAdapter,
             software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType},
@@ -3468,6 +3645,76 @@ mod tests {
         app.set_hunt_nickname("Ember".into());
         render(&app, &mut state, Game::Crystal, &mut Shown::default());
         write_ppm("show-hit-keep.ppm", &app, &window);
+
+        // Change languages on a populated screen without publishing a new
+        // observation. Cached team and activity labels must change together.
+        let mut manual = State::new();
+        manual.panel = Some("play");
+        manual.team = Some(vec![Member {
+            name: "SAMPLE".into(),
+            level: 9,
+            hp: 14,
+            max_hp: 21,
+            shiny: true,
+        }]);
+        manual.pixels = Some(synth_tile(240));
+        manual.location = Some("Route 1".into());
+        manual.note_revision(1);
+        manual.note_revision(2);
+        let mut visible = Shown::default();
+        render(&app, &mut manual, Game::Yellow, &mut visible);
+        assert_eq!(app.get_team().row_data(0).unwrap().note.as_str(), "Shiny");
+        app.set_japanese(true);
+        render(&app, &mut manual, Game::Yellow, &mut visible);
+        assert_eq!(app.get_team().row_data(0).unwrap().note.as_str(), "色違い");
+        assert_eq!(app.get_activity_title().as_str(), "プレイ中");
+        assert_eq!(app.get_owner_text().as_str(), "あなた");
+        assert!(app.get_save_line().contains("Route 1"));
+        write_ppm("play-ja.ppm", &app, &window);
+        handle_pause_button(&mut manual, false);
+        manual.activity = Activity::idle(
+            "Paused",
+            "The game is stopped. Save inside the game to keep new progress.",
+        );
+        render(&app, &mut manual, Game::Yellow, &mut visible);
+        assert_eq!(app.get_owner_text().as_str(), "一時停止中");
+        assert_eq!(app.get_activity_title().as_str(), "一時停止中");
+        write_ppm("pause-ja.ppm", &app, &window);
+        app.set_japanese(false);
+        render(&app, &mut manual, Game::Yellow, &mut visible);
+        assert_eq!(app.get_activity_title().as_str(), "Paused");
+        assert_eq!(manual.owner, Owner::Paused);
+        assert_eq!(manual.intent_generation, 1);
+    }
+
+    #[test]
+    fn japanese_activity_keeps_paths_errors_and_unknown_status_verbatim() {
+        let manual = playing(Some(Game::Emerald));
+        assert_eq!(
+            activity_copy(&manual, false),
+            ("You're playing", MANUAL_ONLY)
+        );
+        assert!(activity_copy(&manual, true).1.contains("手動操作のみ"));
+        for title in [
+            "Recovered progress needs your review",
+            "Save preservation failed",
+            "Exported saved progress",
+        ] {
+            let raw = Activity::idle(title, "local/文書/セーブ.sav");
+            let (heading, detail) = activity_copy(&raw, true);
+            assert_ne!(heading, title);
+            assert_eq!(detail, raw.text);
+        }
+        let paused = Activity::idle("Paused", "Review recovery before resuming");
+        assert_eq!(activity_copy(&paused, true), activity_copy(&paused, false));
+        let custom = Activity::idle("Unknown activity", "Do not replace this");
+        assert_eq!(activity_copy(&custom, true), activity_copy(&custom, false));
+        let recent = Instant::now();
+        assert_eq!(
+            event_line("Saved in game at Route 1", recent, true),
+            "Route 1でセーブしました（たった今）"
+        );
+        assert_eq!(event_line("Healed", recent, false), "Healed, just now");
     }
 
     #[test]
@@ -3924,10 +4171,10 @@ mod tests {
         let view_src = include_str!("desktop/view.rs");
         for required in [
             "if event.text == Key.Escape && root.tools-open",
-            "accessible-label: \"Tools menu. Keyboard reachable with Tab and Enter.\"",
-            "accessible-label: \"Library. Read only.\"",
+            r#"accessible-label: root.label-for("Tools menu. Keyboard reachable with Tab and Enter.", "ツール。Tab と Enter で操作できます。")"#,
+            r#"accessible-label: root.label-for("Library. Read only.", "ライブラリ。閲覧専用です。")"#,
             "accessible-label: root.library-proof-badge + \". \" + root.library-proof-note;",
-            "accessible-label: \"Export saved progress: writes a cartridge save.sav with receipt, leaving imported clock data on the backup\"",
+            r#"accessible-label: root.label-for("Export saved progress: writes a cartridge save.sav with receipt, leaving imported clock data on the backup", "カートリッジ用の save.sav と記録を書き出します。取り込んだ時計データはバックアップに残ります。")"#,
             "if event.text == \"t\" || event.text == \"T\" { if !event.repeat { root.takeover-key(); } return accept; }",
             r#"if (event.text == "p" || event.text == "P") && root.shortcuts-enabled && !root.recovering"#,
             "if !event.repeat { root.toggle-pause(); }",
@@ -4019,9 +4266,9 @@ mod tests {
     fn library_and_overlay_accessible_labels_are_present() {
         let view_src = include_str!("desktop/view.rs");
         for required in [
-            "accessible-label: \"Library. Read only.\"",
-            "accessible-label: \"Export saved progress: writes a cartridge save.sav with receipt, leaving imported clock data on the backup\"",
-            "accessible-label: \"Close the library\"",
+            r#"accessible-label: root.label-for("Library. Read only.", "ライブラリ。閲覧専用です。")"#,
+            r#"accessible-label: root.label-for("Export saved progress: writes a cartridge save.sav with receipt, leaving imported clock data on the backup", "カートリッジ用の save.sav と記録を書き出します。取り込んだ時計データはバックアップに残ります。")"#,
+            r#"accessible-label: root.label-for("Close the library", "ライブラリを閉じる")"#,
             "accessible-role: list-item;",
             "accessible-label: rev.accessible-label;",
             "accessible-label: \"Crystal story view showing goal, team, legal options, chooser, pacing, and timeline markers.\"",

@@ -3567,6 +3567,22 @@ were unchanged. This used operator choices and selected input timings
 on a copy. It demonstrates one tactic, with no continuous replay or
 autonomous challenge runner. See the [challenge roadmap](../ROADMAP.md#challenge-runs).
 
+## Companion picker and language checks
+
+Open **Settings > Appearance > Co-player**. Preview all six portraits
+and the optional local accessory. Compare the selected name with the
+preview before confirming. Change a name, back out one level and verify
+the summary. Return, change the portrait, hide it, reset and explicitly
+save. Exercise a pointer and each mapped direction separately.
+
+Press **I** or the mapped **Select** button on the title screen. Compare
+the library, achievement filters, settings, task restrictions and starter
+budget in both languages. Check an active count against the underlying
+ledger. Some diagnostic strings, game-specific names, imported labels
+and detailed task history remain in their original language. This
+changes the interface only. It never enables another ROM or alters an
+existing save.
+
 ## Public desktop images
 
 Run `python3 scripts/render-gallery.py` from a trusted checkout with the
@@ -3579,8 +3595,8 @@ or game files are needed.
 
 The panel test creates a synthetic magenta smoke frame in a temporary
 session tree. The renderer always constructs its own solid frame.
-The check covers the full game rectangle for the handoff and result
-views before cropping. The script checks those rectangles and the
+The check covers the full game rectangle for handoff, starter setup,
+budget and result views before cropping. The script checks those rectangles and the
 replay viewport again. Only after this check does it draw an original
 40 by 36 pixel landscape in the reserved region at 12x scale. The scene
 takes no game or image input. It encodes only RGB pixels without metadata.

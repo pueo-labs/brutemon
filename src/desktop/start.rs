@@ -53,7 +53,10 @@ struct Entry {
     player: String,
     team: String,
     stats: String,
+    stats_ja: String,
     when: String,
+    when_ja: String,
+    team_ja: String,
     /// Why it cannot be opened, or something to know about its saves.
     note: String,
     kind: Kind,
@@ -290,8 +293,13 @@ impl Model {
         was_open
     }
 
-    fn handle_open_tool(&mut self, tool: &str) {
+    fn handle_open_tool(&mut self, tool: &str, japanese: bool) {
         self.tools_notice = match tool {
+            "starter-search" if japanese => "ゲームを開き、「相棒に任せる」から「最初の１匹を探す」を選びます。".into(),
+            "wild-hunt" if japanese => "野生、釣り、ずつき、なぞのタマゴの探索には CLI を使います。".into(),
+            "library" if japanese => "下の一覧でゲームを開き、「その他」から「ライブラリとセーブ」を選びます。閲覧専用です。".into(),
+            "cartridge" if japanese => "「カートリッジ」で GB Operator を使ってバックアップします。読み取り専用です。".into(),
+            "export" if japanese => "ゲームを開き、「その他」から「セーブを書き出す」を選びます。".into(),
             "starter-search" => {
                 "Open any game card below and choose Hand over -> Find a starter.".into()
             }
@@ -796,6 +804,22 @@ fn entry(session: &SessionView, now: SystemTime) -> Entry {
             }
         ),
     };
+    let when_ja = match newest {
+        Some(revision) => format!(
+            "セーブ {}",
+            session::library::age_ja(revision.written_unix, now)
+        ),
+        None if session.problem.is_some() => String::new(),
+        None => format!(
+            "{}に追加（{}） このセッションでは未セーブ",
+            session::library::age_ja(session.created_unix, now),
+            if session.imported.is_some() {
+                "セーブを読み込み"
+            } else {
+                "新規"
+            }
+        ),
+    };
     let (kind, note) = if let Some(problem) = &session.problem {
         (Kind::Broken, format!("Cannot be opened: {problem}"))
     } else if session.recovery.is_empty() {
@@ -845,7 +869,7 @@ fn entry(session: &SessionView, now: SystemTime) -> Entry {
         session_id: session.session_id.clone(),
         game_id: session.game_id.clone(),
         stats: format!(
-            "{} publications   ·   {} unfinished   ·   {}",
+            "Saves {}   ·   Unfinished {}   ·   {}",
             session.revisions.len(),
             session.unfinished,
             session.dex.as_ref().map_or_else(
@@ -858,6 +882,26 @@ fn entry(session: &SessionView, now: SystemTime) -> Entry {
                 )
             )
         ),
+        stats_ja: format!(
+            "セーブ {}件   ·   未完了 {}件   ·   {}",
+            session.revisions.len(),
+            session.unfinished,
+            session.dex.as_ref().map_or_else(
+                || "図鑑不明".into(),
+                |dex| format!(
+                    "図鑑 {}/{} 種（記録 {}）",
+                    dex.owned.len(),
+                    dex.species_total,
+                    dex.revision
+                )
+            )
+        ),
+        team_ja: team
+            .iter()
+            .map(|line| line.replacen("Shiny ", "色違い ", 1))
+            .collect::<Vec<_>>()
+            .join("、"),
+        when_ja,
         title: session.game.clone().unwrap_or(folder),
         player: who.join("  \u{b7}  "),
         team: team.join(", "),
@@ -1166,7 +1210,7 @@ fn milestone_ja(id: &str) -> Option<(&'static str, &'static str)> {
         "published" => ("最初の一歩", "セーブデータを１つ記録する。"),
         "changed_save" => (
             "物語の続き",
-            "同じゲームで内容の異なるセーブを２つ記録する。",
+            "同じセッションで内容の異なるセーブを２つ記録する。",
         ),
         "level_25" => ("一人前", "手持ちにレベル25以上の仲間がいる。"),
         "full_party" => ("満員御礼", "タマゴを除いて手持ちを６匹にする。"),
@@ -1201,6 +1245,7 @@ fn render(app: &StartWindow, model: &Model, shown: &VecModel<GameCard>) {
         .and_then(|v| games.iter().position(|row| v.matches(row)).map(|i| (i, v)));
     app.set_budget_row(budgets.map_or(-1, |(i, _)| i as i32));
     app.set_budget_text(budgets.map_or("", |(_, v)| v.text()).into());
+    app.set_budget_text_ja(budgets.map_or("", |(_, v)| v.text_ja()).into());
     app.set_budget_back(budgets.is_some_and(|(_, v)| v.back()));
     app.set_budget_forward(budgets.is_some_and(|(_, v)| v.forward()));
     let cards: Vec<GameCard> = games
@@ -1225,6 +1270,9 @@ fn render(app: &StartWindow, model: &Model, shown: &VecModel<GameCard>) {
                 title: entry.title.as_str().into(),
                 player: entry.player.as_str().into(),
                 stats: entry.stats.as_str().into(),
+                stats_ja: entry.stats_ja.as_str().into(),
+                team_ja: entry.team_ja.as_str().into(),
+                when_ja: entry.when_ja.as_str().into(),
                 team: entry.team.as_str().into(),
                 when: entry.when.as_str().into(),
                 note: note.into(),
@@ -1343,6 +1391,16 @@ fn render(app: &StartWindow, model: &Model, shown: &VecModel<GameCard>) {
     app.set_lets_play_goal(model.lets_play_goal);
     app.set_lets_play_value(model.lets_play_value);
     app.set_tools_notice(model.tools_notice.as_str().into());
+    app.set_reader_line_ja(match &model.reader {
+        Ok(()) => "GB Operator が接続されています。ゲームとセーブをコピーします。カートリッジへの書き込みは行いません。".into(),
+        Err(reason) => match reason.as_str() {
+            "" => "GB Operator を探しています。".into(),
+            "No reader connected" | "No GB Operator found. Plug it in, or name its port with --port." => "リーダーが見つかりません。GB Operator を接続してください。".into(),
+            "More than one GB Operator found; name one with --port." => "GB Operator が複数接続されています。１台だけ接続してください。".into(),
+            "The cartridge reader works on Linux and macOS for now." => "カートリッジの読み取りは現在 Linux と macOS のみ対応しています。".into(),
+            _ => reason.as_str().into(),
+        }
+    });
     app.set_reader_line(match &model.reader {
         Ok(()) => READER_LINE.into(),
         Err(reason) if reason.is_empty() => "Looking for a GB Operator.".into(),
@@ -1462,8 +1520,14 @@ pub fn choose(root: &Path, settings: Preferences) -> Result<Option<(PathBuf, Pre
                     armed = false;
                 }
                 let (keys, connected) = pads.poll();
-                if app.get_pad_hint().as_str() != pads.hint {
-                    app.set_pad_hint(pads.hint.into());
+                let hint = match (app.get_japanese(), pads.hint) {
+                    (true, "Cross Select   Circle Back") => "× 決定   ○ 戻る",
+                    (true, "South Select   West Back") => "下 決定   左 戻る",
+                    (true, "A Select   B Back") => "A 決定   B 戻る",
+                    _ => pads.hint,
+                };
+                if app.get_pad_hint().as_str() != hint {
+                    app.set_pad_hint(hint.into());
                 }
                 app.set_pad_count(connected as i32);
                 app.set_pad_keys(i32::from(keys));
@@ -1653,13 +1717,21 @@ fn connect(
             app.set_buddy_name(name);
             let settings = current_preferences(&app, &model.borrow());
             app.set_saving_preferences(true);
-            app.set_preference_notice("Saving settings...".into());
+            app.set_preference_notice(
+                if app.get_japanese() {
+                    "設定を保存中…"
+                } else {
+                    "Saving settings..."
+                }
+                .into(),
+            );
             let window = app.as_weak();
             let writer = thread::Builder::new().spawn(move || {
                 let result = preferences::save(&settings);
                 let _ = window.upgrade_in_event_loop(move |app| {
                     app.set_saving_preferences(false);
                     app.set_preference_notice(match result {
+                        Ok(()) if app.get_japanese() => "設定を保存しました。".into(),
                         Ok(()) => "Settings saved.".into(),
                         Err(error) => error.into(),
                     });
@@ -1725,7 +1797,12 @@ fn connect(
                 app.set_look_page(4);
                 app.set_look_cursor(slot);
                 app.set_preference_notice(
-                    "Applied for this launch. Save appearance to keep the palette.".into(),
+                    if app.get_japanese() {
+                        "今回のみ適用しました。次回も使うには外観を保存してください。"
+                    } else {
+                        "Applied for this launch. Save appearance to keep the palette."
+                    }
+                    .into(),
                 );
             }
             Err(problem) => app.set_draft_error(problem.into()),
@@ -1757,7 +1834,7 @@ fn connect(
                 return;
             };
             let mut model = model.borrow_mut();
-            model.handle_open_tool(&tool);
+            model.handle_open_tool(&tool, app.get_japanese());
             render(&app, &model, &shown);
         });
     }
@@ -2433,12 +2510,16 @@ mod tests {
         assert_eq!(model.lets_play_value, 0);
 
         model.tools_open = true;
-        model.handle_open_tool("starter-search");
+        model.handle_open_tool("starter-search", false);
         assert!(model.tools_notice.contains("Find a starter"));
-        model.handle_open_tool("export");
+        model.handle_open_tool("export", false);
         assert!(model.tools_notice.contains("Export saved progress"));
-        model.handle_open_tool("wild-hunt");
+        model.handle_open_tool("wild-hunt", false);
         assert!(model.tools_notice.contains("CLI"));
+        model.handle_open_tool("export", true);
+        assert!(model.tools_notice.contains("セーブを書き出す"));
+        model.handle_open_tool("library", true);
+        assert!(model.tools_notice.contains("閲覧専用"));
         assert!(model.close_tools());
         assert!(!model.tools_open);
         assert!(!model.close_tools());
@@ -2570,6 +2651,17 @@ mod tests {
             std::fs::create_dir_all(parent).unwrap();
         }
         save(&out.with_extension("menu.ppm"));
+        app.invoke_navigate(5);
+        assert!(app.get_japanese() && app.get_menu_open());
+        assert!(current_preferences(&app, &model).japanese);
+        assert_eq!(app.get_cursor(), 0);
+        save(&out.with_extension("menu-ja.ppm"));
+        app.set_saving_preferences(true);
+        app.invoke_navigate(5);
+        assert!(app.get_japanese());
+        app.set_saving_preferences(false);
+        app.invoke_navigate(5);
+        assert!(!app.get_japanese());
         for (style, palette, suffix) in [
             (1, ThemeKind::Nes, "eight.ppm"),
             (2, ThemeKind::Snes, "modern.ppm"),
@@ -2589,6 +2681,9 @@ mod tests {
         app.invoke_navigate(0);
         assert!(!app.get_menu_open());
         save(&out);
+        app.set_japanese(true);
+        save(&out.with_extension("library-ja.ppm"));
+        app.set_japanese(false);
         theme::apply_start(&app, ThemeKind::IrisLight);
         save(&out.with_extension("light.ppm"));
         theme::apply_start(&app, model.theme);
@@ -2622,6 +2717,8 @@ mod tests {
         assert!(model.budget_step(0, -1).is_none());
         render(&app, &model, &shown);
         assert!(app.get_budget_text().contains("before-starter"));
+        assert!(app.get_budget_text_ja().contains("before-starter"));
+        assert!(app.get_budget_text_ja().contains("残り"));
         app.invoke_navigate(-3);
         assert!(budget.take().is_none());
         app.on_budget_action(|_, _| {});
@@ -2850,6 +2947,12 @@ mod tests {
         render(&app, &model, &shown);
         click(1076., 40.);
         save(&out.with_extension("settings.ppm"));
+        app.invoke_navigate(5);
+        assert!(app.get_japanese());
+        assert_eq!(app.get_folder_cursor(), 0);
+        save(&out.with_extension("settings-ja.ppm"));
+        app.invoke_navigate(5);
+        assert!(!app.get_japanese());
         let selected = Rc::new(std::cell::Cell::new(-1));
         let sink = selected.clone();
         app.on_browse(move |kind, _, _| sink.set(kind));
@@ -2866,6 +2969,9 @@ mod tests {
         click(432., 154.);
         assert_eq!(app.get_section(), 1);
         save(&out.with_extension("play.ppm"));
+        app.set_japanese(true);
+        save(&out.with_extension("play-ja.ppm"));
+        app.set_japanese(false);
         click(562., 154.);
         assert_eq!(app.get_section(), 2);
         save(&out.with_extension("appearance.ppm"));
@@ -2890,6 +2996,57 @@ mod tests {
         app.invoke_navigate(2);
         assert_eq!(app.get_look_page(), 0);
         app.set_art_style(0);
+        app.invoke_navigate(3);
+        app.invoke_navigate(0);
+        assert_eq!(app.get_look_page(), 3);
+        assert_eq!(app.get_avatar(), 0);
+        save(&out.with_extension("crew.ppm"));
+        click(399., 485.);
+        assert_eq!(app.get_avatar(), 1, "pointer chooses the owl");
+        click(290., 485.);
+        assert_eq!(app.get_avatar(), 0);
+        assert_eq!(app.get_look_cursor(), 0);
+        for avatar in 1..6 {
+            app.invoke_navigate(3);
+            assert_eq!(app.get_look_cursor(), avatar);
+            assert_eq!(
+                app.get_avatar(),
+                avatar - 1,
+                "preview cannot change the selection"
+            );
+            app.invoke_navigate(0);
+            assert_eq!(app.get_avatar(), avatar);
+            save(&out.with_extension(format!("crew-{avatar}.ppm")));
+        }
+        assert_eq!(app.get_buddy_name().as_str(), "Mob");
+        app.set_japanese(true);
+        save(&out.with_extension("crew-ja.ppm"));
+        window.window().set_size(slint::PhysicalSize::new(760, 480));
+        save(&out.with_extension("crew-compact-ja.ppm"));
+        window
+            .window()
+            .set_size(slint::PhysicalSize::new(width, height));
+        app.set_japanese(false);
+        app.set_name_input("Scout".into());
+        app.invoke_edit_name("Scout".into());
+        app.invoke_navigate(2);
+        assert_eq!(app.get_buddy_name().as_str(), "Scout");
+        app.invoke_navigate(0);
+        assert_eq!(app.get_look_page(), 3);
+        app.invoke_navigate(-3);
+        app.invoke_navigate(0);
+        assert_eq!(app.get_name_input().as_str(), "Scout");
+        app.invoke_navigate(3);
+        app.invoke_navigate(3);
+        app.invoke_navigate(0);
+        assert!(!app.get_guide_visible());
+        app.invoke_navigate(3);
+        app.invoke_navigate(0);
+        assert_eq!(app.get_avatar(), 0);
+        assert_eq!(app.get_name_input().as_str(), "Brute");
+        assert!(app.get_guide_visible());
+        app.invoke_navigate(2);
+        assert_eq!(app.get_look_page(), 0);
         click(693., 154.);
         assert_eq!(app.get_section(), 3);
         save(&out.with_extension("reactions.ppm"));
@@ -2928,6 +3085,9 @@ mod tests {
         app.set_pad_keys(65);
         app.set_pad_count(1);
         save(&out.with_extension("controls.ppm"));
+        app.set_japanese(true);
+        save(&out.with_extension("controls-ja.ppm"));
+        app.set_japanese(false);
         app.invoke_navigate(2);
         assert!(!app.get_testing_pad());
         app.set_browser_kind(0);
@@ -2940,6 +3100,9 @@ mod tests {
             },
         ])));
         save(&out.with_extension("browse.ppm"));
+        app.set_japanese(true);
+        save(&out.with_extension("browse-ja.ppm"));
+        app.set_japanese(false);
         click(560., 152.);
         assert_eq!(app.get_rom_path().as_str(), "Games/Sample.gbc");
         assert_eq!(app.get_browser_kind(), -1);

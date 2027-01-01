@@ -350,19 +350,33 @@ pub fn list(root: &Path) -> Result<Library> {
 /// "3 minutes ago" for a time in seconds since 1970, or the reason there is
 /// no time to show.
 pub fn age(written_unix: Option<u64>, now: SystemTime) -> String {
-    let Some(written) = written_unix else {
-        return "time not recorded".into();
-    };
-    let Ok(now) = now.duration_since(UNIX_EPOCH) else {
-        return "time not recorded".into();
+    relative_age(written_unix, now, false)
+}
+
+/// Japanese counterpart of the library's English relative time.
+pub fn age_ja(written_unix: Option<u64>, now: SystemTime) -> String {
+    relative_age(written_unix, now, true)
+}
+
+fn relative_age(written_unix: Option<u64>, now: SystemTime, japanese: bool) -> String {
+    let Some((written, now)) = written_unix.zip(now.duration_since(UNIX_EPOCH).ok()) else {
+        return if japanese {
+            "時刻不明"
+        } else {
+            "time not recorded"
+        }
+        .into();
     };
     let seconds = now.as_secs().saturating_sub(written);
-    let (count, unit) = match seconds {
-        0..60 => return "just now".into(),
-        60..3600 => (seconds / 60, "minute"),
-        3600..86_400 => (seconds / 3600, "hour"),
-        _ => (seconds / 86_400, "day"),
+    let (count, unit, unit_ja) = match seconds {
+        0..60 => return if japanese { "たった今" } else { "just now" }.into(),
+        60..3600 => (seconds / 60, "minute", "分"),
+        3600..86_400 => (seconds / 3600, "hour", "時間"),
+        _ => (seconds / 86_400, "day", "日"),
     };
+    if japanese {
+        return format!("{count}{unit_ja}前");
+    }
     format!("{count} {unit}{} ago", if count == 1 { "" } else { "s" })
 }
 
@@ -371,6 +385,21 @@ mod tests {
     use super::*;
     use crate::game::collection::tests::crystal_save;
     use std::path::PathBuf;
+
+    #[test]
+    fn relative_save_time_uses_the_same_boundaries_in_both_languages() {
+        let now = UNIX_EPOCH + std::time::Duration::from_secs(100_000);
+        for (at, en, ja) in [
+            (None, "time not recorded", "時刻不明"),
+            (Some(100_050), "just now", "たった今"),
+            (Some(99_940), "1 minute ago", "1分前"),
+            (Some(92_800), "2 hours ago", "2時間前"),
+            (Some(13_600), "1 day ago", "1日前"),
+        ] {
+            assert_eq!(age(at, now), en);
+            assert_eq!(age_ja(at, now), ja);
+        }
+    }
 
     const SHINY: [u8; 2] = [0x2a, 0xaa];
     const PLAIN: [u8; 2] = [0x11, 0x11];

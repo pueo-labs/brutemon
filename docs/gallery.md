@@ -28,6 +28,14 @@ currently use the same pacing and route.
 
 ![Crystal watch setup with goal and priority controls](images/watch.png)
 
+Press **I** or the mapped **Select** button at the title screen to
+switch between English and Japanese. Language changes the labels.
+The cartridges and their save formats stay the same.
+
+| 日本語のメインメニュー | ゲームライブラリ |
+| --- | --- |
+| ![Japanese main menu](images/menu-ja.png) | ![Japanese library](images/library-ja.png) |
+
 ## Choose a game
 
 The six cards below represent supported English builds of Red, Blue,
@@ -109,6 +117,34 @@ Reactions offers a preview, motion controls and a way to save the look.
 
 ![Wave selected in the 56-reaction browser with eight choices visible](images/reactions.png)
 
+## Meet the crew
+
+Choose **Appearance > Co-player**. Move to preview a role and a line
+of dialogue. Confirm to select the portrait. Type a name or keep the
+character's own name. Switching companions preserves a name you typed.
+**Hide in game** removes the portrait from play. **Reset** restores
+Brute. Save the appearance when you're happy with it.
+
+![Introducing Brute and the character picker](images/crew.png)
+
+| Who | What they bring to the couch |
+| --- | --- |
+| Brute | A spare controller and enough patience for the next hundred tries. |
+| Cragowl | A folded map and a promise to give only as much of a hint as you want. |
+| Ramjet | A stopwatch. Three fewer steps on the next run, maybe four. |
+| Anvil | A mechanic's eye for a moveset that might just get one fish through the League. |
+| Dozer | The night shift when your thumbs need a rest. |
+| Mob | Three opinions on your Let's Play and one shared bucket of popcorn. |
+
+The character and reaction are cosmetic. They do not select a model,
+change a game rule, spend attempts or grant control. The illustrated
+title portraits accompany the 16-bit and Modern layouts. The 8-bit
+layout and custom accessories keep their pixel portraits.
+
+| 日本語のキャラクター選択 | 760 × 480 |
+| --- | --- |
+| ![The cheering section in Japanese](images/crew-ja.png) | ![Compact Japanese companion picker](images/crew-compact-ja.png) |
+
 ## Achievements
 
 Choose **Achievements** on the main menu. Left and Right switch between
@@ -126,6 +162,8 @@ saves can lower the total. These sample revisions earned five milestones.
 ![Earned achievements with five contiguous cards](images/earned.png)
 
 ![Single-column achievements at 760 by 480](images/compact.png)
+
+[実績の日本語表示](images/achievements-ja.png) · [設定](images/settings-ja.png) · [操作](images/controls-ja.png)
 
 ## Track a level goal
 
@@ -198,6 +236,15 @@ decision. Check the nickname and stats before keeping a result.
 ![Hand over menu with Find a starter and Watch Crystal Episode 1](images/tasks.png)
 
 ![Starter stats, nickname and the options to keep, search more or decline](images/result.png)
+
+For a starter search, choose the goal and how many times to try.
+With a shared limit, **Walk to preview** shows the charge before you
+approve. Cancel is the initial choice. A stop cannot refund a reserved
+batch. Keeping a candidate is a separate decision.
+
+| Choose a starter search | Review the proposed batch |
+| --- | --- |
+| ![Starter setup with a shared limit](images/starter-setup.png) | ![Preview of the remaining and proposed attempts](images/starter-budget.png) |
 
 ## Follow the action
 
