@@ -354,6 +354,37 @@ bytes used 84,796 KiB peak RSS versus 150,316 KiB previously. The digest,
 best and next delays matched. Open time rose from 1.92 s to 2.18 s under
 variable load. This measures ledger handling only.
 
+## Practice from a saved game
+
+Use [fastest-finish](finish-practice.md) on a closed session. It reads
+the verified latest published revision or the clean import. If a writer
+lock exists the read must acquire it in shared mode immediately. A
+missing lock alongside a revision store, an unfinished publication or a
+bad latest revision stops the read. No older revision is selected for
+recovery. The session storage contract assumes a trusted local folder.
+
+Check the practice planner and its entry points separately.
+
+```sh
+cargo test --locked --lib fast_finish
+cargo test --locked --test fastest_finish
+cargo test --locked --test cli_discovery
+cargo test --locked --test mcp_pipe
+```
+
+With trusted private games and saves installed, run
+`cargo test --locked --test fastest_finish -- --ignored --test-threads=1`.
+The separate `native_party_goal_survives_first_save_and_worker_exit`
+test compares the CLI plan to MCP after a starter save. Inspect the
+[practice checklist](finish-practice.md#what-to-look-for) before drawing
+conclusions from a missing value or a finished save.
+
+Private Linux checks compared the plan to fresh Continue observations
+on the six playable builds. On two further published Crystal Hall saves,
+the plan returned `finish_recorded`, all eight Johto badges and three
+and four party members respectively. Neither result allowed input or
+claimed an optimal route.
+
 ## Saved party goals
 
 Close play. Choose **Level goal** beside **Play** in the library or run
@@ -3395,7 +3426,7 @@ of a catch or a complete Dex. These previews never start an emulator.
 
 ### Bounded campaign calls
 
-The local server exposes 18 tools. `guide` checks catalog support offline. `name_preview` takes inline JSON and
+The local server exposes 19 tools. `fastest_finish` ranks practice checks from a closed, verified session. `guide` checks catalog support offline. `name_preview` takes inline JSON and
 returns the CLI name report without needing a sessions directory.
 `campaign` requires session, checkpoint, until (C1 through C25), frames
 (1 to 10000000) and max_seconds (1 to 86400). It passes frames to the

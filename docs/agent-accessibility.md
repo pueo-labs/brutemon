@@ -15,8 +15,8 @@ to any command below to inspect its tool schemas and exit without serving.
 | Player invitation | Launch | What the client can do |
 | --- | --- | --- |
 | Help me plan | `brutemon mcp --access offline` | Ask the guide and preview nicknames with inline arguments. No library access. |
-| Check my progress | `brutemon mcp --access observe` | Also read the library, session, saved progress and allowance charges within the configured root. |
-| Take a turn | `brutemon mcp --access play` | Full set of 18 bounded tools. This is the default. Agree on the task and its stopping point first. |
+| Check my progress | `brutemon mcp --access observe` | Also read the library, session, saved progress and allowance charges within the configured root. Use `fastest_finish` on an idle session for practice suggestions. |
+| Take a turn | `brutemon mcp --access play` | Full set of 19 bounded tools. This is the default. Agree on the task and its stopping point first. |
 
 Select access in the host's launch arguments. Restart to change it. A
 client cannot request a higher mode. Restricted servers reject hidden

@@ -219,7 +219,14 @@ fn an_agent_discovers_lists_reads_and_is_refused_over_pipes() {
 
     let listed = agent.ask(2, "tools/list", json!({}));
     let tools = listed["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 18);
+    assert_eq!(tools.len(), 19);
+    let planner = tools
+        .iter()
+        .find(|t| t["name"] == "fastest_finish")
+        .unwrap();
+    assert_eq!(planner["annotations"]["readOnlyHint"], true);
+    assert_eq!(planner["inputSchema"]["required"], json!(["session"]));
+    assert_eq!(planner["inputSchema"]["additionalProperties"], false);
     assert!(tools.iter().any(|tool| tool["name"] == "guide"));
     let report = agent.call(
         201,
@@ -486,7 +493,7 @@ fn earlier_handshake(program: &str) {
     agent.send(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }));
     let listed = agent.next();
     assert_eq!(listed["id"], 1, "the notification got no reply");
-    assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 18);
+    assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 19);
     agent.send(&json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call",
         "params": { "name": "reach", "arguments": { "session": "s" } } }));
     let refused = agent.next();
@@ -603,6 +610,23 @@ fn observe_can_read_published_receipts_only_and_never_creates_a_lock() {
         .to_string(),
     )
     .unwrap();
+    for (index, params) in [
+        json!({}),
+        json!({"session":"../outside"}),
+        json!({"session":directory,"run":true}),
+        json!({"session":directory,"checkpoint":"C25"}),
+        json!({"session":directory,"memory":true}),
+        json!({"session":directory,"save":true}),
+        json!({"session":directory}),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let rejected = agent.call(60 + index as u64, "fastest_finish", params);
+        assert_eq!(rejected["isError"], true);
+        assert!(rejected["structuredContent"].is_null());
+    }
+    assert!(!directory.join("writer.lock").exists());
     for (n, lang) in ["en", "ja"].into_iter().enumerate() {
         let goal = same_receipts(&mut agent, n as u64 + 1, &directory, "goal", lang);
         assert_eq!(goal["events"], 0);
@@ -1013,6 +1037,28 @@ fn native_party_goal_survives_first_save_and_worker_exit() {
         }
         let hunt = agent.call(4, "starter_search", options);
         assert_eq!(hunt["isError"], false, "{name} starter");
+        let read = agent.call(101, "fastest_finish", json!({"session":dir}));
+        assert_eq!(read["isError"], false, "{name} practice");
+        let route = &read["structuredContent"];
+        assert_eq!(route["authorizes_input"], false);
+        assert_eq!(route["optimality_proven"], false);
+        assert_eq!(route["team"].as_array().unwrap().len(), 1);
+        assert!(!text(&read).contains(dir.to_str().unwrap()));
+        let output = Command::new(env!("CARGO_BIN_EXE_brutemon"))
+            .args(["fastest-finish", "--json", "--session"])
+            .arg(&dir)
+            .env_remove("POKEBRUTE_BACKEND")
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert_eq!(
+            route,
+            &serde_json::from_slice::<Value>(&output.stdout).unwrap()
+        );
+        assert_eq!(
+            agent.call(102, "fastest_finish", json!({"session":dir,"run":true}))["isError"],
+            true
+        );
         let resume = |token: &Value| json!({"session":dir,"action":"resume","expect":token});
         assert_eq!(
             agent.call(5, "party_goal", resume(&paused["token"]))["isError"],
@@ -1309,7 +1355,7 @@ fn narrower_servers_refuse_hidden_tools_even_if_a_client_cached_the_full_list() 
         answer["tools"].clone()
     };
     let full = catalog("play");
-    assert_eq!(full.as_array().unwrap().len(), 18);
+    assert_eq!(full.as_array().unwrap().len(), 19);
     for mode in ["offline", "observe"] {
         let mut agent = Agent::with_args(bin, &["--access", mode]);
         let listed = agent.ask(1, "tools/list", json!({}));
@@ -1318,12 +1364,12 @@ fn narrower_servers_refuse_hidden_tools_even_if_a_client_cached_the_full_list() 
         assert_eq!(listed["result"]["ttlMs"], 0);
         assert_eq!(
             tools.as_array().unwrap().len(),
-            if mode == "offline" { 2 } else { 4 }
+            if mode == "offline" { 2 } else { 5 }
         );
         for (i, tool) in full.as_array().unwrap().iter().enumerate() {
             let name = tool["name"].as_str().unwrap();
             let visible = matches!(name, "guide" | "name_preview")
-                || mode == "observe" && matches!(name, "session" | "library");
+                || mode == "observe" && matches!(name, "session" | "library" | "fastest_finish");
             assert_eq!(tools.as_array().unwrap().contains(tool), visible);
             if !visible {
                 let reply = agent.ask(

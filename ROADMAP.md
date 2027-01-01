@@ -149,6 +149,13 @@ No DS build is supported today.
 
 Aim for virtual couch co-op. Start with a status check on the player's current save. Offer achievable goals, from finding a teammate or training for a gym to finishing a campaign. Let the player pass the controller, watch, take over and hand it back after a detour. Recheck the game before resuming, explain what changed and respect the player's rules. Test these skills in [challenge runs](#challenge-runs). For example, after a missed attack, should the team spend its last Potion, change leads or take a different route?
 
+The [finish planner](docs/finish-practice.md) now checks a closed session
+from the CLI and MCP. It offers ordered checks in English or Japanese on
+the CLI. Next, verify the start in the live game, compare routes on
+disposable copies and record costs and losses against the same finish.
+Keep [category experiments](https://github.com/pueo-labs/brutemon/issues/327)
+separate from an ordinary practice request.
+
 Speedrunning is welcome. Faster routing, fewer unnecessary battles, better resource use and smarter move choices all help ordinary play. Compare time and frames under the same rules. Report resets, scouting and work on discarded branches separately. A fast replay of a selected branch only measures that branch.
 
 The larger goal is an optional autopilot that plays the whole game, not merely a hunt or a fast route. Choose ordinary completion, best-observed luck, legal stat or shiny collection, postgame or a challenge preset; watch the game, take over and hand back whenever safe. The [completion and capability matrix](docs/capabilities.md#completion-coverage-by-classic-title) names every target title and separates current evidence from planned proof. A lucky run is the best observed under a recorded search budget, not a guarantee of a global optimum. Preserve one continuous input lineage, the player's earned saves and all selected rare finds. [#267](https://github.com/pueo-labs/brutemon/issues/267) owns this product goal; [#266](https://github.com/pueo-labs/brutemon/issues/266) owns collection and nickname presets.

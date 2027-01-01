@@ -40,10 +40,10 @@ const SB2_TRAINER_ID_OFFSET: u32 = 0x0a;
 const SB2_ENCRYPTION_KEY_OFFSET: u32 = 0xf20;
 
 // SaveBlock1 offsets.
-const SB1_POS_X: u32 = 0x00;
-const SB1_POS_Y: u32 = 0x02;
-const SB1_MAP_GROUP: u32 = 0x04;
-const SB1_MAP_NUM: u32 = 0x05;
+pub(super) const SB1_POS_X: u32 = 0x00;
+pub(super) const SB1_POS_Y: u32 = 0x02;
+pub(super) const SB1_MAP_GROUP: u32 = 0x04;
+pub(super) const SB1_MAP_NUM: u32 = 0x05;
 const SB1_MONEY: u32 = 0x290;
 const SB1_COINS: u32 = 0x294;
 const SB1_ITEMS: u32 = 0x310;
@@ -51,9 +51,9 @@ const SB1_KEY_ITEMS: u32 = 0x3b8;
 const SB1_POKE_BALLS: u32 = 0x430;
 const SB1_TM_HMS: u32 = 0x464;
 const SB1_BERRIES: u32 = 0x54c;
-const SB1_EVENT_FLAGS: u32 = 0xee0;
-const SB1_BADGES_BYTE: u32 = 0xfe4; // flags 0x820..=0x827
-const FLAG_GAME_CLEARED: u16 = 0x82c;
+pub(super) const SB1_EVENT_FLAGS: u32 = 0xee0;
+pub(super) const SB1_BADGES_BYTE: u32 = 0xfe4; // flags 0x820..=0x827
+pub(super) const FLAG_GAME_CLEARED: u16 = 0x82c;
 
 const BAG_ITEMS_SLOTS: usize = 42;
 const BAG_KEY_ITEMS_SLOTS: usize = 30;

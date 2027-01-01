@@ -97,6 +97,18 @@ For delay hunts count first hits only among verified draws, in delay order.
 Preserve the absolute delay separately. Missing earlier reads or conflicting
 history cannot support a cumulative probability.
 
+## Planning a finish from a save
+
+An advisory plan must bind the exact admitted game, the original
+session baseline and its newest published save, or a verified initial
+import. Reject busy, ambiguous, damaged and interrupted cases. Reading
+the plan must create no files or checkpoints. Rank recovery and progress
+checks using only validated saved data. Keep unknowns explicit. Suppress
+personal names, persistent trainer identifiers, paths and raw bytes from
+the plan. Neither a recorded win nor a route suggestion grants input or
+claims optimality. Live revalidation and separate consent are required
+for a played action. CLI JSON and read-only MCP must agree.
+
 ## Sessions, viewing, and saves
 
 ### VIEW-01 Live game and understandable controls

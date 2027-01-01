@@ -23,6 +23,7 @@ pub mod episode;
 pub mod errand;
 pub mod eval;
 pub mod fanout;
+pub mod fast_finish;
 mod field_prompt;
 pub mod flash;
 pub mod game;

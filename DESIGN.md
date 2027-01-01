@@ -126,6 +126,16 @@ or evolution options.
 
 Every hunt, in every game, is the player's own loop run faster: save before the moment that decides the result, play it, read what the game produced, and go back and repeat until the target appears. Brutémon never edits save data to create a result, never injects values into memory to change an outcome, and never steers the random number generator. Reading memory to check a result is allowed; writing it to make one is not. A kept result is replayed through ordinary input and saved through the in-game menu, so the save holds what the game itself made. When a game cannot produce a target through play, the hunt says so. For a new game, the work is finding the save-and-retry point and the check, not a shortcut around them.
 
+## Getting back into an old game
+
+The [finish planner](docs/finish-practice.md) gives a player returning to
+a save a short, ordered list of checks. It holds an existing shared lock
+or reads a pristine import, validates the cartridge identity and latest
+published revision, and reports saved evidence. No lock or revision is
+created. Missing or inconsistent progress remains unknown. A plan does
+not carry an input token or a completion time. The initial goal is the
+first Hall of Fame. Rule-specific timed attempts need their own history.
+
 ## Playing under a challenge
 
 The [planned co-player](ROADMAP.md#challenge-runs) keeps the player's restrictions fixed while reconsidering tactics after each observed outcome. For a solo run, only the chosen individual may battle. Its HP, PP and opponent determine whether to train, flee or seek recovery. A model may suggest a plan locally. The same checks apply to every proposal, and CPU play remains available.

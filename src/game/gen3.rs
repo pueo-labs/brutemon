@@ -478,6 +478,84 @@ fn party_records<'a>(save: &'a [u8], layout: &Layout) -> Result<&'a [[u8; MEMBER
     Ok(block[first..first + count * MEMBER].as_chunks().0)
 }
 
+/// SaveBlock1 and the party from one verified slot. Never serialize the raw
+/// party details. The planner projects just the public non-egg fields.
+pub(crate) struct SavedProgress {
+    pub place: Option<super::leafgreen::Place>,
+    pub badges: u8,
+    pub cleared: bool,
+    pub party: Vec<Gen3PartyDetail>,
+}
+
+pub(crate) fn saved_progress(game: Game, save: &[u8]) -> Result<SavedProgress> {
+    use super::{emerald_live as em, leafgreen_live as lg};
+    let layout = layout(game).ok_or("Expected a supported Gen 3 game")?;
+    if save.len() != game.save_bytes() {
+        return Err("Unexpected Gen 3 save length".into());
+    }
+    if damaged_slot(game, save) {
+        return Err("Cannot plan from a recovered Gen 3 save slot".into());
+    }
+    let (_, sections) = active(save, &layout)?;
+    // Practice needs an unambiguous history, even if the game itself
+    // could recover one of two inconsistent slots.
+    for (index, first) in [0, SECTORS_PER_SLOT].into_iter().enumerate() {
+        if let Some((counter, offsets)) = slot(save, first, &layout)
+            && (counter as usize % 2 != index
+                || offsets
+                    .iter()
+                    .any(|&offset| u32_at(save, offset + 0xffc) != counter))
+        {
+            return Err("Gen 3 save sections disagree on the save counter or slot".into());
+        }
+    }
+    // Sections 1..=4 carry SaveBlock1 in logical chunks of 0xf80 bytes.
+    // Sector headers and unused tails never count toward block offsets.
+    let byte = |offset: u32| {
+        let n = offset as usize;
+        save[sections[1 + n / SECTOR_DATA] + n % SECTOR_DATA]
+    };
+    let coord = |offset| i16::from_le_bytes([byte(offset), byte(offset + 1)]);
+    let flag = |base: u32, id: u16| byte(base + u32::from(id / 8)) & (1 << (id % 8)) != 0;
+    let (group, number, x, y, badges, cleared) = match game {
+        Game::LeafGreen => (
+            byte(lg::SB1_MAP_GROUP),
+            byte(lg::SB1_MAP_NUM),
+            coord(lg::SB1_POS_X),
+            coord(lg::SB1_POS_Y),
+            byte(lg::SB1_BADGES_BYTE),
+            flag(lg::SB1_EVENT_FLAGS, lg::FLAG_GAME_CLEARED),
+        ),
+        Game::Emerald => (
+            byte(em::SB1_MAP_GROUP),
+            byte(em::SB1_MAP_NUM),
+            coord(em::SB1_POS_X),
+            coord(em::SB1_POS_Y),
+            (byte(em::SB1_BADGES_LOW_BYTE) >> 7) | ((byte(em::SB1_BADGES_HIGH_BYTE) & 0x7f) << 1),
+            flag(em::SB1_EVENT_FLAGS, em::FLAG_GAME_CLEARED),
+        ),
+        _ => return Err("Unsupported save layout".into()),
+    };
+    // The saved warp uses signed group and map bytes. Negative values
+    // include special warps, and cannot identify an ordinary saved place.
+    let place =
+        (group <= 127 && number <= 127 && x >= 0 && y >= 0).then_some(super::leafgreen::Place {
+            map: (group, number),
+            x,
+            y,
+        });
+    let party = party_records(save, &layout)?
+        .iter()
+        .map(|record| party_member_detail(record))
+        .collect::<Result<_>>()?;
+    Ok(SavedProgress {
+        place,
+        badges,
+        cleared,
+        party,
+    })
+}
+
 /// The party of a save with the trainer ids each Pokemon carries, which a
 /// summary does not name.
 pub fn saved_starters(game: Game, save: &[u8]) -> Result<Vec<Starter>> {
@@ -525,7 +603,23 @@ pub(crate) mod tests {
 
     /// A party record encrypted the way the game does it.
     pub(crate) fn record(species: u16, personality: u32, trainer: u32, ivs: u32) -> [u8; MEMBER] {
+        record_with_moves(species, personality, trainer, ivs, [0; 4], [0; 4])
+    }
+
+    fn record_with_moves(
+        species: u16,
+        personality: u32,
+        trainer: u32,
+        ivs: u32,
+        ids: [u16; 4],
+        pp: [u8; 4],
+    ) -> [u8; MEMBER] {
         let mut secure = [0u8; 48];
+        let attacks = substructure(personality, ATTACKS) * 12;
+        for (i, id) in ids.into_iter().enumerate() {
+            secure[attacks + i * 2..attacks + i * 2 + 2].copy_from_slice(&id.to_le_bytes());
+        }
+        secure[attacks + 8..attacks + 12].copy_from_slice(&pp);
         let growth = substructure(personality, GROWTH) * 12;
         secure[growth..growth + 2].copy_from_slice(&species.to_le_bytes());
         let misc = substructure(personality, MISC) * 12 + 4;
@@ -570,6 +664,37 @@ pub(crate) mod tests {
                 }
             }
             seal(&layout, sector, id, counter);
+        }
+    }
+
+    /// Synthetic logical SaveBlock1 split over rotated, sealed sectors.
+    pub(crate) fn write_progress(
+        game: Game,
+        save: &mut [u8],
+        counter: u32,
+        flags: [u8; 2],
+        group: u8,
+    ) {
+        let party = [
+            record_with_moves(277, 4, 0x1234_4567, 0, [280, 354, 0, 0], [12, 3, 0, 0]),
+            record_with_moves(1, 7, 3, 1 << 30, [33, 0, 0, 0], [10, 0, 0, 0]),
+        ];
+        write_slot(game, save, counter, &party);
+        let layout = layout(game).unwrap();
+        let (_, sections) = active(save, &layout).unwrap();
+        // Hard-coded independent logical offsets to catch a changed layout.
+        let at = if game == Game::LeafGreen {
+            0xfe4
+        } else {
+            0x137c
+        };
+        let start = sections[1];
+        save[start..start + 6].copy_from_slice(&[4, 0, 9, 0, group, 3]);
+        let address = sections[2] + at - SECTOR_DATA;
+        save[address..address + 2].copy_from_slice(&flags);
+        for id in [1, 2] {
+            let start = sections[id];
+            seal(&layout, &mut save[start..start + SECTOR], id, counter);
         }
     }
 

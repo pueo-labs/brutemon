@@ -43,10 +43,10 @@ const SB2_TRAINER_ID_OFFSET: u32 = 0x0a;
 const SB2_ENCRYPTION_KEY_OFFSET: u32 = 0xac;
 
 // SaveBlock1 offsets.
-const SB1_POS_X: u32 = 0x00;
-const SB1_POS_Y: u32 = 0x02;
-const SB1_MAP_GROUP: u32 = 0x04;
-const SB1_MAP_NUM: u32 = 0x05;
+pub(super) const SB1_POS_X: u32 = 0x00;
+pub(super) const SB1_POS_Y: u32 = 0x02;
+pub(super) const SB1_MAP_GROUP: u32 = 0x04;
+pub(super) const SB1_MAP_NUM: u32 = 0x05;
 const SB1_MONEY: u32 = 0x490;
 const SB1_COINS: u32 = 0x494;
 const SB1_ITEMS: u32 = 0x560;
@@ -54,10 +54,10 @@ const SB1_KEY_ITEMS: u32 = 0x5d8;
 const SB1_POKE_BALLS: u32 = 0x650;
 const SB1_TM_HMS: u32 = 0x690;
 const SB1_BERRIES: u32 = 0x790;
-const SB1_EVENT_FLAGS: u32 = 0x1270;
-const SB1_BADGES_LOW_BYTE: u32 = 0x137c; // flag 0x867 in bit 7
-const SB1_BADGES_HIGH_BYTE: u32 = 0x137d; // flags 0x868..=0x86e in bits 0..=6
-const FLAG_GAME_CLEARED: u16 = 0x864;
+pub(super) const SB1_EVENT_FLAGS: u32 = 0x1270;
+pub(super) const SB1_BADGES_LOW_BYTE: u32 = 0x137c; // flag 0x867 in bit 7
+pub(super) const SB1_BADGES_HIGH_BYTE: u32 = 0x137d; // flags 0x868..=0x86e in bits 0..=6
+pub(super) const FLAG_GAME_CLEARED: u16 = 0x864;
 
 const BAG_ITEMS_SLOTS: usize = 30;
 const BAG_KEY_ITEMS_SLOTS: usize = 30;

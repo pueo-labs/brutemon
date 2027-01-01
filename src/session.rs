@@ -17,6 +17,7 @@ mod crash_tests;
 pub mod durable;
 pub mod evidence;
 pub mod finds;
+mod finish;
 pub mod goals;
 pub mod hunts;
 pub mod keep;
@@ -26,6 +27,7 @@ pub mod starter_result;
 mod store;
 
 pub use durable::write_new;
+pub use finish::fastest_finish;
 pub use store::Skipped;
 
 #[derive(Debug, Serialize, Deserialize)]

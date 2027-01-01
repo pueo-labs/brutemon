@@ -10,7 +10,7 @@ runs on the user's machine. The MCP tools need no network or model.
 The separate episode CLI can request local coaching with explicit consent.
 
 Check the live tool list first. In offline mode use only `guide` and
-`name_preview`. Observe also allows `library` and `session`. Respect the
+`name_preview`. Observe also allows `library`, `session` and `fastest_finish`. Respect the
 host's limit even when other commands are installed. Never switch to a
 shell or restart in play mode to work around a refusal.
 
@@ -91,6 +91,13 @@ party, including replacements. Explain any changes before resuming.
 This records progress only. Never imply that it trains or authorizes play.
 
 ## Field notebook
+
+For "how do I finish from here?", use `fastest_finish` with the closed
+session path. Read `state`, the original party slots, `steps` in rank
+order and `missing` together. Explain one useful check and what could
+change it. This is practice advice. A saved map can differ from the live
+one. Never imply a fastest time, competition eligibility or permission
+to play. Ask before a separate bounded task.
 
 For a progress question, call `library` with `{"notebook":true}` or run `brutemon library --notebook`. Report the level, XP and earned entries. Compare stable IDs across snapshots. Progress follows published saves in the current library, including copies. Never infer who earned a milestone or use XP to authorize an action. Use ordinary `library` to inspect individual sessions.
 
