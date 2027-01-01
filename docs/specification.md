@@ -180,6 +180,20 @@ the last mutation on the same observation returns its receipt exactly once
 in the journal. Preserve the prior file on staging failure. Unknown journals,
 links, damaged GBA slots and pending recovery block goal operations. No action grants input.
 
+### AGENT-03 Bounded starter batches
+
+Require a current starter checkpoint and exact engine, save revision, game,
+method and search history for each approval. Tie preview tokens to the
+session, checkpoint, balance, requested attempts and target. Reject stale
+tokens, damaged balances, links, empty budgets and failed reservations
+before searching. Never credit an unused slot automatically. Count actual
+timings separately. Keep allowance searches single-worker without game
+saves or explicit replay. Ordinary searches remain outside this contract.
+
+Pause and takeover must invalidate pending choices. Ignore delayed task
+results after revocation and recheck manual controls after blocking work.
+Do not turn a stale Pause click into a resume after a save failure.
+
 ## Observation and tasks
 
 ### OBS-01 Trustworthy local state

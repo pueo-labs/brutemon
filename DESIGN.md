@@ -24,6 +24,18 @@ A player can request a Japanese support summary for an English game. Selecting a
 
 Keep the player's language, the adapter and the optional decision provider independent. A local language model can suggest a checked option. A typed ranking provider can return a distribution or defer. Both are evaluated offline before any controller integration. A script remains available without either service.
 
+## Interruptions and budgets
+
+Pause must survive late results and stray controls. Wait for the worker to
+acknowledge a controller change. Keep revision and ownership facts needed
+for handback, then discard stale task actions. Already dispatched commands
+may finish. A request to search again expires on takeover.
+
+For starter searches, let the player bound future batches from a named
+checkpoint. Separate the slots reserved for a batch from verified outcomes.
+Charge before starting work so an interruption cannot silently restore a
+spent allowance. Keep the ordinary search available independently.
+
 ## Saved party progress
 
 Let players and agents compare games without importing a file. Return the

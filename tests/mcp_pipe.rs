@@ -919,3 +919,66 @@ fn native_party_goal_survives_first_save_and_worker_exit() {
         agent.finish();
     }
 }
+
+#[test]
+#[ignore = "Requires private Yellow and the native bridge"]
+fn starter_allowance_charges_once_across_clients_and_reopens() {
+    let mut agent = Agent::start();
+    let rom = Path::new(env!("CARGO_MANIFEST_DIR")).join(".local/fixtures/yellow/yellow.gb");
+    let original = fs::read(&rom).unwrap();
+    let dir = pokebrute::session::prepare(&rom, None, &agent.sessions).unwrap();
+    let first = agent.call(
+        1,
+        "starter_search",
+        json!({"session":dir,"attempts":1,"target":"best"}),
+    );
+    let checkpoint = first["structuredContent"]["report"]["base_checkpoint"]
+        .as_str()
+        .expect("a starter checkpoint");
+    let preview = json!({"session":dir,"attempts":2,"target":"best","allowance":3,"checkpoint":checkpoint,"preview":true});
+    let show = agent.call(2, "starter_search", preview.clone())["structuredContent"].clone();
+    assert_eq!(show["batch"], 2);
+    assert_eq!(show["remaining_before"], 3);
+    let cli = |token: &str| {
+        Command::new(env!("CARGO_BIN_EXE_brutemon"))
+            .args(["starter-search", "--session"])
+            .arg(&dir)
+            .args([
+                "--checkpoint",
+                checkpoint,
+                "--target",
+                "best",
+                "--attempts",
+                "2",
+                "--allowance",
+                "3",
+                "--expect",
+                token,
+            ])
+            .output()
+            .unwrap()
+    };
+    let token = show["token"].as_str().unwrap();
+    let run = cli(token);
+    assert!(run.status.success());
+    let result: Value = serde_json::from_slice(&run.stdout).unwrap();
+    assert_eq!(result["allowance"]["remaining_after"], 1);
+    assert_eq!(result["report"]["ledger"]["new"], 2);
+    assert_eq!(result["report"]["ledger"]["repeated"], 0);
+    assert!(!cli(token).status.success());
+    let next = agent.call(3, "starter_search", preview.clone())["structuredContent"].clone();
+    assert_eq!(next["batch"], 1);
+    let mut spend = preview.clone();
+    spend.as_object_mut().unwrap().remove("preview");
+    spend["expect"] = next["token"].clone();
+    let last = agent.call(4, "starter_search", spend.clone())["structuredContent"].clone();
+    assert_eq!(last["report"]["ledger"]["new"], 1);
+    assert_eq!(last["allowance"]["remaining_after"], 0);
+    assert_eq!(agent.call(5, "starter_search", spend)["isError"], true);
+    let empty = agent.call(6, "starter_search", preview)["structuredContent"].clone();
+    assert_eq!(empty["remaining_before"], 0);
+    assert!(empty["token"].is_null());
+    assert_eq!(pokebrute::session::newest_revision(&dir).unwrap(), 0);
+    assert!(fs::read(rom).unwrap() == original);
+    agent.finish();
+}

@@ -912,11 +912,14 @@ a fresh boot and export the new revision there. Keep the original untouched.",
     },
     CommandSpec {
         name: "starter-search",
-        usage: "Usage: brutemon starter-search --session DIRECTORY [options]\n  --session DIRECTORY  Session to search. Required.\n  --backend LIBRARY  Native bridge. Default: beside the program or build/native.\n  --attempts N  Attempts to run. Default: until the target is met, through\n                5000000 delays; 64 with --target best. Not with --delay.\n  --target SPEC  perfect, shiny, best, ATK,DEF,SPD,SPC (0-15 each), or\n                 shiny:ATK,DEF,SPD,SPC (at least these DVs and shiny).\n                 perfect is the game's best: Crystal 15/10/10/10 shiny,\n                 Red, Blue, and Yellow 15/15/15/15. best keeps the best in\n                 the budget. Default: perfect.\n                 LeafGreen: shiny, a nature, total:N (the least the six\n                 IVs add up to), several of them with commas\n                 (shiny,timid), or best. Default: shiny.\n  --starter NAME  Crystal: chikorita, cyndaquil, or totodile (default\n                  cyndaquil). Red, Blue, LeafGreen: charmander, squirtle,\n                  bulbasaur (default charmander).\n  --checkpoint ID  Checkpoint to replay. Default: walk to the starter first.\n  --from-delay N  First delay to try. Default: the first one no earlier\n                  run from the same start has played.\n  --another  Look for one more: go on after the delays already played, and\n             leave out the starter an earlier run found.\n  --fresh  Play from delay 0 again. Attempts already in the ledger are\n           counted as repeated.\n  --delay N  Replay one delay. Requires --checkpoint. Default: none.\n  --workers N  Parallel workers, 1 to 64. Default: 1.\n  --admission MODE  measured or fixed. Default: measured.\n  --short-wait  Crystal only: 256x256 arrival and wait split (<= 8.54 s).\n  --save VALUE  Only best writes the starter into the game. Default: off.\nSearch starter DVs, or LeafGreen's IVs, nature, and shininess, across\nparallel worker sessions. LeafGreen needs a new game, and --save best also\ncontinues the save from power-on to check it.\nEvery attempt is kept in the session's ledger directory, so running the\nsame command again goes on where it stopped, after Ctrl-C or a crash too.\nThe first Ctrl-C stops the search and prints its report.",
+        usage: "Usage: brutemon starter-search --session DIRECTORY [options]\n  --session DIRECTORY  Session to search. Required.\n  --backend LIBRARY  Native bridge. Default: beside the program or build/native.\n  --allowance N  Fixed total new timings for this checkpoint's budget.\n                 Needs --attempts, --checkpoint and one worker. No save.\n  --preview     Show the next allowance charge and token without playing.\n  --expect ID   Reserve the previewed batch before play. No refunds.\n  --attempts N  Attempts to run. Default: until the target is met, through\n                5000000 delays; 64 with --target best. Not with --delay.\n  --target SPEC  perfect, shiny, best, ATK,DEF,SPD,SPC (0-15 each), or\n                 shiny:ATK,DEF,SPD,SPC (at least these DVs and shiny).\n                 perfect is the game's best: Crystal 15/10/10/10 shiny,\n                 Red, Blue, and Yellow 15/15/15/15. best keeps the best in\n                 the budget. Default: perfect.\n                 LeafGreen: shiny, a nature, total:N (the least the six\n                 IVs add up to), several of them with commas\n                 (shiny,timid), or best. Default: shiny.\n  --starter NAME  Crystal: chikorita, cyndaquil, or totodile (default\n                  cyndaquil). Red, Blue, LeafGreen: charmander, squirtle,\n                  bulbasaur (default charmander).\n  --checkpoint ID  Checkpoint to replay. Default: walk to the starter first.\n  --from-delay N  First delay to try. Default: the first one no earlier\n                  run from the same start has played.\n  --another  Look for one more: go on after the delays already played, and\n             leave out the starter an earlier run found.\n  --fresh  Play from delay 0 again. Attempts already in the ledger are\n           counted as repeated.\n  --delay N  Replay one delay. Requires --checkpoint. Default: none.\n  --workers N  Parallel workers, 1 to 64. Default: 1.\n  --admission MODE  measured or fixed. Default: measured.\n  --short-wait  Crystal only: 256x256 arrival and wait split (<= 8.54 s).\n  --save VALUE  Only best writes the starter into the game. Default: off.\nSearch starter DVs, or LeafGreen's IVs, nature, and shininess, across\nparallel worker sessions. LeafGreen needs a new game, and --save best also\ncontinues the save from power-on to check it.\nEvery attempt is kept in the session's ledger directory, so running the\nsame command again goes on where it stopped, after Ctrl-C or a crash too.\nThe first Ctrl-C stops the search and prints its report.",
         options: &[
             value("--session"),
             value("--backend"),
             value("--attempts"),
+            value("--allowance"),
+            flag("--preview"),
+            value("--expect"),
             value("--target"),
             value("--starter"),
             value("--checkpoint"),
@@ -1985,7 +1988,31 @@ fn starter_search(options: &BTreeMap<String, String>) -> Result<()> {
         search::{self, KantoStarter, Roll, SearchDriver, leafgreen},
     };
     let get = |key: &str| options.get(key).map(String::as_str);
+    if get("--allowance").is_some() {
+        if get("--checkpoint").is_none()
+            || get("--attempts").is_none()
+            || options.contains_key("--preview") == get("--expect").is_some()
+            || [
+                "--save",
+                "--short-wait",
+                "--delay",
+                "--from-delay",
+                "--fresh",
+                "--another",
+            ]
+            .iter()
+            .any(|flag| options.contains_key(*flag))
+            || get("--workers").is_some_and(|n| n != "1")
+        {
+            return Err("An allowance requires --checkpoint, --attempts and either --preview or --expect. Use one worker, new delays only and no save".into());
+        }
+    } else if options.contains_key("--preview") || get("--expect").is_some() {
+        return Err("Starter preview and expect require --allowance".into());
+    }
     let game = session_game(Path::new(get("--session").ok_or("Missing --session")?))?;
+    if get("--allowance").is_some() && game != Game::LeafGreen && get("--starter").is_some() {
+        return Err("The selected checkpoint already fixes the starter".into());
+    }
     if game == Game::Emerald {
         return Err(game::unread(game));
     }
@@ -3177,7 +3204,42 @@ fn search_starters<V: pokebrute::search::Roll>(
     let executable = std::env::current_exe()?;
     let bridge = find::Bridge::read(backend)?;
     // What the console is switched on with, read before the worker locks it.
-    let power_on = session::Session::open(directory)?.save.clone();
+    let session = session::Session::open(directory)?;
+    let allowance = if let Some(limit) = get("--allowance") {
+        let checkpoint = get("--checkpoint").ok_or("Missing --checkpoint")?;
+        let base = session.load_checkpoint(checkpoint, &bridge.engine)?.receipt;
+        let key = bridge.key(
+            game,
+            base.save_sha256,
+            Some(base.state_sha256),
+            ledger_method.clone(),
+        );
+        let quote = session::allowance::review(
+            &session,
+            session::allowance::Request {
+                checkpoint,
+                key: &key,
+                limit: limit.parse()?,
+                attempts: budget.ok_or("Missing --attempts")?,
+                target: get("--target").unwrap_or(if game == game::Game::LeafGreen {
+                    "shiny"
+                } else {
+                    "perfect"
+                }),
+                expect: get("--expect"),
+            },
+        )?;
+        if quote.preview {
+            println!("{}", serde_json::to_string_pretty(&quote)?);
+            return Ok(());
+        }
+        Some(quote)
+    } else {
+        None
+    };
+    let budget = allowance.as_ref().map(|quote| quote.batch).or(budget);
+    let power_on = session.save.clone();
+    drop(session);
     let mut client = Client::spawn_headless(&executable, directory, backend)?;
     let mut worker = WorkerDriver::start(&mut client)?;
     let mut driver = Recorder::new(&mut worker);
@@ -3217,15 +3279,20 @@ fn search_starters<V: pokebrute::search::Roll>(
     // Delays count from the base, so its exact state names the ledger.
     let start = find::receipt(directory, &base)?;
     let model = start.model;
-    let ledger: Ledger<V> = Ledger::open(
-        directory,
-        &bridge.key(
-            game,
-            start.save_sha256,
-            Some(start.state_sha256),
-            ledger_method,
-        ),
-    )?;
+    let key = bridge.key(
+        game,
+        start.save_sha256,
+        Some(start.state_sha256),
+        ledger_method,
+    );
+    if let Some(quote) = &allowance
+        && (quote.session_id != start.session_id
+            || quote.ledger != key.id()?
+            || quote.history_sha256 != pokebrute::ledger::snapshot(directory, &key)?)
+    {
+        return Err("Checkpoint or search history changed after allowance reservation".into());
+    }
+    let ledger: Ledger<V> = Ledger::open(directory, &key)?;
     let resume = !fresh && from_delay.is_none() && delay.is_none();
     // An earlier run may already have met this target on the way to another,
     // or hold a better starter than this run finds. It is played again, not
@@ -3233,7 +3300,7 @@ fn search_starters<V: pokebrute::search::Roll>(
     let known = ledger
         .best(target)
         .filter(|known| target.is_none_or(|target| known.dvs.met(&target)))
-        .filter(|_| resume && !another);
+        .filter(|_| resume && !another && allowance.is_none());
     let mut progress = search::Progress::<V>::default();
     if resume {
         progress.skip = ledger.played();
@@ -3399,6 +3466,9 @@ fn search_starters<V: pokebrute::search::Roll>(
     let finished = finished.and_then(Result::ok);
     if let Some(error) = &stop_error {
         output["stop_error"] = serde_json::json!(error);
+    }
+    if let Some(quote) = allowance {
+        output["allowance"] = serde_json::to_value(quote)?;
     }
     if progress.repeated_games() > 0 {
         output["repeated_games"] = serde_json::json!(progress.repeated_games());

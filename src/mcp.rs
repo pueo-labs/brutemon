@@ -855,9 +855,31 @@ pub fn tools() -> Vec<Value> {
                 integer(
                     p,
                     "attempts",
-                    "Attempts to run. This is the budget. Every attempt is listed in the result.",
+                    "Per-call attempt budget. An allowance can reduce this batch.",
                     1,
                     20_000,
+                );
+                integer(
+                    p,
+                    "allowance",
+                    "Optional total attempt slots for this checkpoint. Requires preview or expect. One worker, new delays only, no save.",
+                    1,
+                    5_000_000,
+                );
+                string(
+                    p,
+                    "checkpoint",
+                    "Starter checkpoint ID for allowance mode only.",
+                );
+                boolean(
+                    p,
+                    "preview",
+                    "Show the batch and remaining allowance without playing.",
+                );
+                string(
+                    p,
+                    "expect",
+                    "Reserve the exact batch using its preview token. Unused slots expire.",
                 );
                 string(
                     p,
@@ -1570,6 +1592,10 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
             arguments.only(&[
                 "session",
                 "attempts",
+                "allowance",
+                "checkpoint",
+                "preview",
+                "expect",
                 "target",
                 "starter",
                 "workers",
@@ -1585,6 +1611,41 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
             ]);
             let attempts = arguments.budget("attempts", 1, 20_000)?.to_string();
             push(&["--attempts", &attempts]);
+            if let Some(limit) = arguments.number("allowance", 1, 5_000_000)? {
+                let checkpoint = arguments.required("checkpoint")?;
+                check_checkpoint(checkpoint)?;
+                let preview = arguments.flag("preview")?;
+                let expect = arguments.text("expect")?;
+                if preview == expect.is_some()
+                    || arguments.flag("fresh")?
+                    || arguments.flag("another")?
+                    || arguments.flag("keep_best")?
+                    || arguments.number("workers", 1, 64)?.is_some_and(|n| n != 1)
+                {
+                    return Err(
+                        "Use preview or expect with one worker and no replay or save".into(),
+                    );
+                }
+                push(&[
+                    "--checkpoint",
+                    checkpoint,
+                    "--allowance",
+                    &limit.to_string(),
+                ]);
+                if let Some(token) = expect {
+                    if token.len() != 64 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
+                        return Err("Invalid starter allowance token".into());
+                    }
+                    push(&["--expect", token]);
+                } else {
+                    push(&["--preview"]);
+                }
+            } else if ["preview", "expect", "checkpoint"]
+                .iter()
+                .any(|k| given.contains_key(*k))
+            {
+                return Err("Starter preview, expect and checkpoint require allowance".into());
+            }
             if let Some(wanted) = arguments.text("target")? {
                 push(&["--target", target(wanted)?]);
             }
@@ -2644,6 +2705,34 @@ mod tests {
             Plan::Command { arguments, .. } => Ok(arguments),
             Plan::Read(_) => Err("read".into()),
         }
+    }
+
+    #[test]
+    fn starter_allowance_cannot_fall_back_to_unbounded_play() {
+        let args = json!({"session":"s","attempts":4,"allowance":7,"checkpoint":"checkpoint-1-2-0","preview":true});
+        let call = |args| planned("starter_search", args);
+        assert!(call(args.clone()).unwrap().contains(&"--preview".into()));
+        for (field, value) in [
+            ("preview", json!(false)),
+            ("checkpoint", json!("../other")),
+            ("expect", json!("a".repeat(64))),
+            ("fresh", json!(true)),
+            ("another", json!(true)),
+            ("workers", json!(2)),
+            ("keep_best", json!(true)),
+            ("allowance", json!(0)),
+            ("attempts", json!(0)),
+        ] {
+            let mut bad = args.clone();
+            bad[field] = value;
+            assert!(call(bad).is_err(), "{field}");
+        }
+        let mut spend = args;
+        spend.as_object_mut().unwrap().remove("preview");
+        spend["expect"] = json!("a".repeat(64));
+        assert!(call(spend.clone()).unwrap().contains(&"--expect".into()));
+        spend.as_object_mut().unwrap().remove("allowance");
+        assert!(call(spend).is_err());
     }
 
     #[test]

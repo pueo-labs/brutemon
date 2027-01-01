@@ -88,6 +88,7 @@ Watch the dots fill in or switch to **Wall of games** for sampled replays. The b
 
 - **Playing with a bot** Try the [two-minute agent walkthrough](docs/agent-accessibility.md) with the CLI or local plugin. No game files needed.
 
+- **One more batch** Already searched for a starter? [Set an allowance](docs/development.md#starter-search-allowances) from that checkpoint. Preview a few more attempts now and leave the rest for tomorrow. Available through the CLI and local agent.
 - **Level goals** Open **Level goal** beside Play to [track the current saved party](docs/development.md#saved-party-goals) across sessions. Set a target for the whole team, pass the controller and save normally. Close play to see who's still short. Change your target mid-goal or open **History** to see the team at earlier handoffs. Training stays in your hands.
 - **Desktop** [Take over a task](docs/development.md#desktop-co-play-and-takeover) or [return to a replay](docs/development.md#return-to-the-original-replay).
 - **Terminal** Run `brutemon help campaign` or try `brutemon name-preview --game crystal-en-1.1 --dex 152,19,185`. Follow the [Crystal CLI walkthrough](docs/quick-start.md) for a manual save, starter hunt or wild catch.
