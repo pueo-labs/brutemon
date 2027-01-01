@@ -2,6 +2,8 @@
 //! them: grinding and the starter search. Each task holds the agent's
 //! controller epoch; any user input revokes it and the task stops.
 
+pub(super) mod budget;
+
 use super::{
     Activity, Choice, HuntRequest, HuntView, State, audio, gamepad::GamepadBackend, notify, show,
     thousands,
@@ -94,6 +96,14 @@ impl UiDriver<'_> {
                     }
                 } else {
                     self.stop_hold = Default::default();
+                }
+            }
+            {
+                let mut state = self.state.lock().unwrap();
+                if let Some(review) = state.budget.as_mut() {
+                    self.held_pad_mask = pad_keys;
+                    review.pad(pad_keys, connected);
+                    return;
                 }
             }
             self.held_pad_mask &= pad_keys;
@@ -452,6 +462,12 @@ fn finish(state: &Arc<Mutex<State>>, title: &str, text: String) {
     let mut state = state.lock().unwrap();
     state.task_running = false;
     state.hunting = false;
+    state.budget = None;
+    let text = if let Some(receipt) = state.charge.take() {
+        format!("{text}\n{receipt}")
+    } else {
+        text
+    };
     state.hunt = None;
     state.show = None;
     state.replay_control = None;
@@ -1333,8 +1349,8 @@ impl Batches {
 
     /// Counters for the next batch. They know what came before, so the best
     /// and the distinct outcomes shown are those of the whole search.
-    fn progress(&self, target: Option<search::Target>) -> search::Progress {
-        let mut progress = search::Progress::default();
+    fn progress(&self, target: Option<search::Target>, paid: Option<u32>) -> search::Progress {
+        let mut progress = paid.map_or_else(search::Progress::default, search::Progress::reserved);
         for (delay, dvs) in &self.outcomes {
             progress.offer(target, *delay, *dvs);
         }
@@ -1392,7 +1408,7 @@ fn record(
     Ok(())
 }
 
-fn open_hunt_ledger(files: &SessionFiles, game: Game, base: &str) -> Result<Ledger<Dvs>> {
+fn hunt_key(files: &SessionFiles, game: Game, base: &str) -> Result<pokebrute::ledger::Key> {
     let bridge = crate::find::Bridge::read(files.backend)?;
     let start = crate::find::receipt(files.session, base)?;
     let key = bridge.key(
@@ -1401,7 +1417,7 @@ fn open_hunt_ledger(files: &SessionFiles, game: Game, base: &str) -> Result<Ledg
         Some(start.state_sha256),
         "starter".into(),
     );
-    Ledger::open(files.session, &key)
+    Ok(key)
 }
 
 /// Count only timings the workers can still try. A resumed ledger can
@@ -1460,38 +1476,73 @@ fn run_hunt(
     let theme = state.lock().unwrap().theme;
     {
         let mut guard = state.lock().unwrap();
-        guard.show = Some(show::ShowState::new(game, request.target, theme));
+        let mut show = show::ShowState::new(game, request.target, theme);
+        show.shared = request.shared_limit.is_some();
+        guard.show = Some(show);
         guard.replay_control = None;
         guard.hunting = true;
     }
     let mut batches = Batches::default();
-    let mut first_delay = open_hunt_ledger(files, game, &base)
-        .map(|ledger| ledger.played().span(0, 1).start)
-        .unwrap_or(0);
+    let mut first_delay = 0;
     loop {
-        let mut progress = batches.progress(request.target);
-        match open_hunt_ledger(files, game, &base) {
-            Ok(ledger) => {
-                progress.skip = ledger.played();
-                progress.trainers = Mutex::new(ledger.trainers());
-                progress.journal = Some(Journal::new(ledger));
-            }
+        let journal = match hunt_key(files, game, &base).and_then(|key| {
+            let ledger = Ledger::<Dvs>::open(files.session, &key)?;
+            Ok((key, ledger))
+        }) {
+            Ok(opened) => Some(opened),
+            Err(error) if request.shared_limit.is_some() => return Err(error),
             Err(error) => {
                 state
                     .lock()
                     .unwrap()
                     .event(&format!("Ledger unavailable: {error}"));
+                None
             }
+        };
+        let skip = journal
+            .as_ref()
+            .map(|(_, ledger)| ledger.played())
+            .unwrap_or_default();
+        if first_delay == 0 {
+            first_delay = skip.span(0, 1).start;
         }
-        let attempts = batch_budget(first_delay, request.attempts, |delay| {
-            progress.skip.contains(delay)
-        });
-        if attempts == 0 {
+        let available = batch_budget(first_delay, request.attempts, |delay| skip.contains(delay));
+        if available == 0 {
             driver.still_agent()?;
             return Ok((
                 "Search limit reached".into(),
                 "No untried timings remain for this starter checkpoint.".into(),
             ));
+        }
+        let allowance = if let Some(limit) = request.shared_limit {
+            let (key, _) = journal.as_ref().ok_or("Missing starter ledger")?;
+            let Some(quote) =
+                budget::reserve(driver, key.clone(), &base, &request, limit, available, name)?
+            else {
+                return Ok((
+                    "Search set aside".into(),
+                    "No attempts reserved for this batch.".into(),
+                ));
+            };
+            if quote.history_sha256 != pokebrute::ledger::snapshot(files.session, key)? {
+                return Err(
+                    "Starter history changed before launch. Check Stats before retrying.".into(),
+                );
+            }
+            Some(quote)
+        } else {
+            None
+        };
+        let attempts = allowance.as_ref().map_or(available, |quote| quote.batch);
+        let workers = allowance
+            .as_ref()
+            .map_or(request.workers, |quote| quote.worker_limit);
+        let mut progress =
+            batches.progress(request.target, allowance.as_ref().map(|quote| quote.batch));
+        if let Some((_, ledger)) = journal {
+            progress.skip = skip;
+            progress.trainers = Mutex::new(ledger.trainers());
+            progress.journal = Some(Journal::new(ledger));
         }
         let progress = Arc::new(progress);
         let started = Instant::now();
@@ -1510,7 +1561,7 @@ fn run_hunt(
                 perfect_shiny: request
                     .target
                     .is_some_and(|target| target.shiny && target.attack == 15),
-                workers: request.workers,
+                workers,
                 prior_finished: batches.finished(),
                 prior_readable: batches.readable,
                 prior_unreadable: batches.finished().saturating_sub(batches.readable),
@@ -1522,7 +1573,7 @@ fn run_hunt(
             backend: files.backend,
             parent: files.session,
             base: &base,
-            workers: request.workers,
+            workers,
             admission: search::Admission::Measured,
             first_delay,
             attempts,
@@ -1541,7 +1592,7 @@ fn run_hunt(
                     let mut guard = state.lock().unwrap();
                     let stop = guard.owner != Owner::Agent || guard.closed;
                     let wall_info = guard.show.as_mut().map(|show| {
-                        let wants_wall = show.view == show::ShowView::Wall;
+                        let wants_wall = allowance.is_none() && show.view == show::ShowView::Wall;
                         let sample = show.last_sample.take();
                         let generation = show.wall.generation();
                         let slots = show.wall.slots();
@@ -1603,6 +1654,16 @@ fn run_hunt(
                 .as_ref()
                 .map(|journal| journal.finish(&error.to_string(), request.target)),
         };
+        if let Some(quote) = &allowance {
+            let receipt = budget::receipt(
+                quote,
+                progress.started_slots(),
+                report.as_ref().ok().map(|r| r.attempts.len()),
+            )?;
+            let mut guard = state.lock().unwrap();
+            guard.event(&receipt);
+            guard.charge = Some(receipt);
+        }
         // Absorb any remaining attempt dots before clearing `hunt`.
         {
             let mut guard = state.lock().unwrap();
@@ -1695,6 +1756,7 @@ fn run_hunt(
         let winning_replay = best
             .replay
             .as_ref()
+            .filter(|_| allowance.is_none())
             .and_then(|taken| taken.log.whole(way.as_ref().map(|w| &w.inputs)))
             .zip(files.rom)
             .map(|(inputs, rom)| {
@@ -1741,6 +1803,7 @@ fn run_hunt(
                 stats: stat_bars(&best.dvs),
                 stats_title: "DVS, 15 IS THE MAXIMUM".into(),
                 facts: [
+                    state.charge.clone(),
                     shiny.then(|| "Shiny because Defense, Speed, and Special are 10 and Attack is 2, 3, 6, 7, 10, 11, 14, or 15.".to_owned()),
                     (!wanted).then(|| format!(
                         "Better than {:.1}% of readable attempts in this search.",
@@ -2175,6 +2238,7 @@ mod tests {
                 audio_frames: 0,
                 export: None,
                 checkpoint: None,
+                allowance: None,
                 revision: 0,
                 recovery: None,
                 save_error: None,
@@ -2442,7 +2506,7 @@ mod tests {
         assert_eq!((batches.count, batches.time), (5, 5 * second));
         assert_eq!((batches.finished(), batches.readable), (11, 6));
         assert_eq!(batches.best.as_ref().unwrap().delay, 4);
-        let next = batches.progress(None);
+        let next = batches.progress(None, None);
         assert_eq!(next.distinct_outcomes(), 3);
         assert_eq!(next.best().unwrap().0, 4);
         // The next batch counts its own attempts from zero.
@@ -2561,6 +2625,7 @@ mod tests {
             starter: search::CrystalStarter::Totodile,
             kanto: search::KantoStarter::Squirtle,
             attempts: 12,
+            shared_limit: None,
             workers: 2,
             nickname: String::new(),
             generation: state.lock().unwrap().intent_generation,
@@ -2613,6 +2678,121 @@ mod tests {
                 .is_empty()
         );
         drop(reopened);
+        std::fs::remove_dir_all(scratch).unwrap();
+    }
+
+    #[test]
+    #[ignore = "Requires the private Crystal fixture, native bridge and matching brutemon"]
+    fn shared_desktop_hunt_charges_each_confirmation_and_preserves_the_parent() {
+        use pokebrute::session::{allowance, prepare};
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let fixture = root.join(".local/fixtures/crystal");
+        let backend = std::env::var_os("POKEBRUTE_BACKEND")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| root.join("build/native/libpokebrute_runtime.so"));
+        let program = std::env::var_os("POKEBRUTE_PROGRAM")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| root.join("target/release/brutemon"));
+        let scratch = root.join(format!(".local/paid-starter-{}", std::process::id()));
+        std::fs::create_dir(&scratch).unwrap();
+        let session = prepare(
+            &fixture.join("crystal.gbc"),
+            Some(&fixture.join("progress.sav")),
+            &scratch,
+        )
+        .unwrap();
+        let rom = std::fs::read(session.join("game.gb")).unwrap();
+        let save = std::fs::read(session.join("working.sav")).unwrap();
+        let files = SessionFiles {
+            session: &session,
+            backend: &backend,
+            rom: Some(&rom),
+            program: &program,
+        };
+        let mut client = Client::spawn(&program, &session, &backend).unwrap();
+        let (mut pad, _) = TestPad::new();
+        let state = Arc::new(Mutex::new(State::new()));
+        state.lock().unwrap().speed = 120;
+        let request = HuntRequest {
+            target: None,
+            starter: search::CrystalStarter::Totodile,
+            kanto: search::KantoStarter::Squirtle,
+            attempts: 3,
+            shared_limit: Some(4),
+            workers: 2,
+            nickname: String::new(),
+            generation: state.lock().unwrap().intent_generation,
+        };
+        state.lock().unwrap().panel = None;
+        let watcher = {
+            let state = Arc::clone(&state);
+            let session = session.clone();
+            thread::spawn(move || {
+                let mut last = 0;
+                let mut questions = Vec::new();
+                let mut balances = Vec::new();
+                let start = Instant::now();
+                loop {
+                    let card = {
+                        let mut s = state.lock().unwrap();
+                        if s.panel == Some("play") {
+                            break;
+                        }
+                        if start.elapsed() > Duration::from_secs(300) {
+                            s.closed = true;
+                            break;
+                        }
+                        if let Some(review) = s.budget.as_mut()
+                            && review.id() != last
+                        {
+                            last = review.id();
+                            review.present(true);
+                            questions.push(s.activity.text.clone());
+                            budget::input(&mut s, last, -2);
+                        }
+                        s.choosing && s.choice.is_none() && balances.len() < questions.len()
+                    };
+                    if card {
+                        // Read exactly what the launcher would see under the writer lock.
+                        let page = allowance::list(&session, None);
+                        let mut s = state.lock().unwrap();
+                        if let Ok(page) = page
+                            && page.entries.len() == 1
+                        {
+                            let row = &page.entries[0];
+                            balances.push((row.charged, row.remaining));
+                            s.choice = Some(if balances.len() == 1 {
+                                Choice::More
+                            } else {
+                                Choice::Later
+                            });
+                        } else {
+                            s.closed = true;
+                            break;
+                        }
+                    }
+                    thread::sleep(Duration::from_millis(20));
+                }
+                (questions, balances)
+            })
+        };
+        hunt(&mut client, &state, &mut pad, None, 0, &files, request).unwrap();
+        let (questions, balances) = watcher.join().unwrap();
+        let message = state.lock().unwrap().activity.text.clone();
+        assert_eq!(questions.len(), 2, "{message}");
+        assert!(questions[0].contains("Reserve 3 attempts across up to 2 copies"));
+        assert!(questions[1].contains("Reserve 1 attempt"));
+        assert_eq!(balances, [(3, 1), (4, 0)], "{message}");
+        assert!(message.contains("0 left of 4"), "{message}");
+        assert!(
+            message.contains("1 started / 0 unreported / 0 unused"),
+            "{message}"
+        );
+        assert!(!starter_result::load(&session).unwrap().unwrap().kept);
+        client.stop().unwrap();
+        assert_eq!(std::fs::read(session.join("working.sav")).unwrap(), save);
+        let page = allowance::list(&session, None).unwrap();
+        assert_eq!(page.entries[0].remaining, 0);
         std::fs::remove_dir_all(scratch).unwrap();
     }
 
@@ -2702,6 +2882,7 @@ mod tests {
             starter,
             kanto: search::KantoStarter::Charmander,
             attempts: 4,
+            shared_limit: None,
             workers: 2,
             nickname: nickname.into(),
             generation: state.lock().unwrap().intent_generation,

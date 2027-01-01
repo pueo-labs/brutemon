@@ -121,9 +121,43 @@ read discards the previous display. Entries are snapshots. A running
 worker may have reserved more since the last read. This screen cannot
 start a batch or approve a charge.
 
+## Reserve a batch on desktop
+
+In Red, Blue, Yellow or Crystal, start at a supported pre-starter position.
+Choose **Hand over**, **Find a starter** and **Shared limit**. Pick the
+total number of attempts for this checkpoint. Select **Custom** under
+**Attempts** to set a smaller batch. For example, ask for three attempts
+with a shared limit of four and up to two background copies.
+
+**Walk to preview** plays the approach in the current game, prepares
+a new checkpoint and opens the ledger. The preview lists the target,
+remaining slots, charge, worker ceiling and new balance. Cancel is the
+initial choice. Use Right then A or Enter, or click **Reserve batch**.
+B or Escape declines. The supervisor waits for an answer without
+advancing the game. No attempt is charged until confirmation.
+
+**Search more** needs a new confirmation. In the example only one attempt
+and one worker fit the second batch. Stopping after confirmation never
+refunds the charge. If the reply is lost, refresh **Stats & activity**
+before choosing what to do next. After closing the game the same checkpoint
+ID can be used by the [CLI or local server](#starter-search-allowances).
+A new desktop walk creates a new checkpoint with a separate allowance.
+
+Watch the dots for completed attempts. Shared batches disable extra sample
+replays. Keeping a result and saving it in the parent requires a separate
+**Keep it in my game** choice. To leave it recorded, set it aside instead.
+
+For a private Linux run set `POKEBRUTE_PROGRAM` and `POKEBRUTE_BACKEND`
+to the matching executable and bridge, then run both checks.
+
+```sh
+cargo test --locked --test native_worker_allowance -- --ignored
+cargo test --locked --features desktop --bin brutemon shared_desktop_hunt_charges_each_confirmation_and_preserves_the_parent -- --ignored
+```
+
 ## Watching a starter hunt
 
-During a co-player hunt, single directional presses change only the view.
+During an ordinary co-player hunt, directional presses change only the view.
 Left shows the plot. Right shows samples. Up and Down change the wall
 size. Release before pressing again. The estimated duration is time to
 the attempt limit at the observed rate. A rare result may never appear.
@@ -195,8 +229,9 @@ or call MCP `session` with `session` and `allowance_checkpoint`. Null remaining
 means no reservation record, zero means spent. This snapshot issues no
 token and does not check checkpoint playability. Always preview before play.
 
-The limit covers these calls only. Other checkpoints, ordinary searches,
-the desktop, copied sessions and restored backups have no shared cap.
+The same balance covers CLI, MCP and explicitly shared desktop batches at
+this checkpoint. Other checkpoints, ordinary searches, copied sessions
+and restored backups have no shared cap.
 Never delete or restore an allowance file to retry a failed command.
 
 Run `cargo test --locked --test mcp_pipe allowance -- --ignored --test-threads=1`
@@ -1485,7 +1520,7 @@ Reproduce counts with `cargo tree --target x86_64-pc-windows-msvc --features des
 - `src/control.rs`: owner transitions and monotonic control epochs.
 - `native/bridge.c`: ABI version 7 <!-- current:abi --> with owned C handles, a Game Boy or Game Boy Advance core chosen by the caller, 1 or 2 MiB Game Boy ROMs and 16 MiB Game Boy Advance ROMs, a cartridge clock pinned to a frame-driven epoch, SRAM returned without the clock footer, an optional headless mode that selects mGBA's dummy renderer, memory-backed ROM/SRAM, per-frame 10-bit `uint16_t` key schedules up to 7200 frames (A=0..Down=7, R=8, L=9; Game Boy cores mask to bits 0..=7), optional pixel conversion, side-effect-free WRAM/HRAM (or EWRAM/IWRAM) reads through `rawRead8`, SRAM cloning, raw engine state save/restore with the previous state and SRAM reinstated on failure, audio capture resampled by mGBA's sinc resampler, and the verified engine revision. It maps only explicit mGBA defaults because `mCoreLoadConfig` would read a user's installed mGBA configuration (BIOS, model, buffers) and change emulation. The Named state API is avoided because loading its embedded SRAM silently masks live save data. No C pointers cross into game-rule code.
 - `src/runtime.rs`: reviewed unsafe calls with library/handle lifetime and thread ownership.
-- `src/protocol.rs`: protocol version 8 <!-- current:protocol --> (replies name the session game), bounded typed commands/metadata, input schedules (at most 128 segments and 7200 frames, `u16` button masks accepting bits `0..=9` for A..Down, R, and L), checkpoint/restore under control authority, and fixed-size frame, memory, and audio payloads.
+- `src/protocol.rs`: protocol version 9 <!-- current:protocol --> (replies name the session game), bounded typed commands/metadata, input schedules (at most 128 segments and 7200 frames, `u16` button masks accepting bits `0..=9` for A..Down, R, and L), checkpoint/restore under control authority, and fixed-size frame, memory, and audio payloads.
 - `src/client.rs`: child-process ownership, a narrow OS/locale/temp environment allowlist, five-second watchdog, graceful stop, and forced termination fallback. Provider credentials are not inherited as environment variables; the process is still not a filesystem sandbox.
 - `src/worker.rs`: controller checks, schedule execution, observation sampling, checkpoint capture/restore, stable-save sampling, persistence, and failed-save pause.
 - `src/desktop.rs`: native rendering, manual input, latest-frame delivery, and a background supervisor. No UI mutex is held during a worker request.

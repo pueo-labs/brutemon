@@ -24,7 +24,8 @@ struct Stored {
     digest: String,
 }
 
-#[derive(Serialize, Debug)]
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct Quote {
     pub session_id: String,
     pub checkpoint: String,
@@ -56,6 +57,10 @@ pub struct Request<'a> {
 }
 
 pub fn review(session: &Session, request: Request<'_>) -> Result<Quote> {
+    review_at(session, request, None)
+}
+
+fn review_at(session: &Session, request: Request<'_>, frame: Option<u64>) -> Result<Quote> {
     let key = request.key;
     let base = session
         .load_checkpoint(request.checkpoint, &key.engine)?
@@ -67,6 +72,7 @@ pub fn review(session: &Session, request: Request<'_>) -> Result<Quote> {
     };
     if session.recovery().is_some()
         || base.save_revision != session.revision()
+        || frame.is_some_and(|f| f != base.frame)
         || base.label != label
         || base.rom_sha256 != key.rom_sha256
         || key.state_sha256.as_ref() != Some(&base.state_sha256)
@@ -76,6 +82,83 @@ pub fn review(session: &Session, request: Request<'_>) -> Result<Quote> {
     }
     let path = session.directory.join(format!("{PREFIX}{}.json", base.id));
     evaluate(&path, &base.session_id, request)
+}
+
+/// In-memory, single-use approval held by one worker. The underlying
+/// CLI token never crosses IPC, even for identical repeated previews.
+pub struct WorkerApproval {
+    ticket: String,
+    token: String,
+    epoch: u64,
+    frame: u64,
+}
+
+/// The caller must own the session, verify the active agent and live
+/// checkpoint, and take the pending approval on *every* command.
+pub fn review_for_worker(
+    session: &Session,
+    request: Request<'_>,
+    epoch: u64,
+    frame: u64,
+    pending: Option<WorkerApproval>,
+) -> Result<(Quote, Option<WorkerApproval>)> {
+    // The writer lock coordinates app processes. Recheck the files used
+    // to branch the search in case they were replaced outside the app.
+    let directory = &session.directory;
+    no_link(directory)?;
+    no_link(&directory.join("checkpoints"))?;
+    let current = observation_manifest(directory)?;
+    let rom = directory.join("game.gb");
+    no_link(&rom)?;
+    no_link(&directory.join("working.sav"))?;
+    no_link(&directory.join("revisions"))?;
+    if current.session_id != session.manifest.session_id
+        || current.game_id != session.game.id()
+        || current.schema_version != session.manifest.schema_version
+        || current.parent != session.manifest.parent
+        || current.source_save != session.manifest.source_save
+        || game::read_bounded(&rom, game::MAX_ROM_SIZE, "ROM")? != session.rom
+        || super::newest_revision(directory)? != session.revision()
+        || session.revision_save(session.revision())? != session.newest_save()
+    {
+        return Err("The session changed. Reopen the game before searching".into());
+    }
+    let token = match request.expect {
+        None => None,
+        Some(ticket) => Some(
+            pending
+                .filter(|p| p.ticket == ticket && p.epoch == epoch && p.frame == frame)
+                .ok_or("Expired starter approval. Preview this batch again")?
+                .token,
+        ),
+    };
+    let mut quote = review_at(
+        session,
+        Request {
+            expect: token.as_deref(),
+            ..request
+        },
+        Some(frame),
+    )?;
+    let next = if let Some(token) = quote.token.take() {
+        let ticket = digest(&(
+            "worker-allowance-v1",
+            super::store::unique_name()?,
+            epoch,
+            frame,
+            &token,
+        ))?;
+        quote.token = Some(ticket.clone());
+        Some(WorkerApproval {
+            ticket,
+            token,
+            epoch,
+            frame,
+        })
+    } else {
+        None
+    };
+    Ok((quote, next))
 }
 
 fn digest(value: &impl Serialize) -> Result<String> {

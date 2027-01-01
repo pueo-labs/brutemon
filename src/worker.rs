@@ -1,15 +1,18 @@
-use crate::runtime::Runtime;
+use crate::{
+    find::Bridge,
+    runtime::{ABI_VERSION, Runtime},
+};
 use pokebrute::{
     Result,
     control::{Control, Owner},
     game::{self, Platform, observe::SNAPSHOT_BYTES},
     probe,
     protocol::{
-        Command, GB_KEY_MASK, Header, KEY_MASK, MAX_AUDIO_FRAMES, Reply, Segment, VERSION,
+        self, Command, GB_KEY_MASK, Header, KEY_MASK, MAX_AUDIO_FRAMES, Reply, Segment, VERSION,
         write_ended, write_publishing, write_reply,
     },
     session::{
-        Session,
+        Session, allowance,
         checkpoint::{self, Capture},
     },
 };
@@ -64,6 +67,8 @@ impl CoreRuntime for Runtime {
 /// Worker-owned execution state for one session and one native core.
 pub(crate) struct Worker<R: CoreRuntime = Runtime> {
     pub(crate) session: Session,
+    bridge: Option<(PathBuf, Bridge)>,
+    pending_allowance: Option<allowance::WorkerApproval>,
     pub(crate) runtime: R,
     /// False for headless workers, which refuse pixel requests.
     pub(crate) video: bool,
@@ -85,6 +90,7 @@ pub(crate) struct Outcome {
     pub(crate) memory: Vec<u8>,
     pub(crate) export: Option<String>,
     pub(crate) checkpoint: Option<String>,
+    allowance: Option<Box<allowance::Quote>>,
     pub(crate) error: Option<String>,
     pub(crate) save_error: Option<String>,
     pub(crate) stopping: bool,
@@ -96,6 +102,8 @@ impl<R: CoreRuntime> Worker<R> {
     pub(crate) fn new(session: Session, runtime: R, video: bool) -> Self {
         Self {
             session,
+            bridge: None,
+            pending_allowance: None,
             runtime,
             video,
             control: Control::default(),
@@ -247,8 +255,75 @@ impl<R: CoreRuntime> Worker<R> {
         }
     }
 
+    /// The video worker holds the session writer lock. Confirm the exact
+    /// live state, engine and selected search method before any reservation.
+    fn starter_allowance(
+        &mut self,
+        epoch: u64,
+        request: &protocol::StarterAllowance,
+        pending: Option<allowance::WorkerApproval>,
+    ) -> Result<allowance::Quote> {
+        let game = self.session.game;
+        if !self.video
+            || !self.control.accepts(Owner::Agent, epoch)
+            || self.session.recovery().is_some()
+            || !matches!(
+                game,
+                game::Game::Yellow | game::Game::Blue | game::Game::Red | game::Game::Crystal
+            )
+            || (request.target == protocol::StarterTarget::Shiny && game != game::Game::Crystal)
+            || !(1..=16).contains(&request.workers)
+        {
+            return Err("A shared desktop batch requires an active starter search".into());
+        }
+        let (path, bridge) = self
+            .bridge
+            .as_ref()
+            .ok_or("Could not verify the starter search engine")?;
+        if Bridge::digest(path)? != bridge.sha256 {
+            return Err("The starter search engine changed. Reopen this game".into());
+        }
+        let state = self.runtime.save_state()?;
+        let save = self.runtime.save()?;
+        let live = bridge.key(
+            game,
+            game::sha256(&save),
+            Some(game::sha256(&state)),
+            "starter".into(),
+        );
+        if request.key != live {
+            return Err("The desktop search checkpoint or engine changed".into());
+        }
+        let (quote, next) = allowance::review_for_worker(
+            &self.session,
+            allowance::Request {
+                checkpoint: &request.checkpoint,
+                key: &live,
+                limit: request.limit,
+                attempts: request.attempts,
+                workers: request.workers,
+                admission: pokebrute::search::Admission::Measured,
+                target: request.target.as_str(),
+                expect: request.expect.as_deref(),
+            },
+            epoch,
+            self.frame,
+            pending,
+        )?;
+        self.pending_allowance = next;
+        Ok(quote)
+    }
+
     pub(crate) fn handle(&mut self, command: Command, out: &mut Outcome) -> Result<()> {
+        // Every intervening request consumes the preview, even a failed one.
+        let pending = self.pending_allowance.take();
         match command {
+            Command::StarterAllowance { epoch, request } => {
+                match self.starter_allowance(epoch, &request, pending) {
+                    Ok(quote) => out.allowance = Some(Box::new(quote)),
+                    Err(error) => out.error = Some(error.to_string()),
+                }
+            }
             Command::Control { owner } => {
                 if owner != Owner::Paused && self.session.recovery().is_some() {
                     out.error = Some("Acknowledge recovered progress before taking control: in the window, or with `brutemon recover --session DIRECTORY`".into());
@@ -438,8 +513,26 @@ pub fn run(session_path: &Path, backend: &Path, video: bool) -> Result<()> {
     let open = || -> Result<Worker> {
         let session = Session::open(session_path)?;
         let platform = session.game.platform();
+        // Only video searches need to recheck the exact native file on
+        // approval. A missing digest never prevents ordinary manual play.
+        let digest = if video && platform == Platform::GameBoy {
+            Bridge::digest(backend).ok()
+        } else {
+            None
+        };
         let runtime = Runtime::open(backend, platform, &session.rom, &session.save, !video)?;
-        Ok(Worker::new(session, runtime, video))
+        let mut worker = Worker::new(session, runtime, video);
+        worker.bridge = digest.map(|sha256| {
+            (
+                backend.to_path_buf(),
+                Bridge {
+                    engine: worker.runtime.engine().to_owned(),
+                    abi: ABI_VERSION,
+                    sha256,
+                },
+            )
+        });
+        Ok(worker)
     };
     open()
         .and_then(|mut worker| serve(&mut worker, io::stdin().lock(), io::stdout().lock()))
@@ -526,6 +619,7 @@ fn serve_lines<R: CoreRuntime, I: Read, O: Write>(
             audio_frames: audio.len() / 2,
             export: out.export,
             checkpoint: out.checkpoint,
+            allowance: out.allowance,
             revision: worker.session.revision(),
             recovery: worker.session.recovery().map(str::to_owned),
             save_error: out.save_error,
@@ -601,6 +695,7 @@ pub fn run_probe(backend: &Path, video: bool) -> Result<()> {
             audio_frames: 0,
             export: None,
             checkpoint: out.checkpoint,
+            allowance: None,
             revision: 0,
             recovery: None,
             save_error: out.save_error,
@@ -797,6 +892,9 @@ impl ProbeWorker {
                     out.error = Some("No mark to rewind to".into());
                 }
             }
+            Command::StarterAllowance { .. } => {
+                out.error = Some("The probe worker has no search session".into());
+            }
             Command::Stop => out.stopping = true,
             Command::Audio { .. }
             | Command::Export
@@ -858,6 +956,7 @@ impl CoreRuntime for MockRuntime {
 
 #[cfg(test)]
 mod tests {
+    mod allowances;
     use super::*;
     use std::sync::atomic::{AtomicU64, Ordering};
 

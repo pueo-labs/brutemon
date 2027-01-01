@@ -30,9 +30,11 @@ const EXIT_LIMIT: Duration = PUBLISH_LIMIT;
 /// hashes the ROM.
 fn limit(command: &Command, opened: bool) -> Duration {
     match command {
-        Command::Stop | Command::Export | Command::Flush | Command::Checkpoint { .. } => {
-            PUBLISH_LIMIT
-        }
+        Command::Stop
+        | Command::Export
+        | Command::Flush
+        | Command::Checkpoint { .. }
+        | Command::StarterAllowance { .. } => PUBLISH_LIMIT,
         _ if !opened => PUBLISH_LIMIT,
         _ => REQUEST_LIMIT,
     }
@@ -225,14 +227,31 @@ impl Client {
                 return Err(error.into());
             }
             let pending = &self.pending;
-            read_reply_with(
+            let reply = read_reply_with(
                 self.output.as_mut().ok_or("Worker output is closed")?,
                 || {
                     // The emulated frames are done and the game's save is being
                     // published. A slow disk must not end the worker partway.
                     *pending.lock().unwrap() = Some((Instant::now(), limit.max(PUBLISH_LIMIT)));
                 },
-            )
+            )?;
+            match (&command, &reply.header.allowance) {
+                (Command::StarterAllowance { epoch, request }, Some(quote))
+                    if *epoch == reply.header.epoch
+                        && reply.header.owner == crate::control::Owner::Agent
+                        && reply.header.error.is_none()
+                        && reply.header.save_error.is_none()
+                        && reply.header.recovery.is_none()
+                        && request.matches(quote) => {}
+                (_, Some(_)) => return Err("Unexpected worker starter allowance".into()),
+                (Command::StarterAllowance { .. }, None)
+                    if reply.header.error.is_none() && reply.header.save_error.is_none() =>
+                {
+                    return Err("Missing worker starter allowance".into());
+                }
+                _ => {}
+            }
+            Ok(reply)
         })();
         *self.pending.lock().unwrap() = None;
         self.broken |= result.is_err();

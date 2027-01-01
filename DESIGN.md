@@ -57,6 +57,12 @@ spent allowance. Bind the worker count and admission policy to the preview.
 Charge every dispatch, including retries, against one shared ceiling. A
 read-only balance never grants permission to act. Keep the ordinary search available independently.
 
+In the desktop starter search, make the walk to a new checkpoint explicit.
+Show how many attempts will be left before asking for a reservation.
+Keep Cancel selected initially. Every batch deserves its own decision.
+Display completed attempts without starting extra replays. Receiving the
+chosen starter in the original game is a separate, deliberate choice.
+
 While a friend holds the controller, let observers find charged checkpoints
 and the last party goal receipt without closing the game. Show the save
 revision that the receipt describes. Reading it never refreshes a goal,
