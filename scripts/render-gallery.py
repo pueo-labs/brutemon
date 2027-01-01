@@ -98,7 +98,7 @@ def main():
             )
         size = (1120, 700)
         images = {"start": png(stage / "start.ppm", size)}
-        for tab in ("progress", "confirm", "custom", "eight", "modern", "families", "wada", "controls", "menu", "watch", "stats", "goal", "settings", "play", "appearance", "reactions", "achievements"):
+        for tab in ("progress", "confirm", "history", "custom", "eight", "modern", "families", "wada", "controls", "menu", "watch", "stats", "goal", "settings", "play", "appearance", "reactions", "achievements"):
             images[tab] = png(stage / f"start.{tab}.ppm", size)
         images["handoff"] = png(stage / "panels/tasks-crystal.ppm", size, (142, 152))
         images["replay"] = png(stage / "replay.ppm", (960, 680), (240, 101))

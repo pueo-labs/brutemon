@@ -49,7 +49,12 @@ slot or species cannot establish identity.
 
 Use `party_goal` with `session` and `action: status` after closing play.
 Review current slots and the last observation. A change requires the
-returned `token` as `expect`. Use only a listed next action. Use `level` (1 to 100) for
+returned `token` as `expect`. Use only a listed next action.
+For advice about a proposed change, send `preview: true` with the same
+arguments and current `expect`. Compare `proposed_state` and `progress`
+across options. Do not report a preview as a recorded result. Submit a
+change without preview only when the player wants it. On stale refusal
+read status again and explain the difference. Use `level` (1 to 100) for
 `start` or `retarget` only. Retarget preserves a pause and never scores.
 Use `action: history` without a token to explain earlier handoffs. Pass
 `next_before` as `before` for older receipts until it is null. Request fresh

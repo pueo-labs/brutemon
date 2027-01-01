@@ -79,6 +79,7 @@ struct Checked {
 
 /// What another thread found or did.
 enum Event {
+    History(PathBuf, std::result::Result<goals::History, String>),
     Goal(
         Box<SessionView>,
         std::result::Result<Box<goals::Report>, String>,
@@ -100,6 +101,7 @@ enum Event {
 /// Work for another thread.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Job {
+    History(PathBuf, Option<usize>),
     Goal(PathBuf, goals::Request),
     UseFolder(String),
     List,
@@ -111,8 +113,101 @@ enum Job {
     ReadCartridge,
 }
 
+/// Newest first. Cache only display lines from the bounded journal, never
+/// the token from the goal panel. Back requests a fresh status.
+struct GoalHistory {
+    directory: PathBuf,
+    session_id: String,
+    game_id: String,
+    lines: Vec<String>,
+    cursor: usize,
+    before: Option<usize>,
+}
+
+impl GoalHistory {
+    fn append(&mut self, page: goals::History) -> bool {
+        if page.session_id != self.session_id
+            || page.game_id != self.game_id
+            || page.authorizes_input
+            || self.lines.len() + page.entries.len() > goals::MAX_BEFORE
+            || self
+                .before
+                .is_some_and(|before| page.entries.first().map(|e| e.event) != Some(before - 1))
+        {
+            return false;
+        }
+        self.cursor = self.lines.len();
+        self.before = page.next_before;
+        self.lines.extend(page.entries.iter().map(history_line));
+        true
+    }
+
+    fn earlier(&self) -> bool {
+        self.cursor + 1 < self.lines.len() || self.before.is_some()
+    }
+
+    fn text(&self) -> &str {
+        self.lines
+            .get(self.cursor)
+            .map_or("No recorded goals yet.", String::as_str)
+    }
+}
+
+fn history_line(entry: &goals::HistoryEntry) -> String {
+    let progress = &entry.progress;
+    let action = match entry.action.as_str() {
+        "start" => "Goal started",
+        "retarget" => "Target changed",
+        "pause" => "Paused",
+        "resume" => "Resumed",
+        "check" => "Progress checked",
+        "cancel" => "Cancelled",
+        _ => "Unknown action",
+    };
+    let outcome = match entry.state {
+        goals::State::Complete => "   /   Goal reached",
+        goals::State::Paused if entry.action == "retarget" => "   /   Still paused",
+        _ => "",
+    };
+    let target = entry
+        .previous_target
+        .filter(|n| *n != progress.target)
+        .map_or_else(String::new, |n| format!("{n} to "));
+    let revision = entry
+        .previous_revision
+        .filter(|n| *n != entry.revision)
+        .map_or_else(String::new, |n| format!("{n} to "));
+    let levels = entry
+        .party
+        .iter()
+        .map(|m| {
+            if m.egg {
+                "egg".into()
+            } else {
+                m.level.to_string()
+            }
+        })
+        .collect::<Vec<_>>();
+    format!(
+        "{action}{outcome}   /   Goal {}   /   Entry {}\nTarget Lv. {target}{}   /   Save {revision}{}\nParty levels: {}   /   {} of {} at target, {} levels left.",
+        entry.job,
+        entry.event,
+        progress.target,
+        entry.revision,
+        if levels.is_empty() {
+            "none".into()
+        } else {
+            levels.join(", ")
+        },
+        progress.at_goal,
+        progress.eligible,
+        progress.remaining_levels
+    )
+}
+
 /// Everything the screen shows.
 struct Model {
+    history: Option<GoalHistory>,
     goal: Option<(PathBuf, Box<goals::Report>)>,
     root: PathBuf,
     generation: u64,
@@ -148,6 +243,7 @@ impl Model {
     fn new(root: &Path) -> Self {
         Self {
             goal: None,
+            history: None,
             root: root.into(),
             generation: 0,
             changing_folder: false,
@@ -251,6 +347,7 @@ impl Model {
 
     fn show_library(&mut self, library: Library, now: SystemTime) {
         self.goal = None;
+        self.history = None;
         self.notebook = pokebrute::session::notebook::collect(&library);
         self.entries = entries(&library, now);
     }
@@ -288,6 +385,36 @@ impl Model {
         let directory = entry.directory.clone();
         if action == "close" {
             self.goal = None;
+            self.history = None;
+            return None;
+        }
+        if action == "history" {
+            let (path, report) = self.goal.as_ref()?;
+            if path != &directory {
+                return None;
+            }
+            self.history = Some(GoalHistory {
+                directory: directory.clone(),
+                session_id: report.session_id.clone(),
+                game_id: report.game_id.clone(),
+                lines: Vec::new(),
+                cursor: 0,
+                before: None,
+            });
+            self.goal = None;
+            self.begin("Reading goal history.");
+            return Some(Job::History(directory, None));
+        }
+        if matches!(action, "earlier" | "later") {
+            let history = self.history.as_mut().filter(|h| h.directory == directory)?;
+            if action == "later" {
+                history.cursor = history.cursor.saturating_sub(1);
+            } else if history.cursor + 1 < history.lines.len() {
+                history.cursor += 1;
+            } else if let Some(before) = history.before {
+                self.begin("Reading earlier goals.");
+                return Some(Job::History(directory, Some(before)));
+            }
             return None;
         }
         let expect = if action == "status" {
@@ -366,7 +493,28 @@ impl Model {
             self.busy = None;
         }
         match event {
+            Event::History(directory, result) => {
+                let Some(history) = self.history.as_mut().filter(|h| h.directory == directory)
+                else {
+                    return vec![];
+                };
+                match result {
+                    Ok(page) => {
+                        if !history.append(page) {
+                            self.history = None;
+                            self.say("Goal history changed. Open the goal again.", true);
+                        }
+                    }
+                    Err(error) => {
+                        if history.lines.is_empty() {
+                            self.history = None;
+                        }
+                        self.say(format!("Goal history unavailable. {error}"), true);
+                    }
+                }
+            }
             Event::Goal(view, result) => {
+                self.history = None;
                 self.goal = None;
                 let updated = entry(&view, now);
                 let path = updated.directory.clone();
@@ -865,6 +1013,10 @@ fn work(job: Job, root: &Path) -> Event {
         result.map_err(|error| error.to_string())
     }
     match job {
+        Job::History(path, before) => {
+            let result = text(goals::history(&path, before));
+            Event::History(path, result)
+        }
         Job::Goal(path, request) => {
             let result = text(goals::run(&path, request).map(Box::new));
             Event::Goal(Box::new(library::session(&path)), result)
@@ -990,8 +1142,9 @@ fn render(app: &StartWindow, model: &Model, shown: &VecModel<GameCard>) {
                 note.push_str(" Accepting records that you have seen this. Nothing is deleted, and your save is not changed.");
             }
             let goal=model.goal.as_ref().filter(|(p,_)| p==&entry.directory).map(|(_,r)|r.as_ref());
+            let history = model.history.as_ref().filter(|h| h.directory == entry.directory);
             GameCard {
-                goal_text:goal.map(goal_text).unwrap_or_default().into(),
+                goal_text:history.map(|h| if h.lines.is_empty() && model.busy.is_some() { "Reading goal history.".to_string() } else { h.text().to_owned() }).or_else(||goal.map(goal_text)).unwrap_or_default().into(),
                 can_cancel: goal.is_some_and(|r|r.next.contains(&"cancel")),
                 can_retarget:goal.is_some_and(|r|r.next.contains(&"retarget")),
                 can_start:goal.is_some_and(|r|r.next.contains(&"start")),
@@ -1017,6 +1170,9 @@ fn render(app: &StartWindow, model: &Model, shown: &VecModel<GameCard>) {
         .iter()
         .position(|card| !card.goal_text.is_empty())
         .map_or(-1, |i| i as i32);
+    app.set_history_open(model.history.is_some());
+    app.set_history_earlier(model.history.as_ref().is_some_and(GoalHistory::earlier));
+    app.set_history_later(model.history.as_ref().is_some_and(|h| h.cursor > 0));
     let goal_changed = usize::try_from(goal_row)
         .is_ok_and(|index| shown.row_data(index).as_ref() != cards.get(index));
     if app.get_goal_row() != goal_row || goal_changed {
@@ -1664,6 +1820,94 @@ mod tests {
         assert!(model.open(1).is_some());
     }
 
+    fn history_page(session: &str, events: &[usize], next_before: Option<usize>) -> goals::History {
+        goals::History {
+            schema_version: 1,
+            session_id: session.into(),
+            game_id: Game::Crystal.id().into(),
+            events: 3,
+            authorizes_input: false,
+            next_before,
+            entries: events
+                .iter()
+                .map(|&event| {
+                    let level = if event == 1 { 8 } else { 11 };
+                    let target = if event == 1 { 10 } else { 14 };
+                    goals::HistoryEntry {
+                        event,
+                        job: 1,
+                        action: ["start", "retarget", "pause"][event - 1].into(),
+                        state: if event == 3 {
+                            goals::State::Paused
+                        } else {
+                            goals::State::Active
+                        },
+                        revision: if event == 1 { 1 } else { 2 },
+                        previous_revision: [None, Some(1), Some(2)][event - 1],
+                        previous_target: [None, Some(10), Some(14)][event - 1],
+                        party: vec![goals::Member {
+                            slot: 1,
+                            species_index: 155,
+                            level,
+                            egg: false,
+                        }],
+                        progress: goals::Progress {
+                            target,
+                            eligible: 1,
+                            eggs: 0,
+                            at_goal: 0,
+                            remaining_levels: u16::from(target - level),
+                            meets_now: false,
+                            pending_slots: vec![1],
+                            slot_changes: vec![],
+                        },
+                    }
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn history_pages_keep_their_place_and_never_authorize_goal_actions() {
+        let mut model = listed();
+        let path = PathBuf::from("games/saved");
+        model.history = Some(GoalHistory {
+            directory: path.clone(),
+            session_id: "saved".into(),
+            game_id: Game::Crystal.id().into(),
+            lines: Vec::new(),
+            cursor: 0,
+            before: None,
+        });
+        model.apply(
+            Event::History(path.clone(), Ok(history_page("saved", &[3, 2], Some(2)))),
+            now(),
+        );
+        assert!(model.party_goal(1, "cancel", 0).is_none());
+        assert!(model.party_goal(1, "earlier", 0).is_none());
+        let line = model.history.as_ref().unwrap().text().to_owned();
+        assert!(line.starts_with("Target changed"));
+        assert!(line.contains("Lv. 10 to 14") && line.contains("Save 1 to 2"));
+        assert_eq!(
+            model.party_goal(1, "earlier", 0),
+            Some(Job::History(path.clone(), Some(2)))
+        );
+        assert!(model.party_goal(1, "later", 0).is_none());
+        model.apply(
+            Event::History(path.clone(), Ok(history_page("saved", &[1], None))),
+            now(),
+        );
+        assert!(!model.history.as_ref().unwrap().earlier());
+        assert!(model.party_goal(1, "later", 0).is_none());
+        assert_eq!(model.history.as_ref().unwrap().text(), line);
+        model.apply(
+            Event::History(path, Ok(history_page("other", &[1], None))),
+            now(),
+        );
+        assert!(model.history.is_none());
+        assert!(model.goal.is_none());
+    }
+
     #[test]
     fn party_target_changes_require_an_eligible_goal_and_a_different_valid_level() {
         let mut model = listed();
@@ -2241,6 +2485,7 @@ mod tests {
         assert_eq!(clicked.take(), Some((0, "pause".into(), 0)));
         app.invoke_navigate(-1);
         app.invoke_navigate(-1);
+        app.invoke_navigate(-1);
         app.invoke_navigate(0);
         assert_eq!(app.get_goal_pending(), "cancel");
         app.invoke_navigate(2);
@@ -2266,11 +2511,49 @@ mod tests {
         app.invoke_navigate(3);
         app.invoke_navigate(0);
         assert_eq!(clicked.take(), Some((0, "retarget".into(), 11)));
-        let (_, mut stale) = model.goal.take().unwrap();
-        stale.state = goals::State::Idle;
-        stale.events = 0;
-        stale.next = &["start"];
-        stale.last = None;
+        app.invoke_navigate(-1);
+        app.invoke_navigate(-1);
+        app.invoke_navigate(0);
+        assert_eq!(clicked.take(), Some((0, "history".into(), 0)));
+        let current = model.goal.as_ref().unwrap().1.current.clone();
+        let Some(Job::History(path, None)) = model.party_goal(0, "history", 0) else {
+            panic!()
+        };
+        assert!(model.goal.is_none());
+        model.apply(
+            Event::History(path, Ok(history_page(Game::Crystal.id(), &[3, 2, 1], None))),
+            now(),
+        );
+        assert!(model.party_goal(0, "resume", 0).is_none());
+        render(&app, &model, &shown);
+        app.invoke_navigate(3);
+        assert!(clicked.take().is_none());
+        app.invoke_navigate(-3);
+        assert_eq!(clicked.take(), Some((0, "earlier".into(), 0)));
+        assert!(model.party_goal(0, "earlier", 0).is_none());
+        render(&app, &model, &shown);
+        save(&out.with_extension("history.ppm"));
+        app.invoke_navigate(3);
+        assert_eq!(clicked.take(), Some((0, "later".into(), 0)));
+        app.invoke_navigate(2);
+        assert_eq!(clicked.take(), Some((0, "status".into(), 0)));
+        let Some(Job::Goal(_, back)) = model.party_goal(0, "status", 0) else {
+            panic!()
+        };
+        assert_eq!(back.expect, None);
+        let stale = Box::new(goals::Report {
+            schema_version: 1,
+            session_id: Game::Crystal.id().into(),
+            game_id: Game::Crystal.id().into(),
+            state: goals::State::Idle,
+            token: "demo".into(),
+            current,
+            changed_since_receipt: false,
+            last: None,
+            next: &["start"],
+            events: 0,
+            authorizes_input: false,
+        });
         observed.revisions[0].sequence += 1;
         model.apply(Event::Goal(Box::new(observed), Ok(stale)), now());
         assert!(model.party_goal(0, "start", 10).is_none());

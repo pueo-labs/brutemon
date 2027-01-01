@@ -419,9 +419,76 @@ fn verified_snapshot(session: &Session) -> Result<(Journal, Observation)> {
     Ok((journal, current))
 }
 
+/// A hypothetical change. Never expose a future token or a receipt.
+#[derive(Debug, Serialize)]
+pub struct Preview {
+    pub schema_version: u8,
+    pub session_id: String,
+    pub game_id: String,
+    pub action: String,
+    pub revision: u64,
+    pub job: usize,
+    pub from_state: State,
+    pub proposed_state: State,
+    pub previous_target: Option<u8>,
+    pub progress: Progress,
+    pub events_before: usize,
+    pub remaining_receipts_after: usize,
+    pub authorizes_input: bool,
+    pub preview: bool,
+}
+
+pub fn preview(directory: &Path, request: Request) -> Result<Preview> {
+    preview_locked(&Session::open(directory)?, request)
+}
+
+fn preview_locked(session: &Session, request: Request) -> Result<Preview> {
+    let (journal, current) = verified_snapshot(session)?;
+    let prior = journal.events.last().cloned();
+    let events_before = journal.events.len();
+    let (report, bytes) = evaluate(journal, current, request)?;
+    if bytes.is_none() {
+        return Err("Preview requires a new change. Read current status first".into());
+    }
+    let last = report.last.ok_or("Missing proposed receipt")?;
+    let baseline = prior.as_ref().filter(|r| r.job == last.job);
+    Ok(Preview {
+        schema_version: 1,
+        session_id: report.session_id,
+        game_id: report.game_id,
+        action: last.request.action,
+        revision: report.current.revision,
+        job: last.job,
+        from_state: prior.as_ref().map_or(State::Idle, |r| r.state),
+        proposed_state: last.state,
+        previous_target: baseline.map(|r| r.target),
+        progress: Progress::between(
+            baseline.map_or(&report.current, |r| &r.observed),
+            &report.current,
+            last.target,
+        ),
+        events_before,
+        remaining_receipts_after: EVENTS - report.events,
+        authorizes_input: false,
+        preview: true,
+    })
+}
+
 fn apply(session: &Session, request: Request) -> Result<Report> {
     let path = session.directory.join(FILE);
-    let (mut journal, current) = verified_snapshot(session)?;
+    let (journal, current) = verified_snapshot(session)?;
+    let (report, bytes) = evaluate(journal, current, request)?;
+    if let Some(bytes) = bytes {
+        durable::replace(&path, &bytes)?;
+    }
+    Ok(report)
+}
+
+fn evaluate(
+    mut journal: Journal,
+    current: Observation,
+    request: Request,
+) -> Result<(Report, Option<Vec<u8>>)> {
     let mut hash = digest(&journal)?;
     let mut token = digest(&(&hash, &current))?;
     let duplicate = journal
@@ -471,9 +538,9 @@ fn apply(session: &Session, request: Request) -> Result<Report> {
         if bytes.len() > LIMIT {
             return Err("Party goal journal too large".into());
         }
-        durable::replace(&path, &bytes)?;
+        return Ok((report, Some(bytes)));
     }
-    Ok(report)
+    Ok((report, None))
 }
 
 #[cfg(test)]
@@ -614,6 +681,57 @@ mod tests {
         drop(s);
         assert_eq!(page.entries[1].previous_target, Some(1));
         assert_eq!(page.entries[3].previous_target, Some(90));
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn previews_preserve_receipts_and_reject_stale_changes() {
+        let mut s = crystal_session("goal-preview", &crystal_save(&[(152, [1, 2])]));
+        let status = || request("status", None, None);
+        assert!(preview_locked(&s, status()).is_err());
+        let idle = apply(&s, status()).unwrap();
+        let start = request("start", Some(&idle), Some(30));
+        let proposed = preview_locked(&s, start.clone()).unwrap();
+        assert_eq!(proposed.proposed_state, State::Active);
+        assert_eq!(proposed.remaining_receipts_after, EVENTS - 1);
+        assert!(!s.directory.join(FILE).exists());
+        let active = apply(&s, start.clone()).unwrap();
+        assert!(preview_locked(&s, start).is_err());
+        let pause = request("pause", Some(&active), None);
+        assert_eq!(
+            preview_locked(&s, pause.clone()).unwrap().proposed_state,
+            State::Paused
+        );
+        assert_eq!(apply(&s, status()).unwrap(), active);
+        s.persist(&crystal_save(&[(155, [1, 2])])).unwrap();
+        assert!(preview_locked(&s, pause.clone()).is_err());
+        assert!(apply(&s, pause).is_err());
+        let fresh = apply(&s, status()).unwrap();
+        let bytes = fs::read(s.directory.join(FILE)).unwrap();
+        for action in ["pause", "cancel", "check", "retarget"] {
+            let req = request(action, Some(&fresh), (action == "retarget").then_some(1));
+            let preview = preview_locked(&s, req).unwrap();
+            assert_eq!(preview.progress.slot_changes.len(), 1);
+            assert_eq!(preview.previous_target, Some(30));
+            assert_eq!(preview.events_before, 1);
+            assert!(!preview.authorizes_input);
+            assert!(
+                !serde_json::to_string(&preview)
+                    .unwrap()
+                    .contains(&fresh.token)
+            );
+            if action == "retarget" {
+                assert!(preview.progress.meets_now);
+                assert_eq!(preview.proposed_state, State::Active);
+            }
+        }
+        assert_eq!(fs::read(s.directory.join(FILE)).unwrap(), bytes);
+        let paused = apply(&s, request("pause", Some(&fresh), None)).unwrap();
+        let resume = request("resume", Some(&paused), None);
+        let preview = preview_locked(&s, resume.clone()).unwrap();
+        assert_eq!(preview.proposed_state, apply(&s, resume).unwrap().state);
+        let path = s.directory.clone();
+        drop(s);
         fs::remove_dir_all(path).unwrap();
     }
 

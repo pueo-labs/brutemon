@@ -17,6 +17,7 @@ use super::{
     durable::record::{self, Op},
     evidence::Way,
     finds::{self, Find, Kind, State},
+    goals,
     hunts::{self, Asked, Branch, Engine, Plan},
     keep, prepare,
     starter_result::{self, StarterCandidateParams, StarterResultReceipt},
@@ -828,6 +829,118 @@ fn read_tree(root: &Path) -> Tree {
         }
     }
     tree
+}
+
+/// A cut can lose the reply after the rename. Retry the original request
+/// on each possible disk image, including the ones with only a staged file.
+#[test]
+fn party_goal_power_cuts_preserve_receipts_and_retries_do_not_duplicate_them() {
+    let scratch = Scratch::new();
+    let mut recorder = Recorder::new(&scratch);
+    let directory = recorder.prepare(&scratch);
+    let home = recorder.relative(&directory);
+    let status = |path: &Path| {
+        goals::run(
+            path,
+            goals::Request {
+                action: "status".into(),
+                level: None,
+                expect: None,
+            },
+        )
+        .unwrap()
+    };
+    let mut prior = status(&directory);
+    let mut run = recorder.finish();
+    let root = scratch.0.join("state");
+    let restored = root.join(home);
+    for (action, level) in [
+        ("start", Some(50)),
+        ("pause", None),
+        ("retarget", Some(60)),
+        ("resume", None),
+        ("check", None),
+        ("cancel", None),
+    ] {
+        let request = goals::Request {
+            action: action.into(),
+            level,
+            expect: Some(prior.token.clone()),
+        };
+        record::start();
+        let next = goals::run(&directory, request.clone()).unwrap();
+        let ops = record::stop();
+        assert_eq!(next.events, prior.events + 1);
+        assert_eq!(next.current, prior.current);
+        assert!(!next.authorizes_input);
+
+        let before = || {
+            let mut disk = Disk::new(&run.base);
+            for op in &run.ops {
+                disk.apply(op);
+            }
+            disk
+        };
+        let mut disk = before();
+        let mut cuts = BTreeSet::new();
+        for op in &ops {
+            assert!(disk.crash(&mut cuts));
+            disk.apply(op);
+        }
+        // After acknowledgment only the new journal may survive.
+        let mut committed = BTreeSet::new();
+        assert!(disk.crash(&mut committed));
+        assert_eq!(committed.len(), 1);
+        assert!(committed.contains(&read_tree(&run.base)));
+
+        // Controls: omit just the staged file flush, then just the final
+        // directory flush. Either omission must allow a different outcome.
+        for omit in [
+            ops.iter().rposition(|op| matches!(op, Op::SyncFile(_))),
+            ops.iter()
+                .rposition(|op| matches!(op, Op::SyncDir(path) if path == &directory)),
+        ] {
+            let omit = omit.unwrap();
+            let mut missing = before();
+            for (index, op) in ops.iter().enumerate() {
+                if index != omit {
+                    missing.apply(op);
+                }
+            }
+            let mut possible = BTreeSet::new();
+            assert!(missing.crash(&mut possible));
+            assert!(
+                !possible.is_subset(&committed),
+                "{action} without {:?}",
+                ops[omit]
+            );
+        }
+        cuts.extend(committed.iter().cloned());
+        let mut saw_prior = false;
+        for tree in cuts {
+            write_out(&tree, &root);
+            let seen = status(&restored);
+            if committed.contains(&tree) {
+                assert_eq!(seen, next);
+            } else {
+                assert!(seen == prior || seen == next);
+                saw_prior |= seen == prior;
+            }
+            // A lost reply and a retry after an acknowledged success must
+            // converge to the exact same token and receipt on another open.
+            for _ in 0..2 {
+                assert_eq!(goals::run(&restored, request.clone()).unwrap(), next);
+            }
+            if let Some(old) = &prior.last {
+                assert!(goals::run(&restored, old.request.clone()).is_err());
+            }
+            assert_eq!(status(&restored), next);
+            fs::remove_dir_all(&root).unwrap();
+        }
+        assert!(saw_prior);
+        run.ops.extend(ops);
+        prior = next;
+    }
 }
 
 #[test]

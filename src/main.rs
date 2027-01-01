@@ -138,6 +138,10 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
                 return Err("Use --language en or ja".into());
             }
             let action = option("--action")?;
+            let preview = options.contains_key("--preview");
+            if preview && matches!(action, "history" | "status") {
+                return Err("Only goal changes take --preview".into());
+            }
             if action == "history" {
                 if options.contains_key("--level") || options.contains_key("--expect") {
                     return Err("History takes neither level nor expect".into());
@@ -156,14 +160,22 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
             if options.contains_key("--before") {
                 return Err("Only history takes --before".into());
             }
-            let report = session::goals::run(
-                Path::new(option("--session")?),
-                session::goals::Request {
-                    action: action.into(),
-                    expect: options.get("--expect").cloned(),
-                    level: options.get("--level").map(|v| v.parse()).transpose()?,
-                },
-            )?;
+            let directory = Path::new(option("--session")?);
+            let request = session::goals::Request {
+                action: action.into(),
+                expect: options.get("--expect").cloned(),
+                level: options.get("--level").map(|v| v.parse()).transpose()?,
+            };
+            if preview {
+                let proposal = session::goals::preview(directory, request)?;
+                let mut data = serde_json::to_value(&proposal)?;
+                if language == "ja" {
+                    data["summary_ja"] = guide::preview_ja(&proposal).into();
+                }
+                out(format_args!("{}", serde_json::to_string(&data)?));
+                return Ok(());
+            }
+            let report = session::goals::run(directory, request)?;
             let mut data = serde_json::to_value(&report)?;
             data["progress"] = serde_json::to_value(report.progress())?;
             if language == "ja" {
@@ -690,6 +702,7 @@ this engine, which says nothing about the proof.",
   --action start   Set a target with --level 1..100 for all current non-eggs.
   --action retarget  Change --level without resuming or scoring the goal.
   --action check, pause, resume or cancel  Update this session's goal.
+  --preview        Evaluate a change with --expect without recording it.
   --expect TOKEN   Required for changes. Read status after a new save.
 Only records progress. No automatic training, game inputs or save writes.",
         options: &[
@@ -699,6 +712,7 @@ Only records progress. No automatic training, game inputs or save writes.",
             value("--expect"),
             value("--level"),
             value("--before"),
+            flag("--preview"),
             flag("--help"),
             flag("-h"),
         ],

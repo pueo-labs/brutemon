@@ -36,6 +36,9 @@ The player can pause, play by hand and check again from any client.
 Changing the target preserves the job and its paused or active state.
 Keep earlier targets and team snapshots visible in receipt history. A
 history page explains what changed and carries no authority to act.
+Discard the previous action token when browsing history. Read status again
+on return. Let an agent compare proposed changes against the same saved
+party before asking the player to choose one.
 Show current saved levels beside the last recorded goal state. A completed
 goal describes its recorded save even if the current team later changes.
 No worker stays alive between checks. A level target never grants permission

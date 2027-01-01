@@ -82,7 +82,10 @@ Set `POKEBRUTE_BACKEND` to the trusted bridge and run
 `cargo test --locked --test native_planned_boot -- --ignored` with that
 same private directory. The test checks each exact image before passing
 it to the bridge with blank in-memory storage. It requires three distinct
-nonuniform video samples over 600 frames with no buttons held. No
+nonuniform video samples over 600 frames with no buttons held. It compares
+each frame with a second cold boot, then restores the first core's frame
+300 checkpoint and cartridge into the second core and compares the next
+300 frames. It checks work RAM and cartridge bytes at the boundaries. No
 playable adapter, input mapping, save validation or story progress is
 established by that check.
 
@@ -115,13 +118,34 @@ brutemon party-goal --session DIR --action retarget --level 20 --expect TOKEN
 brutemon party-goal --session DIR --action history --language ja
 ```
 
-History shows up to ten receipts, newest first. Each records the party at
+Choose **History** from the goal panel. From the first action, press Up twice
+and confirm. Left goes to an earlier receipt and Right returns to a later
+one. Back or confirm reloads the current goal with a fresh token. A change
+from a second client while browsing will appear on return.
+
+CLI and MCP history show up to ten receipts, newest first. Each records the party at
 that handoff, the prior target and changes from the preceding receipt in
 that job. It omits saves between handoffs. Use `--before N` with the
 returned `next_before` until null. MCP accepts the same actions and
 `before` field. History never supplies a mutation token. This version reads
 older journals. After the first retarget, older clients that do not know
 that action refuse the journal. The game save remains separate.
+
+To compare options against the same status, add `--preview` to a change.
+
+```sh
+brutemon party-goal --session DIR --action start --level 15 --expect TOKEN --preview
+brutemon party-goal --session DIR --action start --level 20 --expect TOKEN --preview
+```
+
+The MCP equivalent is `preview: true` on `party_goal`. Check `from_state`,
+`proposed_state`, the saved revision and `progress` before choosing a target.
+`remaining_receipts_after` counts journal capacity, not play time. A preview
+can indicate completion without recording a win. It supplies no token and
+reserves no space. Submit the chosen change without the flag using the same
+status token. On stale refusal, review the new status before proceeding.
+A lost reply to a real change calls for status or an identical retry.
+A preview refuses a change that has already been recorded.
 
 Before starting a goal, `progress` is null. Thereafter it counts eligible
 members, eggs, members at target and the sum of levels still needed.
@@ -142,6 +166,14 @@ With private Yellow and LeafGreen fixtures, run
 It kills a disposable worker between commands, reopens the lock, compares
 checkpoint replay and checks stale requests and unchanged save bytes.
 This does not test a crash during publication.
+
+On Unix, `cargo test --locked --lib party_goal_power_cuts` models cuts at
+each recorded file operation for start, pause, retarget, resume, check and
+cancel. It reopens each possible image, retries twice and checks that
+exactly one new receipt survives. The test also omits file and directory
+flushes individually to confirm the model can detect lost writes.
+This is a filesystem simulation. Physical power loss and Windows directory
+durability remain unverified.
 
 With the five starter-search fixtures and bridge, run
 `cargo test --locked --test mcp_pipe native_party_goal_survives_first_save_and_worker_exit -- --ignored`.
