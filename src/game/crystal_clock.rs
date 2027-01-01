@@ -1,7 +1,7 @@
 //! Crystal 1.1 game-local time. No host time, save footer or guessed
 //! calendar date enters this reader. See docs/game-time.md for sources.
 use super::{
-    crystal_facts::{CUR_DAY_ADDR, POKEGEAR_FLAGS_ADDR, POKEGEAR_PHONE_CARD},
+    crystal_facts::{CUR_DAY_ADDR, POKEGEAR_FLAGS_ADDR},
     observe::Snapshot,
 };
 use crate::{
@@ -30,7 +30,7 @@ fn seconds(h: u8, m: u8, s: u8) -> Option<u32> {
 /// Reconcile the normalized RTC with the player's in-game offset. Reject
 /// carry, halt, a pending 140-day normalization or a torn clock update.
 fn read(m: &Snapshot) -> Option<GameClock> {
-    let gear = OBTAINED | POKEGEAR_PHONE_CARD;
+    let gear = super::crystal_facts::POKEGEAR_CLOCK;
     if m.byte(POKEGEAR_FLAGS_ADDR) & gear != gear || m.byte(RTC_HIGH) != 0 || m.byte(RTC_LOW) >= 140
     {
         return None;
@@ -92,6 +92,7 @@ pub(super) fn paired(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::crystal_facts::POKEGEAR_PHONE_CARD;
     use crate::game::observe::{HRAM_START, SNAPSHOT_BYTES, WRAM_BYTES, WRAM_START};
 
     fn at(day: u8, hour: u8, minute: u8, second: u8, edits: &[(u16, u8)]) -> Snapshot {

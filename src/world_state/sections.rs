@@ -118,6 +118,7 @@ fn player_progress(obs: &Observation, game: Game) -> (Value, Value) {
 }
 
 pub(super) fn inventory(obs: &Observation, game: Game, money: Option<u32>) -> Value {
+    let money = money.filter(|amount| *amount <= 999_999);
     let bag = obs.bag.as_ref().filter(|_| known(obs, "bag"));
     let pockets = obs.pockets.as_ref().filter(|_| known(obs, "pockets"));
     let items = pockets
@@ -321,6 +322,19 @@ mod tests {
         story::{Pockets, StoryFacts},
         testkit,
     };
+
+    #[test]
+    fn corrupt_balance_does_not_invalidate_the_party_or_pockets() {
+        let mut obs = crystal();
+        let good = project(&obs).unwrap();
+        assert!(!good["inventory"]["balls"].is_null());
+        obs.player.as_mut().unwrap().money = 1_000_000;
+        let projected = project(&obs).unwrap();
+        let mut expected = good;
+        expected.get_mut("inventory").unwrap()["money"] = Value::Null;
+        assert_eq!(projected, expected);
+        super::super::validation::validate(Game::Crystal, &projected).unwrap();
+    }
 
     const SECRET: &str = "private-test-string";
 

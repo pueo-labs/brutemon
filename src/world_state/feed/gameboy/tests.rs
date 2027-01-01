@@ -34,7 +34,7 @@ fn at(address: u16) -> usize {
 fn pair(game: Game, before: &[u8], after: &[u8]) -> Vec<u8> {
     let mut memory = [before, after].concat();
     if game.red_or_blue() {
-        for sample in memory.chunks_exact_mut(SNAPSHOT_BYTES) {
+        for sample in memory.as_chunks_mut::<SNAPSHOT_BYTES>().0 {
             sample.copy_within(at(0xcf1a)..WRAM_BYTES - 1, at(0xcf1b));
         }
     }

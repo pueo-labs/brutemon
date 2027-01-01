@@ -497,6 +497,7 @@ mod tests {
         obs.story_facts = Some(StoryFacts {
             johto_badges: Some(1),
             weekday: Some(weekday),
+            pokegear_flags: Some(crystal_facts::POKEGEAR_CLOCK),
             ..Default::default()
         });
         let mut grid = vec!["..........".to_owned(); 9];

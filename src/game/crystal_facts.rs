@@ -58,6 +58,7 @@ pub const KANTO_BADGE_EARTH: u8 = 1 << 7;
 pub const POKEGEAR_MAP_CARD: u8 = 1 << 0;
 pub const POKEGEAR_RADIO_CARD: u8 = 1 << 1;
 pub const POKEGEAR_PHONE_CARD: u8 = 1 << 2;
+pub(crate) const POKEGEAR_CLOCK: u8 = (1 << 7) | POKEGEAR_PHONE_CARD;
 pub const POKEGEAR_EXPN_CARD: u8 = 1 << 3;
 
 const fn ev(name: &'static str, id: u16, group: FlagGroup) -> FlagSpec {

@@ -1,6 +1,6 @@
 //! A time window can guide a visit. It cannot establish availability.
 use crate::{
-    game::Game,
+    game::{Game, crystal_facts::POKEGEAR_CLOCK},
     observation::{GameClock, Observation, Policy, TimeOfDay},
     story::Weekday,
 };
@@ -69,6 +69,11 @@ pub(super) fn project(obs: &Observation) -> Value {
     ]
     .iter()
     .any(|key| obs.unknown.contains_key(*key))
+        || obs
+            .story_facts
+            .as_ref()
+            .and_then(|f| f.pokegear_flags)
+            .is_none_or(|flags| flags & POKEGEAR_CLOCK != POKEGEAR_CLOCK)
         || obs.time_of_day != Some(period)
         || obs.story_facts.as_ref().and_then(|f| f.weekday) != Some(clock.weekday)
     {
@@ -122,6 +127,11 @@ mod tests {
             hour: 23,
             minute: 59,
         });
+        for missing in [None, Some(0), Some(4), Some(128)] {
+            obs.story_facts.as_mut().unwrap().pokegear_flags = missing;
+            assert!(project(&obs).is_null());
+        }
+        obs.story_facts.as_mut().unwrap().pokegear_flags = Some(POKEGEAR_CLOCK);
         assert_eq!(project(&obs)["minute_ticks_to_midnight"], 1);
         assert_eq!(project(&obs)["minute_ticks_to_period_change"], 241);
         obs.unknown
