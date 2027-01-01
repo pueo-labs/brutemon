@@ -8,6 +8,8 @@ use std::{collections::BTreeSet, env, path::PathBuf};
 
 // Reuse the binary's exact identification and ABI checks. Do not add an
 // unqualified game to the worker protocol to make a test possible.
+#[path = "support/planned_records.rs"]
+mod planned_records;
 #[path = "../src/runtime.rs"]
 pub mod runtime;
 #[path = "../src/guide/targets.rs"]
@@ -250,7 +252,22 @@ fn overwrite(fixture: &Fixture, first: &[u8], initial: &SaveScreens) {
 
     // Elapsed minutes can change on the second save prompt. Compare the
     // location and selected menu, which remain fixed on these builds.
-    let prior = resume(fixture, &interrupted);
+    let mut recovery = fixture.open(&interrupted);
+    let room = continue_to_room(&mut recovery);
+    match fixture.platform {
+        Platform::GameBoy => planned_records::johto::cold(
+            id,
+            first,
+            &interrupted,
+            &recovery.save().unwrap(),
+            &complete,
+        ),
+        Platform::GameBoyAdvance => {
+            planned_records::advance::cold(id, first, &interrupted, &complete)
+        }
+    }
+    let prior = select_save(&mut recovery, room);
+    drop(recovery);
     assert!(
         prior.room == initial.room && prior.menu == initial.menu,
         "{id} interrupted overwrite did not recover prior position"
@@ -292,6 +309,16 @@ fn buttons_replay_the_intro_and_cold_resume_a_new_game_save() {
             saved != before,
             "{id} cartridge did not change on confirmation"
         );
+        if fixture.platform == Platform::GameBoy {
+            // Without rebooting, the menu cursor still points at Save.
+            // Keep this clock control separate from the cold restart.
+            original.run(&[0; 600], false).unwrap();
+            presses(&mut original, LEFT, 2, 40);
+            presses(&mut original, START, 1, 60);
+            presses(&mut original, A, 1, 120);
+            presses(&mut original, A, 18, 20);
+            planned_records::johto::same_core(&saved, &confirm(&mut original));
+        }
         drop(original);
 
         let mut replay = fixture.open(&blank);

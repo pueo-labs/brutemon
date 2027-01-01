@@ -8,6 +8,8 @@ This is the execution order for the [73 open issues](https://github.com/pueo-lab
 
 See [twenty delivery waves and fifty acceptance checks](docs/next-waves.md) for the current work order, failure tests and release checks.
 
+**Storage evidence (#320, #321, #322).** [Record checks](docs/coverage-plan.md#reading-the-two-new-game-saves) found a valid Gold and Silver backup under a damaged primary and a complete previous slot during all four GBA overwrites. Gold and Silver lost 71 clock seconds after a fresh start. Verify clock recovery, occupied parties and PC boxes before admitting any build.
+
 **Waves 2 to 4 (#318, #329).** The CLI and local agent can [check progress
 during play](docs/development.md#check-progress-during-play) without taking
 the controller. A player can find earlier reservations even after losing a

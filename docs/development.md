@@ -95,8 +95,16 @@ A fresh core resumes using only the first save, moves twice and saves
 again. In the Linux run, restarting from a sample during overwrite
 (frame 1964 on GB or 2000 on GBA from restart) recovered the old room.
 The completed second save recovered the moved position. Each one-byte
-truncation was rejected. These checks cover one timing per build. Further
-validation of save structure, clocks, recovery and campaign play is open.
+truncation was rejected. These checks cover one timing per build.
+
+The [record checks](coverage-plan.md#reading-the-two-new-game-saves)
+compare the moved trainer, play timer, empty party and empty boxes.
+Gold and Silver restored the earlier position from the backup after the
+primary checksum failed. Both clocks lost 71 seconds on the cold path.
+Run with `--ignored --nocapture` to see the signed clock changes. The
+four GBA builds kept all 14 sections of the earlier slot while writing
+four or eight new sections. None of these tests enables a session.
+Occupied storage, clock recovery and campaign play remain open.
 
 ## Watching a starter hunt
 

@@ -42,9 +42,9 @@ short images and confirms that even an exact match cannot start a session.
 
 | English builds tested separately | First location | Overwrite sampled after restart | Next storage check |
 | --- | --- | --- | --- |
-| `gold-en`, `silver-en` | Bedroom | Frame 1964 | Verify the active save and backup, then check clock and day rollover on each build. |
-| `firered-en-1.1`, `leafgreen-en-1.1` | Bedroom | Frame 2000 | Independently validate section checksums, flash slot selection and recovery. |
-| `ruby-en-1.2`, `sapphire-en-1.2` | Moving truck | Frame 2000 | Check flash sections, save ordering and clock continuity. |
+| `gold-en`, `silver-en` | Bedroom | Frame 1964 | Preserve clock state on restart, check day rollover and test occupied boxes. |
+| `firered-en-1.1`, `leafgreen-en-1.1` | Bedroom | Frame 2000 | Test further slot rotations and recovery with an occupied party and PC. |
+| `ruby-en-1.2`, `sapphire-en-1.2` | Moving truck | Frame 2000 | Check clock continuity after setting the clock and test further slot rotations. |
 
 1. Cold boot twice and compare all 600 idle frames. Restore the first
    core's frame 300 checkpoint and cartridge bytes into the second and
@@ -64,6 +64,49 @@ One interruption per build leaves other cut points untested. These checks
 compare screens and bytes inside a test process. The app still needs a
 validated reader, worker and session round trip, takeover and campaign
 evidence. Physical cartridge recovery requires separate testing.
+
+### Reading the two new-game saves
+
+The [private record checks](../tests/support/planned_records.rs) inspect
+cartridge bytes produced by controller input. They make no repairs. Both
+saves must keep the trainer, map and row, advance the play timer and show a
+move one tile left. All six traces stop before receiving a starter. An
+empty party and empty PC give no evidence about an occupied record.
+
+**Gold and Silver.** Both completed saves must have matching primary and
+backup records, intact markers and two valid checksums. The test rebuilds
+the backup in memory from five discontiguous ranges. It checks the party,
+active box and all 14 stored box lists for zero counts and end markers.
+At the sampled interruption the primary checksum failed, but the backup
+still described the previous position. Continuing on a fresh core restored
+a valid primary checksum and the earlier trainer, position and party.
+See the [SRAM layout](https://github.com/pret/pokegold/blob/master/ram/sram.asm)
+and [save and restore routines](https://github.com/pret/pokegold/blob/master/engine/menus/save.asm).
+
+**Clock continuity is blocked.** On each build the saved clock advanced
+29 seconds between saves within one core. With a fresh core loaded from
+the first 32 KiB SRAM export, it went back 71 seconds, even as play time
+advanced. The [bridge](../native/bridge.c) starts a new fixed time origin
+and this export lacks a separate MBC3 clock record. The test reports the
+signed change across restart without requiring the regression to persist.
+Check [clock fields](https://github.com/pret/pokegold/blob/master/ram/wram.asm)
+and [RTC handling](https://github.com/pret/pokegold/blob/master/engine/rtc/rtc.asm)
+again across restart and day rollover before enabling timed activities.
+
+**FireRed, LeafGreen, Ruby and Sapphire.** The first slot written has
+counter 1 and remains byte-identical during and after the overwrite.
+The second has counter 2. For each complete save the test verifies all
+14 section IDs, signatures, rotated positions and checksums with the
+build family's block lengths. It checks the party count and all 420 PC
+slots. At frame 2000, FireRed and LeafGreen each had 4 of 14 new sections
+committed. Ruby and Sapphire each had 8 of 14.
+Those sections matched their completed counterparts. The test covers
+these two counter values only. General selection across damaged slots,
+counter wrap and other cut points remains open. See the
+[Ruby save routines](https://github.com/pret/pokeruby/blob/master/src/save.c)
+and [block layouts](https://github.com/pret/pokeruby/blob/master/include/global.h),
+and the [FireRed save routines](https://github.com/pret/pokefirered/blob/master/src/save.c)
+and [block layouts](https://github.com/pret/pokefirered/blob/master/include/global.h).
 
 ### Promotion checks for each additional build
 

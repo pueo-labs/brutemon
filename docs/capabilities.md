@@ -89,7 +89,9 @@ GB, GBC and GBA titles. The [twelve build targets](coverage-plan.md#eleven-core-
 include two LeafGreen revisions. **Private test only** means a Linux
 [bridge test](../tests/native_planned_boot.rs) reached the introduction,
 saved through the menu, resumed, moved and saved again. It also recovered
-the previous position from one sample taken during overwrite.
+the previous position from one sample taken during overwrite. The
+[record checks](coverage-plan.md#reading-the-two-new-game-saves) cover
+empty PC and party data. Gold and Silver lost clock time on restart.
 [These checks](coverage-plan.md#private-save-checks) grant no play access.
 The last two columns describe work still to prove.
 
