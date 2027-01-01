@@ -142,7 +142,7 @@ goal_keys() {
     local key
     for key in "$@"; do
         kill -0 "$app_pid" 2>/dev/null || fail "library exited"
-        timeout 3 wtype -k "$key" -s 170
+        timeout 3 wtype -s 120 -k "$key" -s 600
     done
 }
 expect_goal() {
@@ -171,7 +171,7 @@ sys.exit(events != expected[:n][::-1] or page["events"] != n or page["authorizes
     done
     fail "unexpected goal history after $1 actions"
 }
-sleep 2
+sleep 4
 goal_keys Return Right Left Left
 sleep 1
 goal_keys Right Return Return
