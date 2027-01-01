@@ -137,10 +137,29 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
             if !guide::LANGUAGES.contains(&language) {
                 return Err("Use --language en or ja".into());
             }
+            let action = option("--action")?;
+            if action == "history" {
+                if options.contains_key("--level") || options.contains_key("--expect") {
+                    return Err("History takes neither level nor expect".into());
+                }
+                let page = session::goals::history(
+                    Path::new(option("--session")?),
+                    options.get("--before").map(|n| n.parse()).transpose()?,
+                )?;
+                let mut data = serde_json::to_value(&page)?;
+                if language == "ja" {
+                    data["summary_ja"] = guide::history_ja(&page).into();
+                }
+                out(format_args!("{}", serde_json::to_string(&data)?));
+                return Ok(());
+            }
+            if options.contains_key("--before") {
+                return Err("Only history takes --before".into());
+            }
             let report = session::goals::run(
                 Path::new(option("--session")?),
                 session::goals::Request {
-                    action: option("--action")?.into(),
+                    action: action.into(),
                     expect: options.get("--expect").cloned(),
                     level: options.get("--level").map(|v| v.parse()).transpose()?,
                 },
@@ -666,9 +685,12 @@ this engine, which says nothing about the proof.",
         usage: "Usage: brutemon party-goal --session DIR --action ACTION [options]
   --language en|ja  Add a Japanese summary with ja. The token stays the same.
   --action status  Show the newest saved party and token. Close play first.
+  --action history  Show up to ten receipts, newest first. No current token.
+  --before N       For older history, use the previous page’s next_before.
   --action start   Set a target with --level 1..100 for all current non-eggs.
+  --action retarget  Change --level without resuming or scoring the goal.
   --action check, pause, resume or cancel  Update this session's goal.
-  --expect TOKEN   Required except for status. Review status after any change.
+  --expect TOKEN   Required for changes. Read status after a new save.
 Only records progress. No automatic training, game inputs or save writes.",
         options: &[
             value("--session"),
@@ -676,6 +698,7 @@ Only records progress. No automatic training, game inputs or save writes.",
             value("--language"),
             value("--expect"),
             value("--level"),
+            value("--before"),
             flag("--help"),
             flag("-h"),
         ],

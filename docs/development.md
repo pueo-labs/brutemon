@@ -66,6 +66,26 @@ Use `--language ja` with `guide` or `party-goal`, or `language: ja` in the corre
 
 For translation review, pass only original labels and context to a local tool. Verify safety terms and placeholders by hand. In particular, a change to the save by another client requires review. Do not turn that warning into a successful-save notification. No translation runtime is required by the app.
 
+### Checking planned builds
+
+For Gold, Silver, FireRed 1.1, LeafGreen 1.1, Ruby 1.2 and Sapphire 1.2,
+read `planned_build.qualification` in guide JSON. A catalog query returns
+`catalog_only`. An exact image can return `exact_rom_match`. Both keep
+`save_access` and `authorizes_input` false. Follow `issue` and the pending
+storage, observation, campaign and postgame checks. Use `next_check_ja`
+for the Japanese instructions. To test identification and refusal, set
+`POKEBRUTE_PLANNED_ROMS` to a private directory of copies named by
+catalog ID with a `.rom` suffix, then run
+`cargo test --locked --test guide planned_roms_match -- --ignored`.
+
+Set `POKEBRUTE_BACKEND` to the trusted bridge and run
+`cargo test --locked --test native_planned_boot -- --ignored` with that
+same private directory. The test checks each exact image before passing
+it to the bridge with blank in-memory storage. It requires three distinct
+nonuniform video samples over 600 frames with no buttons held. No
+playable adapter, input mapping, save validation or story progress is
+established by that check.
+
 ## Saved party goals
 
 Close play. Choose **Level goal** beside **Play** in the library or run
@@ -86,6 +106,23 @@ A blank game or eggs alone cannot complete it. No automatic play, model,
 worker, checkpoint restore or controller change occurs. Unsaved progress
 does not count. Close goal hides the controls without cancelling. Every goal response refreshes the game card. If a different revision arrives during that refresh, reopen Level goal.
 
+To revise your target while keeping the same job, choose Change target
+or use the token from the latest status. A paused goal stays paused.
+Even if the party qualifies, check or resume to record completion.
+
+```sh
+brutemon party-goal --session DIR --action retarget --level 20 --expect TOKEN
+brutemon party-goal --session DIR --action history --language ja
+```
+
+History shows up to ten receipts, newest first. Each records the party at
+that handoff, the prior target and changes from the preceding receipt in
+that job. It omits saves between handoffs. Use `--before N` with the
+returned `next_before` until null. MCP accepts the same actions and
+`before` field. History never supplies a mutation token. This version reads
+older journals. After the first retarget, older clients that do not know
+that action refuse the journal. The game save remains separate.
+
 Before starting a goal, `progress` is null. Thereafter it counts eligible
 members, eggs, members at target and the sum of levels still needed.
 `pending_slots` lists the lowest levels first, breaking ties by slot.
@@ -100,6 +137,11 @@ with a refreshed outer digest. With the private Yellow fixture and
 `POKEBRUTE_BACKEND` pointing to the built bridge, run
 `cargo test --locked --test mcp_pipe native_goal_handback_after_play -- --ignored`
 to exercise pause, one battle on a disposable copy, stale rejection and retry.
+With private Yellow and LeafGreen fixtures, run
+`cargo test --locked --test native_goal_interruption -- --ignored`.
+It kills a disposable worker between commands, reopens the lock, compares
+checkpoint replay and checks stale requests and unchanged save bytes.
+This does not test a crash during publication.
 
 With the five starter-search fixtures and bridge, run
 `cargo test --locked --test mcp_pipe native_party_goal_survives_first_save_and_worker_exit -- --ignored`.
@@ -438,7 +480,7 @@ Measured on 2026-12-23 with the owner's Blue cartridge dumped by `cart-dump` (it
 
 Red was added from the owner's Red cartridge, dumped by `cart-dump` on 2026-12-23. On it, Charmander and Squirtle searches saved and exported level 5 Charmander (176) and Squirtle (177), and `grind --target-level 7 --save` won two wild battles on Route 1. The private tests `red_bulbasaur_search_saves_and_survives_a_fresh_boot` and `a_red_save_reads_as_red` cover Bulbasaur and the cartridge's save, which reads as the player on the S.S. Anne with every box read.
 
-On Linux, run `scripts/check-private-desktop.sh` with the six private fixture pairs and an existing desktop build. Set `POKEBRUTE_BIN` and `POKEBRUTE_BACKEND` to override `target/native-preview/brutemon` and `build/native/libpokebrute_runtime.so`. The check needs Sway, grim, wtype, Tesseract with English data and GNU coreutils. It prepares temporary sessions, runs inspect and native smoke, then uses a separate headless compositor to check Pause, Resume and Pause again by keyboard and OCR. It closes each window and compares the source file digests. On a fresh Crystal session it also starts Episode 1, checks that Down leaves the co-player in control and verifies explicit takeover with T. It tests controller labels at 1280 by 840. Audio and episode completion are outside this check.
+On Linux, run `scripts/check-private-desktop.sh` with the six private fixture pairs and an existing desktop build. Set `POKEBRUTE_BIN` and `POKEBRUTE_BACKEND` to override `target/native-preview/brutemon` and `build/native/libpokebrute_runtime.so`. The check needs Python 3, Sway, grim, wtype, Tesseract with English data and GNU coreutils. It prepares temporary sessions, runs inspect and native smoke, then uses a separate headless compositor to check Pause, Resume and Pause again by keyboard and OCR. It closes each window and compares the source file digests. On a fresh Crystal session it also starts Episode 1, checks that Down leaves the co-player in control and verifies explicit takeover with T. It tests controller labels at 1280 by 840. In an isolated library it navigates stats and level goals by keyboard and compares default refusal, start, pause, target change and resume against CLI history. Audio and episode completion are outside this check.
 
 The private tests `blue_squirtle_search_saves_and_survives_a_fresh_boot` and `a_finished_blue_save_reads_as_blue` (in `tests/native_starter.rs`) need `.local/fixtures/blue/blue.gb` and `progress.sav`, a finished save; the Red tests need `.local/fixtures/red/red.gb` and `progress.sav`. On the owner's cartridge that save reads as the player at Indigo Plateau with six in the party, 39 held, and 46 owned; box 11 fails its stored checksum, as does that bank's whole-bank checksum, so it is reported unread.
 

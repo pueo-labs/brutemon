@@ -363,6 +363,75 @@ fn planned_classics_never_offer_goals_or_adapter_ids() {
 }
 
 #[test]
+fn planned_build_checks_are_bilingual_and_keep_save_access_blocked() {
+    for (id, issue, storage, observation, postgame) in [
+        ("gold-en", 320, "rtc_day_rollover", "breeding", "kanto"),
+        ("silver-en", 320, "backup_recovery", "breeding", "red"),
+        (
+            "firered-en-1.1",
+            321,
+            "section_checksums",
+            "starter_ivs",
+            "sevii_islands",
+        ),
+        (
+            "leafgreen-en-1.1",
+            321,
+            "flash_slot_recovery",
+            "starter_personality",
+            "sevii_islands",
+        ),
+        (
+            "ruby-en-1.2",
+            322,
+            "rtc_continuity",
+            "double_battles",
+            "battle_tower",
+        ),
+        (
+            "sapphire-en-1.2",
+            322,
+            "flash_slot_recovery",
+            "team_events",
+            "battle_tower",
+        ),
+    ] {
+        let english = query(&["--game", id, "--goal", "play"], false);
+        let mut japanese = query(&["--game", id, "--goal", "play", "--language", "ja"], false);
+        let planned = &english["planned_build"];
+        let checks = &planned["qualification"];
+        assert_eq!(checks["issue"], issue);
+        assert_eq!(checks["identity"], "catalog_only");
+        assert_eq!(checks["authorizes_input"], false);
+        assert_eq!(checks["save_access"], false);
+        assert_eq!(english["next_step"], planned["next_check"]);
+        assert!(planned.get("digest").is_none());
+        for (group, check) in [
+            ("storage", storage),
+            ("observation", observation),
+            ("campaign", "independent_replay"),
+            ("postgame", postgame),
+        ] {
+            assert!(
+                checks["pending"][group]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!(check))
+            );
+        }
+        let summary = japanese
+            .as_object_mut()
+            .unwrap()
+            .remove("summary_ja")
+            .unwrap();
+        let hint = planned["next_check_ja"].as_str().unwrap();
+        assert!(!hint.is_ascii());
+        assert!(summary.as_str().unwrap().contains(hint));
+        assert_eq!(english, japanese);
+    }
+}
+
+#[test]
 #[ignore = "Requires POKEBRUTE_PLANNED_ROMS containing six private ROMs named by catalog ID"]
 fn planned_roms_match_only_exact_images_and_cannot_be_prepared() {
     let dir = PathBuf::from(std::env::var_os("POKEBRUTE_PLANNED_ROMS").unwrap());
@@ -394,6 +463,15 @@ fn planned_roms_match_only_exact_images_and_cannot_be_prepared() {
             assert_eq!(report["source"], "rom");
             assert!(report["game_id"].is_null());
             assert_eq!(report["planned_build"]["id"].as_str(), exact.then_some(id));
+            if exact {
+                let mut planned = query(&["--game", id], false)["planned_build"].take();
+                planned["qualification"]["identity"] = json!("exact_rom_match");
+                assert_eq!(report["planned_build"], planned);
+                assert_eq!(report["goals"], json!([]));
+                assert!(report["evidence"].is_null());
+            } else {
+                assert!(report.get("planned_build").is_none());
+            }
             let result = Command::new(env!("CARGO_BIN_EXE_brutemon"))
                 .args(["prepare", "--rom"])
                 .arg(&scratch)

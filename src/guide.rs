@@ -1,6 +1,6 @@
 //! Read-only availability and evidence. No session, worker or input authority.
 mod editions;
-pub(crate) use editions::{LANGUAGES, party_summary_ja};
+pub(crate) use editions::{LANGUAGES, history_ja, party_summary_ja};
 mod targets;
 use pokebrute::{
     Result,

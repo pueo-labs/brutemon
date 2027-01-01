@@ -84,6 +84,15 @@ impl Report<'_> {
                 "{}（英語版）を識別できます。プレイにはまだ対応していません。",
                 target.id
             ));
+            lines.push(
+                if self.source == "rom" {
+                    "ROM 照合済み"
+                } else {
+                    "一覧から検索"
+                }
+                .into(),
+            );
+            lines.push(target.next_check_ja.into());
         } else if let Some(id) = self.game_id {
             let source = if self.source == "rom" {
                 "ROM 照合済み"
@@ -114,15 +123,49 @@ impl Report<'_> {
     }
 }
 
-pub(crate) fn party_summary_ja(report: &pokebrute::session::goals::Report) -> String {
+pub(crate) fn history_ja(history: &pokebrute::session::goals::History) -> String {
+    let mut lines = vec![format!(
+        "レベル目標の履歴（全{}件、新しい順）",
+        history.events
+    )];
+    for entry in &history.entries {
+        let action = match entry.action.as_str() {
+            "start" => "開始",
+            "retarget" => "目標変更",
+            "pause" => "一時停止",
+            "resume" => "再開",
+            "check" => "確認",
+            "cancel" => "キャンセル",
+            _ => "不明",
+        };
+        let p = &entry.progress;
+        lines.push(format!(
+            "記録{}・セーブ{}：{}（{}）。目標レベル{}、{}匹中{}匹が到達。",
+            entry.event,
+            entry.revision,
+            action,
+            state_ja(entry.state),
+            p.target,
+            p.eligible,
+            p.at_goal
+        ));
+    }
+    lines.join("\n")
+}
+
+fn state_ja(state: pokebrute::session::goals::State) -> &'static str {
     use pokebrute::session::goals::State;
-    let state = match report.state {
+    match state {
         State::Idle => "未設定",
         State::Active => "進行中",
         State::Paused => "一時停止中",
         State::Cancelled => "キャンセル済み",
         State::Complete => "達成済み",
-    };
+    }
+}
+
+pub(crate) fn party_summary_ja(report: &pokebrute::session::goals::Report) -> String {
+    let state = state_ja(report.state);
     let mut lines = vec![format!("レベル目標：{state}")];
     if let Some(last) = &report.last {
         lines.push(format!(

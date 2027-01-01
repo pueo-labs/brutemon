@@ -523,6 +523,10 @@ fn party_goal_requires_a_bounded_request_and_confined_path() {
         json!({"session":agent.sessions,"action":"cancel"}),
         json!({"session":agent.sessions,"action":"status","buttons":"A"}),
         json!({"session":agent.sessions,"action":"status","level":1}),
+        json!({"session":agent.sessions,"action":"status","before":2}),
+        json!({"session":agent.sessions,"action":"history","before":1025}),
+        json!({"session":agent.sessions,"action":"history","expect":"stale"}),
+        json!({"session":agent.sessions,"action":"retarget","level":25}),
         json!({"session":agent.sessions.parent(),"action":"status"}),
     ]
     .into_iter()
@@ -586,6 +590,11 @@ fn cross_client_party_goals() {
             let initial = lock.newest_save().to_vec();
             assert_eq!(call(status.clone())["isError"], true);
             drop(lock);
+            let history = json!({"session":dir,"action":"history"});
+            let empty = cli(&["history"]);
+            assert_eq!(empty, call(history.clone())["structuredContent"]);
+            assert_eq!(empty["entries"], json!([]));
+            assert!(empty.get("token").is_none());
             let first = cli(&["status"]);
             assert_eq!(first, call(status.clone())["structuredContent"]);
             let mut japanese =
@@ -661,6 +670,42 @@ fn cross_client_party_goals() {
                     "cancelled"
                 );
             }
+            if !complete {
+                let idle = cli(&["status"]);
+                let start = cli(&[
+                    "start",
+                    "--level",
+                    "100",
+                    "--expect",
+                    idle["token"].as_str().unwrap(),
+                ]);
+                let next =
+                    json!({"session":dir,"action":"retarget","expect":start["token"],"level":1});
+                let changed = call(next.clone())["structuredContent"].clone();
+                assert_eq!(changed["state"], "active");
+                assert_eq!(
+                    changed,
+                    cli(&[
+                        "retarget",
+                        "--level",
+                        "1",
+                        "--expect",
+                        start["token"].as_str().unwrap()
+                    ])
+                );
+                assert_eq!(call(next)["structuredContent"], changed);
+                let older = cli(&["history", "--before", "6", "--language", "ja"]);
+                assert_eq!(
+                    older,
+                    call(json!({"session":dir,"action":"history","before":6,"language":"ja"}))["structuredContent"]
+                );
+                assert_eq!(older["entries"][0]["event"], 5);
+                assert!(older["summary_ja"].is_string());
+            }
+            let page = cli(&["history"]);
+            assert_eq!(page, call(history)["structuredContent"]);
+            assert_eq!(page["authorizes_input"], false);
+            assert_eq!(page["entries"][0]["party"].as_array(), Some(party));
             assert_eq!(Session::open(&dir).unwrap().newest_save(), initial);
             assert_eq!(fs::read(&save).unwrap(), before);
         }

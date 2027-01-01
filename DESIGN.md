@@ -33,6 +33,9 @@ Use positions for change reports. Do not infer identity from a species.
 
 The first shared job follows a target across openings of the same session.
 The player can pause, play by hand and check again from any client.
+Changing the target preserves the job and its paused or active state.
+Keep earlier targets and team snapshots visible in receipt history. A
+history page explains what changed and carries no authority to act.
 Show current saved levels beside the last recorded goal state. A completed
 goal describes its recorded save even if the current team later changes.
 No worker stays alive between checks. A level target never grants permission

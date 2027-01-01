@@ -49,8 +49,11 @@ slot or species cannot establish identity.
 
 Use `party_goal` with `session` and `action: status` after closing play.
 Review current slots and the last observation. A change requires the
-returned `token` as `expect`. Use only a listed next action. Only `start`
-takes `level` (1 to 100). Check or resume scores the current non-egg
+returned `token` as `expect`. Use only a listed next action. Use `level` (1 to 100) for
+`start` or `retarget` only. Retarget preserves a pause and never scores.
+Use `action: history` without a token to explain earlier handoffs. Pass
+`next_before` as `before` for older receipts until it is null. Request fresh
+status before proposing a change. Check or resume scores the current non-egg
 party, including replacements. Explain any changes before resuming.
 This records progress only. Never imply that it trains or authorizes play.
 
