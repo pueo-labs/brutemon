@@ -1074,6 +1074,9 @@ slint::slint! {
         in property <string> tools-notice;
 
         callback refresh();
+        in property <bool> history-open;
+        in property <bool> history-earlier;
+        in property <bool> history-later;
         in-out property <int> goal-row: -1;
         in-out property <int> goal-target: 10;
         in-out property <int> goal-cursor;
@@ -1081,15 +1084,15 @@ slint::slint! {
         in-out property <bool> goal-confirm;
         property <bool> goal-open: root.goal-row >= 0 && root.goal-row < root.games.length && root.goal-row == root.selected-game && !root.menu-open && !root.tools-open && !root.settings-open && !root.notebook-open && root.add-cursor < 0;
         property <[string]> goal-options: !root.goal-open ? ["status"]
-            : root.games[root.goal-row].can-start ? ["start","status"]
-            : root.games[root.goal-row].can-check ? (root.games[root.goal-row].can-retarget ? ["check","pause","retarget","cancel","status"] : ["check","pause","cancel","status"])
-            : root.games[root.goal-row].can-resume ? (root.games[root.goal-row].can-retarget ? ["resume","retarget","cancel","status"] : ["resume","cancel","status"])
-            : root.games[root.goal-row].can-cancel ? ["cancel","status"] : ["status"];
+            : root.games[root.goal-row].can-start ? ["start","history","status"]
+            : root.games[root.goal-row].can-check ? (root.games[root.goal-row].can-retarget ? ["check","pause","retarget","cancel","history","status"] : ["check","pause","cancel","history","status"])
+            : root.games[root.goal-row].can-resume ? (root.games[root.goal-row].can-retarget ? ["resume","retarget","cancel","history","status"] : ["resume","cancel","history","status"])
+            : root.games[root.goal-row].can-cancel ? ["cancel","history","status"] : ["history","status"];
         property <string> goal-choice: root.goal-options[min(root.goal-cursor,root.goal-options.length - 1)];
         property <bool> level-choice: root.goal-choice == "start" || root.goal-choice == "retarget";
         property <string> goal-label: root.goal-choice == "start" ? "Start goal" : root.goal-choice == "retarget" ? "Change target"
             : root.goal-choice == "pause" ? "Pause" : root.goal-choice == "resume" ? "Resume"
-            : root.goal-choice == "cancel" ? "Cancel goal" : root.goal-choice == "check" ? "Check progress" : "Refresh";
+            : root.goal-choice == "cancel" ? "Cancel goal" : root.goal-choice == "check" ? "Check progress" : root.goal-choice == "history" ? "History" : "Refresh";
         changed goal-open => { root.goal-pending = ""; root.goal-cursor = 0; }
         function show-goal(i: int) {
             root.selected-game = i;
@@ -1102,6 +1105,12 @@ slint::slint! {
         function goal-step(step: int) {
             if !root.idle || !root.goal-open { return; }
             start-keys.focus();
+            if root.history-open {
+                if step == 2 || step == 0 { root.goal-action(root.goal-row,"status",0); }
+                else if step == -3 && root.history-earlier { root.goal-action(root.goal-row,"earlier",0); }
+                else if step == 3 && root.history-later { root.goal-action(root.goal-row,"later",0); }
+                return;
+            }
             if root.goal-pending != "" {
                 if Math.abs(step) == 3 { root.goal-confirm = step == 3; }
                 if step == 0 || step == 2 {
@@ -1117,7 +1126,7 @@ slint::slint! {
             if Math.abs(step) == 1 { root.goal-cursor = Math.mod(root.goal-cursor + step + root.goal-options.length,root.goal-options.length); }
             if Math.abs(step) == 3 && root.level-choice { root.goal-target = Math.clamp(root.goal-target + step / 3,1,100); }
             if step == 0 {
-                if root.goal-choice == "status" { root.goal-action(root.goal-row,"status",0); }
+                if root.goal-choice == "status" || root.goal-choice == "history" { root.goal-action(root.goal-row,root.goal-choice,0); }
                 else { root.goal-confirm = false; root.goal-pending = root.goal-choice; }
             }
         }
@@ -2014,7 +2023,7 @@ slint::slint! {
                         }
                         if !root.library-empty: HorizontalLayout {
                             Text { text: "Game library"; color: Theme.text; font-family: Theme.heading; font-size: 26px; font-weight: 700; }
-                            if root.wide: Body { text: root.goal-open ? "Back   Close panel" : "Left   Level goal      Right   Stats"; horizontal-alignment: right; vertical-alignment: center; }
+                            if root.wide: Body { text: root.goal-open && root.history-open ? "Back   Return to goal" : root.goal-open ? "Back   Close panel" : "Left   Level goal      Right   Stats"; horizontal-alignment: right; vertical-alignment: center; }
                         }
                         if root.loading: Body { text: "Reading your games."; color: Theme.text-dim; }
                         if !root.library-empty && !root.loading: HorizontalLayout {
@@ -2078,7 +2087,17 @@ slint::slint! {
                                 }
                                 if game.note != "": Body { text: game.note; font-size: 12px; color: game.kind == 0 ? Theme.text-dim : Theme.warning; }
                                 if game.goal-text != "": Body { text: game.goal-text; }
-                                if card.current && root.goal-open && root.goal-pending == "": VerticalLayout {
+                                if card.current && root.goal-open && root.history-open: VerticalLayout {
+                                    spacing: 6px;
+                                    Body { text: "Goal history   /   Read only      Left   Earlier      Right   Later"; color: Theme.accent-bright; }
+                                    HorizontalLayout {
+                                        spacing: 8px; alignment: start;
+                                        Button { text: "Earlier"; enabled: root.idle && root.history-earlier; clicked => { root.goal-step(-3); } }
+                                        Button { text: "Later"; enabled: root.idle && root.history-later; clicked => { root.goal-step(3); } }
+                                        Button { text: "Back to goal"; primary: true; enabled: root.idle; clicked => { root.goal-step(2); } }
+                                    }
+                                }
+                                if card.current && root.goal-open && !root.history-open && root.goal-pending == "": VerticalLayout {
                                     spacing: 6px;
                                     Body { text: root.level-choice ? "Up / Down   Action      Left / Right   Target level" : "Up / Down   Action      Back   Close panel"; color: Theme.accent-bright; }
                                     HorizontalLayout {
@@ -2089,7 +2108,7 @@ slint::slint! {
                                         if root.level-choice: SpinBox { minimum: 1; maximum: 100; value <=> root.goal-target; enabled: root.idle; accessible-label: "Target level"; }
                                     }
                                 }
-                                if card.current && root.goal-open && root.goal-pending != "": HorizontalLayout {
+                                if card.current && root.goal-open && !root.history-open && root.goal-pending != "": HorizontalLayout {
                                     spacing: 8px;
                                     Body { text: root.goal-label + (root.level-choice ? " at Lv. " + root.goal-target : "") + "?"; vertical-alignment: center; }
                                     Button { text: "Back"; primary: !root.goal-confirm; clicked => { root.goal-step(2); } }

@@ -39,6 +39,12 @@ Press Right and confirm again to proceed. Escape backs out.
 
 ![A pause request with Back selected by default](images/confirm.png)
 
+Choose **History** in Level goal to see who was on track when you passed
+the controller. Left goes earlier and Right goes later. Back checks the
+latest save and goal before showing the current actions again.
+
+![A previous target and the party levels recorded at that handoff](images/history.png)
+
 ## Set up the co-player
 
 Open the gear. Library changes the folder for this launch. Play sets

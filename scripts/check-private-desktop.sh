@@ -161,7 +161,8 @@ with open(sys.argv[1], "rb") as handle:
 import json, sys
 page = json.load(sys.stdin)
 events = [(r["action"], r["state"], r["progress"]["target"]) for r in page["entries"]]
-expected = [("start", "active", 11), ("pause", "paused", 11), ("retarget", "paused", 12), ("resume", "active", 12)]
+expected = [("start", "active", 11), ("pause", "paused", 11), ("retarget", "paused", 12), ("resume", "active", 12),
+            ("pause", "paused", 12), ("resume", "active", 12)]
 n = int(sys.argv[1])
 sys.exit(events != expected[:n][::-1] or page["events"] != n or page["authorizes_input"])
 ' "$1" 2>/dev/null; then
@@ -184,9 +185,28 @@ goal_keys Down Right Return Right Return
 expect_goal 3
 goal_keys Return Right Return
 expect_goal 4
+
+# Change the goal in a second client while the window is reading history.
+# Returning to the panel must fetch the new token before Resume can succeed.
+goal_keys Up Up Return Left Right
+expect_goal 4
+goal_cli() {
+    timeout 5 "$bin" party-goal --session "$session" --action "$@" 2>/dev/null
+}
+token=$(goal_cli status | python3 -c 'import json, sys; print(json.load(sys.stdin)["token"])')
+goal_cli pause --expect "$token" --preview | python3 -c '
+import json, sys
+p = json.load(sys.stdin)
+sys.exit(not p["preview"] or p["proposed_state"] != "paused" or "token" in p)
+'
+expect_goal 4
+goal_cli pause --expect "$token" >/dev/null
+expect_goal 5
+goal_keys Escape Return Right Return
+expect_goal 6
 goal_keys Escape
 swaymsg kill >/dev/null
 wait "$app_pid" || fail "library close"
 app_pid=
 sha256sum --check --status "$work/checksums" || fail "goal fixture changed"
-echo "Library passed stats navigation, default refusal, start, pause, retarget and resume"
+echo "Library passed stats navigation, default refusal, start, pause, retarget, resume and history handback"

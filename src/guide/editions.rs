@@ -241,3 +241,16 @@ mod tests {
         }
     }
 }
+
+pub(crate) fn preview_ja(p: &pokebrute::session::goals::Preview) -> String {
+    format!(
+        "プレビュー（未記録）：セーブ{}。{}から{}へ。目標レベル{}、対象{}匹中{}匹が到達。合計であと{}レベル必要です。ゲームは操作しません。",
+        p.revision,
+        state_ja(p.from_state),
+        state_ja(p.proposed_state),
+        p.progress.target,
+        p.progress.eligible,
+        p.progress.at_goal,
+        p.progress.remaining_levels
+    )
+}

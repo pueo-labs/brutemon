@@ -524,6 +524,9 @@ fn party_goal_requires_a_bounded_request_and_confined_path() {
         json!({"session":agent.sessions,"action":"status","buttons":"A"}),
         json!({"session":agent.sessions,"action":"status","level":1}),
         json!({"session":agent.sessions,"action":"status","before":2}),
+        json!({"session":agent.sessions,"action":"status","preview":true}),
+        json!({"session":agent.sessions,"action":"history","preview":true}),
+        json!({"session":agent.sessions,"action":"start","level":1,"expect":"a".repeat(64),"preview":"true"}),
         json!({"session":agent.sessions,"action":"history","before":1025}),
         json!({"session":agent.sessions,"action":"history","expect":"stale"}),
         json!({"session":agent.sessions,"action":"retarget","level":25}),
@@ -608,7 +611,32 @@ fn cross_client_party_goals() {
             assert!(summary.as_str().unwrap().contains("レベル目標"));
             assert_eq!(japanese, first);
             let start = json!({"session":dir,"action":"start","level":100,"expect":first["token"]});
+            let mut proposal = start.clone();
+            proposal["preview"] = true.into();
+            proposal["language"] = "ja".into();
+            let preview = call(proposal.clone())["structuredContent"].clone();
+            assert_eq!(
+                preview,
+                cli(&[
+                    "start",
+                    "--level",
+                    "100",
+                    "--expect",
+                    first["token"].as_str().unwrap(),
+                    "--preview",
+                    "--language",
+                    "ja"
+                ])
+            );
+            assert!(preview["summary_ja"].as_str().unwrap().contains("未記録"));
+            assert_eq!(preview["preview"], true);
+            assert_eq!(preview["authorizes_input"], false);
+            assert!(preview.get("token").is_none());
+            assert_eq!(cli(&["status"]), first);
             let active = call(start.clone())["structuredContent"].clone();
+            assert_eq!(preview["proposed_state"], active["state"]);
+            assert_eq!(preview["progress"], active["progress"]);
+            assert_eq!(call(proposal)["isError"], true);
             let party = first["current"]["party"].as_array().unwrap();
             let minimum = party
                 .iter()

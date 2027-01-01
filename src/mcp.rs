@@ -401,6 +401,11 @@ pub fn tools() -> Vec<Value> {
                     crate::session::goals::ACTIONS,
                 );
                 choices(p, "language", "Summary language", crate::guide::LANGUAGES);
+                boolean(
+                    p,
+                    "preview",
+                    "Evaluate a new change with expect without recording it.",
+                );
                 integer(p, "level", "Target for start or retarget", 1, 100);
                 integer(
                     p,
@@ -1148,7 +1153,10 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
             })));
         }
         "party_goal" => {
-            arguments.only(&["session", "action", "expect", "level", "language", "before"])?;
+            arguments.only(&[
+                "session", "action", "expect", "level", "language", "before", "preview",
+            ])?;
+            let preview = arguments.flag("preview")?;
             let action = arguments
                 .choice("action", crate::session::goals::ACTIONS)?
                 .ok_or("Missing action")?;
@@ -1171,6 +1179,12 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
                 "--action",
                 action,
             ]);
+            if preview {
+                if matches!(action, "status" | "history") {
+                    return Err("Only changes take preview".into());
+                }
+                push(&["--preview"]);
+            }
             if let Some(cursor) = before {
                 push(&["--before", &cursor.to_string()]);
             }

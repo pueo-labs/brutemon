@@ -167,6 +167,11 @@ non-egg and every current non-egg at or above the requested level (1 to 100).
 Pause, retarget and cancel never claim a win. Allow a different target
 only on an active or paused job with room to score and cancel. Preserve
 job and state. Require the same fresh token as for other changes.
+Evaluate a proposed change under the same lock, observation, token,
+transition and serialization limits as recording it. A preview must
+not publish a receipt, reveal a future token, or reserve a change.
+Refuse stale or already recorded previews. Revalidate at submission.
+When leaving desktop history, reload current status before offering changes.
 Page history newest first in groups of ten with an exclusive receipt number.
 Appends must not shift older pages. Compare adjacent observations only
 within one job. Return neither mutation tokens nor input permission. Keep the previous observation separate
