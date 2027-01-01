@@ -205,6 +205,15 @@ The implemented store uses complete staged directories for both revisions and ex
 
 Workers must have independent paths and writer locks even if they start from the same backup. Diversify attempts through gameplay/input timing and audit repeated sequences. Global scheduling includes CPU load, available memory, rendering cost, and local model capacity. Protect the foreground session's responsiveness.
 
+The video worker holds the only session writer lock during desktop
+starter search. The supervisor prepares the ledger, then requests a
+preview through the typed worker protocol. The worker binds its ticket
+to the active epoch, frame and exact quote. Every subsequent request
+consumes the pending ticket, even if it fails. Confirmation recomputes
+the quote and publishes the debit before returning the allowed batch.
+Use the existing reservation counter on every worker dispatch. The
+public MCP server never receives this worker ticket.
+
 The desktop shows one foreground game and can run a starter search on background copies. CLI and MCP starter search accept 1 to 64 requested workers. Admission and remaining budget can reduce the active count. An independent scheduler for many distinct player goals remains planned. Measure peak memory across the supervisor and worker processes separately from ledger loading.
 
 Record attempts, observed distinct RNG states/sequences, repeated sequences, and duplicate outcomes separately where visible. Equal candidate stats do not prove an identical RNG sequence; different process IDs or checkpoints do not prove independence. State when visibility limits reliable deduplication. Separate branches remain separate collections until a supported trading workflow explicitly combines Pokémon.

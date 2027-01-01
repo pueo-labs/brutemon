@@ -130,6 +130,7 @@ struct HuntRequest {
     /// The Red and Blue choice, from the same picker (fire, water, grass).
     kanto: search::KantoStarter,
     attempts: u32,
+    shared_limit: Option<u32>,
     workers: usize,
     nickname: String,
     generation: u64,
@@ -190,6 +191,8 @@ struct State {
     episode_running: bool,
     /// A starter search the user asked to start (tagged with the intent generation).
     hunt_requested: Option<HuntRequest>,
+    budget: Option<tasks::budget::Review>,
+    charge: Option<String>,
     /// Monotonic counter incremented on user ownership/pause/close changes so an
     /// in-flight task startup cannot overwrite a newer user action.
     intent_generation: u64,
@@ -306,6 +309,8 @@ impl State {
             episode_requested: None,
             episode_running: false,
             hunt_requested: None,
+            budget: None,
+            charge: None,
             intent_generation: 0,
             task_running: false,
             panel: None,
@@ -1250,6 +1255,12 @@ fn connect(
             try_keep_result(&mut state, &raw);
         });
     }
+    {
+        let state = Arc::clone(state);
+        app.on_budget_input(move |id, key| {
+            tasks::budget::input(&mut state.lock().unwrap(), id, key)
+        });
+    }
     app.on_search_more(shared(|state| answer(state, Choice::More)));
     app.on_later_result(shared(|state| answer(state, Choice::Later)));
     app.on_force_close(shared(|state| {
@@ -1257,7 +1268,13 @@ fn connect(
         state.closed = true;
         state.bump_intent();
     }));
-    app.on_release_keys(shared(|state| state.keys = 0));
+    app.on_release_keys(shared(|state| {
+        state.keys = 0;
+        state.shortcuts_enabled = false;
+        if let Some(review) = &mut state.budget {
+            review.focus_lost();
+        }
+    }));
     app.on_export_save(shared(|state| state.export = true));
     app.set_library_cartridge(ModelRc::new(VecModel::from(
         library::CARTRIDGE
@@ -1405,6 +1422,13 @@ fn connect(
                 .ok()
                 .and_then(|index| BUDGETS.get(index).copied())
                 .unwrap_or(BUDGETS[1]);
+            let attempts = if app.get_hunt_budget() == 4 {
+                app.get_batch_size().clamp(1, search::MAX_ATTEMPTS as i32) as u32
+            } else {
+                attempts
+            };
+            let shared_limit = (app.get_hunt_mode() == 1)
+                .then(|| app.get_hunt_limit().clamp(1, search::MAX_ATTEMPTS as i32) as u32);
             let workers = usize::try_from(app.get_hunt_workers().clamp(1, 16)).unwrap_or(1);
             let nickname = app.get_hunt_nickname().trim().to_owned();
             if let Err(error) = show::sanitize_nickname(&nickname) {
@@ -1422,6 +1446,7 @@ fn connect(
                     starter,
                     kanto,
                     attempts,
+                    shared_limit,
                     workers,
                     nickname,
                     generation,
@@ -1790,6 +1815,7 @@ fn render(app: &App, state: &mut State, game: Game, shown: &mut Shown) {
     }
     if let Some(show) = state.show.as_mut() {
         app.set_show_active(show.active);
+        app.set_show_shared(show.shared);
         app.set_show_view(show.view.index());
         app.set_show_wall_size(show.wall.size().index());
         let phase_code = match show.phase {
@@ -1872,6 +1898,22 @@ fn render(app: &App, state: &mut State, game: Game, shown: &mut Shown) {
     }
     if let Some(panel) = state.panel.take() {
         app.set_panel(panel.into());
+    }
+    if let Some(review) = &mut state.budget {
+        review.present(
+            app.get_panel() == "budget"
+                && !app.get_help_open()
+                && !app.get_library_open()
+                && !app.get_story_open()
+                && !app.get_fanout_open()
+                && !app.get_clean_capture(),
+            app.get_review_focus(),
+        );
+        app.set_budget_id(review.id());
+        app.set_budget_yes(review.selected);
+    } else if app.get_budget_id() != 0 {
+        app.set_budget_id(0);
+        app.set_budget_yes(false);
     }
     if let Some(shown) = state.library.take() {
         app.set_library_dex(ModelRc::new(VecModel::from(
@@ -1993,7 +2035,13 @@ fn render(app: &App, state: &mut State, game: Game, shown: &mut Shown) {
     }
 
     let activity = match &state.hunt {
-        Some(hunt) => search_activity(hunt, &state.activity.title),
+        Some(hunt) => {
+            let mut active = search_activity(hunt, &state.activity.title);
+            if let Some(charge) = state.charge.as_ref() {
+                active.facts.insert(0, charge.clone());
+            }
+            active
+        }
         None if state.coplay => Activity {
             progress: state.level_progress.clone(),
             ..state.activity.clone()
@@ -2841,6 +2889,22 @@ mod tests {
                 }),
             ),
             (
+                "budget-crystal",
+                Game::Crystal,
+                Box::new(|state: &mut State| {
+                    state.owner = Owner::Agent;
+                    state.task_running = true;
+                    state.hunting = true;
+                    state.budget =
+                        Some(tasks::budget::Review::new(state.intent_generation).unwrap());
+                    state.panel = Some("budget");
+                    state.activity = Activity::idle(
+                        "Totodile / any shiny",
+                        "410 left of 500\nReserve 100 attempts across up to 4 copies.\n310 left after this batch.\n\nThe full batch counts even if you stop early. Keeping a result is a separate choice.\n\nCheckpoint before-starter",
+                    );
+                }),
+            ),
+            (
                 "search-crystal",
                 Game::Crystal,
                 Box::new(|state: &mut State| {
@@ -2969,6 +3033,8 @@ mod tests {
                 theme::apply(&app, theme_kind);
                 app.set_shiny_supported(game == Game::Crystal);
                 app.set_choose_starter(game == Game::Crystal);
+                app.set_hunt_mode(i32::from(name == "setup-crystal"));
+                app.set_hunt_budget(if name == "setup-crystal" { 4 } else { 3 });
                 render(&app, &mut state, game, &mut Shown::default());
                 app.set_library_open(name.starts_with("library"));
                 app.set_library_cartridge(ModelRc::new(VecModel::from(
@@ -3061,6 +3127,97 @@ mod tests {
         click(678.0, 115.0);
         assert!(!app.get_library_open(), "Close shuts the library");
         assert_eq!(asked.get(), 1);
+        verify_budget_focus(&app, &click);
+    }
+
+    fn verify_budget_focus(app: &App, click: &impl Fn(f32, f32)) {
+        use gamepad::{A, RIGHT};
+        use slint::platform::WindowEvent;
+        let state = Arc::new(Mutex::new(State::new()));
+        connect(
+            app,
+            &state,
+            Game::Crystal,
+            Path::new("."),
+            theme::defaults(),
+        );
+        let refresh = || {
+            render(
+                app,
+                &mut state.lock().unwrap(),
+                Game::Crystal,
+                &mut Shown::default(),
+            )
+        };
+        let open = || {
+            let mut s = state.lock().unwrap();
+            s.owner = Owner::Agent;
+            s.task_running = true;
+            s.hunting = true;
+            s.panel = Some("budget");
+            s.budget = Some(tasks::budget::Review::new(s.intent_generation).unwrap());
+            drop(s);
+            refresh();
+            slint::platform::update_timers_and_animations();
+        };
+        let pad = |keys: &[u16]| {
+            let mut s = state.lock().unwrap();
+            let review = s.budget.as_mut().unwrap();
+            for &key in keys {
+                review.pad(key, 1);
+            }
+            (review.selected, review.answer())
+        };
+        let active = |value| {
+            app.window()
+                .dispatch_event(WindowEvent::WindowActiveChanged(value))
+        };
+        active(true);
+        app.invoke_focus_game();
+        open();
+        assert!(app.get_review_focus());
+        assert_eq!(pad(&[0, RIGHT, 0]), (true, None));
+        active(false);
+        assert_eq!(
+            pad(&[A]),
+            (false, None),
+            "FocusOut must act before the next tick"
+        );
+        refresh();
+        assert!(!app.get_review_focus());
+        assert_eq!(pad(&[0, RIGHT, 0, A, 0]), (false, None));
+        active(true);
+        refresh();
+        assert_eq!(pad(&[RIGHT]), (false, None));
+        assert_eq!(pad(&[0, RIGHT, 0, A]), (true, Some(true)));
+
+        open();
+        app.window()
+            .dispatch_event(WindowEvent::KeyPressed { text: "z".into() });
+        assert_eq!(pad(&[]).1, Some(false));
+        {
+            let mut s = state.lock().unwrap();
+            s.hunting = false;
+            s.owner = Owner::Manual;
+            s.task_running = false;
+            s.panel = Some("play");
+            s.budget = None;
+        }
+        refresh();
+        app.window()
+            .dispatch_event(WindowEvent::KeyPressRepeated { text: "z".into() });
+        assert_eq!(state.lock().unwrap().keys, 0);
+        app.window()
+            .dispatch_event(WindowEvent::KeyReleased { text: "z".into() });
+        app.window()
+            .dispatch_event(WindowEvent::KeyPressed { text: "z".into() });
+        assert_eq!(state.lock().unwrap().keys, A);
+        app.window()
+            .dispatch_event(WindowEvent::KeyReleased { text: "z".into() });
+
+        open();
+        click(995., 650.);
+        assert_eq!(pad(&[]).1, Some(true), "explicit Reserve click");
     }
 
     /// Render the three starter-hunt show screens offscreen with synthetic

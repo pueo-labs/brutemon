@@ -59,7 +59,7 @@ With `--access observe`, ask `session` for
 `{"session":"DIR","receipts":"goal"}`. Tell the player which save revision
 you are reading. For a hunt, try `{"session":"DIR","receipts":"allowances"}`
 and use the returned `next_after` as `after` for more. The list counts
-reservations. A charged attempt may still be waiting to start. The
+reservations. A [shared desktop hunt](development.md#reserve-a-batch-on-desktop) can reserve from this same checkpoint. A charged attempt may still be waiting to start. The
 [same reads work from a terminal](development.md#check-progress-during-play).
 Neither view permits changing the goal or starting another batch.
 

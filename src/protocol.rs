@@ -6,7 +6,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
 
-pub const VERSION: u32 = 8;
+pub const VERSION: u32 = 9;
 /// Valid active-high button bits matching mGBA's key order:
 /// A=0, B=1, Select=2, Start=3, Right=4, Left=5, Up=6, Down=7, R=8, L=9.
 pub const KEY_MASK: u16 = 0x03ff;
@@ -31,6 +31,60 @@ pub struct Segment {
     pub frames: u16,
 }
 
+/// The desktop offers the same three starter targets as the CLI. A shiny
+/// is an in-game goal only in Crystal among the desktop search adapters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StarterTarget {
+    Perfect,
+    Shiny,
+    Best,
+}
+
+impl StarterTarget {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Perfect => "perfect",
+            Self::Shiny => "shiny",
+            Self::Best => "best",
+        }
+    }
+}
+
+/// Video worker only. Workers share one measured batch. Confirmation must
+/// immediately follow the preview on this worker, with the same request.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StarterAllowance {
+    pub checkpoint: String,
+    pub key: crate::ledger::Key,
+    pub limit: u32,
+    pub attempts: u32,
+    pub workers: usize,
+    pub target: StarterTarget,
+    pub expect: Option<String>,
+}
+
+impl StarterAllowance {
+    /// Validate the quoted batch independently before launching any copies.
+    pub fn matches(&self, quote: &crate::session::allowance::Quote) -> bool {
+        let batch = self.attempts.min(quote.remaining_before);
+        self.key.id().is_ok_and(|id| quote.ledger == id)
+            && quote.checkpoint == self.checkpoint
+            && quote.target == self.target.as_str()
+            && quote.limit == self.limit
+            && quote.charged_before.checked_add(quote.remaining_before) == Some(self.limit)
+            && quote.batch == batch
+            && quote.remaining_after == quote.remaining_before - batch
+            && quote.requested_workers == self.workers
+            && quote.worker_limit == self.workers.min(batch as usize)
+            && quote.admission == crate::search::Admission::Measured
+            && quote.preview == self.expect.is_none()
+            && quote.token.is_some() == (quote.preview && batch > 0)
+            && (quote.preview || batch > 0)
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "type", deny_unknown_fields)]
 pub enum Command {
@@ -51,6 +105,11 @@ pub enum Command {
         owner: Owner,
         video: bool,
         observe: bool,
+    },
+    /// Ask for a shared search batch or confirm its one-use preview.
+    StarterAllowance {
+        epoch: u64,
+        request: Box<StarterAllowance>,
     },
     /// Capture the engine state and SRAM together as an immutable checkpoint.
     Checkpoint {
@@ -129,6 +188,8 @@ pub struct Header {
     pub audio_frames: usize,
     pub export: Option<String>,
     pub checkpoint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allowance: Option<Box<crate::session::allowance::Quote>>,
     pub revision: u64,
     pub recovery: Option<String>,
     pub save_error: Option<String>,
@@ -316,6 +377,7 @@ mod tests {
             audio_frames: 2,
             export: None,
             checkpoint: Some("checkpoint-1".into()),
+            allowance: None,
             revision: 0,
             recovery: None,
             save_error: None,

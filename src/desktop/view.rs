@@ -283,6 +283,12 @@ slint::slint! {
         in-out property <int> hunt-target: 0;
         in-out property <int> hunt-starter: 0;
         in-out property <int> hunt-budget: 3;
+        in-out property <int> batch-size: 100;
+        in-out property <int> hunt-mode: 0;
+        in-out property <int> hunt-limit: 500;
+        in property <int> budget-id;
+        in property <bool> budget-yes;
+        callback budget-input(int, int);
         in-out property <int> hunt-workers: 8;
         in-out property <string> hunt-nickname;
 
@@ -295,6 +301,7 @@ slint::slint! {
         in property <bool> show-active: false;
         // 0 dot map (first), 1 wall of games
         in-out property <int> show-view: 0;
+        in property <bool> show-shared;
         // 0 = 12 tiles, 1 = 24 tiles (default), 2 = 48 tiles
         in-out property <int> show-wall-size: 1;
         // 0 idle, 1 hunting, 2 hit/replay, 3 keep card
@@ -337,6 +344,7 @@ slint::slint! {
         callback pick-fanout-winner(int);
         callback open-set-aside-branch();
         callback release-keys();
+        out property <bool> review-focus: game-input.has-focus;
         out property <bool> shortcuts-enabled: game-input.has-focus && !root.library-open && !root.help-open && (root.panel == "play" || root.panel == "task");
         callback focus-game();
         callback toggle-pause();
@@ -513,8 +521,16 @@ slint::slint! {
                                     return accept;
                                 }
                                 let code = root.key-code(event.text);
+                                if root.panel == "budget" {
+                                    if !event.repeat {
+                                        root.budget-input(root.budget-id, event.text == Key.Escape ? 2 : event.text == Key.Return ? 1 : code);
+                                    }
+                                    return accept;
+                                }
                                 if code != 0 {
-                                    if !event.repeat || root.show-phase != 1 { root.key-input(code, true); }
+                                    // Key-down state persists until release. An OS repeat after a
+                                    // panel closes must not become a fresh game press.
+                                    if !event.repeat { root.key-input(code, true); }
                                     return accept;
                                 }
                                 return reject;
@@ -557,7 +573,8 @@ slint::slint! {
                                         height: 32px;
                                         clicked => { root.show-view = 0; root.set-show-view(0); root.focus-game(); }
                                     }
-                                    Button {
+                                    if root.show-shared: Body { text: "Shared batch / played attempts"; vertical-alignment: center; }
+                                    if !root.show-shared: Button {
                                         text: "Wall of games"; primary: root.show-view == 1;
                                         height: 32px;
                                         clicked => { root.show-view = 1; root.set-show-view(1); root.focus-game(); }
@@ -665,7 +682,7 @@ slint::slint! {
                                 }
 
                                 if root.show-phase == 1: Text {
-                                    text: (root.show-view == 0 ? "Right   Wall of games" : "Left   Dot map      Up / Down   Wall size") + "      T / Top button   Stop";
+                                    text: (root.show-shared ? "No extra replays" : root.show-view == 0 ? "Right   Wall of games" : "Left   Dot map      Up / Down   Wall size") + "      T / Top button   Stop";
                                     color: Theme.accent-bright; font-size: 13px; horizontal-alignment: center;
                                 }
                                 if root.show-phase == 1 && root.show-view == 0: Text {
@@ -933,7 +950,17 @@ slint::slint! {
                                 if root.choose-starter: Caption { text: "STARTER"; }
                                 if root.choose-starter: ComboBox { model: root.kanto-starters ? ["Charmander", "Squirtle", "Bulbasaur"] : ["Cyndaquil", "Totodile", "Chikorita"]; current-index <=> root.hunt-starter; }
                                 Caption { text: "ATTEMPTS"; }
-                                ComboBox { model: ["500", "5,000", "50,000", "Until found"]; current-index <=> root.hunt-budget; }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    ComboBox { model: ["500", "5,000", "50,000", "Until found", "Custom"]; current-index <=> root.hunt-budget; horizontal-stretch: 1; }
+                                    if root.hunt-budget == 4: SpinBox { minimum: 1; maximum: 5000000; value <=> root.batch-size; accessible-label: "Attempts per batch"; }
+                                }
+                                Caption { text: "CHECKPOINT BUDGET"; }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    ComboBox { model: ["One search", "Shared limit"]; current-index <=> root.hunt-mode; horizontal-stretch: 1; }
+                                    if root.hunt-mode == 1: SpinBox { minimum: 1; maximum: 5000000; value <=> root.hunt-limit; accessible-label: "Shared limit for this checkpoint"; }
+                                }
                                 Caption { text: "BACKGROUND COPIES"; }
                                 HorizontalLayout {
                                     spacing: 8px;
@@ -955,6 +982,15 @@ slint::slint! {
                                     font-size: 12px; color: Theme.text-dim;
                                     text: "The co-player walks to the starter, then background copies try different timings. Press Stop search or T to end the hunt. Your save changes only if you keep a result.";
                                 }
+                            }
+
+                            if root.panel == "budget": VerticalLayout {
+                                alignment: start;
+                                spacing: 12px;
+                                Caption { text: "SHARED BUDGET"; }
+                                Text { text: root.activity-title; color: Theme.text; font-family: Theme.heading; font-size: 20px; font-weight: 600; wrap: word-wrap; }
+                                Body { text: root.activity-text; wrap: char-wrap; }
+                                Body { text: "Left or Right to choose. A or Enter to confirm. B or Esc to cancel."; color: Theme.accent-bright; }
                             }
 
                             if root.panel == "result": VerticalLayout {
@@ -990,10 +1026,15 @@ slint::slint! {
                             }
                             if root.panel == "task": Button { text: root.primary-text; primary: true; height: 40px; clicked => { root.take-control(); root.focus-game(); } }
                             if root.panel == "tasks": Button { text: "Back"; height: 36px; clicked => { root.panel = "play"; } }
+                            if root.panel == "budget": HorizontalLayout {
+                                spacing: 8px;
+                                Button { text: "Cancel"; primary: !root.budget-yes; height: 40px; clicked => { root.budget-input(root.budget-id,-1); root.focus-game(); } }
+                                Button { text: "Reserve batch"; primary: root.budget-yes; height: 40px; clicked => { root.budget-input(root.budget-id,-2); root.focus-game(); } }
+                            }
                             if root.panel == "search-setup": HorizontalLayout {
                                 spacing: 8px;
                                 Button { text: "Back"; height: 38px; clicked => { root.panel = "tasks"; } }
-                                Button { text: "Start search"; primary: true; accessible-label: "Start the starter search"; height: 38px; horizontal-stretch: 1; clicked => { root.start-hunt(); root.focus-game(); } }
+                                Button { text: root.hunt-mode == 1 ? "Walk to preview" : "Start search"; primary: true; accessible-label: root.hunt-mode == 1 ? "Walk to the checkpoint and preview shared attempts" : "Start the starter search"; height: 38px; horizontal-stretch: 1; clicked => { root.start-hunt(); root.focus-game(); } }
                             }
                             if root.panel == "result": VerticalLayout {
                                 spacing: 8px;

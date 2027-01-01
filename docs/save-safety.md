@@ -49,7 +49,7 @@ locks, revisions, and exports.
 A hunt worker's branch starts from a published revision instead of a
 checkpoint: its manifest names `revision-N`, and the worker plays from power-on.
 
-A search worker's mark (protocol 8) <!-- current:protocol --> is engine state and SRAM held only in that
+A search worker's mark (protocol 9) <!-- current:protocol --> is engine state and SRAM held only in that
 worker's memory so attempts can resume from their last delay. It is never
 written to the session, cannot be exported, and ends with the worker. A
 candidate worth keeping is published as a checkpoint before the next attempt.
@@ -104,6 +104,12 @@ with `--allowance-status` and preview again before dispatching anything.
 This lookup takes no writer lock and grants no authority to play. The
 balance can change immediately after it is read. Quitting, early success,
 retries and worker failures never refund the reservation.
+
+In a [shared desktop hunt](development.md#reserve-a-batch-on-desktop),
+the worker accepts a preview ticket once and only as the next command.
+Losing the reply can leave a committed debit. Refresh the library view
+before trying again. A different checkpoint ID has its own budget even
+if it was made from the same save.
 
 The Unix power-cut test records the real file operations for a three-slot
 reservation and a final two-slot reservation. It reopens each modeled disk

@@ -216,7 +216,20 @@ Distinguish missing balances from exhausted ones. Offer discovery by
 checkpoint ID in bounded pages of 16. Reject an invalid or missing cursor,
 an unstable page and an oversized directory. Read-only CLI, MCP and desktop views
 must agree. Desktop must identify the selected game again after each
-read, clear failed results and offer a refresh without authorizing work. Forbid game saves and explicit replay. Ordinary searches remain outside this contract.
+read, clear failed results and offer a refresh without authorizing work. Forbid game saves and extra replays during a shared batch. Ordinary
+searches remain outside this contract.
+
+On desktop, preview without charging after the approach. Default to
+cancellation. Require a new visible choice for each batch, neutral pad
+input before selection, and confirmation as the next worker command.
+Ignore gamepad choices while the review lacks focus. Losing focus must
+restore Cancel, and returning must require neutral input. No confirmation
+or cancellation press may enter the next manual game frame. Bind the
+parsed attempt history and open writer to the reviewed file before charging.
+Check the live checkpoint, session, ROM, engine, ledger, revision, owner
+and epoch before reserving. An interrupted reply has uncertain cost until
+the balance is read. Require a separate decision before replaying and
+saving the chosen result.
 
 Pause and takeover must invalidate pending choices. Ignore delayed task
 results after revocation and recheck manual controls after blocking work.

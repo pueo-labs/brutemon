@@ -1403,6 +1403,8 @@ fn replay_worker(
 /// Self-contained state of the starter hunt show inside the desktop window.
 pub struct ShowState {
     pub active: bool,
+    /// A shared batch only displays completed attempts. Extra replays are disabled.
+    pub shared: bool,
     pub view: ShowView,
     pub phase: ShowPhase,
     pub dot_map: DotMapCanvas,
@@ -1426,6 +1428,7 @@ impl ShowState {
         let (screen_w, screen_h) = game.platform().screen();
         Self {
             active: true,
+            shared: false,
             view: ShowView::DotMap,
             phase: ShowPhase::Hunting,
             dot_map: DotMapCanvas::new(game, target, theme),
@@ -1485,7 +1488,7 @@ impl ShowState {
     }
 
     pub fn set_view(&mut self, view: ShowView) {
-        self.view = view;
+        self.view = if self.shared { ShowView::DotMap } else { view };
     }
 
     pub fn set_wall_size(&mut self, size: WallSize) {

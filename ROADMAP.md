@@ -21,14 +21,14 @@ See [twenty delivery waves and fifty acceptance checks](docs/next-waves.md) for 
 **Waves 2 to 4 (#318, #329).** The CLI and local agent can [check progress
 during play](docs/development.md#check-progress-during-play) without taking
 the controller. A player can find earlier reservations even after losing a
-checkpoint ID. The goal view reports the last recorded team. Live steering
-and desktop spending still need separate validation.
+checkpoint ID. The goal view reports the last recorded team. A new desktop batch can reserve from the same checkpoint balance.
+Live steering and recovery under interruption still need separate validation.
 
 **Build the shared core first.** Waves 1 through 10 apply to every game and take precedence over title-specific lists below. Use existing game fixtures to test shared behavior. Fix regressions immediately. Defer new routes, revision admissions and title-specific optimizations until the core passes. A provider that fails evaluation stays off. It cannot block CPU play.
 
 **Wave 3 progress (#318, #329).** [Saved party goals](docs/development.md#saved-party-goals) share one journal across library, CLI and MCP. Users can start, retarget, check, pause, resume and cancel against published saves. The job has zero input authority. The library refreshes the game card on handback and drops controls for a mismatched revision. A synthetic roster change exercises stale refusal. Library, CLI and MCP browse earlier handoffs. Returning from desktop history reloads status. CLI and MCP can preview each change without a receipt. The Unix power-cut model tests all six goal updates and duplicate retries. Private tests cover a Yellow battle and abrupt worker exit between commands on Yellow and LeafGreen. Live steering, team identity, budgets, physical power-loss recovery and skill execution remain open.
 
-**Steering and interruption (#318).** Desktop tasks discard revoked choices and late observations. The [starter allowance](docs/development.md#starter-search-allowances) bounds future CLI and MCP batches at one checkpoint. Existing ordinary searches are separate. Parallel jobs now share one reservation and expose lock-free charge status. Test desktop handback at every reservation boundary before extending this to desktop jobs.
+**Steering and interruption (#318).** Desktop tasks discard revoked choices and late observations. The [starter allowance](docs/development.md#starter-search-allowances) bounds future CLI, MCP and explicitly shared desktop batches at one checkpoint. [Desktop review](docs/development.md#reserve-a-batch-on-desktop) uses one immediately following confirmation while the worker holds the session. Parallel jobs share one reservation. Desktop reviews reset on lost focus and bind the parsed history to the preview. Test physical handback at every reservation boundary and resumption of earlier checkpoints from the launcher.
 
 **Wave 8 progress (#169, #171, #329).** [Local provider comparison](docs/development.md#local-decision-providers) supports schema-constrained Ollama choices and an opt-in NanoJev Choice adapter. Keep the offline ranker as a separate baseline. Protocol tests cover deferral and veto. A trained checkpoint, held-out calibration, reordered choices and performance under load still require independent qualification. No live promotion.
 
@@ -537,7 +537,7 @@ Requirements: [PLAT-01](docs/specification.md#plat-01-native-desktop-application
 **Current evidence:**
 - The Windows Rust build identifies the exact Yellow ROM, creates isolated sessions and boots mGBA in a child process.
 - Native bridge ABI 7 provides input schedules (including GBA L and R buttons), side-effect-free memory reads, raw state checkpoints, and audio capture. It maps only explicit mGBA defaults, so a user's installed mGBA configuration cannot change emulation. <!-- current:abi -->
-- Worker protocol 8 carries schedules (10-bit button masks matching mGBA bit order), checkpoints, and memory and audio payloads. <!-- current:protocol -->
+- Worker protocol 9 carries one-use starter approvals, schedules (10-bit button masks matching mGBA bit order), checkpoints, and memory and audio payloads. <!-- current:protocol -->
 - Real frames reach Slint, stale and paused actions are rejected, and exported SRAM passes checksum and party checks.
 - The dependency graph is recorded, and CI enforces cargo-deny.
 - The runtime is decided (see [runtime decision](#runtime-decision)).
