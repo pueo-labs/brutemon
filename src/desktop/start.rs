@@ -299,8 +299,13 @@ impl Model {
             }
             Some(report.token.clone())
         };
-        let level = if action == "start" {
-            Some(u8::try_from(level).ok()?)
+        let level = if matches!(action, "start" | "retarget") {
+            let level = u8::try_from(level).ok().filter(|n| (1..=100).contains(n))?;
+            if action == "retarget" && self.goal.as_ref()?.1.last.as_ref()?.target == level {
+                self.say("Choose a different target level.", true);
+                return None;
+            }
+            Some(level)
         } else {
             None
         };
@@ -988,6 +993,7 @@ fn render(app: &StartWindow, model: &Model, shown: &VecModel<GameCard>) {
             GameCard {
                 goal_text:goal.map(goal_text).unwrap_or_default().into(),
                 can_cancel: goal.is_some_and(|r|r.next.contains(&"cancel")),
+                can_retarget:goal.is_some_and(|r|r.next.contains(&"retarget")),
                 can_start:goal.is_some_and(|r|r.next.contains(&"start")),
                 can_check:goal.is_some_and(|r|r.next.contains(&"check")),
                 can_resume:goal.is_some_and(|r|r.next.contains(&"resume")),
@@ -1007,6 +1013,27 @@ fn render(app: &StartWindow, model: &Model, shown: &VecModel<GameCard>) {
             }
         })
         .collect();
+    let goal_row = cards
+        .iter()
+        .position(|card| !card.goal_text.is_empty())
+        .map_or(-1, |i| i as i32);
+    let goal_changed = usize::try_from(goal_row)
+        .is_ok_and(|index| shown.row_data(index).as_ref() != cards.get(index));
+    if app.get_goal_row() != goal_row || goal_changed {
+        if goal_row >= 0 {
+            app.set_selected_game(goal_row);
+        }
+        app.set_goal_row(goal_row);
+        app.set_goal_cursor(0);
+        app.set_goal_pending("".into());
+        app.set_goal_target(
+            model
+                .goal
+                .as_ref()
+                .and_then(|(_, r)| r.last.as_ref())
+                .map_or(10, |receipt| i32::from(receipt.target)),
+        );
+    }
     if shown.row_count() == cards.len() {
         for (row, card) in cards.into_iter().enumerate() {
             if shown.row_data(row).as_ref() != Some(&card) {
@@ -1638,6 +1665,58 @@ mod tests {
     }
 
     #[test]
+    fn party_target_changes_require_an_eligible_goal_and_a_different_valid_level() {
+        let mut model = listed();
+        let current = goals::Observation {
+            revision: 3,
+            save_sha256: "sample".into(),
+            party: vec![goals::Member {
+                slot: 1,
+                species_index: 155,
+                level: 8,
+                egg: false,
+            }],
+        };
+        let state = goals::State::Paused;
+        let report = goals::Report {
+            schema_version: 1,
+            session_id: "saved".into(),
+            game_id: Game::Crystal.id().into(),
+            state,
+            token: "paused".into(),
+            last: Some(goals::Receipt {
+                job: 1,
+                target: 10,
+                state,
+                observed: current.clone(),
+                request: goals::Request {
+                    action: "pause".into(),
+                    expect: Some("earlier".into()),
+                    level: None,
+                },
+            }),
+            current,
+            changed_since_receipt: false,
+            next: &["resume", "retarget", "cancel"],
+            events: 2,
+            authorizes_input: false,
+        };
+        model.goal = Some(("games/saved".into(), Box::new(report)));
+        assert!(model.party_goal(0, "retarget", 20).is_none());
+        assert!(model.party_goal(1, "pause", 0).is_none());
+        for target in [0, 10, 101] {
+            assert!(model.party_goal(1, "retarget", target).is_none());
+        }
+        let Job::Goal(path, request) = model.party_goal(1, "retarget", 100).unwrap() else {
+            panic!()
+        };
+        assert_eq!(path, PathBuf::from("games/saved"));
+        assert_eq!(request.expect.as_deref(), Some("paused"));
+        assert_eq!(request.level, Some(100));
+        assert!(model.party_goal(1, "resume", 0).is_none());
+    }
+
+    #[test]
     fn only_a_game_that_opens_is_opened_and_one_job_runs_at_a_time() {
         let mut model = listed();
         // The last two wait for a recovery, or cannot be opened.
@@ -2078,6 +2157,8 @@ mod tests {
         app.on_goal_action(move |index, action, level| {
             *received.borrow_mut() = Some((index, action.to_string(), level));
         });
+        app.invoke_navigate(-3);
+        assert_eq!(clicked.take(), Some((0, "status".into(), 0)));
         click(554., 227.);
         assert_eq!(clicked.take(), Some((0, "status".into(), 0)));
         let mut observed = view(Game::Crystal.id(), 1);
@@ -2115,6 +2196,16 @@ mod tests {
         );
         render(&app, &model, &shown);
         save(&out.with_extension("goal.ppm"));
+        app.invoke_navigate(3);
+        assert_eq!(app.get_goal_target(), 11);
+        app.invoke_navigate(0);
+        assert_eq!(app.get_goal_pending(), "start");
+        app.invoke_navigate(0);
+        assert_eq!(clicked.take(), None);
+        app.invoke_navigate(0);
+        app.invoke_navigate(3);
+        app.invoke_navigate(0);
+        assert_eq!(clicked.take(), Some((0, "start".into(), 11)));
         let Job::Goal(_, request) = model.party_goal(0, "start", 10).unwrap() else {
             panic!()
         };
@@ -2136,6 +2227,40 @@ mod tests {
         model.apply(Event::Goal(Box::new(old), Ok(stale)), now());
         render(&app, &model, &shown);
         save(&out.with_extension("progress.ppm"));
+        app.invoke_navigate(1);
+        app.invoke_navigate(0);
+        assert_eq!(app.get_goal_pending(), "pause");
+        save(&out.with_extension("confirm.ppm"));
+        app.invoke_navigate(3);
+        app.invoke_navigate(0);
+        assert_eq!(clicked.take(), Some((0, "pause".into(), 0)));
+        app.invoke_navigate(-1);
+        app.invoke_navigate(-1);
+        app.invoke_navigate(0);
+        assert_eq!(app.get_goal_pending(), "cancel");
+        app.invoke_navigate(2);
+        assert_eq!(clicked.take(), None);
+        app.invoke_navigate(2);
+        assert_eq!(clicked.take(), Some((0, "close".into(), 0)));
+        let paused = &mut model.goal.as_mut().unwrap().1;
+        paused.state = goals::State::Paused;
+        paused.next = &["resume", "retarget", "cancel"];
+        paused.last.as_mut().unwrap().state = paused.state;
+        render(&app, &model, &shown);
+        assert_eq!(app.get_goal_cursor(), 0);
+        app.invoke_navigate(0);
+        assert_eq!(app.get_goal_pending(), "resume");
+        app.invoke_navigate(3);
+        app.invoke_navigate(0);
+        assert_eq!(clicked.take(), Some((0, "resume".into(), 0)));
+        app.invoke_navigate(1);
+        assert_eq!(app.get_goal_target(), 10);
+        app.invoke_navigate(3);
+        app.invoke_navigate(0);
+        assert_eq!(app.get_goal_pending(), "retarget");
+        app.invoke_navigate(3);
+        app.invoke_navigate(0);
+        assert_eq!(clicked.take(), Some((0, "retarget".into(), 11)));
         let (_, mut stale) = model.goal.take().unwrap();
         stale.state = goals::State::Idle;
         stale.events = 0;

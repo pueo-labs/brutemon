@@ -32,6 +32,13 @@ you want each current non-egg member to reach. It starts a tracker only.
 
 ![A fictional saved level of eight with a target of ten](images/goal.png)
 
+Select a game and press Left for its goal or Right for stats. Close stats
+before opening the goal. Up and Down cycle through actions. Left and
+Right adjust the level. Confirm opens a question with Back selected.
+Press Right and confirm again to proceed. Escape backs out.
+
+![A pause request with Back selected by default](images/confirm.png)
+
 ## Set up the co-player
 
 Open the gear. Library changes the folder for this launch. Play sets

@@ -389,7 +389,7 @@ pub fn tools() -> Vec<Value> {
         tool(
             "party_goal",
             "Track saved party levels",
-            "Use status first. Review the saved party before sending its token back as expect. Only start takes level. Tracks the current non-egg party without playing. Close play first.",
+            "Use status first. Review the saved party before sending its token back as expect. Start and retarget take level. History reads ten receipts at a time. Only history takes before. Tracks the current non-egg party without playing. Close play first.",
             false,
             &["session", "action"],
             |p| {
@@ -401,7 +401,14 @@ pub fn tools() -> Vec<Value> {
                     crate::session::goals::ACTIONS,
                 );
                 choices(p, "language", "Summary language", crate::guide::LANGUAGES);
-                integer(p, "level", "Target level for start", 1, 100);
+                integer(p, "level", "Target for start or retarget", 1, 100);
+                integer(
+                    p,
+                    "before",
+                    "Exclusive next_before event for older history",
+                    2,
+                    crate::session::goals::MAX_BEFORE as u64,
+                );
                 string(p, "expect", "Current status token for a change");
             },
         ),
@@ -1141,15 +1148,20 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
             })));
         }
         "party_goal" => {
-            arguments.only(&["session", "action", "expect", "level", "language"])?;
+            arguments.only(&["session", "action", "expect", "level", "language", "before"])?;
             let action = arguments
                 .choice("action", crate::session::goals::ACTIONS)?
                 .ok_or("Missing action")?;
             let expect = arguments.text("expect")?;
             let level = arguments.number("level", 1, 100)?;
-            if (action == "start") != level.is_some() || (action != "status") != expect.is_some() {
+            let before = arguments.number("before", 2, crate::session::goals::MAX_BEFORE as u64)?;
+            if matches!(action, "start" | "retarget") != level.is_some()
+                || matches!(action, "history" | "status") == expect.is_some()
+                || (before.is_some() && action != "history")
+            {
                 return Err(
-                    "Only start requires level. All actions except status require expect".into(),
+                    "Start and retarget need level. Changes need expect. Only history takes before"
+                        .into(),
                 );
             }
             push(&[
@@ -1159,6 +1171,9 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
                 "--action",
                 action,
             ]);
+            if let Some(cursor) = before {
+                push(&["--before", &cursor.to_string()]);
+            }
             if let Some(lang) = arguments.choice("language", crate::guide::LANGUAGES)? {
                 push(&["--language", lang]);
             }

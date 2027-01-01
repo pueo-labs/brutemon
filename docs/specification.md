@@ -164,7 +164,12 @@ For one session, desktop, CLI and MCP must share one versioned journal.
 Require the writer lock and a verified newest save or a known blank start.
 Only start, check and resume may record completion. Require at least one
 non-egg and every current non-egg at or above the requested level (1 to 100).
-Pause and cancel never claim a win. Keep the previous observation separate
+Pause, retarget and cancel never claim a win. Allow a different target
+only on an active or paused job with room to score and cancel. Preserve
+job and state. Require the same fresh token as for other changes.
+Page history newest first in groups of ten with an exclusive receipt number.
+Appends must not shift older pages. Compare adjacent observations only
+within one job. Return neither mutation tokens nor input permission. Keep the previous observation separate
 from current status. Reject stale changes and invalid transitions. Repeating
 the last mutation on the same observation returns its receipt exactly once
 in the journal. Preserve the prior file on staging failure. Unknown journals,

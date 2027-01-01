@@ -7,7 +7,11 @@ use std::{fs, io::ErrorKind, path::Path};
 const FILE: &str = "party-goals.json";
 const LIMIT: usize = 2 * 1024 * 1024;
 const EVENTS: usize = 1024;
-pub const ACTIONS: &[&str] = &["status", "start", "check", "pause", "resume", "cancel"];
+pub const ACTIONS: &[&str] = &[
+    "status", "history", "start", "retarget", "check", "pause", "resume", "cancel",
+];
+pub const MAX_BEFORE: usize = EVENTS;
+const PAGE: usize = 10;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -98,6 +102,8 @@ impl State {
         }
         match self {
             Self::Idle | Self::Complete | Self::Cancelled => &["start"],
+            Self::Active if count < EVENTS - 2 => &["check", "pause", "retarget", "cancel"],
+            Self::Paused if count < EVENTS - 2 => &["resume", "retarget", "cancel"],
             Self::Active => &["check", "pause", "cancel"],
             Self::Paused => &["resume", "cancel"],
         }
@@ -170,12 +176,22 @@ pub struct Progress {
 impl Report {
     pub fn progress(&self) -> Option<Progress> {
         let last = self.last.as_ref()?;
-        let party = &self.current.party;
-        let prior = &last.observed.party;
+        Some(Progress::between(
+            &last.observed,
+            &self.current,
+            last.target,
+        ))
+    }
+}
+
+impl Progress {
+    fn between(baseline: &Observation, current: &Observation, target: u8) -> Self {
+        let party = &current.party;
+        let prior = &baseline.party;
         let eligible = party.iter().filter(|m| !m.egg).count();
         let mut pending: Vec<_> = party
             .iter()
-            .filter(|m| !m.egg && m.level < last.target)
+            .filter(|m| !m.egg && m.level < target)
             .collect();
         pending.sort_unstable_by_key(|m| (m.level, m.slot));
         let slot_changes = (0..prior.len().max(party.len()))
@@ -186,18 +202,89 @@ impl Report {
                 after: party.get(i).cloned(),
             })
             .collect();
-        Some(Progress {
-            target: last.target,
+        Self {
+            target,
             eligible,
             eggs: party.len() - eligible,
             at_goal: eligible - pending.len(),
-            remaining_levels: pending
-                .iter()
-                .map(|m| u16::from(last.target - m.level))
-                .sum(),
-            meets_now: self.current.meets(last.target),
+            remaining_levels: pending.iter().map(|m| u16::from(target - m.level)).sum(),
+            meets_now: current.meets(target),
             pending_slots: pending.iter().map(|m| m.slot).collect(),
             slot_changes,
+        }
+    }
+}
+
+/// Appending receipts cannot shift older pages. No mutation token is exposed.
+#[derive(Debug, Serialize)]
+pub struct History {
+    pub schema_version: u8,
+    pub session_id: String,
+    pub game_id: String,
+    pub events: usize,
+    pub entries: Vec<HistoryEntry>,
+    pub next_before: Option<usize>,
+    pub authorizes_input: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct HistoryEntry {
+    pub event: usize,
+    pub job: usize,
+    pub action: String,
+    pub state: State,
+    pub revision: u64,
+    pub previous_revision: Option<u64>,
+    pub party: Vec<Member>,
+    pub previous_target: Option<u8>,
+    pub progress: Progress,
+}
+
+pub fn history(directory: &Path, before: Option<usize>) -> Result<History> {
+    let session = Session::open(directory)?;
+    let (journal, _) = verified_snapshot(&session)?;
+    journal.page(before)
+}
+
+impl Journal {
+    fn page(&self, before: Option<usize>) -> Result<History> {
+        let count = self.events.len();
+        let end = match before {
+            None => count,
+            Some(n) if (2..=count).contains(&n) => n - 1,
+            Some(_) => return Err("Use the next_before event from a previous history page".into()),
+        };
+        let start = end.saturating_sub(PAGE);
+        let entries = (start..end)
+            .rev()
+            .map(|i| {
+                let r = &self.events[i];
+                let prior = self.events[..i].last().filter(|p| p.job == r.job);
+                HistoryEntry {
+                    event: i + 1,
+                    job: r.job,
+                    action: r.request.action.clone(),
+                    state: r.state,
+                    revision: r.observed.revision,
+                    previous_revision: prior.map(|p| p.observed.revision),
+                    party: r.observed.party.clone(),
+                    previous_target: prior.map(|p| p.target),
+                    progress: Progress::between(
+                        prior.map_or(&r.observed, |p| &p.observed),
+                        &r.observed,
+                        r.target,
+                    ),
+                }
+            })
+            .collect();
+        Ok(History {
+            schema_version: 1,
+            session_id: self.session_id.clone(),
+            game_id: self.game_id.clone(),
+            events: count,
+            entries,
+            next_before: (start > 0).then_some(start + 1),
+            authorizes_input: false,
         })
     }
 }
@@ -290,10 +377,13 @@ fn transition(events: &[Receipt], request: &Request, current: &Observation) -> R
     let (job, target) = match (action, request.level, last) {
         ("start", Some(n @ 1..=100), _) => (events.len() + 1, n),
         ("start", _, _) => return Err("Start needs a level from 1 to 100".into()),
+        ("retarget", Some(n @ 1..=100), Some(r)) if n != r.target => (r.job, n),
+        ("retarget", _, _) => return Err("Choose a different target from 1 to 100".into()),
         (_, None, Some(r)) => (r.job, r.target),
-        _ => return Err("Only start takes a level".into()),
+        _ => return Err("Only start and retarget take a level".into()),
     };
     let state = match action {
+        "retarget" => last.ok_or("No active goal")?.state,
         "pause" => State::Paused,
         "cancel" => State::Cancelled,
         _ if current.meets(target) => State::Complete,
@@ -312,12 +402,12 @@ pub fn run(directory: &Path, request: Request) -> Result<Report> {
     apply(&Session::open(directory)?, request)
 }
 
-fn apply(session: &Session, request: Request) -> Result<Report> {
+fn verified_snapshot(session: &Session) -> Result<(Journal, Observation)> {
     if session.recovery().is_some() {
         return Err("Review recovery before using party goals".into());
     }
     let path = session.directory.join(FILE);
-    let mut journal = Journal::open(session, &path)?;
+    let journal = Journal::open(session, &path)?;
     let current = Observation::read(session.game, session.revision(), session.newest_save())?;
     if journal
         .events
@@ -326,6 +416,12 @@ fn apply(session: &Session, request: Request) -> Result<Report> {
     {
         return Err("The latest save conflicts with the recorded party goal revision".into());
     }
+    Ok((journal, current))
+}
+
+fn apply(session: &Session, request: Request) -> Result<Report> {
+    let path = session.directory.join(FILE);
+    let (mut journal, current) = verified_snapshot(session)?;
     let mut hash = digest(&journal)?;
     let mut token = digest(&(&hash, &current))?;
     let duplicate = journal
@@ -438,6 +534,13 @@ mod tests {
         let done = apply(&s, again.clone()).unwrap();
         assert_eq!(done.state, State::Complete);
         assert_eq!(done.events, 5);
+        let history = verified_snapshot(&s).unwrap().0.page(None).unwrap();
+        assert_eq!(history.entries[0].previous_target, None);
+        let entry = &history.entries[2];
+        assert_eq!(entry.previous_revision, Some(0));
+        assert_eq!(entry.revision, 1);
+        assert_eq!(entry.party, latest.current.party);
+        assert_eq!(entry.progress.slot_changes, progress.slot_changes);
         let path = s.directory.join(FILE);
         let bytes = fs::read(&path).unwrap();
         assert_eq!(apply(&s, again).unwrap(), done);
@@ -486,7 +589,66 @@ mod tests {
     }
 
     #[test]
+    fn retarget_keeps_job_and_requires_explicit_completion() {
+        let s = crystal_session("retarget", &crystal_save(&[(152, [1, 2])]));
+        let idle = apply(&s, request("status", None, None)).unwrap();
+        let active = apply(&s, request("start", Some(&idle), Some(90))).unwrap();
+        for level in [None, Some(0), Some(90), Some(101)] {
+            assert!(apply(&s, request("retarget", Some(&active), level)).is_err());
+        }
+        let lower = request("retarget", Some(&active), Some(1));
+        let changed = apply(&s, lower.clone()).unwrap();
+        assert_eq!(changed, apply(&s, lower.clone()).unwrap());
+        assert!(changed.progress().unwrap().meets_now);
+        assert_eq!(changed.state, State::Active);
+        let paused = apply(&s, request("pause", Some(&changed), None)).unwrap();
+        assert!(apply(&s, lower).is_err());
+        let raised = apply(&s, request("retarget", Some(&paused), Some(3))).unwrap();
+        assert_eq!(raised.state, State::Paused);
+        assert_eq!(raised.last.as_ref().unwrap().job, 1);
+        let done = apply(&s, request("resume", Some(&raised), None)).unwrap();
+        assert_eq!(done.state, State::Complete);
+        assert!(apply(&s, request("retarget", Some(&done), Some(99))).is_err());
+        let page = verified_snapshot(&s).unwrap().0.page(None).unwrap();
+        let path = s.directory.clone();
+        drop(s);
+        assert_eq!(page.entries[1].previous_target, Some(1));
+        assert_eq!(page.entries[3].previous_target, Some(90));
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn history_page_stays_stable_after_an_append() {
+        let s = crystal_session("pages", &crystal_save(&[(152, [1, 2])]));
+        let page = |before| verified_snapshot(&s).unwrap().0.page(before);
+        assert!(page(None).unwrap().entries.is_empty());
+        assert!(!s.directory.join(FILE).exists());
+        let idle = apply(&s, request("status", None, None)).unwrap();
+        let mut report = apply(&s, request("start", Some(&idle), Some(90))).unwrap();
+        for _ in 1..12 {
+            report = apply(&s, request("check", Some(&report), None)).unwrap();
+        }
+        for invalid in [0, 1, 13, usize::MAX] {
+            assert!(page(Some(invalid)).is_err());
+        }
+        let recent = page(None).unwrap();
+        assert_eq!(recent.entries.len(), 10);
+        assert_eq!(recent.entries[0].event, 12);
+        assert_eq!(recent.next_before, Some(3));
+        apply(&s, request("pause", Some(&report), None)).unwrap();
+        let older = page(recent.next_before).unwrap();
+        assert_eq!(older.entries.len(), 2);
+        assert_eq!(older.entries[0].event, 2);
+        assert_eq!(older.entries[1].event, 1);
+        assert!(older.next_before.is_none());
+        let path = s.directory.clone();
+        drop(s);
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
     fn journal_reserves_cancellation() {
+        assert!(!State::Paused.actions(EVENTS - 2).contains(&"retarget"));
         assert_eq!(State::Active.actions(EVENTS - 1), ["cancel"]);
         assert!(State::Complete.actions(EVENTS - 1).is_empty());
         assert!(State::Cancelled.actions(EVENTS).is_empty());
