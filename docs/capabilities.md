@@ -49,6 +49,11 @@ Two C22 imports reached independently reopened Hall saves with
 [four replayed milestones](development.md#record-a-shrine-to-hall-run).
 The recording ends at the Hall save. Continuous credits replay remains unverified.
 
+The [three starter routes](development.md#three-starters-at-the-hall-of-fame)
+each produced a Hall save that reopened with the expected roster. Only
+Cyndaquil completed the new game to Hall route in one campaign call.
+The other two used selected branches at the shrine and Indigo.
+
 In a separate [League comparison](development.md#three-league-policies-on-paired-starts),
 seven of 60 attempts produced Hall saves that passed a fresh boot and
 ordered team check. The same two teams tried ten waits each under three

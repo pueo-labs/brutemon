@@ -1853,9 +1853,10 @@ its separate recording and verification flow.
 
 With the private Crystal fixture and `POKEBRUTE_BACKEND` set, run
 `cargo test --locked --test native_crystal_finish -- --ignored`.
-It checks a new game, the optional C11 Fly detour from C10, and a
-second League attempt from C23. The two exports must match and reopen
-independently at home. None of these checks covers Kanto or beating Red.
+The Cyndaquil test checks a new game, the optional C11 Fly detour from C10, and a
+second League attempt from C23. Two staged tests cover [other starters](#three-starters-at-the-hall-of-fame).
+Each pair of exports must match and reopen independently at home. None of
+these checks covers continuous credits, Kanto or beating Red.
 
 Use `--until C1` for Whitney's Plain Badge or `--until C2` for the
 Squirtbottle. The new game takes the existing starter and Day Care route
@@ -3427,3 +3428,37 @@ Only copy approved images to `docs/images`. Verify the desktop handoff
 with the separate private workflow. Crystal's co-play capability includes
 Watch Episode 1 in the window. Route 1 training is specific to Red,
 Blue and Yellow. No new campaign route is enabled by these labels.
+
+## Three starters at the Hall of Fame
+
+On Linux with the English Crystal 1.1 fixture and release executable
+`fe2043480966`, three independent new games used the coverage policy.
+Only Cyndaquil finished that first attempt, in 1,816,284 frames. Totodile
+ran out of balls during the Waterfall catch. Chikorita returned to
+Blackthorn on the way to Indigo. Keep those failures in the denominator.
+
+On copies of the two C22 checkpoints we tried one and four additional
+neutral controller frames before resuming. One timing per starter reached
+Indigo. At each surviving C23 checkpoint we tried one, seven and thirty
+additional frames with standard, mixed and coverage move policies. Two
+of those eighteen branches finished. Every successful route repeated the
+five League fights from its selected Indigo start, matched the exported
+32,768 bytes and reopened the published save with the same roster. Each
+fresh verification boot used 602 frames. Each pair belongs to one lineage.
+
+| Starter | Extra frames before C23 | Extra frames before C24 | League policy | Successful path |
+| --- | --- | --- | --- | --- |
+| Cyndaquil | 0 | 0 | coverage | New game to C25 |
+| Chikorita | 1 | 7 | standard | Resume at C22 and C23 |
+| Totodile | 4 | 30 | mixed | Resume at C22 and C23 |
+
+These waits came from practice attempts. They give reproducible cases to
+test, with no claim of general win rates, optimality or automatic recovery.
+Do not use them to judge a model on unseen decisions. The staged tests
+start new games, stop at the shrine, then play the selected waits on
+separate copies. They also require both exports to continue at home in
+New Bark, with eight badges, the Hall flag set and Red still unbeaten.
+
+Set `POKEBRUTE_BACKEND` to the trusted native bridge and supply your own
+private fixture. Run all three cases with
+`cargo test --locked --release --test native_crystal_finish -- --ignored`.
