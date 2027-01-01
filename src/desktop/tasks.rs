@@ -1486,7 +1486,11 @@ fn run_hunt(
     let mut first_delay = 0;
     loop {
         let journal = match hunt_key(files, game, &base).and_then(|key| {
-            let ledger = Ledger::<Dvs>::open(files.session, &key)?;
+            let ledger = if request.shared_limit.is_some() {
+                Ledger::<Dvs>::open_for_review(files.session, &key)?
+            } else {
+                Ledger::<Dvs>::open(files.session, &key)?
+            };
             Ok((key, ledger))
         }) {
             Ok(opened) => Some(opened),
@@ -1515,15 +1519,17 @@ fn run_hunt(
             ));
         }
         let allowance = if let Some(limit) = request.shared_limit {
-            let (key, _) = journal.as_ref().ok_or("Missing starter ledger")?;
+            let history = journal.as_ref().ok_or("Missing starter ledger")?;
+            let (key, ledger) = history;
             let Some(quote) =
-                budget::reserve(driver, key.clone(), &base, &request, limit, available, name)?
+                budget::reserve(driver, history, &base, &request, limit, available, name)?
             else {
                 return Ok((
                     "Search set aside".into(),
                     "No attempts reserved for this batch.".into(),
                 ));
             };
+            ledger.check_review(quote.history_sha256.as_deref())?;
             if quote.history_sha256 != pokebrute::ledger::snapshot(files.session, key)? {
                 return Err(
                     "Starter history changed before launch. Check Stats before retrying.".into(),
@@ -2746,7 +2752,7 @@ mod tests {
                             && review.id() != last
                         {
                             last = review.id();
-                            review.present(true);
+                            review.present(true, true);
                             questions.push(s.activity.text.clone());
                             budget::input(&mut s, last, -2);
                         }
@@ -2780,6 +2786,7 @@ mod tests {
         let (questions, balances) = watcher.join().unwrap();
         let message = state.lock().unwrap().activity.text.clone();
         assert_eq!(questions.len(), 2, "{message}");
+        assert_eq!(pad.releases, questions.len());
         assert!(questions[0].contains("Reserve 3 attempts across up to 2 copies"));
         assert!(questions[1].contains("Reserve 1 attempt"));
         assert_eq!(balances, [(3, 1), (4, 0)], "{message}");

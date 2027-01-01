@@ -4,7 +4,7 @@ use crate::desktop::{HuntRequest, State, gamepad, thousands};
 use pokebrute::{
     Result,
     control::Owner,
-    ledger::Key,
+    ledger::{Key, Ledger},
     protocol::{Command, StarterAllowance, StarterTarget},
     session::allowance::Quote,
 };
@@ -18,6 +18,7 @@ pub struct Review {
     intent: u64,
     pub selected: bool,
     visible: bool,
+    focused: bool,
     pad_ready: bool,
     single_pad: bool,
     answer: Option<bool>,
@@ -35,26 +36,41 @@ impl Review {
             intent,
             selected: false,
             visible: false,
+            focused: false,
             pad_ready: false,
             single_pad: false,
             answer: None,
         })
     }
 
+    #[cfg(test)]
+    pub fn answer(&self) -> Option<bool> {
+        self.answer
+    }
+
     pub fn id(&self) -> i32 {
         self.id
     }
 
-    pub fn present(&mut self, visible: bool) {
+    pub fn present(&mut self, visible: bool, focused: bool) {
         self.visible = visible;
-        if !visible {
-            self.pad_ready = false;
-            self.selected = false;
+        if visible && focused {
+            self.focused = true;
+        } else {
+            self.focus_lost();
         }
     }
 
+    // Invalidate synchronously on FocusOut. A full background/foreground
+    // cycle can fit between two presentation ticks.
+    pub fn focus_lost(&mut self) {
+        self.focused = false;
+        self.pad_ready = false;
+        self.selected = false;
+    }
+
     fn navigate(&mut self, key: u16) {
-        if !self.visible || self.answer.is_some() {
+        if !self.focused || self.answer.is_some() {
             return;
         }
         match key {
@@ -66,14 +82,14 @@ impl Review {
         }
     }
 
-    pub(super) fn pad(&mut self, keys: u16, connected: usize) {
+    pub fn pad(&mut self, keys: u16, connected: usize) {
         let single = connected == 1;
         if single != self.single_pad {
             self.single_pad = single;
             self.pad_ready = false;
             self.selected = false;
         }
-        if !self.visible || !single {
+        if !self.focused || !single {
             self.pad_ready = false;
         } else if keys == 0 {
             self.pad_ready = true;
@@ -183,7 +199,7 @@ fn review(driver: &mut UiDriver<'_>, quote: &Quote, species: &str) -> Result<boo
 
 pub(super) fn reserve(
     driver: &mut UiDriver<'_>,
-    key: Key,
+    (key, ledger): &(Key, Ledger),
     checkpoint: &str,
     hunt: &HuntRequest,
     limit: u32,
@@ -197,7 +213,7 @@ pub(super) fn reserve(
     };
     let mut request = StarterAllowance {
         checkpoint: checkpoint.into(),
-        key,
+        key: key.clone(),
         limit,
         attempts,
         workers: hunt.workers,
@@ -205,12 +221,20 @@ pub(super) fn reserve(
         expect: None,
     };
     let mut expected = ask(driver, &request)?;
+    ledger.check_review(expected.history_sha256.as_deref())?;
     if expected.batch == 0 {
         return Err("This starter checkpoint has no shared attempts left.".into());
     }
-    if !review(driver, &expected, species)? {
+    let answer = review(driver, &expected, species);
+    // Cancel and confirm are also game buttons. Require a physical release
+    // even if the review was interrupted or the next command fails.
+    if let Some(pads) = &mut driver.pads {
+        pads.wait_for_release();
+    }
+    if !answer? {
         return Ok(None);
     }
+    ledger.check_review(expected.history_sha256.as_deref())?;
     request.expect = Some(expected.token.take().ok_or("Incomplete starter preview")?);
     expected.preview = false;
     driver.still_agent()?;
@@ -267,21 +291,21 @@ mod tests {
         state.owner = Owner::Agent;
         state.hunting = true;
         let mut earlier = Review::new(state.intent_generation).unwrap();
-        earlier.present(true);
+        earlier.present(true, true);
         let stale = earlier.id();
         let current = Review::new(state.intent_generation).unwrap();
         let id = current.id();
         state.budget = Some(current);
         input(&mut state, id, -2);
         assert_eq!(state.budget.as_ref().unwrap().answer, None);
-        state.budget.as_mut().unwrap().present(true);
+        state.budget.as_mut().unwrap().present(true, true);
         input(&mut state, stale, -2);
         assert_eq!(state.budget.as_ref().unwrap().answer, None);
         input(&mut state, id, i32::from(gamepad::A));
         input(&mut state, id, -2);
         assert_eq!(state.budget.as_ref().unwrap().answer, Some(false));
         let mut next = Review::new(state.intent_generation).unwrap();
-        next.present(true);
+        next.present(true, true);
         let id = next.id();
         state.budget = Some(next);
         state.bump_intent();
@@ -290,9 +314,35 @@ mod tests {
     }
 
     #[test]
+    fn focus_loss_disarms_a_batch_and_forgets_the_last_neutral_sample() {
+        use gamepad::{A, RIGHT};
+        let mut review = Review::new(1).unwrap();
+        review.present(true, true);
+        review.pad(0, 1);
+        review.pad(RIGHT, 1);
+        review.pad(0, 1);
+        assert!(review.selected);
+        review.focus_lost();
+        assert!(!review.selected);
+        review.pad(A, 1);
+        review.present(true, false);
+        for key in [0, RIGHT, 0, A, 0] {
+            review.pad(key, 1);
+        }
+        review.present(true, true);
+        review.pad(RIGHT, 1);
+        assert!(!review.selected);
+        assert_eq!(review.answer, None);
+        for key in [0, RIGHT, 0, A] {
+            review.pad(key, 1);
+        }
+        assert_eq!(review.answer, Some(true));
+    }
+
+    #[test]
     fn no_controller_poll_can_clear_the_keyboard_choice() {
         let mut review = Review::new(1).unwrap();
-        review.present(true);
+        review.present(true, true);
         review.navigate(gamepad::RIGHT);
         review.pad(0, 0);
         review.navigate(gamepad::A);
@@ -303,7 +353,7 @@ mod tests {
     fn shared_attempts_need_one_pad_and_a_release_before_each_press() {
         use gamepad::{A, RIGHT};
         let mut review = Review::new(1).unwrap();
-        review.present(true);
+        review.present(true, true);
         review.pad(A, 1);
         review.pad(0, 1);
         review.pad(RIGHT, 1);

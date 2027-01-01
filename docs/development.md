@@ -135,6 +135,15 @@ remaining slots, charge, worker ceiling and new balance. Cancel is the
 initial choice. Use Right then A or Enter, or click **Reserve batch**.
 B or Escape declines. The supervisor waits for an answer without
 advancing the game. No attempt is charged until confirmation.
+Switching windows resets the selection to Cancel. Return to the game,
+release the pad, then make a fresh choice. A button held while dismissing
+the preview stays out of manual play until you release it.
+
+For a shared search, the desktop hashes the bytes it reads into the timing
+list, including a newly written header. It compares that digest with the
+worker preview before asking and confirming. Unix also checks the open
+file against its directory entry. On Windows the writer prevents file
+replacement. Leave session files alone while a worker owns the lock.
 
 **Search more** needs a new confirmation. In the example only one attempt
 and one worker fit the second batch. Stopping after confirmation never

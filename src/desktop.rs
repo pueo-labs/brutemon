@@ -1268,7 +1268,13 @@ fn connect(
         state.closed = true;
         state.bump_intent();
     }));
-    app.on_release_keys(shared(|state| state.keys = 0));
+    app.on_release_keys(shared(|state| {
+        state.keys = 0;
+        state.shortcuts_enabled = false;
+        if let Some(review) = &mut state.budget {
+            review.focus_lost();
+        }
+    }));
     app.on_export_save(shared(|state| state.export = true));
     app.set_library_cartridge(ModelRc::new(VecModel::from(
         library::CARTRIDGE
@@ -1901,6 +1907,7 @@ fn render(app: &App, state: &mut State, game: Game, shown: &mut Shown) {
                 && !app.get_story_open()
                 && !app.get_fanout_open()
                 && !app.get_clean_capture(),
+            app.get_review_focus(),
         );
         app.set_budget_id(review.id());
         app.set_budget_yes(review.selected);
@@ -3120,6 +3127,97 @@ mod tests {
         click(678.0, 115.0);
         assert!(!app.get_library_open(), "Close shuts the library");
         assert_eq!(asked.get(), 1);
+        verify_budget_focus(&app, &click);
+    }
+
+    fn verify_budget_focus(app: &App, click: &impl Fn(f32, f32)) {
+        use gamepad::{A, RIGHT};
+        use slint::platform::WindowEvent;
+        let state = Arc::new(Mutex::new(State::new()));
+        connect(
+            app,
+            &state,
+            Game::Crystal,
+            Path::new("."),
+            theme::defaults(),
+        );
+        let refresh = || {
+            render(
+                app,
+                &mut state.lock().unwrap(),
+                Game::Crystal,
+                &mut Shown::default(),
+            )
+        };
+        let open = || {
+            let mut s = state.lock().unwrap();
+            s.owner = Owner::Agent;
+            s.task_running = true;
+            s.hunting = true;
+            s.panel = Some("budget");
+            s.budget = Some(tasks::budget::Review::new(s.intent_generation).unwrap());
+            drop(s);
+            refresh();
+            slint::platform::update_timers_and_animations();
+        };
+        let pad = |keys: &[u16]| {
+            let mut s = state.lock().unwrap();
+            let review = s.budget.as_mut().unwrap();
+            for &key in keys {
+                review.pad(key, 1);
+            }
+            (review.selected, review.answer())
+        };
+        let active = |value| {
+            app.window()
+                .dispatch_event(WindowEvent::WindowActiveChanged(value))
+        };
+        active(true);
+        app.invoke_focus_game();
+        open();
+        assert!(app.get_review_focus());
+        assert_eq!(pad(&[0, RIGHT, 0]), (true, None));
+        active(false);
+        assert_eq!(
+            pad(&[A]),
+            (false, None),
+            "FocusOut must act before the next tick"
+        );
+        refresh();
+        assert!(!app.get_review_focus());
+        assert_eq!(pad(&[0, RIGHT, 0, A, 0]), (false, None));
+        active(true);
+        refresh();
+        assert_eq!(pad(&[RIGHT]), (false, None));
+        assert_eq!(pad(&[0, RIGHT, 0, A]), (true, Some(true)));
+
+        open();
+        app.window()
+            .dispatch_event(WindowEvent::KeyPressed { text: "z".into() });
+        assert_eq!(pad(&[]).1, Some(false));
+        {
+            let mut s = state.lock().unwrap();
+            s.hunting = false;
+            s.owner = Owner::Manual;
+            s.task_running = false;
+            s.panel = Some("play");
+            s.budget = None;
+        }
+        refresh();
+        app.window()
+            .dispatch_event(WindowEvent::KeyPressRepeated { text: "z".into() });
+        assert_eq!(state.lock().unwrap().keys, 0);
+        app.window()
+            .dispatch_event(WindowEvent::KeyReleased { text: "z".into() });
+        app.window()
+            .dispatch_event(WindowEvent::KeyPressed { text: "z".into() });
+        assert_eq!(state.lock().unwrap().keys, A);
+        app.window()
+            .dispatch_event(WindowEvent::KeyReleased { text: "z".into() });
+
+        open();
+        click(995., 650.);
+        assert_eq!(pad(&[]).1, Some(true), "explicit Reserve click");
     }
 
     /// Render the three starter-hunt show screens offscreen with synthetic

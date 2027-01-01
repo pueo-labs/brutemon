@@ -222,6 +222,10 @@ searches remain outside this contract.
 On desktop, preview without charging after the approach. Default to
 cancellation. Require a new visible choice for each batch, neutral pad
 input before selection, and confirmation as the next worker command.
+Ignore gamepad choices while the review lacks focus. Losing focus must
+restore Cancel, and returning must require neutral input. No confirmation
+or cancellation press may enter the next manual game frame. Bind the
+parsed attempt history and open writer to the reviewed file before charging.
 Check the live checkpoint, session, ROM, engine, ledger, revision, owner
 and epoch before reserving. An interrupted reply has uncertain cost until
 the balance is read. Require a separate decision before replaying and

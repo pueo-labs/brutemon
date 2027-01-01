@@ -344,6 +344,7 @@ slint::slint! {
         callback pick-fanout-winner(int);
         callback open-set-aside-branch();
         callback release-keys();
+        out property <bool> review-focus: game-input.has-focus;
         out property <bool> shortcuts-enabled: game-input.has-focus && !root.library-open && !root.help-open && (root.panel == "play" || root.panel == "task");
         callback focus-game();
         callback toggle-pause();
@@ -527,7 +528,9 @@ slint::slint! {
                                     return accept;
                                 }
                                 if code != 0 {
-                                    if !event.repeat || root.show-phase != 1 { root.key-input(code, true); }
+                                    // Key-down state persists until release. An OS repeat after a
+                                    // panel closes must not become a fresh game press.
+                                    if !event.repeat { root.key-input(code, true); }
                                     return accept;
                                 }
                                 return reject;

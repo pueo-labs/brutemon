@@ -122,6 +122,13 @@ fn open_file(path: &Path, append: bool) -> Result<Option<(File, u64, bool)>> {
         &mut options,
         libc::O_NONBLOCK | libc::O_NOFOLLOW,
     );
+    // A live writer must keep its directory entry on Windows. Readers,
+    // including a worker pricing a batch, can still open the history.
+    #[cfg(windows)]
+    if append {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.share_mode(0x1 | 0x2); // FILE_SHARE_READ | FILE_SHARE_WRITE
+    }
     let file = options
         .open(path)
         .map_err(|error| game::named(path, error))?;
@@ -494,6 +501,7 @@ pub struct Ledger<V: Roll = Dvs> {
     id: String,
     path: PathBuf,
     file: File,
+    reviewed_history: Option<String>,
     delays: Vec<Cell<V>>,
     trials: BTreeMap<u64, Trial>,
     new: u32,
@@ -512,6 +520,34 @@ impl<V: Roll> Ledger<V> {
     /// Open or start the ledger for `key` in a session. The caller holds the
     /// session through its worker, so there is one writer.
     pub fn open(session: &Path, key: &Key) -> Result<Self> {
+        Self::open_inner(session, key, None)
+    }
+
+    /// Bind the exact bytes that produced the skip list to a later worker
+    /// preview, including a new header and a separator after a torn line.
+    pub fn open_for_review(session: &Path, key: &Key) -> Result<Self> {
+        Self::open_inner(session, key, Some(Sha256::new()))
+    }
+
+    /// Compare against a fresh worker snapshot before a reviewed batch
+    /// starts. The session writer lock remains required throughout.
+    pub fn check_review(&self, history: Option<&str>) -> Result<()> {
+        if history.is_none() || self.reviewed_history.as_deref() != history {
+            return Err("Starter history changed since it was read. Review a new batch.".into());
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let open = self.file.metadata()?;
+            let named = fs::symlink_metadata(&self.path)?;
+            if !named.is_file() || (open.dev(), open.ino()) != (named.dev(), named.ino()) {
+                return Err("Starter history was replaced. Review a new batch.".into());
+            }
+        }
+        Ok(())
+    }
+
+    fn open_inner(session: &Path, key: &Key, mut history: Option<Sha256>) -> Result<Self> {
         if ledger_directory(session)?.is_none() {
             let directory = session.join("ledger");
             fs::create_dir_all(&directory).map_err(|error| game::named(&directory, error))?;
@@ -525,6 +561,7 @@ impl<V: Roll> Ledger<V> {
             id,
             path,
             file,
+            reviewed_history: None,
             delays: Vec::new(),
             trials: BTreeMap::new(),
             new: 0,
@@ -536,11 +573,17 @@ impl<V: Roll> Ledger<V> {
             synced: Instant::now(),
             error: None,
         };
-        if !ledger.read(input, length, key)? {
+        if !ledger.read(input, length, key, history.as_mut())? {
             ledger.line(&Line {
                 key: Some(key.clone()),
                 ..Line::default()
             });
+            if let Some(hash) = &mut history {
+                if ledger.torn {
+                    hash.update(b"\n");
+                }
+                hash.update(&ledger.waiting);
+            }
             ledger.sync();
             if let Some(error) = &ledger.error {
                 return Err(format!(
@@ -554,12 +597,19 @@ impl<V: Roll> Ledger<V> {
                 File::open(session)?.sync_all()?;
             }
         }
+        ledger.reviewed_history = history.map(|hash| game::digest_hex(hash.finalize().into()));
         Ok(ledger)
     }
 
     /// Load every readable line. False when the file holds none, so its key
     /// has to be written.
-    fn read(&mut self, input: impl Read, length: u64, key: &Key) -> Result<bool> {
+    fn read(
+        &mut self,
+        input: impl Read,
+        length: u64,
+        key: &Key,
+        mut history: Option<&mut Sha256>,
+    ) -> Result<bool> {
         let mut keyed = false;
         // Keep one record, even if a legacy run spans millions of delays.
         let mut text = Vec::new();
@@ -568,6 +618,9 @@ impl<V: Roll> Ledger<V> {
                 text.clear();
                 if reader.read_until(b'\n', &mut text)? == 0 {
                     return Ok(());
+                }
+                if let Some(hash) = &mut history {
+                    hash.update(&text);
                 }
                 self.torn = !text.ends_with(b"\n");
                 self.read_line(text.strip_suffix(b"\n").unwrap_or(&text), key, &mut keyed)?;
@@ -1117,7 +1170,7 @@ mod tests {
                 width,
                 interrupted: false,
             };
-            assert!(ledger.read(input, bytes.len() as u64, &key).unwrap());
+            assert!(ledger.read(input, bytes.len() as u64, &key, None).unwrap());
             assert!(ledger.torn);
             assert_eq!(ledger.damaged, 1);
             assert_eq!(ledger.delays[0].dvs(), dvs(0xaaaa));
@@ -1142,6 +1195,50 @@ mod tests {
         assert_eq!(again.next_delay(), 3);
         assert_eq!(again.damaged, 1);
         assert!(!again.torn);
+    }
+
+    #[test]
+    fn starter_history_is_bound_to_the_bytes_used_for_the_skip_list() {
+        let scratch = Scratch::new("ledger-review");
+        let key = key("starter");
+        let ledger: Ledger = Ledger::open_for_review(&scratch.0, &key).unwrap();
+        let current = || snapshot(&scratch.0, &key).unwrap().unwrap();
+        assert!(ledger.check_review(None).is_err());
+        ledger.check_review(Some(&current())).unwrap();
+        let path = ledger.path().to_owned();
+        let mut file = OpenOptions::new().append(true).open(&path).unwrap();
+        writeln!(file, r#"{{"from":0,"dvs":"1234"}}"#).unwrap();
+        file.write_all(b"incomplete").unwrap();
+        assert!(ledger.check_review(Some(&current())).is_err());
+        assert_eq!(ledger.next_delay(), 0);
+        drop(ledger);
+        let replay: Ledger = Ledger::open_for_review(&scratch.0, &key).unwrap();
+        assert_eq!(replay.next_delay(), 1);
+        replay.check_review(Some(&current())).unwrap();
+        drop(replay);
+        fs::write(&path, b"torn header").unwrap();
+        let repaired: Ledger = Ledger::open_for_review(&scratch.0, &key).unwrap();
+        repaired.check_review(Some(&current())).unwrap();
+    }
+
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn starter_history_replacement_before_preview_cannot_redirect_the_writer() {
+        let scratch = Scratch::new("ledger-review-swapped");
+        let key = key("starter");
+        let ledger: Ledger = Ledger::open_for_review(&scratch.0, &key).unwrap();
+        let path = ledger.path();
+        let prior = scratch.0.join("prior");
+        #[cfg(windows)]
+        assert!(fs::rename(path, &prior).is_err());
+        #[cfg(unix)]
+        {
+            fs::rename(path, &prior).unwrap();
+            fs::copy(&prior, path).unwrap();
+            let quote = snapshot(&scratch.0, &key).unwrap();
+            assert_eq!(quote, ledger.reviewed_history);
+            assert!(ledger.check_review(quote.as_deref()).is_err());
+        }
     }
 
     #[test]
@@ -1215,7 +1312,7 @@ mod tests {
         let original = fs::read(ledger.path()).unwrap();
         let length = original.len() as u64;
         for wrong in [length - 1, length + 1, MAX_BYTES as u64 + 1] {
-            assert!(ledger.read(original.as_slice(), wrong, &key).is_err());
+            assert!(ledger.read(original.as_slice(), wrong, &key, None).is_err());
         }
         // Sparse file, rejected by length before its contents are read.
         let file = OpenOptions::new().write(true).open(ledger.path()).unwrap();

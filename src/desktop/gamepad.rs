@@ -166,6 +166,8 @@ pub struct TestPad {
     pub connected: usize,
     pub polls: usize,
     pub north: bool,
+    pub releases: usize,
+    waiting: bool,
 }
 
 #[cfg(test)]
@@ -178,6 +180,8 @@ impl TestPad {
                 connected: 1,
                 polls: 0,
                 north: false,
+                releases: 0,
+                waiting: false,
             },
             keys,
         )
@@ -188,7 +192,13 @@ impl TestPad {
 impl GamepadBackend for TestPad {
     fn poll(&mut self) -> (u16, usize) {
         self.polls += 1;
-        (self.keys.load(Ordering::Relaxed), self.connected)
+        let keys = self.keys.load(Ordering::Relaxed);
+        self.waiting &= keys != 0 || self.north;
+        (if self.waiting { 0 } else { keys }, self.connected)
+    }
+    fn wait_for_release(&mut self) {
+        self.releases += 1;
+        self.waiting = true;
     }
     fn north_pressed(&self) -> bool {
         self.north
