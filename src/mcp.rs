@@ -423,6 +423,72 @@ const REACH_STOPS: [&str; crate::game::CRYSTAL_STOPS.len()] = {
     names
 };
 
+/// Read a physical line at a time. Never treat a fragment of an oversized
+/// record as a second update, or as an ordinary error for the final report.
+fn read_progress(
+    source: impl Read,
+    world_stream: bool,
+    diagnostics: &Mutex<VecDeque<String>>,
+    mut emit: impl FnMut(&str),
+) {
+    use pokebrute::world_state::{Cache, INVALIDATED};
+    const LIMIT: usize = 65_536;
+    let mut world = Cache::default();
+    let mut last: Option<Instant> = None;
+    let mut reader = BufReader::new(source);
+    let mut bytes = Vec::new();
+    loop {
+        bytes.clear();
+        match (&mut reader)
+            .take(LIMIT as u64)
+            .read_until(b'\n', &mut bytes)
+        {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
+        let oversized = bytes.len() == LIMIT && !bytes.ends_with(b"\n");
+        let line = bytes.strip_suffix(b"\n").unwrap_or(&bytes);
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        if world_stream && line.starts_with(b"@world") {
+            // Validate the original length and UTF-8, including any padding.
+            // Only the physical line ending is framing.
+            if !oversized && let Ok(text) = std::str::from_utf8(line) {
+                emit(&world_note(&mut world, text));
+            } else {
+                world.invalidate();
+                emit(INVALIDATED);
+            }
+        } else if !oversized {
+            let text = String::from_utf8_lossy(line);
+            let text = text.trim_end();
+            if !world_stream && last.is_none_or(|at| at.elapsed() >= Duration::from_millis(200)) {
+                last = Some(Instant::now());
+                emit(text);
+            }
+            let mut tail = diagnostics.lock().unwrap();
+            if tail.len() == 20 {
+                tail.pop_front();
+            }
+            tail.push_back(text.to_owned());
+        }
+        if oversized && reader.skip_until(b'\n').is_err() {
+            break;
+        }
+    }
+}
+
+fn world_note(cache: &mut pokebrute::world_state::Cache, line: &str) -> String {
+    use pokebrute::world_state::{INVALIDATED, PREFIX};
+    if let Some(bytes) = line.strip_prefix(PREFIX)
+        && let Ok(packet) = cache.accept(bytes.as_bytes())
+        && let Ok(json) = serde_json::to_string(&packet)
+    {
+        return format!("{PREFIX}{json}");
+    }
+    cache.invalidate();
+    INVALIDATED.into()
+}
+
 fn offers_world(name: &str) -> bool {
     matches!(name, "campaign" | "grind" | "travel" | "reach")
 }
@@ -441,7 +507,7 @@ fn tool(
         boolean(
             &mut properties,
             "world_stream",
-            "Include sampled @world JSON in progress. Requires _meta.progressToken. No extra play or controller authority.",
+            "Send sampled @world JSON and heartbeats instead of diagnostic progress. Requires _meta.progressToken. No extra play or controller authority.",
         );
     }
     json!({
@@ -2348,45 +2414,11 @@ impl Server {
         let tail = Arc::new(Mutex::new(VecDeque::new()));
         let diagnostics = Arc::clone(&tail);
         let lines = thread::spawn(move || {
-            let mut world = pokebrute::world_state::Cache::default();
-            let mut last: Option<Instant> = None;
-            let mut stderr = BufReader::new(stderr);
-            let mut bytes = Vec::new();
-            loop {
-                bytes.clear();
-                // Bytes, so a line that is not UTF-8 does not end the read.
-                match (&mut stderr).take(65536).read_until(b'\n', &mut bytes) {
-                    Ok(0) | Err(_) => break,
-                    Ok(_) => {}
+            read_progress(stderr, world_stream, &diagnostics, |line| {
+                if let Some(notes) = &notes {
+                    notes.note(line);
                 }
-                let line = String::from_utf8_lossy(&bytes).trim_end().to_owned();
-                if world_stream
-                    && let Some(packet) = line.strip_prefix(pokebrute::world_state::PREFIX)
-                {
-                    // The world publisher coalesces at its source. Applying
-                    // the diagnostic throttle again would lose delta bases.
-                    // World samples never belong in the diagnostic tail.
-                    if world.apply(packet.as_bytes()).is_ok()
-                        && let Some(notes) = &notes
-                    {
-                        notes.note(&line);
-                    }
-                    continue;
-                }
-                // Progress is the command's own standard error, at most
-                // five lines a second.
-                if let Some(notes) = &notes
-                    && last.is_none_or(|last| last.elapsed() >= Duration::from_millis(200))
-                {
-                    last = Some(Instant::now());
-                    notes.note(&line);
-                }
-                let mut tail = diagnostics.lock().unwrap();
-                if tail.len() == 20 {
-                    tail.pop_front();
-                }
-                tail.push_back(line);
-            }
+            });
         });
         let started = Instant::now();
         let mut heartbeat = started + HEARTBEAT;
@@ -3878,6 +3910,68 @@ mod tests {
         until("cancelled call to release its slot", || server.idle());
         drop(blocked);
         assert!(replies(&sink).is_empty());
+    }
+
+    #[test]
+    fn stream_reader_validates_framing_and_never_relabels_fragments() {
+        use pokebrute::world_state::{
+            Cursor, INVALIDATED, Kind, MAX_BYTES, PREFIX, Packet, SCHEMA_VERSION,
+        };
+        let reset = |sequence| {
+            let packet = Packet {
+                schema_version: SCHEMA_VERSION,
+                kind: Kind::Reset,
+                cursor: Cursor {
+                    stream_id: "watch".into(),
+                    game_id: game::Game::Crystal.id().into(),
+                    sequence,
+                    owner: pokebrute::control::Owner::Agent,
+                    frame: sequence,
+                    epoch: 1,
+                    revision: 0,
+                    policy: pokebrute::observation::Policy::MemoryAssisted,
+                },
+                base_sequence: None,
+                sections: Default::default(),
+                authorizes_input: false,
+            };
+            format!("{PREFIX}{}", serde_json::to_string(&packet).unwrap())
+        };
+        let mut bytes = format!(
+            "{}\r\n@world \n@world\r\n{}{}\n",
+            reset(1),
+            reset(2),
+            " ".repeat(MAX_BYTES)
+        )
+        .into_bytes();
+        bytes.extend_from_slice(b"@world \xff\n@world ");
+        bytes.extend(std::iter::repeat_n(b'x', 131_072));
+        bytes.extend_from_slice(b"private-fragment\nordinary error\n");
+        bytes.extend_from_slice(reset(3).as_bytes());
+        let diagnostics = Mutex::new(VecDeque::new());
+        let mut sent = Vec::new();
+        read_progress(&bytes[..], true, &diagnostics, |line| {
+            sent.push(line.to_owned())
+        });
+        assert_eq!(sent.len(), 7);
+        assert_eq!(sent[0], reset(1));
+        assert!(sent[1..6].iter().all(|note| note == INVALIDATED));
+        assert_eq!(sent[6], reset(3));
+        assert_eq!(diagnostics.into_inner().unwrap(), ["ordinary error"]);
+    }
+
+    #[test]
+    fn world_relay_drops_raw_text_and_marks_a_gap() {
+        use pokebrute::world_state::{Cache, INVALIDATED};
+        let mut cache = Cache::default();
+        for bad in [
+            "session private-sentinel",
+            "@world private-sentinel",
+            "@world {\"secret\":\"private-sentinel\"}",
+        ] {
+            assert_eq!(world_note(&mut cache, bad), INVALIDATED);
+            assert!(cache.latest().is_none());
+        }
     }
 
     #[test]

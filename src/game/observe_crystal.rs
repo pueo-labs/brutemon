@@ -262,7 +262,7 @@ pub(crate) fn check_participants(
 /// Party records: species, item, moves, ID, experience, stat experience,
 /// DVs (21), PP (23), happiness, Pokerus, caught data, level (31), status,
 /// HP (34), max HP (36), Attack, Defense, Speed, Special Attack, Special Defense.
-fn party(memory: &Snapshot) -> Result<Vec<Pokemon>> {
+pub(crate) fn party(memory: &Snapshot) -> Result<Vec<Pokemon>> {
     let count = usize::from(memory.byte(PARTY_COUNT));
     if count > 6 || memory.byte(PARTY_SPECIES + count as u16) != 0xff {
         return Err("invalid party count or terminator".into());
@@ -391,7 +391,7 @@ fn player_side(memory: &Snapshot) -> Result<Pokemon> {
     battle_mon(memory, BATTLE_MON)
 }
 
-fn player(memory: &Snapshot) -> Result<Player> {
+pub(crate) fn player(memory: &Snapshot) -> Result<Player> {
     let name = decode_text(memory.slice(PLAYER_NAME, NAME_BYTES)).ok_or("unterminated name")?;
     let money = memory.slice(MONEY, 3);
     Ok(Player {
@@ -485,7 +485,7 @@ fn bug_contest(memory: &Snapshot) -> Result<bool> {
     Ok(minutes != 0 || seconds != 0)
 }
 
-fn location(memory: &Snapshot) -> Location {
+pub(crate) fn location(memory: &Snapshot) -> Location {
     let (group, number) = (memory.byte(MAP_GROUP), memory.byte(MAP_NUMBER));
     Location {
         map_group: Some(group),
@@ -822,6 +822,14 @@ pub fn observe(
             );
         }
     }
+    let game_clock = super::crystal_clock::paired(previous, current, time_of_day)
+        .filter(|clock| Some(clock.weekday) == story_facts.weekday);
+    if game_clock.is_none() {
+        unknown.insert(
+            "game_clock".into(),
+            "clock unavailable, inconsistent or changing".into(),
+        );
+    }
     let story_facts = Some(story_facts);
     let pockets = Some(pockets);
     let area = match (scene, rom) {
@@ -851,6 +859,7 @@ pub fn observe(
         map_view,
         unknown,
         time_of_day,
+        game_clock,
         repel_steps,
         encounter_kind,
         bug_contest,

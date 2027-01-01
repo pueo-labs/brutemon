@@ -1479,6 +1479,12 @@ fn played_tool_emits_a_reconstructible_world_on_the_requested_progress_token() {
                 samples += 1;
                 saw_team |= world.sections["roster"].is_array();
             }
+        } else {
+            assert!(
+                message.starts_with("Running for "),
+                "unexpected diagnostics in world mode"
+            );
+            assert!(!message.contains(dir.to_str().unwrap()));
         }
     }
     assert!(samples > 0 && saw_team);

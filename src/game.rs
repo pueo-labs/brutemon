@@ -4,6 +4,7 @@ mod battle_tables;
 pub mod collection;
 pub mod crystal_campaign;
 pub mod crystal_care;
+mod crystal_clock;
 pub mod crystal_facts;
 pub mod crystal_prompts;
 pub mod crystal_puzzles;

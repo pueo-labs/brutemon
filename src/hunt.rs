@@ -2203,6 +2203,7 @@ pub(crate) mod tests {
             map_view: Some(rows),
             unknown: BTreeMap::new(),
             time_of_day: Some(TimeOfDay::Morning),
+            game_clock: None,
             repel_steps: Some(0),
             encounter_kind: Some(EncounterKind::Normal),
             bug_contest: Some(false),

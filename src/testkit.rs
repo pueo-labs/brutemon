@@ -67,6 +67,7 @@ pub(crate) fn overworld(party: Vec<Pokemon>, poke_balls: u8) -> Observation {
         time_of_day: None,
         repel_steps: None,
         encounter_kind: None,
+        game_clock: None,
         bug_contest: None,
         area: None,
         towns_visited: Some(0b11),

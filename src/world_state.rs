@@ -8,17 +8,26 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::{
+    collections::BTreeMap,
+    time::{Duration, Instant},
+};
 
 mod advance;
+pub mod calendar;
 pub mod decisions;
 mod feed;
 mod sections;
+mod validation;
 pub(crate) use feed::Feed;
 
 pub const MAX_BYTES: usize = 16 * 1024;
-pub const SCHEMA_VERSION: u8 = 1;
+pub const SCHEMA_VERSION: u8 = 2;
 pub const PREFIX: &str = "@world ";
+/// Five seconds between normal replacement views, plus one second for
+/// transport. Process heartbeats and diagnostic lines never extend this.
+pub const MAX_AGE: Duration = Duration::from_secs(6);
+pub const INVALIDATED: &str = "@world-invalid";
 type Sections = BTreeMap<String, Value>;
 
 /// An opaque ID for a single worker lifetime keeps the session path and
@@ -192,7 +201,7 @@ fn read_sections<'de, D: serde::Deserializer<'de>>(
                 if !sections::KEYS.contains(&key.as_str()) || sections.contains_key(&key) {
                     return Err(A::Error::custom("Duplicate or unknown world section"));
                 }
-                sections.insert(key, map.next_value()?);
+                sections.insert(key, map.next_value::<validation::WireValue>()?.0);
             }
             Ok(sections)
         }
@@ -238,30 +247,51 @@ impl Packet {
 #[derive(Default)]
 pub struct Cache {
     latest: Option<World>,
+    observed: Option<Instant>,
     high_water: Option<Cursor>,
     closed: bool,
 }
 
 impl Cache {
+    /// A local receive deadline, independent of emulator or game time.
     pub fn latest(&self) -> Option<&World> {
-        self.latest.as_ref()
+        self.latest
+            .as_ref()
+            .filter(|_| self.observed.is_some_and(|at| at.elapsed() < MAX_AGE))
+    }
+
+    /// Forget every field without accepting an older sequence again.
+    pub fn invalidate(&mut self) {
+        self.latest = None;
+        self.observed = None;
     }
 
     /// Consume the JSON bytes after PREFIX. On failure wait for a newer
     /// snapshot before displaying anything else.
     pub fn apply(&mut self, bytes: &[u8]) -> Result<()> {
-        let previous = self.latest.take();
+        self.accept(bytes).map(|_| ())
+    }
+
+    /// A relay forwards the parsed value only, never the raw input line.
+    pub fn accept(&mut self, bytes: &[u8]) -> Result<Packet> {
+        let now = Instant::now();
+        let previous = self.latest.take().filter(|_| {
+            self.observed
+                .take()
+                .is_some_and(|at| now.saturating_duration_since(at) < MAX_AGE)
+        });
         if self.closed || bytes.len() > MAX_BYTES {
             return Err("World stream is closed or record is oversized".into());
         }
         let packet: Packet = serde_json::from_slice(bytes)?;
-        let cursor = packet.cursor;
+        let cursor = packet.cursor.clone();
         cursor.validate()?;
         if packet.schema_version != SCHEMA_VERSION
             || packet.authorizes_input
             || self.high_water.as_ref().is_some_and(|prior| {
                 cursor.stream_id != prior.stream_id
                     || cursor.game_id != prior.game_id
+                    || cursor.policy != prior.policy
                     || cursor.sequence <= prior.sequence
                     || cursor.epoch < prior.epoch
                     || cursor.epoch == prior.epoch
@@ -273,6 +303,8 @@ impl Cache {
             return Err("Stale or mismatched world stream".into());
         }
         self.high_water = Some(cursor.clone());
+        let game = Game::from_id(&cursor.game_id).ok_or("Unknown world game")?;
+        validation::validate(game, &packet.sections)?;
         match packet.kind {
             Kind::Snapshot
                 if complete(&packet.sections)
@@ -281,7 +313,7 @@ impl Cache {
             {
                 self.latest = Some(World {
                     cursor,
-                    sections: packet.sections,
+                    sections: packet.sections.clone(),
                 });
             }
             Kind::Delta => {
@@ -291,7 +323,7 @@ impl Cache {
                 {
                     return Err("World update gap. Wait for a new snapshot".into());
                 }
-                world.sections.extend(packet.sections);
+                world.sections.extend(packet.sections.clone());
                 world.cursor = cursor;
                 if serde_json::to_vec(&world)?.len() > MAX_BYTES {
                     return Err("Updated world exceeds the size limit".into());
@@ -305,7 +337,8 @@ impl Cache {
             }
             _ => return Err("Invalid world record".into()),
         }
-        Ok(())
+        self.observed = self.latest.as_ref().map(|_| now);
+        Ok(packet)
     }
 }
 

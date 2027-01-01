@@ -266,6 +266,20 @@ fn overworld(pair: &mut Pair<'_>, reader: &mut Reader, frame: u64) -> Result<()>
     assert_eq!(sections["scene"]["kind"], "overworld");
     assert_eq!(sections["battle"]["active"], false);
     assert!(sections["player"]["badges"].is_object());
+    if pair.watched.game == Game::Crystal {
+        let clock = obs
+            .as_ref()
+            .unwrap()
+            .game_clock
+            .expect("paired Crystal clock");
+        let calendar = &sections["calendar"];
+        assert_eq!(calendar["hour"], clock.hour);
+        assert_eq!(calendar["minute"], clock.minute);
+        assert_eq!(calendar["weekday"], serde_json::json!(clock.weekday));
+        assert!(calendar["event_availability"].is_null());
+    } else {
+        assert!(sections["calendar"].is_null());
+    }
     if let Some(obs) = obs {
         assert_eq!(obs.scene, Scene::Overworld);
         assert!(
@@ -360,7 +374,7 @@ fn compare(game: Game, rom: &Path, save: &Path) -> Result<()> {
         assert_eq!(
             view.sections["scene"]["menu"],
             serde_json::json!({
-                "current_item":cursor.current_item, "max_item":cursor.max_item,
+                "current_item":cursor.current_item, "max_item":(game != Game::Crystal).then_some(cursor.max_item), "evidence":"cursor_only",
             })
         );
         eprintln!("{}: {kind:?} after Start, {:?}", game.id(), menu.scene);

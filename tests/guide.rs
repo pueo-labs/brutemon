@@ -278,6 +278,14 @@ fn route_checks_keep_claims_on_the_reviewed_build_and_never_grant_input() {
         assert!(text.contains("eligibility unknown"));
         assert!(!text.contains("nominal"));
         if game == Game::Crystal {
+            let week = &packet["week"];
+            assert_eq!(week["eligible_now"], Value::Null);
+            assert_eq!(week["authorizes_input"], false);
+            assert_eq!(week["calendar"].as_array().unwrap().len(), 7);
+            let friday = &week["calendar"][5];
+            assert_eq!(friday["weekday"], "friday");
+            assert_eq!(friday["days_until"]["union_cave_lapras"], 0);
+            assert_eq!(friday["days_until"]["bug_catching_contest"], 1);
             assert_eq!(checks[0]["map"], "ROUTE_29");
             assert_eq!(
                 checks[0]["requires"],

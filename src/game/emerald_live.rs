@@ -70,7 +70,7 @@ const PARTY_COUNT: u32 = 0x0202_44e9;
 const PARTY: u32 = 0x0202_44ec;
 const FOE_PARTY: u32 = 0x0202_4744;
 const BATTLE_TYPE_FLAGS: u32 = 0x0202_2fec;
-const BATTLE_MONS: u32 = 0x0202_4084;
+pub(crate) const BATTLE_MONS: u32 = 0x0202_4084;
 const BATTLE_MON_SIZE: u32 = 0x58;
 const BATTLE_OUTCOME: u32 = 0x0202_433a;
 const ACTION_CURSOR: u32 = 0x0202_44ac;
@@ -496,6 +496,7 @@ impl EmeraldSnapshot {
             time_of_day: None,
             repel_steps: None,
             encounter_kind: None,
+            game_clock: None,
             bug_contest: None,
             area: None,
             towns_visited: None,

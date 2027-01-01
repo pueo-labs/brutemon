@@ -122,6 +122,7 @@ impl Snapshot {
         let state = serde_json::to_string(&json!({
             "schema_version":1, "goal":goal, "remaining_frames":remaining_frames,
             "scene":sections["scene"], "map":sections["map"], "position":sections["position"],
+            "calendar":sections["calendar"],
             "badges":sections["player"]["badges"], "story":sections["progress"]["story"],
             "roster":sections["roster"], "party_status":sections["party_status"],
             "balls":sections["inventory"]["balls"], "key_items":sections["inventory"]["key_items"],

@@ -88,6 +88,43 @@ fn walking_hp_and_inventory_changes_have_independent_updates() {
 }
 
 #[test]
+fn nested_duplicates_do_not_hide_behind_a_valid_replacement() {
+    let start = world(1, &observation(400));
+    let initial = wire(&Packet::between(None, &start).unwrap());
+    let text = String::from_utf8(initial.clone()).unwrap();
+    let duplicate = text.replacen(r#""hp":"#, r#""h\u0070":12,"hp":"#, 1);
+    assert_ne!(text, duplicate);
+    let mut cache = Cache::default();
+    assert!(cache.apply(duplicate.as_bytes()).is_err());
+    assert!(cache.latest().is_none());
+    cache.apply(&initial).unwrap();
+    assert_eq!(cache.latest(), Some(&start));
+}
+
+#[test]
+fn a_silent_game_expires_and_a_late_delta_needs_a_replacement_view() {
+    let start = world(1, &observation(400));
+    let mut next = world(2, &observation(401));
+    next.sections.insert("inventory".into(), Value::Null);
+    let initial = wire(&Packet::between(None, &start).unwrap());
+    let delta = wire(&Packet::between(Some(&start), &next).unwrap());
+    let mut cache = Cache::default();
+    cache.apply(&initial).unwrap();
+    assert!(cache.latest().is_some());
+    cache.observed = Some(cache.observed.unwrap() - MAX_AGE);
+    assert!(cache.latest().is_none());
+    assert!(cache.apply(&delta).is_err());
+    assert!(cache.apply(&initial).is_err());
+    next.cursor.sequence = 3;
+    let replace = wire(&Packet::between(None, &next).unwrap());
+    cache.apply(&replace).unwrap();
+    assert_eq!(cache.latest(), Some(&next));
+    cache.invalidate();
+    assert!(cache.latest().is_none());
+    assert!(cache.apply(&replace).is_err());
+}
+
+#[test]
 fn a_lost_base_restore_or_handoff_cannot_splice_an_old_world_into_the_view() {
     let first = world(1, &observation(400));
     let initial = Packet::between(None, &first).unwrap();

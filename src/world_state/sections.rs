@@ -6,7 +6,7 @@ use crate::{
     game::{
         Game, crystal_campaign::CRYSTAL_CAMPAIGN, crystal_facts::verify_story_agreement, methods,
     },
-    observation::{Observation, Pokemon, Scene},
+    observation::{Location, Observation, Pokemon, Scene},
     story::{StatusCondition, decode_gen2_status},
 };
 use serde_json::{Value, json};
@@ -16,6 +16,7 @@ pub(super) const KEYS: &[&str] = &[
     "map",
     "player",
     "progress",
+    "calendar",
     "roster",
     "inventory",
     "position",
@@ -38,6 +39,10 @@ fn consistent<T: PartialEq>(a: Option<T>, b: Option<T>) -> Option<T> {
 
 fn badges(mask: Option<u8>) -> Value {
     mask.map_or(Value::Null, |m| json!({"mask": m, "count": m.count_ones()}))
+}
+
+pub(super) fn kanto_player(mask: u8) -> Value {
+    json!({"role": "trainer", "badges": {"kanto": badges(Some(mask))}})
 }
 
 fn player_progress(obs: &Observation, game: Game) -> (Value, Value) {
@@ -101,7 +106,7 @@ fn player_progress(obs: &Observation, game: Game) -> (Value, Value) {
             if let Some(bits) = obs.towns_visited.filter(|_| known(obs, "towns_visited")) {
                 progress = json!({"towns_visited_mask": bits});
             }
-            json!({"kanto": badges(local)})
+            return (local.map_or(Value::Null, kanto_player), progress);
         }
     };
     let player = if player.is_some() || masks.as_object().unwrap().values().any(|v| !v.is_null()) {
@@ -112,12 +117,8 @@ fn player_progress(obs: &Observation, game: Game) -> (Value, Value) {
     (player, progress)
 }
 
-fn inventory(obs: &Observation, game: Game) -> Value {
-    let money = obs
-        .player
-        .as_ref()
-        .filter(|_| known(obs, "player"))
-        .map(|p| p.money);
+pub(super) fn inventory(obs: &Observation, game: Game, money: Option<u32>) -> Value {
+    let money = money.filter(|amount| *amount <= 999_999);
     let bag = obs.bag.as_ref().filter(|_| known(obs, "bag"));
     let pockets = obs.pockets.as_ref().filter(|_| known(obs, "pockets"));
     let items = pockets
@@ -196,7 +197,7 @@ fn condition(mon: &Pokemon) -> Value {
     if mon.egg || mon.max_hp == 0 || mon.hp > mon.max_hp {
         return Value::Null;
     }
-    json!({"hp": mon.hp, "max_hp":mon.max_hp,"status":status(mon.status),"pp":mon.moves.pp})
+    json!({"hp": mon.hp, "max_hp":mon.max_hp,"status":status(mon.status),"fainted":mon.hp == 0,"pp":mon.moves.pp})
 }
 
 fn battle(obs: &Observation, game: Game) -> Value {
@@ -225,6 +226,30 @@ fn battle(obs: &Observation, game: Game) -> Value {
     }
 }
 
+pub(super) fn map(game: Game, loc: &Location) -> Value {
+    let name = match (game, loc.map_group) {
+        (Game::Crystal, Some(group)) => methods::map_name(group, loc.map_id),
+        (_, None) if game.gen1() => crate::game::gen1_map_name(loc.map_id),
+        _ => None,
+    };
+    json!({"group":loc.map_group,"id":loc.map_id,"name":name})
+}
+
+pub(super) fn roster(game: Game, party: &[Pokemon]) -> Value {
+    let roster: Vec<_> = party
+        .iter()
+        .map(|m| {
+            let mut member = identity(game, m);
+            if !m.egg {
+                member["moves"] = json!(m.moves.ids);
+                member["held_item"] = json!(m.held_item);
+            }
+            member
+        })
+        .collect();
+    Value::Array(roster)
+}
+
 pub(super) fn project(obs: &Observation) -> Result<BTreeMap<String, Value>> {
     let game = Game::from_id(&obs.game_id).ok_or("unrecognized observation game")?;
     let mut sections: BTreeMap<_, _> = KEYS.iter().map(|&k| (k.to_owned(), Value::Null)).collect();
@@ -244,22 +269,15 @@ pub(super) fn project(obs: &Observation) -> Result<BTreeMap<String, Value>> {
     sections.insert(
         "scene".into(),
         json!({"kind":obs.scene,
-        "menu":menu.map(|m|json!({"current_item":m.current_item,"max_item":m.max_item}))}),
+        "menu":menu.map(|m|json!({"current_item":m.current_item,"max_item":(game != Game::Crystal).then_some(m.max_item), "evidence":"cursor_only"}))}),
     );
     sections.insert("battle".into(), battle(obs, game));
     if matches!(obs.scene, Scene::Unknown | Scene::OutsideMap) {
         return Ok(sections);
     }
+    sections.insert("calendar".into(), super::calendar::project(obs));
     if let Some(loc) = obs.location.as_ref().filter(|_| known(obs, "location")) {
-        let name = match (game, loc.map_group) {
-            (Game::Crystal, Some(group)) => methods::map_name(group, loc.map_id),
-            (_, None) if game.gen1() => crate::game::gen1_map_name(loc.map_id),
-            _ => None,
-        };
-        sections.insert(
-            "map".into(),
-            json!({"group":loc.map_group,"id":loc.map_id,"name":name}),
-        );
+        sections.insert("map".into(), map(game, loc));
         sections.insert("position".into(),json!({"x":loc.x,"y":loc.y,
             "facing":obs.facing.filter(|_| known(obs,"facing")),"travel":obs.travel.filter(|_| known(obs,"travel"))}));
         if obs.scene == Scene::Overworld
@@ -272,24 +290,18 @@ pub(super) fn project(obs: &Observation) -> Result<BTreeMap<String, Value>> {
     let (player, progress) = player_progress(obs, game);
     sections.insert("player".into(), player);
     sections.insert("progress".into(), progress);
-    sections.insert("inventory".into(), inventory(obs, game));
+    let money = obs
+        .player
+        .as_ref()
+        .filter(|_| known(obs, "player"))
+        .map(|p| p.money);
+    sections.insert("inventory".into(), inventory(obs, game, money));
     if let Some(party) = obs
         .party
         .as_ref()
         .filter(|p| known(obs, "party") && p.len() <= 6)
     {
-        let roster: Vec<_> = party
-            .iter()
-            .map(|m| {
-                let mut member = identity(game, m);
-                if !m.egg {
-                    member["moves"] = json!(m.moves.ids);
-                    member["held_item"] = json!(m.held_item);
-                }
-                member
-            })
-            .collect();
-        sections.insert("roster".into(), Value::Array(roster));
+        sections.insert("roster".into(), roster(game, party));
         // During a fight party RAM can lag active HP, moves and PP. Never
         // associate a combatant to a party slot by ordering or species.
         if sections["battle"]["active"] == false {
@@ -310,6 +322,19 @@ mod tests {
         story::{Pockets, StoryFacts},
         testkit,
     };
+
+    #[test]
+    fn corrupt_balance_does_not_invalidate_the_party_or_pockets() {
+        let mut obs = crystal();
+        let good = project(&obs).unwrap();
+        assert!(!good["inventory"]["balls"].is_null());
+        obs.player.as_mut().unwrap().money = 1_000_000;
+        let projected = project(&obs).unwrap();
+        let mut expected = good;
+        expected.get_mut("inventory").unwrap()["money"] = Value::Null;
+        assert_eq!(projected, expected);
+        super::super::validation::validate(Game::Crystal, &projected).unwrap();
+    }
 
     const SECRET: &str = "private-test-string";
 
@@ -360,12 +385,25 @@ mod tests {
         assert_eq!(
             view["scene"],
             json!({
-                "kind": "scripted", "menu": {"current_item": 2, "max_item": 0}
+                "kind": "scripted", "menu": {"current_item": 2, "max_item": null, "evidence":"cursor_only"}
             })
         );
         assert!(view["navigation"].is_null());
         obs.unknown.insert("menu".into(), SECRET.into());
         assert!(project(&obs).unwrap()["scene"]["menu"].is_null());
+    }
+
+    #[test]
+    fn a_fainted_party_member_has_a_separate_condition_from_its_ailment() {
+        let mut obs = crystal();
+        let lead = &mut obs.party.as_mut().unwrap()[0];
+        lead.hp = 0;
+        lead.status = 0;
+        let view = project(&obs).unwrap();
+        assert_eq!(view["party_status"][0]["hp"], 0);
+        assert_eq!(view["party_status"][0]["fainted"], true);
+        obs.party.as_mut().unwrap()[0].hp = 1;
+        assert_eq!(project(&obs).unwrap()["party_status"][0]["fainted"], false);
     }
 
     #[test]

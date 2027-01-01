@@ -256,6 +256,19 @@ The default documentation check stays offline.
 
 ## Follow the live world
 
+Stream schema 2 adds the [Crystal clock](game-time.md) and separates a
+verified map, team or badge mask from changing position, health or money
+inside a pair. Game Boy reads use the current adapters. GBA reads retain
+their wider identifiers. Both paths leave decision readers strict. The
+display cache expires six seconds after a valid sample. Only a new
+snapshot recovers from expiry or a failed update. With world streaming
+enabled the MCP relay omits stderr diagnostics from progress.
+
+Use `cargo test --locked --lib crystal_clock` for midnight, offset carry,
+later weeks, invalid readings and unexpected changes. The private
+`native_world_stream` tests include the paired local clock in Crystal and
+check the other five builds leave it absent.
+
 At normal desktop speed the first observed frame after a gap primes the
 worker. Only the second can supply the two snapshots used for verification.
 A missing expected pair clears the view. Deliberate gaps keep the last
@@ -3623,6 +3636,29 @@ Do not use them to judge a model on unseen decisions. The staged tests
 start new games, stop at the shrine, then play the selected waits on
 separate copies. They also require both exports to continue at home in
 New Bark, with eight badges, the Hall flag set and Red still unbeaten.
+
+### Replaying the practiced choices from new games
+
+On 2027-01-01 two fresh Linux trials each reached the Hall in one
+`campaign --new --until C25 --budget 10000000` call. The release-mode
+build identified itself as `88be620498ad` with local changes for the two
+wait options subsequently committed in `834391c`. The first table and
+these trials are different experiments. The waits were chosen before
+starting either fresh game.
+
+| Starter | Road wait | League wait | League policy | Total frames | Route frames | Repeat from C23 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Chikorita | 1 | 7 | standard | 2,167,422 | 1,313,171 | 118,461 |
+| Totodile | 4 | 30 | mixed | 1,733,097 | 1,229,530 | 105,706 |
+
+Each new game completed 24 milestones, skipping optional Fly at C11.
+For each, a separate restart at the resulting Indigo checkpoint
+repeated all five League fights and published the same 32,768 save bytes.
+All four published revisions reopened with matching rosters. Each
+cold boot took 602 frames. Compare the **published revision** bytes,
+since a branch's working copy can still contain the import. This
+measures two practiced inputs on one build. It establishes neither
+elapsed speedrun time nor a replay through the credits or Red.
 
 To try a [continuous timed approach](quick-start.md#try-a-different-league-timing)
 use `campaign --new` or `--checkpoint`. Set `--road-wait` for the C23 leg

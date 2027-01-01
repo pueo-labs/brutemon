@@ -4,7 +4,6 @@ use super::{Cursor, Kind, Packet, Policy, Result, World};
 use crate::{
     game::{self, Game},
     protocol::{Command, Reply},
-    routine::WorkerDriver,
 };
 use std::{
     path::Path,
@@ -16,6 +15,8 @@ use std::{
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+
+mod gameboy;
 
 const PERIOD: Duration = Duration::from_millis(200);
 const REFRESH: Duration = Duration::from_secs(5);
@@ -213,8 +214,7 @@ fn serve(slot: Slot, game: Game, rom: &[u8], mut sink: impl FnMut(&Packet) -> st
             super::advance::project(game, &memory)
                 .and_then(|sections| World::checked(cursor.clone(), sections))
         } else {
-            WorkerDriver::decode_samples(game, cursor.frame, &memory, Some(rom))
-                .and_then(|obs| World::capture(cursor.clone(), &obs))
+            gameboy::display(game, cursor.clone(), &memory, rom)
         };
         let packet = match world {
             Ok(world) => {

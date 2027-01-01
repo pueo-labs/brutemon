@@ -48,7 +48,11 @@ unique progress token of up to 128 UTF-8 bytes on `travel`, `grind`, `reach` or 
 use `--world-stream` and read stderr. Apply `@world ` records by cursor.
 Replace all sections on a snapshot and only the named sections on a
 delta with the right base. Clear the view on a gap, reset, close or
-change of worker. Wait for a fresh snapshot. Treat nulls as unknown.
+change of worker. Require schema 2. Clear on `@world-invalid` and after
+six seconds without a game record. Heartbeats cannot extend freshness.
+Wait for a fresh snapshot. Treat nulls as unknown. Use the in-game
+calendar for timed hints. A matching weekday cannot prove a gift is
+unclaimed, or that a weekly encounter remains.
 Report meaningful changes such as a new location or a teammate in
 trouble. Never treat the display as permission to act. Check the final
 result separately and keep local paths and private diagnostics private.

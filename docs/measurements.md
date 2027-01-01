@@ -411,3 +411,12 @@ count as a gameplay budget. Repeat using the [live observation test
 recipes](development.md#follow-the-live-world) and report active runtime,
 cold load, host pressure, deferrals, advice quality and manual input
 latency separately.
+
+## 21. Crystal practice and fresh starts
+
+On 2027-01-01 new Chikorita and Totodile games finished in one campaign
+command apiece with settings selected in prior practice. Both repeated
+their League battles and matched their published save bytes on a second
+attempt from Indigo. See the [inputs, frame counts and build limits](development.md#replaying-the-practiced-choices-from-new-games).
+Keep these two cases separate from both the earlier failures and the
+60-attempt policy comparison. They use prior knowledge of the outcome.
