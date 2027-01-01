@@ -610,6 +610,13 @@ impl Crew for Team<'_, '_> {
         self.shared.stop.load(Ordering::Acquire)
             || (self.shared.interrupted)()
             || self.handles.iter().all(|handle| handle.is_finished())
+            // A find may keep its writer alive until staffing ends. Once
+            // every seat has started, stop measuring if only writers and
+            // parked workers remain. Admission wakes them on its way out.
+            || (self.handles.len() == self.slots.len()
+                && (0..self.handles.len()).all(|worker| {
+                    self.ended(worker) || self.slots[worker].rest.load(Ordering::Acquire)
+                }))
     }
 
     fn finished(&self) -> u32 {
@@ -1989,7 +1996,13 @@ mod tests {
                 tries.load(Ordering::SeqCst) > LAST_TRIES
             });
             assert!(!team.handles[0].is_finished());
+            assert!(!team.over(), "unstarted seats can still play");
             team.start(2);
+            bench.until(team, "the other workers to finish", |team| {
+                team.ended(1) && team.ended(2)
+            });
+            assert!(!team.handles[0].is_finished());
+            assert!(team.over(), "a writer alone cannot advance admission");
             admission::staff(team, Admission::Fixed, 0)
         });
         assert_eq!(report.seats.len(), 3);

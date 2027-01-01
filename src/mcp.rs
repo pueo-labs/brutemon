@@ -86,19 +86,33 @@ struct Progress {
     sent: Mutex<u64>,
 }
 
+/// A cancelled call must not leave readers or heartbeats queued behind
+/// another client's blocked write. Only the writer itself can be in I/O.
+fn while_open<T>(lock: &Mutex<T>, open: impl Fn() -> bool) -> Option<std::sync::MutexGuard<'_, T>> {
+    while open() {
+        match lock.try_lock() {
+            Ok(guard) => return Some(guard),
+            Err(std::sync::TryLockError::WouldBlock) => thread::sleep(Duration::from_millis(10)),
+            Err(std::sync::TryLockError::Poisoned(_)) => break,
+        }
+    }
+    None
+}
+
 impl Progress {
     fn note(&self, message: &str) {
-        if !self.running.can_report() {
+        let Some(mut sent) = while_open(&self.sent, || self.running.can_report()) else {
             return;
-        }
-        let mut sent = self.sent.lock().unwrap();
+        };
         *sent += 1;
         let note = json!({
             "jsonrpc": "2.0",
             "method": "notifications/progress",
             "params": { "progressToken": self.token, "progress": *sent, "message": message },
         });
-        let mut out = self.out.lock().unwrap();
+        let Some(mut out) = while_open(&self.out, || self.running.can_report()) else {
+            return;
+        };
         // Serialization with the final reply happens here. A slow output
         // pipe can leave a reader waiting past cancellation or completion.
         if !self.running.can_report() {
@@ -2457,17 +2471,10 @@ impl Slot {
     // mutex while waiting for output. Cancellation can win after child exit
     // or while a different response is using the output stream.
     fn respond(self, running: &Running, message: &Value) {
-        let mut out = loop {
-            if running.cancelled.load(Ordering::SeqCst) {
-                return;
-            }
-            match self.server.out.try_lock() {
-                Ok(out) => break out,
-                Err(std::sync::TryLockError::WouldBlock) => {
-                    thread::sleep(Duration::from_millis(10))
-                }
-                Err(std::sync::TryLockError::Poisoned(_)) => return,
-            }
+        let Some(mut out) = while_open(&self.server.out, || {
+            !running.cancelled.load(Ordering::SeqCst)
+        }) else {
+            return;
         };
         if !running.cancelled.load(Ordering::SeqCst) {
             let _ = writeln!(out, "{message}");
@@ -3984,15 +3991,20 @@ mod tests {
             };
             let blocked = server.out.lock().unwrap();
             thread::scope(|scope| {
-                scope.spawn(|| progress.note("waiting for output"));
+                let writer = scope.spawn(|| progress.note("waiting for output"));
                 until("notification to queue", || {
                     progress.sent.try_lock().is_err()
                 });
+                let pending = scope.spawn(|| progress.note("waiting for notification order"));
                 if cancel {
                     running.cancelled.store(true, Ordering::SeqCst);
                 } else {
                     running.progress_closed.store(true, Ordering::SeqCst);
                 }
+                until(
+                    "cancelled notifications to exit before stdout resumes",
+                    || writer.is_finished() && pending.is_finished(),
+                );
                 drop(blocked);
             });
             progress.note("after closure");

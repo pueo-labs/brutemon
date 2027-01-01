@@ -14,6 +14,8 @@ See [twenty delivery waves and fifty acceptance checks](docs/next-waves.md) for 
 
 **Crystal practice (#143, #166).** [Expose the chosen neutral waits](docs/quick-start.md#try-a-different-league-timing) before Victory Road and the League. Compare saved bytes and total frames across continuous and staged play. Keep fixed first attempts separate from practice-selected timings.
 
+**Review fixes (#110, #318, #329).** Normal-speed observation keeps its base across deliberate gaps. Cancelled progress writers leave the queue even with stdout blocked. If a wild worker cannot publish a find and only writers and resting workers remain, the scheduler ends measurement and lets the remaining workers play. Continue failure checks on all three desktop hosts.
+
 **Storage evidence (#320, #321, #322).** [Record checks](docs/coverage-plan.md#reading-the-two-new-game-saves) found a valid Gold and Silver backup under a damaged primary and a complete previous slot during all four GBA overwrites. Gold and Silver lost 71 clock seconds after a fresh start. Verify clock recovery, occupied parties and PC boxes before admitting any build.
 
 **Waves 2 to 4 (#318, #329).** The CLI and local agent can [check progress

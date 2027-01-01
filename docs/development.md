@@ -212,6 +212,12 @@ The default documentation check stays offline.
 
 ## Follow the live world
 
+At normal desktop speed the first observed frame after a gap primes the
+worker. Only the second can supply the two snapshots used for verification.
+A missing expected pair clears the view. Deliberate gaps keep the last
+published base. Cancelling a local MCP request also releases queued progress
+writers without waiting for the terminal to start reading again.
+
 For movement, HP and inventory use the [world stream](world-stream.md).
 For saved goal history and charged attempts use the receipt commands
 below. A session may have many live turns between two saved records.
@@ -865,6 +871,12 @@ What a verified proof shows: these inputs, on this ROM and engine, from this sta
 Evidence on 2026-12-23 (Linux, release build, `tests/native_proof.rs` and `tests/native_hunt.rs`): starters found and saved in Crystal (by three workers), Yellow, Red, and Blue verified from power-on, 9,195 to 14,589 frames and 6 to 8 KB each. So did a Route 29 Pidgey at the match alone, the same one caught by a later command from its checkpoint, one caught and saved in one run, and a kept Odd Egg. Pressing the button that rolls the Crystal starter one frame earlier failed both memory checks, and changed DVs, another starting save, and another ROM failed too. The Windows and macOS builds have not been tried, nor has a proof made on one machine and checked on another.
 
 ### Worker admission
+
+A wild worker holding a find can be waiting for the scheduler to finish
+before it can report a failed write. Once every seat has started and only
+writers and resting workers remain, end the measurement and wake the
+resting workers. The scheduler cannot measure throughput while nobody
+can play. The original worker still reports where the find was preserved.
 
 With more than one worker, admission is measured by default (`src/search/admission.rs`). The search starts one worker and, after that worker's first attempt, measures throughput for at least 1 s and 20 attempts per running worker (at most 30 s). It then starts as many more as are running and measures again: 1, 2, 4, 8, and so on, never past the requested count, the CPU limit, or the memory room. Admission continues while the second worker adds at least half of the first one's throughput, and while each worker of a larger group adds at least a fifth of the average before the group joined. The machine is shared, so a rate measured some seconds ago is not a fair baseline. When a window falls short, the newest group rests after its current attempts and the search is measured without it and then with it, one after the other, for at least 2 s each. If it still adds less, it rests again and is compared again later: after 10 s, then after twice as long each time, up to 2 minutes. It is compared sooner, though never before 2 s that double as well, when the workers that kept running become more than a quarter faster or slower, which means other work came or went. In the Game Boy games a worker that wakes has to wait through every delay the others took, and that takes CPU from them, the more the longer it rested. A group that would bring such a search to more than half the CPU limit is therefore compared again only once the others have become at least half as fast again, which means other work ended. A group that adds enough then stays, and admission goes on from there. So a burst of other work costs a search some seconds and not its workers. The count before a group that is resting at the end is reported as supported for that search on that host. A resting worker keeps its place and its memory. A wait is sent 120 frames at a time, because a worker that does not answer within 5 s is ended: at 3,600 frames that happened to a worker that shared one CPU with eight busy processes. Memory is read every second meanwhile, and when it falls below the budget the resting workers are retired. Admission also stops at the requested count and at one fewer worker than the host's logical CPUs, so the foreground session keeps a CPU. After each measurement it reads host memory. The newest worker's resident size is the cost of another worker. Admission holds when available memory is below twice that size, leaving one worker of that size for the foreground session. The command line and the desktop search pass the same reader. The report's `admission` section records the mode, requested and admitted counts, the reason, the CPU limit, each measured step, and, when the read succeeds, the available bytes and that resident size. `--admission fixed` starts exactly the requested count and does not apply the memory budget, for benchmarks and tests. If the host does not report memory, the CPU and throughput limits still apply and those two fields stay empty.
 

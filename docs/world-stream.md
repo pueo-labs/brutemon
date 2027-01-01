@@ -91,6 +91,11 @@ sequence, emulated frame, save revision, owner and control epoch. Frames
 can go back on restore. Save revisions can remain the same across many
 turns. Neither value alone identifies a decision.
 
+At normal desktop speed the worker pairs two consecutive frames. The
+first frame after an observation gap prepares the pair. The display can
+keep its previous data until the second arrives. If a pair that should
+be ready is missing, discard the view and await a new snapshot.
+
 The normal feed samples up to five times per second. One pending sample
 can replace an earlier waiting sample so a slow reader cannot build an
 unbounded queue. Final records can arrive together at shutdown. The

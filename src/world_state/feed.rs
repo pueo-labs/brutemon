@@ -58,6 +58,8 @@ pub(crate) struct Feed {
     done: mpsc::Receiver<()>,
     stream_id: String,
     last: Option<Cursor>,
+    // A single observed frame after a gap only primes the worker's pair.
+    primed: bool,
 }
 
 impl Feed {
@@ -94,6 +96,7 @@ impl Feed {
             done,
             stream_id,
             last: None,
+            primed: false,
         })
     }
 
@@ -103,19 +106,29 @@ impl Feed {
             self.close();
             return;
         }
-        let reset = (matches!(command, Command::Run { observe: true, .. })
-            && reply.memory.is_empty())
-            || header.error.is_some()
+        let interrupted = header.error.is_some()
             || header.save_error.is_some()
             || header.recovery.is_some()
             || matches!(
                 command,
                 Command::Control { .. } | Command::Restore { .. } | Command::Rewind { .. }
             );
+        let mut reset = interrupted;
+        if interrupted {
+            self.primed = false;
+        } else if let Command::Run {
+            segments, observe, ..
+        } = command
+        {
+            let priming = !self.primed && Command::schedule_frames(segments).ok() == Some(1);
+            reset = *observe && reply.memory.is_empty() && !priming;
+            self.primed = *observe;
+        }
         if !reset
             && reply.memory.is_empty()
             && self.last.as_ref().is_none_or(|prior| {
-                prior.epoch == header.epoch
+                prior.game_id == header.game_id
+                    && prior.epoch == header.epoch
                     && prior.owner == header.owner
                     && prior.revision == header.revision
             })
@@ -240,22 +253,15 @@ mod tests {
     use super::*;
     use crate::control::Owner;
 
-    #[test]
-    fn an_unexpected_missing_sample_invalidates_even_an_unchanged_owner() {
-        let mut feed = Feed {
+    fn disconnected_feed() -> (Feed, Reply) {
+        let feed = Feed {
             slot: Arc::new((Mutex::new(Pending::default()), Condvar::new())),
             done: mpsc::sync_channel(1).1,
             stream_id: "local".into(),
             last: None,
+            primed: false,
         };
-        let run = |observe| Command::Run {
-            segments: vec![],
-            epoch: 1,
-            owner: Owner::Agent,
-            video: false,
-            observe,
-        };
-        let mut reply = Reply {
+        let reply = Reply {
             header: serde_json::from_value(serde_json::json!({
                 "protocol": crate::protocol::VERSION, "game_id": Game::Crystal.id(),
                 "frame": 1, "epoch": 1, "owner": Owner::Agent, "title_byte": 0,
@@ -266,15 +272,55 @@ mod tests {
             memory: vec![1, 2],
             audio: vec![],
         };
-        feed.observe(&run(true), &reply);
+        (feed, reply)
+    }
+
+    fn run(frames: u16, observe: bool) -> Command {
+        Command::Run {
+            segments: vec![crate::protocol::Segment { keys: 0, frames }],
+            epoch: 1,
+            owner: Owner::Agent,
+            video: true,
+            observe,
+        }
+    }
+
+    #[test]
+    fn one_speed_desktop_priming_keeps_the_previous_world() {
+        let (mut feed, mut reply) = disconnected_feed();
+        for tick in 0..62 {
+            let phase = tick % 30;
+            reply.header.frame = tick + 1;
+            reply.memory = if phase == 1 { vec![1, 2] } else { vec![] };
+            reply.header.memory_bytes = reply.memory.len();
+            feed.observe(&run(1, phase < 2), &reply);
+            let sample = feed.slot.0.lock().unwrap().latest.take();
+            if phase == 1 {
+                assert!(!sample.unwrap().rebase);
+            } else {
+                assert!(sample.is_none(), "unexpected record at tick {tick}");
+            }
+        }
+        // A third adjacent request must already have a pair.
+        reply.header.frame += 1;
+        reply.header.memory_bytes = 0;
+        reply.memory.clear();
+        feed.observe(&run(1, true), &reply);
+        assert!(feed.slot.0.lock().unwrap().latest.take().unwrap().rebase);
+    }
+
+    #[test]
+    fn an_unexpected_missing_sample_invalidates_even_an_unchanged_owner() {
+        let (mut feed, mut reply) = disconnected_feed();
+        feed.observe(&run(1, true), &reply);
         assert!(!feed.slot.0.lock().unwrap().latest.take().unwrap().rebase);
         reply.header.frame += 1;
         reply.header.memory_bytes = 0;
         reply.memory.clear();
-        feed.observe(&run(false), &reply);
+        feed.observe(&run(1, false), &reply);
         assert!(feed.slot.0.lock().unwrap().latest.is_none());
         reply.header.frame += 1;
-        feed.observe(&run(true), &reply);
+        feed.observe(&run(2, true), &reply);
         let reset = feed.slot.0.lock().unwrap().latest.take().unwrap();
         assert!(reset.rebase);
         assert_eq!(reset.cursor.frame, 3);
