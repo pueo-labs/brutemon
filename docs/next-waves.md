@@ -62,7 +62,12 @@ the exact commit, build, language, host and test.
 Coverage snapshot on 2027-01-01 includes 73 open issues. Reconcile it
 against the live list after triage. The checker verifies numbering,
 requirement coverage and issue references offline. It cannot determine
-whether GitHub issues have since opened or closed.
+whether GitHub issues have since opened or closed. After triage, supply
+a fresh list to catch changed IDs even if the total stays the same.
+
+```sh
+gh issue list --state open --limit 1000 --json number | python3 scripts/check-docs.py --open-issues
+```
 
 ## Desktop and controls
 

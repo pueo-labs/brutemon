@@ -28,6 +28,8 @@ See [twenty delivery waves and fifty acceptance checks](docs/next-waves.md) for 
 
 **Crystal campaign check.** The [full route test](docs/development.md#crystal-campaign-checkpoints) covers a new Cyndaquil game, a separate Fly detour and a repeat from Indigo with two cold boots. Keep the broader wave 12 reliability targets, alternate starters, Kanto and Red open.
 
+**Core evidence (waves 1, 4, 8 and 9).** The [power-cut model](docs/save-safety.md#interrupted-goals-and-searches) now exercises a second cut during a reservation retry. [Local measurements](docs/measurements.md#19-local-advice-and-search-checks-on-2027-01-01) cover small parallel batches and an exploratory chooser. Keep existing admission defaults and scripted play. Extend the fault model to desktop receipt handback and repeat the benchmarks under controlled load.
+
 **Next deliverable.** Run the same bounded goal through CLI and MCP on a protected copy. Pause it, take over, change the party or location, then resume after a worker restart. The supervisor must reject the old choice, explain the changed facts, rebuild legal options and produce one receipt. Repeat through desktop. Exercise both a GB and a GBA adapter with an existing skill each. The core owns the job, authority and proof. Adapters supply the facts and legal skills.
 
 **Additional builds.** Gold, Silver, FireRed 1.1, LeafGreen 1.1, Ruby 1.2 and Sapphire 1.2 have [identity, checkpoint replay, two saves and cold recovery checks](docs/development.md#checking-planned-builds). Keep them outside session preparation until each build passes its own gates. The English and Japanese guide lists the storage, observation, campaign and postgame work separately.

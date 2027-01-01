@@ -1,5 +1,13 @@
 # The Let's Play plan
 
+For current work, use the [twenty delivery waves](next-waves.md) and
+[playable build matrix](capabilities.md). The launcher offers Let's Play
+separately from manual play. The [hunt display](gallery.md#follow-the-action)
+can show sampled attempts and the remaining budget. The [Crystal route](development.md#crystal-campaign-checkpoints)
+has reached a reopened Hall save. Continuous recorded credits, Kanto and
+Red are still open. A timed automatic decision on a find below is a design
+question. It grants no permission to discard a result.
+
 The original design dates to 2026-12-24. Check the [acceptance gaps](#current-acceptance-gaps-2026-12-28) before using an estimate or planning a new run.
 
 ## The goal

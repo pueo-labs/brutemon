@@ -351,6 +351,36 @@ struct Disk {
 const EXHAUSTIVE: usize = 10;
 
 impl Disk {
+    /// Enumerate every power cut during a publication and require the
+    /// acknowledged state to be the only surviving final image.
+    fn publication_images(mut self, ops: &[Op], root: &Path) -> BTreeSet<Tree> {
+        let mut cuts = BTreeSet::new();
+        for op in ops {
+            assert!(self.crash(&mut cuts));
+            self.apply(op);
+        }
+        let mut durable = BTreeSet::new();
+        assert!(self.crash(&mut durable));
+        assert_eq!(durable, BTreeSet::from([read_tree(root)]));
+        cuts.extend(durable);
+        cuts
+    }
+
+    /// A fully durable baseline after a previous simulated power cut.
+    fn restored(root: &Path, image: &Tree) -> Self {
+        let mut disk = Self::new(root);
+        for (name, node) in image {
+            let path = root.join(name);
+            disk.create(&path, matches!(node, Node::Directory));
+            if let Node::File(data) = node {
+                disk.apply(&Op::Data(path.clone(), Rc::clone(data)));
+                disk.apply(&Op::SyncFile(path));
+            }
+        }
+        disk.durable.extend(0..disk.entries.len());
+        disk
+    }
+
     fn new(base: &Path) -> Self {
         Self {
             inodes: vec![Inode {
@@ -1192,4 +1222,112 @@ fn an_accepted_recovery_is_remembered_until_something_new_is_found() {
     assert!(session.recovery().is_some());
     assert_eq!(session.save, first);
     assert_eq!(starter_result::load(&directory).unwrap(), None);
+}
+
+/// The client may lose the reply after a successful reservation. Repeat the
+/// same approval after every cut on both first creation and final replacement.
+/// A second cut during recovery must still leave at most one debit.
+#[test]
+fn allowance_power_cuts_and_interrupted_retries_charge_exactly_once() {
+    use super::allowance::{Request, review, status};
+    use crate::{ledger, search};
+
+    let scratch = Scratch::new();
+    let mut recorder = Recorder::new(&scratch);
+    let directory = recorder.prepare(&scratch);
+    let home = recorder.relative(&directory);
+    let session = recorder.open(&directory);
+    let mut state = vec![7; Platform::GameBoy.state_bytes()];
+    state[..4].copy_from_slice(&Platform::GameBoy.state_magic().to_le_bytes());
+    let id = session
+        .checkpoint(ENGINE, 99, search::BASE_LABEL, &state, &session.save)
+        .unwrap();
+    let base = session.load_checkpoint(&id, ENGINE).unwrap().receipt;
+    let key = ledger::Key {
+        schema_version: ledger::SCHEMA_VERSION,
+        schedule_version: ledger::SCHEDULE_VERSION,
+        rom_sha256: base.rom_sha256,
+        engine: ENGINE.into(),
+        bridge_abi: 7,
+        bridge_sha256: "bridge".into(),
+        start_sha256: base.save_sha256,
+        state_sha256: Some(base.state_sha256),
+        method: "starter".into(),
+    };
+    let mut run = recorder.finish();
+    let apply = |s: &Session, token: Option<&str>| {
+        review(
+            s,
+            Request {
+                checkpoint: &id,
+                key: &key,
+                limit: 5,
+                attempts: 3,
+                workers: 3,
+                admission: search::Admission::Fixed,
+                target: "best",
+                expect: token,
+            },
+        )
+    };
+    for (before, after) in [(0, 3), (3, 5)] {
+        let mut disk = Disk::new(&run.base);
+        for op in &run.ops {
+            disk.apply(op);
+        }
+        let preview = apply(&session, None).unwrap();
+        assert_eq!(preview.worker_limit, (after - before) as usize);
+        let token = preview.token.as_deref().unwrap();
+        record::start();
+        let charge = apply(&session, Some(token)).unwrap();
+        let ops = record::stop();
+        assert_eq!(charge.remaining_after, 5 - after);
+
+        let cuts = disk.publication_images(&ops, &run.base);
+        let mut seen = BTreeSet::new();
+        for image in cuts {
+            let root = scratch.0.join("retry");
+            write_out(&image, &root);
+            let path = root.join(&home);
+            let snapshot = status(&path, &id).unwrap();
+            let charged = snapshot["charged"].as_u64().unwrap() as u32;
+            seen.insert(charged);
+            let current = Session::open(&path).unwrap();
+            assert_eq!(current.save, session.save);
+            record::start();
+            let retry = apply(&current, Some(token));
+            let retry_ops = record::stop();
+            assert_eq!(retry.is_ok(), charged == before);
+            drop(current);
+            if charged == before {
+                assert!(!retry_ops.is_empty());
+                let second_cuts =
+                    Disk::restored(&root, &image).publication_images(&retry_ops, &root);
+                let again = scratch.0.join("second-cut");
+                for second in second_cuts {
+                    write_out(&second, &again);
+                    let path = again.join(&home);
+                    let survivor = Session::open(&path).unwrap();
+                    assert_eq!(survivor.save, session.save);
+                    let count = status(&path, &id).unwrap()["charged"].as_u64().unwrap() as u32;
+                    assert!(count == before || count == after);
+                    assert_eq!(apply(&survivor, Some(token)).is_ok(), count == before);
+                    assert!(apply(&survivor, Some(token)).is_err());
+                    assert_eq!(status(&path, &id).unwrap()["charged"], after);
+                    drop(survivor);
+                    fs::remove_dir_all(&again).unwrap();
+                }
+            } else {
+                assert!(retry_ops.is_empty());
+            }
+            let reopened = Session::open(&path).unwrap();
+            assert!(apply(&reopened, Some(token)).is_err());
+            assert_eq!(status(&path, &id).unwrap()["charged"], after);
+            assert_eq!(apply(&reopened, None).unwrap().remaining_before, 5 - after);
+            drop(reopened);
+            fs::remove_dir_all(root).unwrap();
+        }
+        assert_eq!(seen, BTreeSet::from([before, after]));
+        run.ops.extend(ops);
+    }
 }
