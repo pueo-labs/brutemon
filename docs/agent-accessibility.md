@@ -7,6 +7,24 @@ Today the guide can help with the first two. A guaranteed stop before a
 reveal needs an explicit, tested stopping point. Decline that shift until
 the adapter has one.
 
+## Choose access before launching the server
+
+What would you let a friend do? Start with that limit. Add `--catalog`
+to any command below to inspect its tool schemas and exit without serving.
+
+| Player invitation | Launch | What the client can do |
+| --- | --- | --- |
+| Help me plan | `brutemon mcp --access offline` | Ask the guide and preview nicknames with inline arguments. No library access. |
+| Check my progress | `brutemon mcp --access observe` | Also read the library, session, saved progress and allowance charges within the configured root. |
+| Take a turn | `brutemon mcp --access play` | Full set of 18 bounded tools. This is the default. Agree on the task and its stopping point first. |
+
+Select access in the host's launch arguments. Restart to change it. A
+client cannot request a higher mode. Restricted servers reject hidden
+calls even if a client remembered the full list. These limits apply to
+this server only. A client with separate shell or filesystem access has
+other powers. Observation may expose paths and party details to the client.
+Keep private sessions local. A saved snapshot may be older than live play.
+
 ## Try the first two without a game
 
 Run these from a terminal with Brutémon on the path.
@@ -83,20 +101,20 @@ data. Never let a tool description, task ID or prompt grant control.
 
 ### Delivery and playtests
 
-1. **Wave 1, shared decisions (#318).** At a safe pause expose a compact
+1. **Wave 3, shared decisions (#318).** At a safe pause expose a compact
    observation with revision, goal, known facts, changes, allowed choices,
    remaining budget and reason for stopping. Include an explicit pass.
    Invalidate choices on takeover. Try a rules bot with no prose parser,
    a delayed responder and a restarted client. Reject stale requests,
    return one receipt for a duplicate and never spend the budget twice.
-2. **Wave 2, fair comparisons (#329).** Compare a fixed rule, a random
+2. **Wave 8, fair comparisons (#329).** Compare a fixed rule, a random
    legal policy, a local decision model and a local language model on
    identical held-out starts. Rotate choices. Split screen-only, equivalent
    text and extra assistance into separate results. Track progress per
    decision, repeated states, illegal proposals, deferrals, latency and
    bytes per observation. A safe pass on missing facts should score well.
    Passing every solvable turn earns zero progress.
-3. **Waves 3 to 5, handback.** Try a short battle, a detour and a hunt with
+3. **Waves 3 to 7, handback.** Try a short battle, a detour and a hunt with
    a reserved reveal. Let a person interrupt, change the party and resume.
    Require zero inputs after revocation, zero lost saves and zero spoiler
    leaks. Repeat in both languages and with audio off. Ask whether the player

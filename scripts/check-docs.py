@@ -124,8 +124,39 @@ def test_recipes(name, text, errors):
             yield at, target, "--ignored" in args, exact, filters
 
 
-def check():
+def check_plan(plan, specification, expected_issues=None):
+    """Cross-check the delivery order without network access in CI."""
     errors = []
+    waves, _, checks = plan.partition("## Detailed checks")
+    rows = re.findall(r"^\| (\d+) \| [^|]+ \| ([\d,]+) \| ([^|]+) \| [^|]+ \|$", waves, re.M)
+    if [int(row[0]) for row in rows] != list(range(1, 21)):
+        errors.append("Expected delivery waves 1 to 20 in order")
+    assigned = [int(n) for _, ids, _ in rows for n in ids.split(",") if n]
+    detail = re.findall(r"^\| (\d+) \| [^|]+ \| [^|]+ \| ([^|]+) \|$", checks, re.M)
+    numbers = list(range(1, 51))
+    if sorted(assigned) != numbers or [int(n) for n, _ in detail] != numbers:
+        errors.append("Give every detailed check from 1 to 50 exactly one delivery wave")
+    requirements = re.findall(r"^### ([A-Z]+-(?:[A-Z]+|\d+)) ", specification, re.M)
+    listed = {key for _, _, keys in rows for key in keys.split()}
+    if len(requirements) != len(set(requirements)) or set(requirements) != listed:
+        errors.append(f"Check unique specification IDs and coverage {set(requirements) ^ listed}")
+    issues = set()
+    for n, links in detail:
+        ids = re.findall(r"\[#(\d+)\]\(https://github\.com/pueo-labs/brutemon/issues/\1\)", links)
+        if not ids or len(ids) != len(set(ids)) or len(ids) != links.count("]("):
+            errors.append(f"Check {n} needs distinct issue links with matching numbers")
+        issues.update(map(int, ids))
+    total = re.search(r"includes (\d+) open issues", checks)
+    if not total or int(total[1]) != len(issues):
+        errors.append(f"Check issue snapshot size against {len(issues)} distinct linked issues")
+    if expected_issues is not None and expected_issues != issues:
+        errors.append(f"Unmapped {sorted(expected_issues - issues)}, no longer open {sorted(issues - expected_issues)}")
+    return errors
+
+
+def check():
+    errors = check_plan((ROOT / "docs/next-waves.md").read_text(),
+                        (ROOT / "docs/specification.md").read_text())
     recipes = []
     source = (ROOT / "src/main.rs").read_text()
     commands = set(re.findall(r'CommandSpec\s*\{\s*name: "([\w-]+)"', source))

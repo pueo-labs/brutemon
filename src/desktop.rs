@@ -993,10 +993,46 @@ fn handle_takeover_key(state: &mut State) {
     }
 }
 
+/// Spectator directions affect presentation only. Replay, result choices
+/// and interrupted tasks never receive these shortcuts.
+fn hunt_direction(state: &mut State, key: u16) {
+    use gamepad::{DOWN, LEFT, RIGHT, UP};
+    if !state.hunting
+        || state.choosing
+        || state.closed
+        || state.failed
+        || state.owner != Owner::Agent
+    {
+        return;
+    }
+    let Some(show) = state
+        .show
+        .as_mut()
+        .filter(|s| s.active && s.phase == show::ShowPhase::Hunting)
+    else {
+        return;
+    };
+    match key {
+        LEFT => show.set_view(show::ShowView::DotMap),
+        RIGHT => show.set_view(show::ShowView::Wall),
+        UP | DOWN if show.view == show::ShowView::Wall => {
+            let offset = if key == UP { 2 } else { 1 };
+            show.set_wall_size(show::WallSize::from_index(
+                (show.wall.size().index() + offset) % 3,
+            ));
+        }
+        _ => (),
+    }
+}
+
 fn handle_key_input(state: &mut State, keys: i32, down: bool) {
     // During the starter hunt show, Episode 1 watch, or result choice, stray
     // game keys must never stop the show or dismiss a find. Only the explicit
     // Stop button or pressing T takes control back.
+    if down && state.hunting {
+        hunt_direction(state, keys as u16);
+        return;
+    }
     if state.choosing
         || state.hunting
         || state.episode_running
@@ -1411,6 +1447,33 @@ fn strings(items: &[String]) -> ModelRc<SharedString> {
     ))
 }
 
+/// Estimate only the time to consume this batch's remaining attempts.
+fn hunt_pace(finished: u32, budget: u32, elapsed: Duration, workers: u32, batch: u32) -> String {
+    let remaining = budget.saturating_sub(finished);
+    if remaining == 0 {
+        return format!("Batch {batch} complete   /   Checking results");
+    }
+    if finished == 0 {
+        return if workers == 0 {
+            format!("Batch {batch}   /   Starting background copies")
+        } else {
+            format!("Batch {batch}   /   Waiting for the first result")
+        };
+    }
+    let percent = u64::from(finished) * 100 / u64::from(budget);
+    let left = thousands(u64::from(remaining));
+    let status = format!("Batch {batch}   /   {percent}%   /   {left} attempts left");
+    if elapsed.as_secs() < 3 || finished < 10 || workers == 0 {
+        return status;
+    }
+    let estimate =
+        (elapsed.as_secs_f64() * f64::from(remaining) / f64::from(finished)).ceil() as u64;
+    format!(
+        "{status}   /   About {} to limit",
+        show::format_duration(Duration::from_secs(estimate))
+    )
+}
+
 /// The panel's view of a running search.
 fn search_activity(hunt: &HuntView, title: &str) -> Activity {
     let batch_finished = hunt.progress.finished.load(Ordering::Relaxed);
@@ -1603,16 +1666,22 @@ fn render(app: &App, state: &mut State, game: Game, shown: &mut Shown) {
         }
     }
     if let Some(hunt) = state.hunt.as_ref() {
-        let elapsed = (hunt.prior_time + hunt.started.elapsed()).as_secs();
+        let elapsed = hunt.started.elapsed();
+        let pace = hunt_pace(
+            hunt.progress.finished.load(Ordering::Relaxed),
+            hunt.attempts,
+            elapsed,
+            hunt.progress.workers.load(Ordering::Relaxed),
+            hunt.batch,
+        );
+        if app.get_hunt_pace().as_str() != pace {
+            app.set_hunt_pace(pace.into());
+        }
+        let elapsed = show::format_duration(hunt.prior_time + elapsed);
         let read = hunt
             .prior_readable
             .saturating_add(hunt.progress.readable.load(Ordering::Relaxed));
-        let clock = format!(
-            "{} read   ·   {}:{:02}",
-            thousands(u64::from(read)),
-            elapsed / 60,
-            elapsed % 60
-        );
+        let clock = format!("{} read   ·   {elapsed}", thousands(u64::from(read)));
         if app.get_hunt_clock().as_str() != clock {
             app.set_hunt_clock(clock.into());
         }
@@ -2980,34 +3049,53 @@ mod tests {
         show.absorb_dots(&progress);
         show.hover_text = "Try #16,090: Cyndaquil, DVs 14/10/10/10 (shiny)".into();
 
-        // Fill 4 synthetic tiles for the wall view (pure geometric gradient).
-        let synth_tile = |seed: u8| -> Vec<u8> {
+        // Original pixel landscapes for the public tour. No game input.
+        let synth_tile = |seed: u8| {
             let mut px = Vec::with_capacity(160 * 144 * 4);
-            for y in 0..144u32 {
-                for x in 0..160u32 {
-                    let stripe = ((x / 16) + (y / 16)) % 2 == 0;
-                    let r = seed.wrapping_add((x / 2) as u8);
-                    let g = if stripe {
-                        90u8.wrapping_add((y / 3) as u8)
+            let sun = 7 + i32::from(seed) % 26;
+            let hue = seed % 70;
+            for row in 0..144 {
+                for col in 0..160 {
+                    let (x, y): (i32, i32) = (col / 4, row / 4);
+                    let ridge = (x - (38 - sun)).abs() / 2;
+                    let peak = (x - sun).abs() / 2;
+                    let rgb = if y >= 25 {
+                        if (x - sun).abs() < (y - 22) / 2 && (y + x / 4) % 3 != 0 {
+                            [250, 181, 117]
+                        } else {
+                            [44 + hue / 2, 87 + (y % 4) as u8 * 9, 147]
+                        }
+                    } else if y >= 17 + peak || y >= 21 + ridge / 2 {
+                        [39, 36, 71 + hue / 2]
+                    } else if y >= 11 + ridge {
+                        [89, 62 + hue / 2, 130]
+                    } else if (x - sun).pow(2) + (y - 10).pow(2) <= 17 {
+                        [255, 236, 160]
                     } else {
-                        54
+                        [
+                            113 + hue + (y / 4) as u8 * 12,
+                            79 + (y / 4) as u8 * 13,
+                            173 - hue / 2,
+                        ]
                     };
-                    let b = 80u8.wrapping_add(seed / 2);
-                    px.extend_from_slice(&[r, g, b, 255]);
+                    px.extend_from_slice(&rgb);
+                    px.push(255);
                 }
             }
             px
         };
-        show.wall
-            .put_tile(0, synth_tile(20), show::DotKind::Regular);
-        show.wall
-            .put_tile(1, synth_tile(60), show::DotKind::Regular);
-        show.wall
-            .put_tile(2, synth_tile(110), show::DotKind::NearMiss);
-        show.wall.put_tile(3, synth_tile(180), show::DotKind::Best);
+        for i in 0..24 {
+            let kind = match i {
+                2 => show::DotKind::NearMiss,
+                3 => show::DotKind::Best,
+                _ => show::DotKind::Regular,
+            };
+            assert!(show.wall.put_tile(i, synth_tile((i * 37) as u8), kind));
+        }
 
         let write_ppm = |name: &str, app: &App, window: &MinimalSoftwareWindow| {
             let _ = app;
+            let slint::PhysicalSize { width, height } = window.window().size();
             slint::platform::update_timers_and_animations();
             std::thread::sleep(Duration::from_millis(200));
             slint::platform::update_timers_and_animations();
@@ -3056,8 +3144,11 @@ mod tests {
         render(&app, &mut state, Game::Crystal, &mut Shown::default());
         write_ppm("show-dot-map.ppm", &app, &window);
 
-        // 2. Wall view (24 tiles, labelled "4 of 43,118 tries").
-        state.show.as_mut().unwrap().set_view(show::ShowView::Wall);
+        // 2. Wall view (24 sampled tiles).
+        handle_key_input(&mut state, i32::from(gamepad::RIGHT), true);
+        assert_eq!(state.show.as_ref().unwrap().view, show::ShowView::Wall);
+        assert_eq!(state.keys, 0);
+        assert_eq!(state.owner, Owner::Agent);
         state
             .show
             .as_mut()
@@ -3066,6 +3157,29 @@ mod tests {
             .resize(show::WallSize::S24);
         render(&app, &mut state, Game::Crystal, &mut Shown::default());
         write_ppm("show-wall-24.ppm", &app, &window);
+
+        // Deep facts must scroll independently of the Stop action at the
+        // smallest supported window. Hit-test the button with a real click.
+        use slint::platform::{PointerEventButton, WindowEvent};
+        let stopped = Rc::new(std::cell::Cell::new(false));
+        let received = Rc::clone(&stopped);
+        app.on_take_control(move || received.set(true));
+        app.set_facts(strings(&vec!["Long synthetic activity detail.".into(); 28]));
+        window.window().set_size(slint::PhysicalSize::new(900, 600));
+        write_ppm("show-compact.ppm", &app, &window);
+        let position = slint::LogicalPosition::new(710., 550.);
+        let button = PointerEventButton::Left;
+        for event in [
+            WindowEvent::PointerMoved { position },
+            WindowEvent::PointerPressed { position, button },
+            WindowEvent::PointerReleased { position, button },
+        ] {
+            window.window().dispatch_event(event);
+        }
+        assert!(stopped.get());
+        window
+            .window()
+            .set_size(slint::PhysicalSize::new(width, height));
 
         // 3. Hit celebration / Keep card with 1x replay badge and editable nickname.
         let perfect_shiny = pokebrute::game::Dvs::from_packed([0xfa, 0xaa]);
@@ -3890,6 +4004,21 @@ mod tests {
     /// Attempts that produced no readable DVs still count as finished. With
     /// 8,192 finished and no readable result, the panel must not tell the
     /// player that a shiny would have appeared by now in 63% of searches.
+    #[test]
+    fn hunt_pace_distinguishes_startup_and_budget_from_match_odds() {
+        let elapsed = Duration::from_secs(30);
+        assert!(hunt_pace(0, 100, elapsed, 0, 1).contains("Starting"));
+        assert!(hunt_pace(0, 100, elapsed, 2, 1).contains("first result"));
+        assert!(!hunt_pace(1, 100, elapsed, 1, 2).contains("limit"));
+        assert!(!hunt_pace(90, 100, elapsed, 0, 2).contains("limit"));
+        assert_eq!(
+            hunt_pace(20, 100, elapsed, 2, 2),
+            "Batch 2   /   20%   /   80 attempts left   /   About 02:00 to limit"
+        );
+        assert!(hunt_pace(101, 100, elapsed, 2, 2).contains("complete"));
+        assert!(hunt_pace(0, 0, elapsed, 2, 2).contains("complete"));
+    }
+
     #[test]
     fn shiny_odds_are_not_built_from_unreadable_attempts() {
         let progress = Arc::new(search::Progress::default());

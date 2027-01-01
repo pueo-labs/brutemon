@@ -1,5 +1,18 @@
 # Research and decisions
 
+## Delivery research, 2027-01-01
+
+These references inform the [wave tests](next-waves.md).
+
+| Question | Reference and decision | Test to run |
+| --- | --- | --- |
+| Can advice turn into play? | [MCP tool discovery](https://modelcontextprotocol.io/specification/2026-07-28/server/tools) allows authorization to shape the visible list. Use one launch policy for discovery and calls. | Wave 2 caches a full list, starts each restricted server and tries every hidden tool directly. |
+| Can recovery fail again? | [SQLite crash testing](https://www.sqlite.org/testing.html) describes fault simulation and failures during recovery. Apply that method to existing session files. | Waves 1 and 4 cut writes, fail the next recovery operation and retry. Require the previous valid result and one durable charge. |
+| Will players notice a stop? | [W3C status guidance](https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html) motivates announcing changes while retaining focus. Use this as a native usability test. | Waves 5 and 6 check focus, audio-off cues and assistive technology for start, stall, pause and result. Avoid announcing each frame. |
+| Does a strong battler make a dependable companion? | [PokeAgent Challenge](https://arxiv.org/abs/2603.15563) studies battle decisions and long-context progression. Score these separately. | Waves 8 and 12 compare held-out turns and complete routes under equal information and budgets. Count failed and deferred trials. |
+
+## Historical research
+
 Reviewed: 2026-09-24 (see [findings from 2026-09-24](#findings-from-2026-09-24)); earlier sections reviewed 2026-09-20. This records public documentation, source inspection, and local environment observations. Subsequent Windows implementation evidence is maintained in [development](development.md). Model-performance and cartridge-transfer benchmarks remain unperformed.
 
 ## Findings that shape the design

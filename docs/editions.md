@@ -4,7 +4,36 @@ The long-term goal is every official version of the first three generations, wit
 
 ## Try it now
 
-Run `brutemon guide --game crystal-en-1.1 --goal campaign --language ja` for a Japanese support summary. Try `brutemon guide --game green-ja --language ja` for an unverified edition. Unsupported requests exit 1. A known family never opens a session. `--rom` consults only exact build identities. The local agent's `guide` accepts `language` with `en` or `ja`. See the [Japanese walkthrough](guide-ja.md).
+Use the same command with either summary language. A catalog lookup
+reads no game files. To check your own image, replace `FILE` with the local
+ROM path in the last example.
+
+```sh
+brutemon guide --game all --goal play --language ja --json
+brutemon guide --game crystal-en-1.1 --goal campaign --language ja
+brutemon guide --game gold-en --goal play --language ja --json
+brutemon guide --game green-ja --language ja
+brutemon guide --rom FILE --goal play --json
+```
+
+The comparison returns 24 rows. Read each row's `kind` and
+`supported_goals`. The `play` goal requires a desktop build. A headless
+build lists the same adapters with no matching goal for this query.
+The comparison succeeds even when some rows have no
+playable goals. A single unsupported request exits 1. The examples show
+three different results.
+
+| Query | Kind in the comparison | How to read the individual result |
+| --- | --- | --- |
+| `crystal-en-1.1` | `adapter` | The campaign command exists for this English build. A particular save may still need preparation. |
+| `gold-en` | `identified_only` | Read `planned_build.qualification` for pending checks. A name lookup reports `catalog_only`. An exact ROM reports `exact_rom_match`. Neither grants control or save access. |
+| `green-ja` | `unverified_edition` | The requested Japanese edition is listed. No revision has a verified digest or adapter. |
+
+For one entry, Japanese text is in `summary_ja`. In comparison results it
+is in each row's `summary`. MCP `guide` accepts a catalog ID or `all`
+and a `language` of `en` or `ja`. Exact ROM checks use the CLI.
+See the [Japanese walkthrough](guide-ja.md) and
+[private English save checks](coverage-plan.md#private-save-checks).
 
 | Family | Japanese guide IDs | Qualification focus |
 | --- | --- | --- |

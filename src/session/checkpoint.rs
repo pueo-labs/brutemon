@@ -85,7 +85,7 @@ fn valid_label(label: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || " -_.".contains(c))
 }
 
-fn valid_id(id: &str) -> bool {
+pub(super) fn valid_id(id: &str) -> bool {
     id.strip_prefix(PREFIX).is_some_and(|rest| {
         !rest.is_empty() && rest.len() <= 64 && rest.chars().all(|c| c.is_ascii_digit() || c == '-')
     })

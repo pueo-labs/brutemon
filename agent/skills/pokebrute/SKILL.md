@@ -8,6 +8,11 @@ description: Use Brutémon to preview and customize story nicknames for Red, Blu
 Brutémon plays a ROM the user owns in a local emulator worker. Everything
 runs on the user's machine. It makes no network call and needs no model.
 
+Check the live tool list first. In offline mode use only `guide` and
+`name_preview`. Observe also allows `library` and `session`. Respect the
+host's limit even when other commands are installed. Never switch to a
+shell or restart in play mode to work around a refusal.
+
 For a custom avatar or name, follow [Bring a co-player](references/companion.md).
 This uses the local desktop CLI and requires no game session.
 
@@ -229,7 +234,11 @@ a session. For a Crystal stat and prerequisite check use the CLI
   and request `preview: true`. Review the proposed batch and remaining
   slots. For approved play replace preview with `expect` and the returned
   token. No refunds after reservation, including on a lost reply. Never
-  fall back to ordinary search on refusal. Use one worker and no save.
+  fall back to ordinary search on refusal. Never request a save.
+  For an approved team use `share_allowance: true` and `workers` from 2 to
+  64 on both calls. Keep `admission` unchanged. All workers share one batch.
+  Check `session` with `allowance_checkpoint` after a lost reply. Null
+  remaining means no charge record. Zero means exhausted. Neither permits play.
   A `hunt` in grass, water, or a tree plays new trials when it is called
   again from the same save. Set `wait` only when an `again` or `play_again`
   line has it: that meets an earlier encounter again.

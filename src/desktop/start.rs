@@ -308,6 +308,20 @@ impl Model {
             .collect()
     }
 
+    fn toggle_copies(&mut self, selected: i32) -> i32 {
+        if !self.idle() || self.reviewing.is_some() || self.history.is_some() || self.goal.is_some()
+        {
+            return selected;
+        }
+        let directory = self.at(selected).map(|e| e.directory.clone());
+        self.copies_shown = !self.copies_shown;
+        self.shown()
+            .iter()
+            .position(|e| Some(&e.directory) == directory.as_ref())
+            .and_then(|i| i32::try_from(i).ok())
+            .unwrap_or(0)
+    }
+
     fn at(&self, index: i32) -> Option<&Entry> {
         self.shown().get(usize::try_from(index).ok()?).copied()
     }
@@ -1211,16 +1225,21 @@ fn render(app: &StartWindow, model: &Model, shown: &VecModel<GameCard>) {
                 .is_none_or(|row| row.earned != item.earned)
         })
     {
-        app.set_achievements(ModelRc::new(VecModel::from(
-            book.entries
-                .iter()
-                .map(|item| super::view::AchievementRow {
-                    name: item.name.into(),
-                    detail: item.detail.into(),
-                    earned: item.earned,
-                })
-                .collect::<Vec<_>>(),
-        )));
+        // Pack each filter before splitting into columns. Filtering a paired
+        // row leaves gaps when only one of its achievements matches.
+        let rows = book
+            .entries
+            .iter()
+            .map(|item| super::view::AchievementRow {
+                name: item.name.into(),
+                detail: item.detail.into(),
+                earned: item.earned,
+            })
+            .collect::<Vec<_>>();
+        let (earned, open): (Vec<_>, Vec<_>) = rows.iter().cloned().partition(|row| row.earned);
+        app.set_achievements(ModelRc::new(VecModel::from(rows)));
+        app.set_earned_milestones(ModelRc::new(VecModel::from(earned)));
+        app.set_open_milestones(ModelRc::new(VecModel::from(open)));
     }
     app.set_loading(model.loading);
     app.set_library_empty(model.entries.is_empty() && !model.loading);
@@ -1510,8 +1529,8 @@ fn connect(
         Vec::new()
     }));
     app.on_leave_review(move || leave(0));
-    let copies = act(Box::new(|_, model, _| {
-        model.copies_shown = !model.copies_shown;
+    let copies = act(Box::new(|app, model, _| {
+        app.set_selected_game(model.toggle_copies(app.get_selected_game()));
         Vec::new()
     }));
     app.on_toggle_copies(move || copies(0));
@@ -1762,6 +1781,21 @@ mod tests {
         let library = library(vec![broken, copy, view("new", 2), saved, torn]);
         assert!(model.apply(Event::Listed(Ok(library)), now()).is_empty());
         model
+    }
+
+    #[test]
+    fn showing_search_copies_tracks_the_selected_folder_and_freezes_during_review() {
+        let mut model = listed();
+        assert_eq!(model.toggle_copies(1), 2);
+        assert_eq!(model.at(2).unwrap().directory, PathBuf::from("games/saved"));
+        model.reviewing = Some("games/torn".into());
+        assert_eq!(model.toggle_copies(2), 2);
+        assert!(model.copies_shown);
+        model.reviewing = None;
+        assert_eq!(model.toggle_copies(2), 1);
+        assert_eq!(model.toggle_copies(0), 1);
+        assert_eq!(model.toggle_copies(0), 0);
+        assert!(!model.copies_shown);
     }
 
     #[test]
@@ -2344,6 +2378,7 @@ mod tests {
             }
         };
         let save = |out: &std::path::Path| {
+            let slint::PhysicalSize { width, height } = window.window().size();
             slint::platform::update_timers_and_animations();
             std::thread::sleep(std::time::Duration::from_millis(400));
             slint::platform::update_timers_and_animations();
@@ -2561,10 +2596,68 @@ mod tests {
         model.notice = None;
         render(&app, &model, &shown);
         app.set_notebook_open(true);
+        save(&out.with_extension("first-visit.ppm"));
+        // Mix earned and open milestones across rows, with an odd count in
+        // each filter. Only the synthetic notebook uses these revisions.
+        let mut sample = view("sample", 3);
+        sample.game_id = Some(Game::Crystal.id().into());
+        sample.revisions = vec![revision(1, 2), revision(2, 1)];
+        sample.revisions[0].save_sha256 = Some("sample-one".into());
+        sample.revisions[1].save_sha256 = Some("sample-two".into());
+        let mut karp = sample.revisions[1].party[0].clone();
+        karp.dex = 129;
+        karp.species = "Magikarp".into();
+        karp.level = 25;
+        karp.shiny = Some(false);
+        sample.revisions[1].party.push(karp);
+        let original = std::mem::replace(
+            &mut model.notebook,
+            pokebrute::session::notebook::collect(&library(vec![sample])),
+        );
+        render(&app, &model, &shown);
         save(&out.with_extension("achievements.ppm"));
+        let total = app.get_filtered_milestones().row_count();
+        app.invoke_navigate(1);
+        assert!(app.get_notebook_y() < 0.);
+        app.invoke_navigate(3);
+        assert_eq!(app.get_filter_index(), 1);
+        assert_eq!(app.get_notebook_y(), 0.);
+        let open = app.get_filtered_milestones();
+        assert!(open.iter().all(|row| !row.earned));
+        save(&out.with_extension("open.ppm"));
+        app.invoke_navigate(3);
+        let earned = app.get_filtered_milestones();
+        assert_eq!(earned.row_count(), 5);
+        assert!(earned.iter().all(|row| row.earned));
+        assert_eq!(earned.row_count() + open.row_count(), total);
+        save(&out.with_extension("earned.ppm"));
+        app.invoke_navigate(3);
+        assert_eq!(app.get_filter_index(), 0);
+        window.window().set_size(slint::PhysicalSize::new(760, 480));
+        save(&out.with_extension("compact.ppm"));
+        app.invoke_navigate(1);
+        assert!(app.get_notebook_y() < 0.);
+        window
+            .window()
+            .set_size(slint::PhysicalSize::new(width, height));
         app.set_notebook_open(false);
+        model.notebook = original;
+        render(&app, &model, &shown);
         click(1076., 40.);
         save(&out.with_extension("settings.ppm"));
+        let selected = Rc::new(std::cell::Cell::new(-1));
+        let sink = selected.clone();
+        app.on_browse(move |kind, _, _| sink.set(kind));
+        app.invoke_navigate(0);
+        assert_eq!(selected.get(), 2);
+        app.invoke_navigate(3);
+        assert_eq!(app.get_folder_cursor(), 2);
+        app.invoke_navigate(0);
+        assert_eq!(selected.get(), 3);
+        app.invoke_navigate(3);
+        assert_eq!(app.get_folder_cursor(), 3);
+        app.invoke_navigate(3);
+        assert_eq!(app.get_folder_cursor(), 0);
         click(432., 154.);
         assert_eq!(app.get_section(), 1);
         save(&out.with_extension("play.ppm"));

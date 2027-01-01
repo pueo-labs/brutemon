@@ -109,7 +109,52 @@ struct Running {
     cancelled: AtomicBool,
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Access {
+    Offline,
+    Observe,
+    #[default]
+    Play,
+}
+
+impl Access {
+    fn parse(name: &str) -> Result<Self> {
+        match name {
+            "offline" => Ok(Self::Offline),
+            "observe" => Ok(Self::Observe),
+            "play" => Ok(Self::Play),
+            _ => Err("Access must be offline, observe or play".into()),
+        }
+    }
+    fn instructions(self) -> &'static str {
+        match self {
+            Self::Offline => {
+                "Offline advice only. Use guide or name_preview with inline data. No session access or play. オフライン専用です。セッションの参照や操作はできません。"
+            }
+            Self::Observe => {
+                "Read-only. Use guide or name_preview offline, library or session for saved progress. A snapshot never grants control. 読み取り専用です。保存済みの進行状況を確認できます。操作はできません。"
+            }
+            Self::Play => INSTRUCTIONS,
+        }
+    }
+    fn tools(self) -> Vec<Value> {
+        tools()
+            .into_iter()
+            .filter(|tool| {
+                let name = tool["name"].as_str().unwrap_or_default();
+                self == Self::Play
+                    || matches!(name, "guide" | "name_preview")
+                    || (self == Self::Observe && matches!(name, "library" | "session"))
+            })
+            .collect()
+    }
+    fn ttl(self) -> u32 {
+        if self == Self::Play { 3_600_000 } else { 0 }
+    }
+}
+
 pub struct Server {
+    access: Access,
     /// The program to run for a command tool: this executable.
     program: PathBuf,
     /// The native bridge named when the server started, if any. A tool
@@ -381,10 +426,17 @@ pub fn tools() -> Vec<Value> {
         tool(
             "session",
             "Read one session",
-            "Read one session: its game, saved revisions, capabilities, counts, keep records, and export receipts. Reads only and takes no lock. A keep record says what was preserved; it does not say the Pokemon is legitimate.",
+            "Read one session: its game, saved revisions, capabilities, counts, keep records, and export receipts. Reads only and takes no lock. Supply allowance_checkpoint to read only the charge balance without issuing a token. A keep record says what was preserved; it does not say the Pokemon is legitimate.",
             true,
             &["session"],
-            |p| string(p, "session", SESSION),
+            |p| {
+                string(p, "session", SESSION);
+                string(
+                    p,
+                    "allowance_checkpoint",
+                    "Read charges for this checkpoint ID only.",
+                );
+            },
         ),
         tool(
             "party_goal",
@@ -862,7 +914,7 @@ pub fn tools() -> Vec<Value> {
                 integer(
                     p,
                     "allowance",
-                    "Optional total attempt slots for this checkpoint. Requires preview or expect. One worker, new delays only, no save.",
+                    "Total attempt slots for this checkpoint. Requires preview or expect. New delays only, no save.",
                     1,
                     5_000_000,
                 );
@@ -870,6 +922,17 @@ pub fn tools() -> Vec<Value> {
                     p,
                     "checkpoint",
                     "Starter checkpoint ID for allowance mode only.",
+                );
+                boolean(
+                    p,
+                    "share_allowance",
+                    "Split one reservation across 2 to 64 requested workers.",
+                );
+                choices(
+                    p,
+                    "admission",
+                    "Shared batches only. Default measured.",
+                    &ADMISSION,
                 );
                 boolean(
                     p,
@@ -1109,7 +1172,14 @@ fn confine(tool: &str, given: &Map<String, Value>, root: &Path) -> std::result::
         // These commands create siblings. The root itself has no confined sibling.
         if key == "session"
             && resolved == root
-            && (tool == "train_reserve" || given.contains_key("nickname"))
+            && (tool == "train_reserve"
+                || given.contains_key("nickname")
+                || matches!(tool, "starter_search" | "hunt")
+                    && given
+                        .get("workers")
+                        .and_then(Value::as_u64)
+                        .is_some_and(|n| n > 1)
+                || tool == "hunt" && given.contains_key("from_revision"))
         {
             return Err("A sibling copy needs a session below the sessions directory".into());
         }
@@ -1160,8 +1230,14 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
             .map_err(|error| error.to_string());
         }
         "session" => {
-            arguments.only(&["session"])?;
+            arguments.only(&["session", "allowance_checkpoint"])?;
             let directory = Path::new(arguments.required("session")?);
+            if let Some(id) = arguments.text("allowance_checkpoint")? {
+                check_checkpoint(id)?;
+                return crate::session::allowance::status(directory, id)
+                    .map(Plan::Read)
+                    .map_err(|e| e.to_string());
+            }
             if !directory.join("session.json").is_file() {
                 return Err(format!(
                     "Not a Brutémon session directory: {}",
@@ -1593,6 +1669,8 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
                 "session",
                 "attempts",
                 "allowance",
+                "share_allowance",
+                "admission",
                 "checkpoint",
                 "preview",
                 "expect",
@@ -1616,15 +1694,25 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
                 check_checkpoint(checkpoint)?;
                 let preview = arguments.flag("preview")?;
                 let expect = arguments.text("expect")?;
+                let shared = arguments.flag("share_allowance")?;
+                let policy = arguments.choice("admission", &ADMISSION)?;
                 if preview == expect.is_some()
                     || arguments.flag("fresh")?
                     || arguments.flag("another")?
                     || arguments.flag("keep_best")?
-                    || arguments.number("workers", 1, 64)?.is_some_and(|n| n != 1)
+                    || shared != arguments.number("workers", 1, 64)?.is_some_and(|n| n > 1)
+                    || (!shared && policy.is_some())
                 {
                     return Err(
-                        "Use preview or expect with one worker and no replay or save".into(),
+                        "Use preview or expect, share_allowance for multiple workers, no replay or save".into(),
                     );
+                }
+                if shared {
+                    push(&[
+                        "--share-allowance",
+                        "--admission",
+                        policy.unwrap_or("measured"),
+                    ]);
                 }
                 push(&[
                     "--checkpoint",
@@ -1640,9 +1728,15 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
                 } else {
                     push(&["--preview"]);
                 }
-            } else if ["preview", "expect", "checkpoint"]
-                .iter()
-                .any(|k| given.contains_key(*k))
+            } else if [
+                "preview",
+                "expect",
+                "checkpoint",
+                "share_allowance",
+                "admission",
+            ]
+            .iter()
+            .any(|k| given.contains_key(*k))
             {
                 return Err("Starter preview, expect and checkpoint require allowance".into());
             }
@@ -1708,6 +1802,7 @@ struct Finished {
 impl Server {
     pub fn new(program: PathBuf, backend: Option<PathBuf>, out: Box<dyn Write + Send>) -> Self {
         Self {
+            access: Access::default(),
             program,
             backend,
             out: Arc::new(Mutex::new(out)),
@@ -1822,15 +1917,15 @@ impl Server {
                 json!({
                     "supportedVersions": Self::supported(),
                     "capabilities": { "tools": {} },
-                    "instructions": INSTRUCTIONS,
-                    "ttlMs": 3_600_000,
+                    "instructions": self.access.instructions(),
+                    "ttlMs": self.access.ttl(),
                     "cacheScope": "public",
                 }),
             )),
             "ping" => self.send(&complete(id, json!({}))),
             "tools/list" => self.send(&complete(
                 id,
-                json!({ "tools": tools(), "ttlMs": 3_600_000, "cacheScope": "public" }),
+                json!({ "tools": self.access.tools(), "ttlMs": self.access.ttl(), "cacheScope": "public" }),
             )),
             "tools/call" => self.call(id, params),
             _ => self.send(&error(
@@ -1859,14 +1954,16 @@ impl Server {
                 "protocolVersion": version,
                 "capabilities": { "tools": {} },
                 "serverInfo": server_info(),
-                "instructions": INSTRUCTIONS,
+                "instructions": self.access.instructions(),
             },
         })
     }
 
     fn call(self: &Arc<Self>, id: Value, params: Value) {
         let name = params.get("name").and_then(Value::as_str).unwrap_or("");
-        let known = tools()
+        let known = self
+            .access
+            .tools()
             .iter()
             .any(|tool| tool.get("name").and_then(Value::as_str) == Some(name));
         if !known {
@@ -1909,6 +2006,10 @@ impl Server {
                 let text = serde_json::to_string_pretty(&value).unwrap_or_default();
                 self.send(&complete(id, text_result(text, Some(value), false)));
             }
+            Ok(Plan::Command { .. }) if self.access != Access::Play => self.send(&complete(
+                id,
+                refusal("This access mode cannot run commands"),
+            )),
             Ok(Plan::Command {
                 arguments,
                 seconds,
@@ -2251,12 +2352,25 @@ fn outcome(finished: Finished, seconds: u64, line_as: Option<&'static str>) -> V
 
 /// Serve until the input closes. Nothing but protocol messages is written
 /// to standard output.
-pub fn serve(backend: Option<PathBuf>) -> Result<()> {
-    let server = Arc::new(Server::new(
+pub fn serve(backend: Option<PathBuf>, mode: &str, catalog: bool) -> Result<()> {
+    let access = Access::parse(mode)?;
+    if backend.is_some() && (catalog || access != Access::Play) {
+        return Err("Only a play server accepts --backend".into());
+    }
+    if catalog {
+        println!(
+            "{}",
+            json!({"schema_version":1,"access":mode,"instructions":access.instructions(),"tools":access.tools()})
+        );
+        return Ok(());
+    }
+    let mut server = Server::new(
         std::env::current_exe()?,
         backend,
         Box::new(std::io::stdout()),
-    ));
+    );
+    server.access = access;
+    let server = Arc::new(server);
     let stdin = std::io::stdin();
     let mut input = stdin.lock();
     let mut line = Vec::new();
@@ -2608,6 +2722,21 @@ mod tests {
         assert!(confine("library", &given("sessions", &root), &root).is_ok());
         assert!(confine("train_reserve", &given("session", &root), &root).is_err());
         assert!(confine("train_reserve", &given("session", &inside), &root).is_ok());
+        for (name, options) in [
+            ("starter_search", json!({"workers":3})),
+            (
+                "starter_search",
+                json!({"workers":3,"share_allowance":true}),
+            ),
+            ("hunt", json!({"workers":2})),
+            ("hunt", json!({"from_revision":1})),
+        ] {
+            let mut args = options.as_object().unwrap().clone();
+            args.insert("session".into(), json!(root));
+            assert!(confine(name, &args, &root).is_err());
+            args.insert("session".into(), json!(inside));
+            assert!(confine(name, &args, &root).is_ok());
+        }
         let mut named = given("session", &root);
         named.insert("nickname".into(), json!("FALKNER JR"));
         assert!(confine("hunt", &named, &root).is_err());
@@ -2727,6 +2856,24 @@ mod tests {
             bad[field] = value;
             assert!(call(bad).is_err(), "{field}");
         }
+        let mut team = args.clone();
+        team["share_allowance"] = true.into();
+        assert!(call(team.clone()).is_err());
+        team["workers"] = 3.into();
+        assert!(
+            call(team.clone())
+                .unwrap()
+                .contains(&"--share-allowance".into())
+        );
+        team["admission"] = "auto".into();
+        assert!(call(team).is_err());
+        assert!(
+            planned(
+                "starter_search",
+                json!({"session":"s","workers":2,"share_allowance":true})
+            )
+            .is_err()
+        );
         let mut spend = args;
         spend.as_object_mut().unwrap().remove("preview");
         spend["expect"] = json!("a".repeat(64));

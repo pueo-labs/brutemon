@@ -8,47 +8,70 @@ at full size to read small labels.
 
 ## Main menu
 
-Choose a game with the arrow keys and Enter, the mouse, or a D-pad and the confirm button. The original Summit landscape, pixel lettering and companion share the title screen. The desktop keeps small descriptions in a system font.
+Choose **Play** to open the library. Move with the D-pad, left stick or
+arrow keys. Confirm with the controller's mapped A button or Enter.
+Back uses the mapped B button. On the keyboard, Escape closes the
+current panel. Release the pad between selections. If the buttons feel
+reversed, [check the layout](#check-a-controller) before playing.
+
+Jump to [adding games](#choose-a-game), [folder settings](#set-up-the-co-player),
+[achievements](#achievements), [goals](#track-a-level-goal) or
+[watching a hunt](#follow-the-action).
 
 ![Main menu with Play selected](images/menu.png)
 
-**Let's Play** chooses a goal and priority for this launch. Choose a game and hand over inside Crystal when the task is available.
+In **Let's Play**, use Up or Down for the goal and Left or Right for
+the priority. Confirm to return to the library. Open Crystal, then choose
+**Hand over > Watch Crystal Episode 1**. These preferences last for
+this launch. Fastest time speeds up familiar walking. Safe and Rare finds
+currently use the same pacing and route.
 
 ![Crystal watch setup with goal and priority controls](images/watch.png)
 
 ## Choose a game
 
-Six recognized games appear here. Gold, Silver, Ruby, Sapphire and
-FireRed cannot be added yet. Each game has its own saves.
+The six cards below represent supported English builds of Red, Blue,
+Yellow, Crystal 1.1, LeafGreen 1.0 and Emerald. The app checks the exact
+[edition](editions.md). Gold, Silver, Ruby, Sapphire and FireRed do not
+have playable adapters yet. Each session keeps its own saves.
+
+1. In **Play**, press Select on the controller or **I** on the keyboard
+   to reach **Add a game**. With an empty library, confirm also works.
+2. Use Up or Down to choose the game file, optional save or final action.
+   Confirm a file field to browse. The picker shows extracted `.gb`,
+   `.gbc` and `.gba` games or `.sav` and `.srm` saves.
+3. Move through the list with Up and Down. Confirm opens a folder or
+   picks a file. Left goes to the parent folder, Right opens Downloads
+   and Back cancels.
+4. Select **Check the files**, review the result, then confirm the add
+   action separately. The app plays a copy and leaves your originals
+   in place.
 
 ![Library with six fictional game entries and a form for adding a game](images/start.png)
 
-**Stats & activity** shows the publication count, unfinished writes and the Pokédex count where available. Refresh for a new snapshot.
+With a game selected, Right toggles **Stats & activity**. It shows
+published revisions, unfinished writes and the Pokédex count when
+available. Refresh for a new snapshot. If a search left copies, press
+Start or **C** with the goal panel closed to show or hide those copies.
+The selection follows the session while it remains visible.
 
 ![Expanded activity on a sample Crystal session](images/stats.png)
 
-Open **Level goal** for a saved party. The number is the minimum level
-you want each current non-egg member to reach. It starts a tracker only.
-
-![A fictional saved level of eight with a target of ten](images/goal.png)
-
-Select a game and press Left for its goal or Right for stats. Close stats
-before opening the goal. Up and Down cycle through actions. Left and
-Right adjust the level. Confirm opens a question with Back selected.
-Press Right and confirm again to proceed. Escape backs out.
-
-![A pause request with Back selected by default](images/confirm.png)
-
-Choose **History** in Level goal to see who was on track when you passed
-the controller. Left goes earlier and Right goes later. Back checks the
-latest save and goal before showing the current actions again.
-
-![A previous target and the party levels recorded at that handoff](images/history.png)
-
 ## Set up the co-player
 
-Open the gear. Library changes the folder for this launch. Play sets
-a goal and priority. These controls cannot unlock an unsupported route.
+Open **Settings** from the main menu or use the gear. Use Up and Down
+to switch tabs. In **Library**, cycle actions with Left and Right and
+press confirm to activate the highlighted button.
+
+| What you want | Where to go |
+| --- | --- |
+| Change where sessions are stored for this launch | Under **Session library**, choose **Browse**, select a folder, then choose **Use folder**. Existing sessions stay where they were. |
+| Remember where to look for your game files | Under **Import folder**, choose **Choose folder**, select a folder, then choose **Save settings**. |
+
+In either folder picker, enter the folder you want, then press Start
+or click **Select this folder**. Confirm on a directory opens it.
+To type a path, use the address field and **Go**. The **Play** tab
+has the same Crystal goal and priority choices as Let's Play.
 
 ![Library settings with the current folder and change folder controls](images/settings.png)
 
@@ -56,7 +79,11 @@ a goal and priority. These controls cannot unlock an unsupported route.
 
 ## Appearance
 
-Choose Interface, Colors or Co-player. Left and Right move between these choices. Confirm opens a page and Back returns one level. In Interface, try switching scenery off to keep the menu quiet.
+In **Settings > Appearance**, Left and Right move between Interface,
+Colors and Co-player. Confirm opens a page and Back returns one level.
+Use **Interface** for the 16-bit, 8-bit or Modern style and the scenery
+switch. Use **Colors** separately. Press Start outside the color editor
+or click **Save appearance** to keep the look.
 
 ![Appearance pages](images/appearance.png)
 
@@ -70,7 +97,10 @@ Colors opens a family first. The three Wada palettes adapt combinations from [A 
 | --- | --- |
 | ![Families](images/families.png) | ![Wada colors](images/wada.png) |
 
-In My palettes, open the editor to copy the current look. Choose a destination, type four hex colors, then Apply. Save appearance keeps all three slots across launches. Back leaves an unapplied draft behind.
+In **My palettes**, choose **Edit a copy**, select one of three slots
+and type four hex colors. **Apply** replaces that slot for this launch.
+Use **Save appearance** to keep the change. The editor flags unreadable
+color combinations before applying them.
 
 ![Palette editor rejecting an unreadable text color](images/custom.png)
 
@@ -79,29 +109,83 @@ Reactions offers a preview, motion controls and a way to save the look.
 
 ![Wave selected in the 56-reaction browser with eight choices visible](images/reactions.png)
 
-Achievements tracks published progress across games. This example
-shows open goals with no XP earned.
+## Achievements
 
-![Achievement list including the first published save and a full team](images/achievements.png)
+Choose **Achievements** on the main menu. Left and Right switch between
+All, Open and Earned. Up and Down scroll the cards while the filters
+stay visible. Home and End jump to the first and last rows.
+
+Published saves across games and search copies in the current library
+count toward one notebook. Each milestone earns 25 XP once. Removing
+saves can lower the total. These sample revisions earned five milestones.
+
+![Five earned milestones including First edition and Still splashing](images/achievements.png)
+
+![Earned achievements with five contiguous cards](images/earned.png)
+
+![Single-column achievements at 760 by 480](images/compact.png)
 
 ## Track a level goal
 
+In the library, press Left on a ready game to open **Level goal**.
+If stats are open, press Left once to close them first. Set a minimum
+level from 1 to 100 for each current non-egg member. This tracks the
+saved party. You still play the battles.
+
+![A fictional saved level of eight with a target of ten](images/goal.png)
+
+Up and Down cycle through the available actions. Left and Right adjust
+the level for **Start goal** and **Change target**. Actions that record
+a change ask for confirmation with **Back** selected. Press Right and
+confirm again to proceed. Back dismisses the question. Closing the panel
+keeps your goal.
+
+![A pause request with Back selected by default](images/confirm.png)
+
+Choose **History** to compare targets, save revisions and recorded party
+levels. Left goes earlier and Right goes later. Back or confirm reloads
+the current goal. History includes recorded actions and can skip saves
+between them.
+
+![A previous target and the party levels recorded at that handoff](images/history.png)
+
 The saved party card counts how many members reached the target and how
 many levels remain across the team. It points out the lowest slot first.
-When someone hands back the controller, save in game and close play before
-checking progress.
+When someone hands back the controller, save in game and close play.
+**Refresh** reads the current status. **Check progress** records a check.
+Pause, resume or cancel the tracker from this same panel. See
+[saved party goals](development.md#saved-party-goals) for CLI and
+agent controls.
 
 ![Active goal with two levels left](images/progress.png)
 
 ## Check a controller
 
-Select **Controls** in Settings to try a [button layout](compatibility.md#controller-layouts). The sample shows the logical Up and A buttons illuminated.
+In **Settings > Controls**, use Left or Right to choose a
+[button layout](compatibility.md#controller-layouts). Confirm starts
+the tester. Back exits it. Press Start outside the tester to save.
+The sample shows logical Up and A pressed.
+
+The Nintendo preset uses the east face button for A. Xbox, PS5 and
+Steam presets use the south button. A manual preset applies to every
+connected pad. Test your device before play. Text entry, replay and
+some task choices still need a keyboard or pointer. Physical pad and
+SteamOS testing remain open.
 
 ![Controller map with seven choices and a simulated button test](images/controls.png)
 
 ## Hand over a task
 
-The original pixel sunset fills the game area for publication.
+Click the game for keyboard focus. Use arrows to move, **Z** for A,
+**X** for B, Enter for Start and Space for Select. On GBA, **Q** and
+**E** are L and R. The original pixel sunset fills the game area for
+publication.
+
+**Hand over** offers Route 1 training in Red, Blue and Yellow. During
+training a game key takes control back. For a starter search, use a new
+game in those titles or a Crystal save before choosing a starter.
+LeafGreen and Emerald have manual play in this window. LeafGreen's
+starter search uses the CLI.
 
 ![Full handoff window with a pixel sunset in place of gameplay](images/handoff.png)
 
@@ -115,16 +199,39 @@ decision. Check the nickname and stats before keeping a result.
 
 ## Follow the action
 
-The search display plots sample attempts. The story board shows
-a fictional decision and timeline. These are separate views.
+In **Hand over > Find a starter**, choose a target, attempt budget
+and number of background copies. In Crystal you can hunt any shiny
+or the perfect shiny. Even **Until found** has a ceiling of 5,000,000
+timings. A match is never guaranteed.
+
+The meter counts finished attempts. The **read** counter counts
+readable results. The elapsed clock includes earlier batches. Once
+there is enough data, **About ... to limit** estimates the remaining
+time in this batch from its pace. It cannot predict when a shiny will
+appear.
 
 ![A synthetic search dot map and example search statistics](images/search.png)
+
+During a hunt, press Right to see sampled trials. Up or Down cycles
+through 12, 24 and 48 tiles. Left returns to the dot map. These directions
+work on the keyboard or pad without taking over. The landscapes below
+are original sample tiles for this tour.
+
+Scroll the activity details or use Page Up and Page Down. The Stop
+button stays visible. Press **T** with the game focused or choose
+**Stop search** or **Stop episode** to take control during a hunt or
+Crystal episode. Stray game buttons leave the task running. If play
+is paused, use **Resume** to continue.
+
+![Wall of 24 pixel landscapes with hunt progress and Stop visible](images/wall.png)
+
+The separate story view illustrates a decision and timeline.
 
 ![Story demo showing the current goal, party and timeline markers](images/story.png)
 
 The replay operator can open the audience window with **C** or
-take control with **T**. The pixel landscape replaces gameplay
-only in this fixture. Check what a real audience can see before sharing.
+take control with **T** and hand back with **R**. The pixel landscape
+replaces gameplay only in this fixture. Check what a real audience can see before sharing.
 
 ![Operator replay with the Audience, pause, speed and take control buttons](images/replay.png)
 

@@ -54,5 +54,18 @@ class CommandExamples(unittest.TestCase):
                 self.assertEqual(self.errors(f"`cargo test --bin {name} filter`"), [])
 
 
+class PlanCoverage(unittest.TestCase):
+    def test_missing_scope_duplicate_assignments_and_mislabeled_issues(self):
+        root = Path(__file__).resolve().parents[1]
+        check = run_path(str(root / "scripts/check-docs.py"))["check_plan"]
+        spec = (root / "docs/specification.md").read_text()
+        plan = (root / "docs/next-waves.md").read_text()
+        self.assertEqual(check(plan, spec), [])
+        self.assertTrue(check(plan, spec, {999999}))
+        self.assertTrue(check(plan, spec + "\n### NEW-01 Unassigned"))
+        self.assertTrue(check(plan.replace("| 9,10 |", "| 9,9 |", 1), spec))
+        self.assertTrue(check(plan.replace("[#", "[#0", 1), spec))
+
+
 if __name__ == "__main__":
     unittest.main()

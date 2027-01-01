@@ -89,6 +89,24 @@ each frame with a second cold boot, then restores the first core's frame
 playable adapter, input mapping, save validation or story progress is
 established by that check.
 
+A separate button sequence in that suite starts each game, replays
+from a scratch checkpoint and compares the room, menus and save bytes.
+A fresh core resumes using only the first save, moves twice and saves
+again. In the Linux run, restarting from a sample during overwrite
+(frame 1964 on GB or 2000 on GBA from restart) recovered the old room.
+The completed second save recovered the moved position. Each one-byte
+truncation was rejected. These checks cover one timing per build. Further
+validation of save structure, clocks, recovery and campaign play is open.
+
+## Watching a starter hunt
+
+During a co-player hunt, single directional presses change only the view.
+Left shows the plot. Right shows samples. Up and Down change the wall
+size. Release before pressing again. The estimated duration is time to
+the attempt limit at the observed rate. A rare result may never appear.
+Use the wheel or Page Up and Page Down for activity details. Stop stays
+visible even with long diagnostics at 900 by 600.
+
 ## Mid-task takeover
 
 Pause stops further task requests even if a pad or keyboard event arrives
@@ -111,7 +129,7 @@ brutemon starter-search --session DIR --checkpoint ID --target shiny --attempts 
 ```
 
 Review `target`, `batch`, `remaining_before` and `remaining_after` first.
-A preview plays nothing. The first reservation fixes the allowance and
+A preview plays nothing. The preview checks that even ungrouped results and the final record fit the ledger cap. Split an oversized batch before approval. This cannot guarantee disk space. The first reservation fixes the allowance and
 method in that session. Repeat the preview before each batch. The last
 batch shrinks to fit. At zero the preview returns no usable token. A
 new target or batch size requires a new preview. On Game Boy the checkpoint
@@ -122,14 +140,46 @@ either `preview: true` or `expect`. Keep the same server and engine.
 The session writer reserves the full batch before worker launch. Quitting,
 early success, errors and lost replies do not refund slots. Check a fresh
 preview after interruption. Actual results remain in `report.ledger`.
-Each batch skips previous timings, including previous hits. It uses one
-worker with no save, short wait, explicit delays or replay options.
+Each batch skips previous timings, including previous hits. No save,
+short wait, explicit delays or replay options are available.
+
+To split one batch add `--workers 3 --share-allowance` on **both** calls.
+MCP takes `workers: 3` and `share_allowance: true`. Use measured admission by
+default or select fixed admission on both calls. Changing worker count or
+admission invalidates a confirmation. Preview again after upgrading. Existing
+balances carry over. The last batch may have fewer workers than requested.
+Each dispatch consumes one slot even on a retry. In a returned charge,
+`started` includes `unreported` dispatches without a corresponding attempt.
+`unused` counts charged slots never started. Only recorded trials inform odds.
+
+Read the last committed charges even while the writer is busy with
+`brutemon starter-search --session DIR --checkpoint ID --allowance-status`
+or call MCP `session` with `session` and `allowance_checkpoint`. Null remaining
+means no reservation record, zero means spent. This snapshot issues no
+token and does not check checkpoint playability. Always preview before play.
+
 The limit covers these calls only. Other checkpoints, ordinary searches,
 the desktop, copied sessions and restored backups have no shared cap.
 Never delete or restore an allowance file to retry a failed command.
 
-Run `cargo test --locked --test mcp_pipe starter_allowance -- --ignored`
-with private Yellow fixtures and the native bridge for a cross-client check.
+Run `cargo test --locked --test mcp_pipe allowance -- --ignored --test-threads=1`
+with private Red, Blue, Yellow, Crystal and LeafGreen fixtures and the
+native bridge. Each splits twelve new trials among three fixed workers
+then finishes with a single slot. Yellow also races two approvals and
+kills the supervisor after charge publication to check the next preview.
+
+## Large trial histories
+
+Ledger hashing reads 64 KiB chunks. Loading keeps the outcome index and
+one JSONL record. Very long individual records can still approach the
+256 MiB cap. Appends check available space against that cap before writing.
+
+Run the ignored `small_history`, `medium_history` and `large_history` tests
+in `tests/ledger_stream.rs` in separate processes. In one Linux comparison
+with test debug info disabled, 4,194,304 synthetic delays in 67,229,342
+bytes used 84,796 KiB peak RSS versus 150,316 KiB previously. The digest,
+best and next delays matched. Open time rose from 1.92 s to 2.18 s under
+variable load. This measures ledger handling only.
 
 ## Saved party goals
 
@@ -245,13 +295,22 @@ and lock exclusion. It does not demonstrate manual play or worker recovery.
 
 ## Native library and agent access
 
+Compare `brutemon mcp --access observe --catalog` with the live
+`tools/list` reply. [Access modes](agent-accessibility.md#choose-access-before-launching-the-server)
+are fixed at launch. Only the play server accepts a backend. Sessions
+needing sibling copies must sit below the configured root. Run
+`cargo test --locked --test mcp_pipe narrower_servers` to check hidden
+calls and a Japanese guide request over real pipes.
+
 In Appearance > Co-player, select a portrait for a short description. Brute flexes
 a cracked mantle, Cragowl fans its wings, Ramjet vents pressure, Anvil
 opens its shears, Dozer carries a hillside and Mob has two satellite
 imps. The six original slots retain their order. Existing accessories
 still load but may need moving. See the [profile format](../agent/skills/pokebrute/references/companion.md).
 
-In Achievements use the arrow keys, Page Up, Page Down, Home or End to browse and Escape to return to the library. Opening Tools returns to the library so the listed actions refer to visible games.
+In Settings > Library use Left and Right to choose a folder action and confirm to activate it. In the game list, Start or C toggles search copies and tracks the selected directory while visible.
+
+In Achievements use Left and Right to filter All, Open or Earned. The filtered cards fill one column at 760 by 480. Use Up, Down, Page Up, Page Down, Home or End to browse and Escape to return to the library. Opening Tools returns to the library so the listed actions refer to visible games.
 
 Linux headless compositor check, 2026-12-29. The library rendered at 1280 by 840 and 800 by 560. Pointer selection of Iris dark changed the library and notebook. End, Page Up and Escape moved through the notebook and returned focus. On two private Crystal copies, the CLI and MCP returned identical 75 XP snapshots. All 132 file digests were unchanged after both reads and refused requests. C opened a separate replay audience window and Escape closed it while the operator stayed open. Audio was unavailable. Windows and macOS interactive checks remain outstanding.
 
@@ -451,7 +510,7 @@ brutemon cart-info [--port DEVICE]
 brutemon cart-dump --out DIRECTORY [--port DEVICE]
 brutemon cart-verify --save FILE [--port DEVICE]
 brutemon cart-write --save FILE --backup DIRECTORY [--confirm CODE] [--replace-progress] [--port DEVICE]
-brutemon mcp [--backend LIBRARY]
+brutemon mcp [--access offline|observe|play] [--catalog] [--backend LIBRARY]
 brutemon --version
 ```
 
