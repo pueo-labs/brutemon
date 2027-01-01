@@ -1364,3 +1364,126 @@ fn narrower_servers_refuse_hidden_tools_even_if_a_client_cached_the_full_list() 
         );
     }
 }
+
+#[test]
+fn oversized_progress_token_is_refused_without_echo_or_command() {
+    let mut agent = Agent::start();
+    agent.send(&json!({
+        "jsonrpc":"2.0", "id":1, "method":"tools/call",
+        "params":{"name":"doctor", "_meta":{
+            "io.modelcontextprotocol/protocolVersion":PROTOCOL,
+            "io.modelcontextprotocol/clientCapabilities":{},
+            "io.modelcontextprotocol/clientInfo":{"name":"pipe-test","version":"0"},
+            "progressToken":"x".repeat(65_536)
+        }}
+    }));
+    let reply = agent.next();
+    assert_eq!(reply["id"], 1);
+    assert_eq!(reply["error"]["code"], -32602);
+    assert!(reply.to_string().len() < 1024);
+    assert!(agent.ask(2, "ping", json!({})).get("result").is_some());
+    agent.finish();
+}
+
+#[test]
+fn live_world_requires_a_play_tool_and_a_progress_token() {
+    let mut agent = Agent::start();
+    let listed = agent.ask(1, "tools/list", json!({}));
+    for tool in listed["result"]["tools"].as_array().unwrap() {
+        let supported = matches!(
+            tool["name"].as_str(),
+            Some("grind" | "travel" | "campaign" | "reach")
+        );
+        let field = &tool["inputSchema"]["properties"]["world_stream"];
+        assert_eq!(field["type"] == "boolean", supported, "{}", tool["name"]);
+    }
+    let session = agent.sessions.join("no-game");
+    fs::create_dir(&session).unwrap();
+    for (i, (tool, args)) in [
+        ("grind", json!({"target_level":9,"max_battles":1})),
+        ("travel", json!({"to":"center"})),
+        (
+            "campaign",
+            json!({"checkpoint":"checkpoint-1","until":"C25","frames":1000}),
+        ),
+        ("reach", json!({"until":"day-care"})),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut request = args;
+        request["session"] = json!(session);
+        request["max_seconds"] = json!(60);
+        request["world_stream"] = json!(true);
+        let result = agent.call(10 + i as u64, tool, request.clone());
+        assert_eq!(result["isError"], true);
+        assert!(
+            result["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("progressToken"),
+            "{result}"
+        );
+        request["world_stream"] = json!("true");
+        assert_eq!(agent.call(20 + i as u64, tool, request)["isError"], true);
+    }
+    assert!(files(&session).is_empty());
+    agent.finish();
+}
+
+#[test]
+#[ignore = "Requires private Yellow progress and POKEBRUTE_BACKEND"]
+fn played_tool_emits_a_reconstructible_world_on_the_requested_progress_token() {
+    let mut agent = Agent::start();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join(".local/fixtures/yellow");
+    let save = fixture.join("progress.sav");
+    let original = fs::read(&save).unwrap();
+    let dir = pokebrute::session::prepare(&fixture.join("yellow.gb"), Some(&save), &agent.sessions)
+        .unwrap();
+    let start = fs::read(dir.join("working.sav")).unwrap();
+    agent.send(&json!({"jsonrpc":"2.0","id":10,"method":"tools/call","params":{
+        "_meta":{
+            "io.modelcontextprotocol/protocolVersion": PROTOCOL,
+            "io.modelcontextprotocol/clientCapabilities": {},
+            "io.modelcontextprotocol/clientInfo": { "name":"pipe-test","version":"0" },
+            "progressToken":"world-view"
+        },
+        "name":"grind","arguments":{
+            "session":dir,"target_level":100,"max_battles":1,"max_seconds":100,"world_stream":true
+        }
+    }}));
+    let mut cache = pokebrute::world_state::Cache::default();
+    let mut samples = 0;
+    let mut last = None;
+    let mut saw_team = false;
+    loop {
+        let reply = agent.next();
+        if reply["id"] == 10 {
+            assert_eq!(reply["result"]["isError"], false);
+            assert!(reply["result"]["structuredContent"].is_object());
+            break;
+        }
+        if reply["method"] != "notifications/progress" {
+            continue;
+        }
+        assert_eq!(reply["params"]["progressToken"], "world-view");
+        let message = reply["params"]["message"].as_str().unwrap();
+        if let Some(record) = message.strip_prefix(pokebrute::world_state::PREFIX) {
+            assert!(!record.contains(dir.to_str().unwrap()));
+            assert!(!record.contains("trainer_id"));
+            cache.apply(record.as_bytes()).unwrap();
+            if let Some(world) = cache.latest() {
+                assert_eq!(world.cursor.game_id, pokebrute::game::Game::Yellow.id());
+                assert!(last.is_none_or(|seq| world.cursor.sequence > seq));
+                last = Some(world.cursor.sequence);
+                samples += 1;
+                saw_team |= world.sections["roster"].is_array();
+            }
+        }
+    }
+    assert!(samples > 0 && saw_team);
+    assert!(cache.latest().is_none());
+    assert!(fs::read(&save).unwrap() == original);
+    assert!(fs::read(dir.join("working.sav")).unwrap() == start);
+    agent.finish();
+}

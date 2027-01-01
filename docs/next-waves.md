@@ -14,6 +14,12 @@ the core is open. The [game matrix](capabilities.md) separates the six
 adapters from private probes. Keep every player-visible claim tied to
 the exact commit, build, language, host and test.
 
+The [observation stream and coaching contract](world-stream.md) supply
+fixtures for checks 11, 19, 20 and 21. Rebuild after a dropped update.
+Compare playback with the stream off and on, then a slow reader and a
+late advisor. A matching route is evidence of isolation. To evaluate
+advice quality, score the suggested options on separate held-out runs.
+
 ## Execution order
 
 | Wave | Player outcome | Checks | Requirements | Exit test |

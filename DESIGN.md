@@ -30,6 +30,19 @@ A player can request a Japanese support summary for an English game. Selecting a
 
 Keep the player's language, the adapter and the optional decision provider independent. A local language model can suggest a checked option. A typed ranking provider can return a distribution or defer. Both are evaluated offline before any controller integration. A script remains available without either service.
 
+### Whose turn is it?
+
+Let a spectator remember the party between steps, follow a battle as
+HP falls and notice the next badge. Separate updates by what changed.
+Keep an unknown pocket distinct from an empty one. Hide player names
+and hidden opponent stats. After losing contact show that the view
+is stale until a new snapshot arrives.
+
+When a player asks for advice, use the [fresh turn](docs/world-stream.md#ask-for-coaching)
+at the stop. Offer the same options to a quick ranker and a slower
+language model. Both can pass. A delayed answer cannot steer playback.
+The player may finish the trip without ever opening a model connection.
+
 ## Interruptions and budgets
 
 Pause must survive late results and stray controls. Wait for the worker to
@@ -193,6 +206,14 @@ At narrow widths the companion panel moves below the game or into a drawer; the 
 You can start by playing manually. An agent task asks for an objective and applicable limits, then shows whether the selected game and observation policy support it. Taking control must release agent-held buttons and accept manual input without waiting for a model response. Giving control back refreshes the observation and reconciles the objective with whatever changed during manual play.
 
 The initial watch experience is a local live game view with audio. Public broadcasting, chat integration, and a generated narrator are not prerequisites. Later highlights or narration must follow recorded game events. Never present generated commentary as the model's private reasoning.
+
+### Repeating a timing choice
+
+On a practice run the player can pause for a few frames before a hard
+stretch. [Record that choice](docs/development.md#three-starters-at-the-hall-of-fame)
+with the milestone. The same wait on a checkpoint and on a continuous
+route should cost the same after accounting for the observation at restart.
+Preserve a loss alongside a success. Never pick a lucky wait silently.
 
 ## Session and save flow
 

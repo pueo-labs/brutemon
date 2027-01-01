@@ -115,7 +115,7 @@ slint::slint! {
         history: [HistoryRow],
     }
     // kind: 0 opens, 1 cannot be opened, 2 waits for a recovery to be accepted
-    export struct AchievementRow { name: string, detail: string, earned: bool }
+    export struct AchievementRow { name: string, detail: string, name-ja: string, detail-ja: string, earned: bool }
     export struct BrowserRow { name: string, path: string, folder: bool }
     export struct GameCard { stats: string, goal-text: string, can-cancel: bool, can-start: bool, can-retarget: bool, can-check: bool, can-resume: bool, title: string, player: string, team: string, when: string, note: string, kind: int, primary: bool, reviewing: bool }
     export struct Ability { name: string, note: string, available: bool }
@@ -241,6 +241,7 @@ slint::slint! {
         in property <bool> close-failed: false;
         in property <bool> show-hint: true;
         in-out property <bool> help-open: false;
+        in-out property <bool> japanese;
         in-out property <bool> details-open: false;
         in property <string> details-text;
         in property <[TeamMember]> team;
@@ -287,6 +288,7 @@ slint::slint! {
 
         in property <string> hunt-clock;
         in property <string> hunt-pace;
+        in property <bool> hunt-waiting;
         private property <length> activity-y;
         private property <length> activity-end;
         private property <bool> live-hunt: root.show-active && root.show-phase == 1;
@@ -335,6 +337,7 @@ slint::slint! {
         callback pick-fanout-winner(int);
         callback open-set-aside-branch();
         callback release-keys();
+        out property <bool> shortcuts-enabled: game-input.has-focus && !root.library-open && !root.help-open && (root.panel == "play" || root.panel == "task");
         callback focus-game();
         callback toggle-pause();
         callback export-save();
@@ -495,7 +498,7 @@ slint::slint! {
                         border-width: root.clean-capture ? 0px : 1px; border-color: Theme.line;
                         game-input := FocusScope {
                             accessible-role: groupbox;
-                            accessible-label: "Game screen. Arrow keys move, Z is A, X is B, Enter is Start, Space is Select, Q is L, E is R on GBA. During a hunt, only T or Stop search ends it.";
+                            accessible-label: "Game screen. Arrow keys move, Z is A, X is B, Enter is Start, Space is Select, Q is L, E is R on GBA. During a hunt, T, the top face button or Stop search takes control.";
                             property <int> game-scale: max(1, min(floor((self.width - 16px) / 160px), floor((self.height - 16px) / 144px)));
                             key-pressed(event) => {
                                 if event.modifiers.control || event.modifiers.alt || event.modifiers.meta { return reject; }
@@ -504,7 +507,11 @@ slint::slint! {
                                     if event.text == Key.PageDown { root.activity-y = max(root.activity-end,root.activity-y - 120px); return accept; }
                                 }
                                 if event.text == Key.Escape && root.clean-capture { root.toggle-clean-capture(); return accept; }
-                                if event.text == "t" || event.text == "T" { root.takeover-key(); return accept; }
+                                if event.text == "t" || event.text == "T" { if !event.repeat { root.takeover-key(); } return accept; }
+                                if (event.text == "p" || event.text == "P") && root.shortcuts-enabled && !root.recovering {
+                                    if !event.repeat { root.toggle-pause(); }
+                                    return accept;
+                                }
                                 let code = root.key-code(event.text);
                                 if code != 0 {
                                     if !event.repeat || root.show-phase != 1 { root.key-input(code, true); }
@@ -541,7 +548,7 @@ slint::slint! {
                                         Text { text: root.hunt-clock; color: Theme.accent-bright; font-size: 14px; font-weight: 600; }
                                     }
                                     Meter { fraction: root.progress; fill: Theme.accent; }
-                                    Text { text: root.hunt-pace; color: Theme.text-body; font-size: 13px; overflow: elide; }
+                                    Text { text: root.hunt-pace; color: root.hunt-waiting ? Theme.warning : Theme.text-body; font-size: 13px; overflow: elide; }
                                 }
                                 if root.show-phase == 1: HorizontalLayout {
                                     spacing: 8px;
@@ -658,7 +665,7 @@ slint::slint! {
                                 }
 
                                 if root.show-phase == 1: Text {
-                                    text: root.show-view == 0 ? "Right   Wall of games" : "Left   Dot map      Up / Down   Wall size";
+                                    text: (root.show-view == 0 ? "Right   Wall of games" : "Left   Dot map      Up / Down   Wall size") + "      T / Top button   Stop";
                                     color: Theme.accent-bright; font-size: 13px; horizontal-alignment: center;
                                 }
                                 if root.show-phase == 1 && root.show-view == 0: Text {
@@ -727,13 +734,19 @@ slint::slint! {
                             background: Theme.background; border-radius: 0px;
                             VerticalLayout {
                                 alignment: center; padding: 48px; spacing: 12px;
-                                Text { text: "Controls"; color: Theme.text; font-family: Theme.heading; font-size: 22px; font-weight: 600; }
-                                Body { text: "Keyboard: arrow keys move, Z is A, X is B, Enter is Start, Space is Select, Q is L and E is R on GBA. Click the game first so it has keyboard focus."; }
-                                Body { text: "Move with the D-pad or left stick. Shoulders or triggers are L and R on GBA. Check Settings > Controls for your layout."; }
-                                Body { text: "A / B by layout: NES / SNES uses east / south. Xbox, PS5 and Steam use south / east. USB two-button uses south / west."; }
-                                Body { text: "During training, press a game key to take over. During a hunt or Crystal episode, use T or the Stop button. Use Resume if paused."; }
-                                Body { text: "During a hunt, Left shows the dot map. Right shows the wall. Up and Down change its size."; }
-                                HorizontalLayout { alignment: start; Button { text: "Got it"; width: 120px; clicked => { root.help-open = false; root.focus-game(); } } }
+                                Text { text: root.japanese ? "操作方法" : "Controls"; color: Theme.text; font-family: root.japanese ? "" : Theme.heading; font-size: 22px; font-weight: 600; }
+                                Body { text: root.japanese ? "方向キーで移動、Z で A、X で B、Enter でスタート、スペースでセレクト。GBA では Q が L、E が R です。ゲーム画面をクリックしてから操作します。" : "Keyboard: arrow keys move, Z is A, X is B, Enter is Start, Space is Select, Q is L and E is R on GBA. Click the game first so it has keyboard focus."; }
+                                Body { text: root.japanese ? "十字キーか左スティックで移動します。GBA では肩ボタンかトリガーが L と R です。設定の Controls で配置を確認できます。" : "Move with the D-pad or left stick. Shoulders or triggers are L and R on GBA. Check Settings > Controls for your layout."; }
+                                Body { text: root.japanese ? "A と B は、NES / SNES では右と下、Xbox・PS5・Steam では下と右、USB two-button では下と左です。" : "A / B by layout: NES / SNES uses east / south. Xbox, PS5 and Steam use south / east. USB two-button uses south / west."; }
+                                Body { text: root.japanese ? "トレーニング中はゲームのキーで操作を取り戻せます。探索中やエピソード中は T または停止ボタンを押してください。" : "During training, press a game key to take over. During a hunt or Crystal episode, use T or the Stop button. Use Resume if paused."; }
+                                Body { text: root.japanese ? "P で一時停止・再開。上のフェイスボタンでタスクを停止、手動プレイ中は一時停止します。同じボタンで一時停止した場合はもう一度押して再開できます。" : "Press P to pause or resume. The top face button stops an active task or pauses manual play. Press it again to resume a pad pause."; }
+                                Body { text: root.japanese ? "探索中やエピソード中にコントローラーを１台だけ接続している場合は、スタートとセレクトの同時長押し（１秒）でも停止できます。" : "With one pad, hold Start + Select for a second to stop a hunt or episode. This never answers a result prompt."; }
+                                Body { text: root.japanese ? "探索中、左で分布図、右で一覧に切り替えます。上下で一覧の表示数を変更します。" : "During a hunt, Left shows the dot map. Right shows the wall. Up and Down change its size."; }
+                                HorizontalLayout {
+                                    alignment: start; spacing: 10px;
+                                    Button { text: root.japanese ? "閉じる" : "Got it"; width: 120px; clicked => { root.help-open = false; root.focus-game(); } }
+                                    Button { text: root.japanese ? "English" : "日本語 (JA)"; width: 120px; clicked => { root.japanese = !root.japanese; } }
+                                }
                             }
                         }
                         if root.library-open: Rectangle {
@@ -1031,16 +1044,20 @@ slint::slint! {
 
     component Milestone inherits Card {
         in property <AchievementRow> entry;
+        in property <bool> japanese;
+        property <string> title: root.japanese ? entry.name-ja : entry.name;
+        property <string> status: root.japanese ? (entry.earned ? "達成" : "未達成") : (entry.earned ? "Earned" : "Open");
+        property <string> condition: root.japanese ? entry.detail-ja : entry.detail;
         accessible-role: groupbox;
-        accessible-label: entry.name + (entry.earned ? ", earned. " : ", open. ") + entry.detail;
+        accessible-label: root.title + " " + root.status + " " + root.condition;
         border-color: entry.earned ? Theme.success : Theme.line;
         VerticalLayout {
             padding: 12px; spacing: 5px;
             HorizontalLayout {
-                Text { text: root.entry.name; font-family: Theme.heading; font-size: 16px; font-weight: 700; color: Theme.text; horizontal-stretch: 1; }
-                Text { text: root.entry.earned ? "Earned   +25 XP" : "Open   25 XP"; color: root.entry.earned ? Theme.success : Theme.text-dim; font-size: 13px; }
+                Text { text: root.title; font-family: root.japanese ? "" : Theme.heading; font-size: 16px; font-weight: 700; color: Theme.text; horizontal-stretch: 1; }
+                Text { text: root.status + (root.entry.earned ? "   +25 XP" : "   25 XP"); color: root.entry.earned ? Theme.success : Theme.text-dim; font-size: 13px; }
             }
-            Body { text: root.entry.detail; color: Theme.text-body; }
+            Body { text: root.condition; color: Theme.text-body; }
         }
     }
 
@@ -1066,7 +1083,13 @@ slint::slint! {
         in property <int> guide-xp;
         in property <string> guide-title;
         in property <[AchievementRow]> achievements;
+        in-out property <bool> japanese;
         in-out property <bool> notebook-open;
+        function notebook-language() {
+            root.japanese = !root.japanese;
+            root.notebook-y = 0px;
+            start-keys.focus();
+        }
         in-out property <int> filter-index;
         in property <[AchievementRow]> earned-milestones;
         in property <[AchievementRow]> open-milestones;
@@ -1091,9 +1114,22 @@ slint::slint! {
         in-out property <bool> name-valid: true;
         in-out property <bool> still-portraits;
         in property <[string]> reactions;
-        private property <int> preview-index: 1;
+        in-out property <int> preview-index: 1;
         private property <int> preview-page: Math.floor(root.preview-index / 8);
-        private property <int> replay;
+        in-out property <int> replay;
+        function preview-step(step: int) {
+            if root.saving-preferences || root.reactions.length == 0 { return; }
+            if Math.abs(step) == 3 {
+                root.preview-index = Math.mod(root.preview-index + step / 3 + root.reactions.length,root.reactions.length);
+            }
+            if step == 0 && !root.still-portraits { root.replay += 1; }
+            if step == 5 {
+                root.still-portraits = !root.still-portraits;
+                root.preference-notice = "";
+            }
+            if step == 4 && root.name-valid { root.save-preferences(); }
+            start-keys.focus();
+        }
         private property <int> library-reaction: root.add-problem != "" || root.notice-warning ? 4
             : root.busy != "" || root.loading ? 3 : root.found-title != "" ? 7 : 1;
         callback edit-name(string);
@@ -1180,6 +1216,20 @@ slint::slint! {
             }
         }
         callback goal-action(int,string,int);
+        callback budget-action(int,int);
+        in property <int> budget-row: -1;
+        in property <string> budget-text;
+        in property <bool> budget-back;
+        in property <bool> budget-forward;
+        function stats(i: int) {
+            if !root.idle || i < 0 || i >= root.games.length { return; }
+            root.selected-game = i;
+            root.detail-index = root.detail-index == i ? -1 : i;
+            if root.detail-index == i && root.games[i].kind == 0 {
+                root.budget-action(i,0);
+            }
+            start-keys.focus();
+        }
         callback open-game(int);
         callback review-game(int);
         callback accept-game(int);
@@ -1408,9 +1458,13 @@ slint::slint! {
             if root.picking { root.files-step(step); return; }
             if !root.menu-open && !root.settings-open && !root.notebook-open && !root.tools-open {
                 if root.goal-open { root.goal-step(step); return; }
+                if root.detail-index >= 0 && step == 2 { root.detail-index = -1; return; }
                 if root.add-cursor >= 0 { root.add-step(step); return; }
                 if step == 4 { root.cycle-copies(); return; }
                 if step == 5 || (step == 0 && root.library-empty) { root.add-cursor = 0; return; }
+            }
+            if root.settings-open && root.section == 3 && step != 2 && Math.abs(step) != 1 {
+                root.preview-step(step); return;
             }
             if root.settings-open && root.section == 0 && (Math.abs(step) == 3 || step == 0) { root.folder-step(step); return; }
             if root.settings-open && root.section == 2 && (root.look-page != 0 || (Math.abs(step) != 1 && step != 2)) {
@@ -1423,6 +1477,7 @@ slint::slint! {
                 else if Math.abs(step) == 1 { root.cursor = Math.mod(root.cursor + step + root.choices.length, root.choices.length); }
             } else if step == 2 { root.home(); }
             else if root.notebook-open {
+                if step == 0 { root.notebook-language(); }
                 if Math.abs(step) == 3 { root.filter-book(Math.mod(root.filter-index + step / 3 + 3,3)); }
                 else if Math.abs(step) == 1 { root.scroll-book(step); }
             } else if root.settings-open {
@@ -1441,7 +1496,12 @@ slint::slint! {
                 else { root.tool-index = Math.mod(root.tool-index + (step > 0 ? 1 : -1) + 5,5); }
             } else if root.games.length > 0 && root.idle {
                 if step == -3 && root.detail-index == -1 && root.selected-game < root.games.length && root.games[root.selected-game].kind == 0 { root.show-goal(root.selected-game); return; }
-                if Math.abs(step) == 3 { root.detail-index = step == 3 && root.detail-index != root.selected-game ? root.selected-game : -1; }
+                if Math.abs(step) == 3 {
+                    if root.detail-index == root.selected-game && root.budget-row == root.selected-game && ((step == -3 && root.budget-back) || (step == 3 && root.budget-forward)) {
+                        root.budget-action(root.selected-game, step / 3);
+                    } else if step == 3 { root.stats(root.selected-game); }
+                    else { root.detail-index = -1; }
+                }
                 if Math.abs(step) == 1 {
                     root.detail-index = -1;
                     root.selected-game = Math.mod(root.selected-game + step + root.games.length,root.games.length);
@@ -1507,6 +1567,7 @@ slint::slint! {
                     return accept;
                 }
                 if root.notebook-open {
+                    if start-keys.has-focus && event.text == Key.Return { if !event.repeat { root.notebook-language(); } return accept; }
                     if event.text == Key.Home { root.notebook-y = 0px; return accept; }
                     if event.text == Key.End { root.notebook-y = root.notebook-end; return accept; }
                     if event.text == Key.PageDown || event.text == Key.DownArrow {
@@ -1717,24 +1778,24 @@ slint::slint! {
                             VerticalLayout {
                                 spacing: 6px;
                                 HorizontalLayout {
-                                    Text { text: "Achievements"; color: Theme.text; font-family: Theme.heading; font-size: 22px; font-weight: 700; horizontal-stretch: 1; }
-                                    Text { text: root.earned-count + " / " + root.achievements.length + " earned"; color: Theme.accent-bright; font-family: Theme.heading; font-size: 17px; font-weight: 700; }
+                                    Text { text: root.japanese ? "実績" : "Achievements"; color: Theme.text; font-family: root.japanese ? "" : Theme.heading; font-size: 22px; font-weight: 700; horizontal-stretch: 1; }
+                                    Text { text: root.earned-count + " / " + root.achievements.length + (root.japanese ? " 達成" : " earned"); color: Theme.accent-bright; font-family: root.japanese ? "" : Theme.heading; font-size: 17px; font-weight: 700; }
                                 }
                                 Meter { fraction: root.earned-count / max(1,root.achievements.length); fill: Theme.accent; }
-                                Body { text: "Level " + root.guide-level + "   ·   " + root.guide-title + "   ·   " + root.guide-xp + " XP     /     " + (root.remaining == 0 ? "All milestones earned" : (4 - Math.mod(root.earned-count,4)) * 25 + " XP to next level"); color: Theme.text-body; }
-                                Body { text: "Counts published saves across games and copies. Removing saves can change your level."; color: Theme.text-dim; font-size: 12px; }
+                                Body { text: root.japanese ? "レベル " + root.guide-level + "   /   " + root.guide-xp + " XP   /   " + (root.remaining == 0 ? "全実績を達成" : "次のレベルまであと " + (4 - Math.mod(root.earned-count,4)) * 25 + " XP") : "Level " + root.guide-level + "   ·   " + root.guide-title + "   ·   " + root.guide-xp + " XP     /     " + (root.remaining == 0 ? "All milestones earned" : (4 - Math.mod(root.earned-count,4)) * 25 + " XP to next level"); color: Theme.text-body; }
+                                Body { text: root.japanese ? "コピーを含む各ゲームのセーブを集計します。セーブを削除するとレベルが下がることがあります。" : "Counts published saves across games and copies. Removing saves can change your level."; color: Theme.text-dim; font-size: 12px; }
                             }
                         }
                     }
                     HorizontalLayout {
                         spacing: 8px;
-                        for label[i] in ["All", "Open (" + root.remaining + ")", "Earned (" + root.earned-count + ")"]: Button {
+                        for label[i] in [(root.japanese ? "すべて" : "All"), (root.japanese ? "未達成" : "Open") + " (" + root.remaining + ")", (root.japanese ? "達成済み" : "Earned") + " (" + root.earned-count + ")"]: Button {
                             text: label; primary: root.filter-index == i; height: 36px;
                             clicked => { root.filter-book(i); }
                         }
                     }
                     if root.filtered-milestones.length == 0: Body {
-                        text: root.filter-index == 1 ? "You earned every milestone!" : "No milestones yet. Play a game and save to get started.";
+                        text: root.japanese ? (root.filter-index == 1 ? "すべての実績を達成しました！" : "まずはゲームを遊んでセーブしましょう。") : root.filter-index == 1 ? "You earned every milestone!" : "No milestones yet. Play a game and save to get started.";
                     }
                     shelf := Flickable {
                         width: root.width - (root.wide ? 48px : 28px);
@@ -1754,10 +1815,12 @@ slint::slint! {
                                 spacing: 10px;
                                 Milestone {
                                     width: (shelf.width - 10px * (root.columns - 1)) / root.columns;
+                                    japanese: root.japanese;
                                     entry: root.filtered-milestones[row * root.columns];
                                 }
                                 if root.wide && row * 2 + 1 < root.filtered-milestones.length: Milestone {
                                     width: (shelf.width - 10px) / 2;
+                                    japanese: root.japanese;
                                     entry: root.filtered-milestones[row * 2 + 1];
                                 }
                                 if root.wide && row * 2 + 1 == root.filtered-milestones.length: Rectangle { horizontal-stretch: 1; }
@@ -1766,9 +1829,10 @@ slint::slint! {
                     }
                     HorizontalLayout {
                         spacing: 8px;
-                        Body { text: "Left / Right   Filter      Up / Down   Browse"; vertical-alignment: center; }
-                        Button { text: "Previous"; enabled: root.notebook-y < 0px; clicked => { root.scroll-book(-1); start-keys.focus(); } }
-                        Button { text: "Next"; enabled: root.notebook-y > root.notebook-end; clicked => { root.scroll-book(1); start-keys.focus(); } }
+                        Body { text: root.japanese ? "左右   絞り込み      上下   移動" : "Left / Right   Filter      Up / Down   Browse"; vertical-alignment: center; }
+                        Button { text: root.japanese ? "A / Enter   English" : "A / Enter   日本語 (JA)"; clicked => { root.notebook-language(); } }
+                        Button { text: root.japanese ? "前へ" : "Previous"; enabled: root.notebook-y < 0px; clicked => { root.scroll-book(-1); start-keys.focus(); } }
+                        Button { text: root.japanese ? "次へ" : "Next"; enabled: root.notebook-y > root.notebook-end; clicked => { root.scroll-book(1); start-keys.focus(); } }
                     }
             }
             if root.settings-open: Flickable {
@@ -1899,10 +1963,10 @@ slint::slint! {
 
                     if root.section == 3: Card {
                         VerticalLayout {
-                            padding: 18px; spacing: 10px;
+                            padding: root.height < 560px ? 10px : 18px; spacing: 10px;
                             HorizontalLayout {
                                 spacing: 20px;
-                                Portrait { avatar: root.avatar; width: 192px; height: 192px; motion: !root.still-portraits;
+                                Portrait { avatar: root.avatar; width: root.height < 560px ? 114px : 192px; height: self.width; motion: !root.still-portraits;
                                     reaction: root.preview-index; replay: root.replay; }
                                 VerticalLayout {
                                     alignment: center; spacing: 10px;
@@ -1911,11 +1975,11 @@ slint::slint! {
                                     ComboBox { model: root.reactions; current-index <=> root.preview-index; accessible-label: "Preview a reaction"; }
                                     HorizontalLayout {
                                         spacing: 6px;
-                                        Button { text: "Previous"; clicked => { root.preview-index = root.preview-index == 0 ? root.reactions.length - 1 : root.preview-index - 1; } }
-                                        Button { text: "Replay"; enabled: !root.still-portraits; clicked => { root.replay += 1; } }
-                                        Button { text: "Next"; clicked => { root.preview-index = root.preview-index + 1 == root.reactions.length ? 0 : root.preview-index + 1; } }
+                                        Button { text: "Previous"; clicked => { root.preview-step(-3); } }
+                                        Button { text: "Replay"; enabled: !root.still-portraits; clicked => { root.preview-step(0); } }
+                                        Button { text: "Next"; clicked => { root.preview-step(3); } }
                                     }
-                                    Body { text: "Preview only. A reaction here never changes your game."; color: Theme.text-dim; }
+                                    Body { text: root.still-portraits ? "Left / Right   Preview      Select   Turn motion on" : "Left / Right   Preview      A   Replay      Select   Motion"; color: Theme.text-dim; }
                                 }
                             }
                             if root.height >= 680px: VerticalLayout {
@@ -1951,9 +2015,9 @@ slint::slint! {
                             HorizontalLayout {
                                 spacing: 12px;
                                 Button { text: root.still-portraits ? "Motion off" : "Motion on"; enabled: !root.saving-preferences;
-                                    clicked => { root.still-portraits = !root.still-portraits; root.preference-notice = ""; } }
+                                    clicked => { root.preview-step(5); } }
                                 Button { text: "Save appearance"; primary: true; enabled: !root.saving-preferences && root.name-valid;
-                                    clicked => { root.save-preferences(); } }
+                                    clicked => { root.preview-step(4); } }
                             }
                             if root.preference-notice != "": Body { text: root.preference-notice; }
                         }
@@ -2178,8 +2242,19 @@ slint::slint! {
                                 }
                                 HorizontalLayout {
                                     spacing: 8px;
-                                    Button { text: card.expanded ? "Hide stats" : "Stats & activity"; height: 30px; clicked => { root.detail-index = card.expanded ? -1 : index; root.selected-game = index; } }
+                                    Button { text: card.expanded ? "Hide stats" : "Stats & activity"; height: 30px; enabled: root.idle; clicked => { root.stats(index); } }
                                     if card.expanded: Body { text: game.stats; color: Theme.text-body; }
+                                }
+                                if card.expanded && root.budget-row == index: VerticalLayout {
+                                    spacing: 4px;
+                                    Body { text: root.budget-text; color: Theme.accent-bright; wrap: char-wrap; }
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        if root.budget-back || root.budget-forward: Button { text: "Previous"; enabled: root.idle && root.budget-back; clicked => { root.budget-action(index,-1); } }
+                                        if root.budget-back || root.budget-forward: Button { text: "Next"; enabled: root.idle && root.budget-forward; clicked => { root.budget-action(index,1); } }
+                                        Button { text: "Refresh"; enabled: root.idle; clicked => { root.budget-action(index,0); } }
+                                        Body { text: "Charged includes attempts that may never have started."; font-size: 12px; vertical-alignment: center; color: Theme.text-dim; }
+                                    }
                                 }
                                 if game.note != "": Body { text: game.note; font-size: 12px; color: game.kind == 0 ? Theme.text-dim : Theme.warning; }
                                 if game.goal-text != "": Body { text: game.goal-text; }

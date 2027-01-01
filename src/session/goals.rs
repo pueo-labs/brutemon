@@ -150,6 +150,51 @@ struct Stored {
     digest: String,
 }
 
+// The journal and stale-choice tokens need the exact observed bytes. Keep
+// their serialization separate from the public report and receipt views.
+mod visible {
+    use super::{Member, Observation, Receipt};
+    use serde::{Serialize, Serializer};
+    use serde_json::{Value, json};
+
+    fn member(m: &Member) -> Value {
+        if m.egg {
+            json!({"slot":m.slot,"egg":true})
+        } else {
+            json!({"slot":m.slot,"egg":false,"species_index":m.species_index,"level":m.level})
+        }
+    }
+
+    fn observed(o: &Observation) -> Value {
+        json!({"revision":o.revision, "save_sha256":o.save_sha256,
+            "party":o.party.iter().map(member).collect::<Vec<_>>()})
+    }
+
+    pub fn observation<S: Serializer>(o: &Observation, s: S) -> Result<S::Ok, S::Error> {
+        observed(o).serialize(s)
+    }
+
+    pub fn last<S: Serializer>(receipt: &Option<Receipt>, s: S) -> Result<S::Ok, S::Error> {
+        receipt
+            .as_ref()
+            .map(|r| {
+                json!({
+                    "job":r.job,"target":r.target,"state":r.state,
+                    "observed":observed(&r.observed),"request":r.request
+                })
+            })
+            .serialize(s)
+    }
+
+    pub fn party<S: Serializer>(members: &[Member], s: S) -> Result<S::Ok, S::Error> {
+        s.collect_seq(members.iter().map(member))
+    }
+
+    pub fn slot<S: Serializer>(m: &Option<Member>, s: S) -> Result<S::Ok, S::Error> {
+        m.as_ref().map(member).serialize(s)
+    }
+}
+
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Report {
     pub schema_version: u8,
@@ -157,8 +202,10 @@ pub struct Report {
     pub game_id: String,
     pub state: State,
     pub token: String,
+    #[serde(serialize_with = "visible::observation")]
     pub current: Observation,
     pub changed_since_receipt: bool,
+    #[serde(serialize_with = "visible::last")]
     pub last: Option<Receipt>,
     pub next: &'static [&'static str],
     pub events: usize,
@@ -169,7 +216,9 @@ pub struct Report {
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct SlotChange {
     pub slot: usize,
+    #[serde(serialize_with = "visible::slot")]
     pub before: Option<Member>,
+    #[serde(serialize_with = "visible::slot")]
     pub after: Option<Member>,
 }
 
@@ -208,7 +257,10 @@ impl Progress {
             .collect();
         pending.sort_unstable_by_key(|m| (m.level, m.slot));
         let slot_changes = (0..prior.len().max(party.len()))
-            .filter(|&i| prior.get(i) != party.get(i))
+            .filter(|&i| match (prior.get(i), party.get(i)) {
+                (Some(a), Some(b)) if a.egg && b.egg => false,
+                (a, b) => a != b,
+            })
             .map(|i| SlotChange {
                 slot: i + 1,
                 before: prior.get(i).cloned(),
@@ -248,6 +300,7 @@ pub struct HistoryEntry {
     pub state: State,
     pub revision: u64,
     pub previous_revision: Option<u64>,
+    #[serde(serialize_with = "visible::party")]
     pub party: Vec<Member>,
     pub previous_target: Option<u8>,
     pub progress: Progress,
@@ -608,6 +661,64 @@ mod tests {
         let rom = scratch.0.join("game.gb");
         fs::write(&rom, game::tests::SYNTHETIC_CRYSTAL).unwrap();
         super::super::prepare(&rom, None, &scratch.0.join("sessions")).unwrap()
+    }
+
+    #[test]
+    fn unhatched_contents_stay_in_the_journal_and_out_of_public_comparisons() {
+        use serde_json::json;
+        let scratch = crate::testkit::Scratch::new("private-eggs");
+        let dir = prepared(&scratch);
+        let session = Session::open(&dir).unwrap();
+        let idle = apply(&session, request("status", None, None)).unwrap();
+        let mut report = apply(&session, request("start", Some(&idle), Some(20))).unwrap();
+        let hidden = Member {
+            slot: 1,
+            species_index: 155,
+            level: 18,
+            egg: true,
+        };
+        let shown = Member {
+            slot: 1,
+            species_index: 158,
+            level: 5,
+            egg: false,
+        };
+        report.current.party = vec![hidden.clone()];
+        let r = report.last.as_mut().unwrap();
+        r.observed.party = vec![hidden.clone()];
+        let private = json!(r);
+        assert_eq!(private["observed"]["party"][0]["species_index"], 155);
+        assert_eq!(private["observed"]["party"][0]["level"], 18);
+        let egg = json!({"slot":1,"egg":true});
+        let public = json!(report);
+        assert_eq!(public["current"]["party"][0], egg);
+        assert_eq!(public["last"]["observed"]["party"][0], egg);
+        let mut old = report.current.clone();
+        old.party[0].species_index = 152;
+        assert!(
+            Progress::between(&old, &report.current, 20)
+                .slot_changes
+                .is_empty()
+        );
+        old.party[0] = shown.clone();
+        let changed = Progress::between(&old, &report.current, 20);
+        assert_eq!(json!(changed)["slot_changes"][0]["before"], json!(shown));
+        assert_eq!(json!(changed)["slot_changes"][0]["after"], egg);
+        let history = HistoryEntry {
+            event: 1,
+            job: 1,
+            action: "check".into(),
+            state: State::Active,
+            revision: 2,
+            previous_revision: Some(1),
+            party: vec![hidden],
+            previous_target: Some(20),
+            progress: changed,
+        };
+        assert_eq!(json!(history)["party"][0], egg);
+        let hatched = Progress::between(&report.current, &old, 20);
+        assert_eq!(json!(hatched)["slot_changes"][0]["before"], egg);
+        assert_eq!(json!(hatched)["slot_changes"][0]["after"], json!(shown));
     }
 
     #[test]

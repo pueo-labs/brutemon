@@ -18,6 +18,8 @@ pub struct Preferences {
     pub import_folder: String,
     #[serde(default)]
     pub pad_profile: i32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub japanese: bool,
     #[serde(default)]
     pub style: i32,
     #[serde(default)]
@@ -61,6 +63,7 @@ impl Default for Preferences {
         Self {
             import_folder: String::new(),
             pad_profile: 0,
+            japanese: false,
             style: 0,
             plain_backdrop: false,
             palettes: super::theme::defaults(),
@@ -326,6 +329,8 @@ mod tests {
         prefs.still_portraits = true;
         prefs.avatar = 2;
         prefs.pad_profile = 4;
+        assert!(!prefs.japanese);
+        prefs.japanese = true;
         assert_eq!(prefs.style, 0);
         prefs.style = 2;
         prefs.plain_backdrop = true;

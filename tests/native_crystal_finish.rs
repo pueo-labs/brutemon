@@ -169,6 +169,68 @@ fn staged(starter: &str, road_wait: u64, league_wait: u64, policy: &str) {
     assert_eq!(league["report"]["completed"], json!(["C24", "C25"]));
     let replay = finish();
     verify_pair(&scratch, &rom, &backend, &league, &replay);
+
+    // The public interface must reproduce the separately staged neutral
+    // inputs, first on a checkpoint and then in one continuous campaign.
+    let road_text = road_wait.to_string();
+    let league_text = league_wait.to_string();
+    let timed = [
+        "--road-wait",
+        road_text.as_str(),
+        "--league-wait",
+        league_text.as_str(),
+        "--until",
+        "C25",
+        "--league-pp",
+        policy,
+    ];
+    let continuous = campaign(
+        &parent,
+        &[&["--new", "--starter", starter][..], &timed].concat(),
+    );
+    for n in 1..=25 {
+        if n != 11 {
+            assert!(
+                continuous["checkpoints"][format!("C{n}")].is_string(),
+                "missing C{n}"
+            );
+        }
+    }
+    let from_shrine = campaign(
+        Path::new(shrine["branch"].as_str().unwrap()),
+        &[
+            &[
+                "--checkpoint",
+                shrine["checkpoints"]["C22"].as_str().unwrap(),
+            ][..],
+            &timed,
+        ]
+        .concat(),
+    );
+    assert_eq!(
+        from_shrine["report"]["completed"],
+        json!(["C23", "C24", "C25"])
+    );
+    for run in [&continuous, &from_shrine] {
+        let report = &run["report"];
+        assert_eq!(
+            report["wait_frames"],
+            json!({"C23":road_wait,"C24":league_wait})
+        );
+        let work = report["milestone_frames"]
+            .as_object()
+            .unwrap()
+            .values()
+            .map(|n| n.as_u64().unwrap())
+            .sum::<u64>();
+        assert_eq!(
+            report["frames"],
+            work + report["observation_frames"].as_u64().unwrap()
+        );
+        assert!(report["milestone_frames"]["C23"].as_u64().unwrap() >= road_wait);
+        assert!(report["milestone_frames"]["C24"].as_u64().unwrap() >= league_wait);
+        verify_pair(&scratch, &rom, &backend, run, &replay);
+    }
     assert_eq!(session::newest_revision(&parent).unwrap(), 0);
     assert!(fs::read(parent.join("working.sav")).unwrap() == original);
 }

@@ -103,7 +103,9 @@ impl Feed {
             self.close();
             return;
         }
-        let reset = header.error.is_some()
+        let reset = (matches!(command, Command::Run { observe: true, .. })
+            && reply.memory.is_empty())
+            || header.error.is_some()
             || header.save_error.is_some()
             || header.recovery.is_some()
             || matches!(
@@ -143,7 +145,7 @@ impl Feed {
         }
     }
 
-    fn close(&self) {
+    pub(crate) fn close(&self) {
         self.slot.0.lock().unwrap().closed = true;
         self.slot.1.notify_one();
     }
@@ -237,6 +239,47 @@ fn serve(slot: Slot, game: Game, rom: &[u8], mut sink: impl FnMut(&Packet) -> st
 mod tests {
     use super::*;
     use crate::control::Owner;
+
+    #[test]
+    fn an_unexpected_missing_sample_invalidates_even_an_unchanged_owner() {
+        let mut feed = Feed {
+            slot: Arc::new((Mutex::new(Pending::default()), Condvar::new())),
+            done: mpsc::sync_channel(1).1,
+            stream_id: "local".into(),
+            last: None,
+        };
+        let run = |observe| Command::Run {
+            segments: vec![],
+            epoch: 1,
+            owner: Owner::Agent,
+            video: false,
+            observe,
+        };
+        let mut reply = Reply {
+            header: serde_json::from_value(serde_json::json!({
+                "protocol": crate::protocol::VERSION, "game_id": Game::Crystal.id(),
+                "frame": 1, "epoch": 1, "owner": Owner::Agent, "title_byte": 0,
+                "pixel_bytes": 0, "memory_bytes": 2, "audio_frames": 0, "revision": 1
+            }))
+            .unwrap(),
+            pixels: vec![],
+            memory: vec![1, 2],
+            audio: vec![],
+        };
+        feed.observe(&run(true), &reply);
+        assert!(!feed.slot.0.lock().unwrap().latest.take().unwrap().rebase);
+        reply.header.frame += 1;
+        reply.header.memory_bytes = 0;
+        reply.memory.clear();
+        feed.observe(&run(false), &reply);
+        assert!(feed.slot.0.lock().unwrap().latest.is_none());
+        reply.header.frame += 1;
+        feed.observe(&run(true), &reply);
+        let reset = feed.slot.0.lock().unwrap().latest.take().unwrap();
+        assert!(reset.rebase);
+        assert_eq!(reset.cursor.frame, 3);
+        assert!(reset.memory.is_empty());
+    }
 
     #[test]
     fn a_coalesced_reset_still_invalidates_the_base() {

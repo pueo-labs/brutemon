@@ -150,6 +150,12 @@ fn identity(species: u16, level: u8) -> Value {
 }
 
 fn active(battle: &LeafGreenBattle) -> Value {
+    // The reader covers one local single battle with two active slots.
+    // Unknown flags, doubles, partners, link and special modes are outside it.
+    const SINGLE_TRAINER: u32 = 1 << 3;
+    if !matches!(battle.battle_type_flags, 0 | SINGLE_TRAINER) || battle.outcome != 0 {
+        return Value::Null;
+    }
     let p = &battle.player;
     let o = &battle.opponent;
     let band = match (u32::from(o.hp), u32::from(o.max_hp)) {
@@ -337,6 +343,63 @@ mod tests {
                 "trainer_id",
             ] {
                 assert!(!out.contains(text));
+            }
+        }
+    }
+
+    #[test]
+    fn never_represent_link_or_multiple_battlers_as_a_local_single() {
+        use crate::game::leafgreen_live::{BattleControl, BattleMon};
+        let mon = BattleMon {
+            species: 277,
+            level: 22,
+            hp: 10,
+            max_hp: 55,
+            attack: 34,
+            defense: 35,
+            speed: 40,
+            sp_attack: 45,
+            sp_defense: 56,
+            moves: [302, 0, 0, 0],
+            pp: [8, 0, 0, 0],
+            type1: 1,
+            type2: 1,
+            item: 0,
+            status1: 0,
+            status2: 0,
+            stat_stages: [6; 8],
+            personality: 3,
+            ot_id: 8,
+        };
+        for game in [Game::LeafGreen, Game::Emerald] {
+            for (flags, outcome, eligible) in [
+                (0, 0, true),
+                (8, 0, true),
+                (8, 1, false),
+                (1, 0, false),
+                (2, 0, false),
+                (9, 0, false),
+                (64, 0, false),
+                (1 << 15, 0, false),
+                (1 << 22, 0, false),
+            ] {
+                let s = View {
+                    in_overworld: false,
+                    battle: Some(LeafGreenBattle {
+                        battle_type_flags: flags,
+                        outcome,
+                        control: BattleControl::ChooseMove,
+                        action_cursor: 0,
+                        move_cursor: 0,
+                        player: mon.clone(),
+                        opponent: mon.clone(),
+                    }),
+                    ..sample()
+                }
+                .sections(game);
+                assert_eq!(s["scene"]["kind"], "battle");
+                assert_eq!(!s["battle"].is_null(), eligible);
+                assert!(s["party_status"].is_null());
             }
         }
     }

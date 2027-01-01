@@ -50,6 +50,7 @@ pub struct UiDriver<'a> {
     pub state: &'a Arc<Mutex<State>>,
     pub pads: Option<&'a mut dyn GamepadBackend>,
     pub held_pad_mask: u16,
+    stop_hold: super::gamepad::StopHold,
     pub audio: Option<&'a (u32, audio::Sink)>,
     pub audio_rate: u32,
     pub epoch: u64,
@@ -72,6 +73,29 @@ impl UiDriver<'_> {
     fn poll_takeover(&mut self) {
         if let Some(pads) = self.pads.as_mut() {
             let (pad_keys, connected) = pads.poll();
+            {
+                let mut state = self.state.lock().unwrap();
+                if state.shortcuts_enabled
+                    && state.owner == Owner::Agent
+                    && !state.closed
+                    && !state.failed
+                    && !state.choosing
+                    && !state.reviewing
+                {
+                    let shortcut = pads.north_pressed() && pad_keys == 0;
+                    let held = (state.hunting || state.episode_running)
+                        && self.stop_hold.sample(Instant::now(), pad_keys, connected);
+                    if shortcut || held {
+                        super::handle_takeover_key(&mut state);
+                        drop(state);
+                        // Keep the chord out of the first manual frame.
+                        pads.wait_for_release();
+                        return;
+                    }
+                } else {
+                    self.stop_hold = Default::default();
+                }
+            }
             self.held_pad_mask &= pad_keys;
             let fresh = pad_keys & !self.held_pad_mask;
             if fresh != 0 {
@@ -473,6 +497,7 @@ pub fn co_play(
         state,
         pads: Some(pads),
         held_pad_mask,
+        stop_hold: Default::default(),
         audio,
         audio_rate,
         epoch,
@@ -655,7 +680,7 @@ pub struct EpisodeWatchOptions {
 /// Run Crystal Episode 1 live in the desktop window using `skill::run_skill_in_run`,
 /// `road::Run`, and `episode::EpisodeRecorder` (read-only reuse of existing APIs).
 /// Zero UI mutex is held during emulation, IPC, or checkpoint disk reads.
-/// Only pressing `T` or clicking Stop episode ends the watch.
+/// The explicit Stop action, T or the dedicated pad shortcut ends the watch.
 pub fn watch_episode_one(
     client: &mut Client,
     state: &Arc<Mutex<State>>,
@@ -683,7 +708,7 @@ pub fn watch_episode_one(
         state,
         expected_generation,
         "Watching Crystal Episode 1",
-        "Playing Episode 1 with live story view. Press T or Stop episode to take over.",
+        "Playing Episode 1 with live story view. Press T, the top face button or Stop episode to take over.",
     )?
     else {
         let owner = restore_owner_after_cancelled_begin(state);
@@ -719,7 +744,7 @@ pub fn watch_episode_one(
         };
         s.activity.facts = vec![
             format!("Goal: {goal_label} | Value: {value_label}."),
-            "Game keys stay muted during the show. Press T or Stop episode to take over.".into(),
+            "Press T or the top face button to take over. With one pad, hold Start + Select for a second.".into(),
         ];
         prev
     };
@@ -733,6 +758,7 @@ pub fn watch_episode_one(
         state,
         pads: Some(pads),
         held_pad_mask,
+        stop_hold: Default::default(),
         audio,
         audio_rate,
         epoch,
@@ -879,7 +905,7 @@ pub fn watch_episode_one(
         Err(error) if error.to_string() == TAKEN_OVER => finish(
             state,
             "You took control",
-            "Episode 1 watch stopped on T or Stop episode; you have the controller.".into(),
+            "Episode 1 stopped. You have the controller.".into(),
         ),
         Err(error) => finish(
             state,
@@ -937,7 +963,7 @@ fn species(game: Game, request: &HuntRequest) -> &'static str {
 /// Search for a starter from this session: walk to it live, search in
 /// admitted background workers branched from that point, then let the player
 /// keep, extend, or set aside the best result. Keeping replays the attempt here
-/// and saves it in the game. Any key, pausing, or closing stops the search.
+/// and saves it in the game. Explicit takeover, pausing, or closing stops the search.
 /// Returns the controller owner and epoch the supervisor continues with.
 pub fn hunt(
     client: &mut Client,
@@ -955,7 +981,7 @@ pub fn hunt(
         state,
         request.generation,
         "Co-player: finding a starter",
-        "Walking to the starter. Press Stop search or T to end the hunt.",
+        "Walking to the starter. Press Stop search, T or the top face button to end the hunt.",
     )?
     else {
         let owner = restore_owner_after_cancelled_begin(state);
@@ -973,6 +999,7 @@ pub fn hunt(
         state,
         pads: Some(pads),
         held_pad_mask,
+        stop_hold: Default::default(),
         audio,
         audio_rate,
         epoch,
@@ -1227,6 +1254,7 @@ pub fn keep_recorded(
         state,
         pads: Some(pads),
         held_pad_mask,
+        stop_hold: Default::default(),
         audio,
         audio_rate,
         epoch,
@@ -1814,6 +1842,7 @@ mod tests {
             state,
             pads: Some(pads),
             held_pad_mask,
+            stop_hold: Default::default(),
             audio: None,
             audio_rate: 0,
             epoch: 1,
@@ -1863,6 +1892,36 @@ mod tests {
         assert_eq!(batch_budget(end - 6, 2, |d| d.is_multiple_of(2)), 2);
         assert_eq!(batch_budget(end - 1, 500, |_| true), 0);
         assert_eq!(batch_budget(end, 500, |_| false), 0);
+    }
+
+    #[test]
+    fn dedicated_pad_shortcut_stops_watch_and_hunt_without_answering_a_find() {
+        for hunt in [false, true] {
+            let state = Arc::new(Mutex::new(State::new()));
+            {
+                let mut ui = state.lock().unwrap();
+                ui.owner = Owner::Agent;
+                ui.task_running = true;
+                ui.hunting = hunt;
+                ui.episode_running = !hunt;
+            }
+            let (mut pad, _) = TestPad::new();
+            pad.north = true;
+            let mut driver = test_driver(&state, &mut pad, 0);
+            assert!(driver.still_agent().is_ok());
+            {
+                let mut ui = state.lock().unwrap();
+                ui.shortcuts_enabled = true;
+                ui.choosing = true;
+            }
+            assert!(driver.still_agent().is_ok());
+            state.lock().unwrap().choosing = false;
+            assert!(driver.still_agent().is_err());
+            let ui = state.lock().unwrap();
+            assert_eq!(ui.owner, Owner::Manual);
+            assert!(ui.choice.is_none());
+            assert_eq!((ui.keys, ui.intent_generation), (0, 1));
+        }
     }
 
     #[test]

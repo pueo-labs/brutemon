@@ -193,3 +193,27 @@ A hacked game and its save must match the destination runtime. Epilogue separate
 8. Verify a physical cartridge round trip using the exact intended destination.
 
 The original research copied no upstream implementation code or model weights. The subsequent native build fetches a pinned mGBA source tree into an ignored build/source cache and Cargo downloads its resolved dependencies. Preserve their notices and complete the distribution audit; see [third-party notices](../THIRD_PARTY_NOTICES.md). Model weights have not been downloaded for this application.
+
+## Local coaching update for 2027-01-01
+
+For a 24 GB device, the [Ollama Qwen 4 catalog](https://registry.ollama.com/library/qwen4)
+lists a 37 GB 35B package. Smaller community files include Unsloth's
+[23 GB IQ1_M](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/tree/main/UD-IQ1_M)
+and [23.9 GB IQ2_XXS](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/tree/main/UD-IQ2_XXS).
+Measure working memory with a real context and the game running. File
+size alone cannot qualify a device. Evaluate any weight conversion with
+the same held-out choices and response schema. No Qwen 4 weights are
+included. The [local Qwen 3.6 trial](measurements.md#20-world-observation-and-local-coaching)
+exercises the existing service and deadline.
+
+[NanoJev](https://github.com/TianyuCodings/NanoJev/blob/main/README.en.md)
+scores choices on a supplied state. [JevHarness](https://github.com/TianyuCodings/JevHarness)
+describes separating task features and decisions from execution.
+[System1-Arena](https://arxiv.org/abs/2610.21244) motivates testing the
+kind of judgment a small model can handle. For this app, native code
+calculates damage, eligibility, timing and budget. A local model may
+rank the verified menu or defer. Compare the same held-out menu across
+scripts, language models and typed rankers. Preserve task failures and
+count option-order sensitivity, including when every option is poor.
+Treat an upstream demonstration as a design reference. Its timings
+do not establish performance on this machine.

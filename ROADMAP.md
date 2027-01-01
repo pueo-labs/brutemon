@@ -8,6 +8,12 @@ This is the execution order for the [73 open issues](https://github.com/pueo-lab
 
 See [twenty delivery waves and fifty acceptance checks](docs/next-waves.md) for the current work order, failure tests and release checks.
 
+**Desktop controls (#318, #329).** [Check recorded hunt budgets](docs/development.md#check-a-hunt-budget-on-desktop), read achievement conditions in Japanese or English, and take control from a hunt or watch session with a pad. Exercise real hardware and desktop approvals separately.
+
+**Observations and advice (#169, #171, #318, #329).** [Watch a worker](docs/world-stream.md) through the CLI or MCP. Keep slow changes to the trainer and roster separate from the scene, movement and battle updates. On Crystal, compare a scripted next step to optional local advice at episode milestones. Require intervention and held-out evaluation before considering provider control.
+
+**Crystal practice (#143, #166).** [Expose the chosen neutral waits](docs/quick-start.md#try-a-different-league-timing) before Victory Road and the League. Compare saved bytes and total frames across continuous and staged play. Keep fixed first attempts separate from practice-selected timings.
+
 **Storage evidence (#320, #321, #322).** [Record checks](docs/coverage-plan.md#reading-the-two-new-game-saves) found a valid Gold and Silver backup under a damaged primary and a complete previous slot during all four GBA overwrites. Gold and Silver lost 71 clock seconds after a fresh start. Verify clock recovery, occupied parties and PC boxes before admitting any build.
 
 **Waves 2 to 4 (#318, #329).** The CLI and local agent can [check progress

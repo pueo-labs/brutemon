@@ -57,6 +57,8 @@ const UNSUPPORTED_VERSION: i64 = -32022;
 
 /// Command tools that may run at once. A further call is refused.
 const MAX_RUNNING: usize = 4;
+/// A string token is echoed in every notification. Limit decoded UTF-8 bytes.
+const MAX_PROGRESS_TOKEN_BYTES: usize = 128;
 /// A tool that names no time budget gets this one, in seconds.
 const DEFAULT_SECONDS: u64 = 3600;
 const MAX_SECONDS: u64 = 86_400;
@@ -86,11 +88,10 @@ struct Progress {
 
 impl Progress {
     fn note(&self, message: &str) {
-        let mut sent = self.sent.lock().unwrap();
-        // Nothing more is sent for a request the client cancelled.
-        if self.running.cancelled.load(Ordering::SeqCst) {
+        if !self.running.can_report() {
             return;
         }
+        let mut sent = self.sent.lock().unwrap();
         *sent += 1;
         let note = json!({
             "jsonrpc": "2.0",
@@ -98,15 +99,54 @@ impl Progress {
             "params": { "progressToken": self.token, "progress": *sent, "message": message },
         });
         let mut out = self.out.lock().unwrap();
+        // Serialization with the final reply happens here. A slow output
+        // pipe can leave a reader waiting past cancellation or completion.
+        if !self.running.can_report() {
+            return;
+        }
         let _ = writeln!(out, "{note}");
         let _ = out.flush();
     }
 }
 
 /// One running `tools/call`, by its request id.
-#[derive(Default)]
 struct Running {
     cancelled: AtomicBool,
+    progress_closed: AtomicBool,
+    token: Option<Value>,
+    deadline: Instant,
+}
+
+impl Running {
+    fn new(seconds: u64, token: Option<Value>) -> Self {
+        Self {
+            token,
+            cancelled: AtomicBool::new(false),
+            progress_closed: AtomicBool::new(false),
+            deadline: Instant::now() + Duration::from_secs(seconds),
+        }
+    }
+
+    fn owns_token(&self, token: &Value) -> bool {
+        self.token.as_ref().is_some_and(|held| {
+            // Numeric spellings like 1 and 1.0 also collide in JSON clients.
+            held == token || (held.is_number() && held.as_f64() == token.as_f64())
+        })
+    }
+
+    fn stopped(&self) -> Option<Stopped> {
+        if self.cancelled.load(Ordering::SeqCst) {
+            Some(Stopped::Cancelled)
+        } else if Instant::now() >= self.deadline {
+            Some(Stopped::TimeBudget)
+        } else {
+            None
+        }
+    }
+
+    fn can_report(&self) -> bool {
+        !self.progress_closed.load(Ordering::SeqCst) && self.stopped().is_none()
+    }
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -369,6 +409,10 @@ const REACH_STOPS: [&str; crate::game::CRYSTAL_STOPS.len()] = {
     names
 };
 
+fn offers_world(name: &str) -> bool {
+    matches!(name, "campaign" | "grind" | "travel" | "reach")
+}
+
 fn tool(
     name: &str,
     title: &str,
@@ -379,6 +423,13 @@ fn tool(
 ) -> Value {
     let mut properties = Map::new();
     fill(&mut properties);
+    if offers_world(name) {
+        boolean(
+            &mut properties,
+            "world_stream",
+            "Include sampled @world JSON in progress. Requires _meta.progressToken. No extra play or controller authority.",
+        );
+    }
     json!({
         "name": name,
         "title": title,
@@ -660,6 +711,20 @@ pub fn tools() -> Vec<Value> {
                     "maxLength": MAX_CHECKPOINT_LENGTH,
                 }));
                 choices(p, "until", "Goal to verify on the copy.", CRYSTAL_GOALS);
+                integer(
+                    p,
+                    "road_wait",
+                    "Extra neutral frames before C23. Counts toward frames.",
+                    1,
+                    pokebrute::runner::MAX_WAIT_FRAMES,
+                );
+                integer(
+                    p,
+                    "league_wait",
+                    "Extra neutral frames before C24. Counts toward frames.",
+                    1,
+                    pokebrute::runner::MAX_WAIT_FRAMES,
+                );
                 boolean(
                     p,
                     "rest_road",
@@ -1358,7 +1423,7 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
             (120, Some("session"))
         }
         "reach" => {
-            arguments.only(&["session", "starter", "until", "max_seconds"])?;
+            arguments.only(&["session", "starter", "until", "max_seconds", "world_stream"])?;
             push(&["reach", "--session", arguments.required("session")?]);
             if let Some(starter) = arguments.choice("starter", &STARTERS)? {
                 push(&["--starter", starter]);
@@ -1442,6 +1507,9 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
                 "frames",
                 "max_seconds",
                 "league_pp",
+                "road_wait",
+                "league_wait",
+                "world_stream",
                 "rest_road",
                 "conserve_road",
             ])?;
@@ -1452,6 +1520,11 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
                 .choice("until", CRYSTAL_GOALS)?
                 .ok_or("'until' is required")?;
             let frames = arguments.budget("frames", 1, MAX_CAMPAIGN_FRAMES)?;
+            let waits = pokebrute::runner::CampaignWaits {
+                road: arguments.number("road_wait", 1, pokebrute::runner::MAX_WAIT_FRAMES)?,
+                league: arguments.number("league_wait", 1, pokebrute::runner::MAX_WAIT_FRAMES)?,
+            };
+            waits.validate(until, frames).map_err(|e| e.to_string())?;
             push(&[
                 "campaign",
                 "--session",
@@ -1463,6 +1536,12 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
                 "--budget",
                 &frames.to_string(),
             ]);
+            if let Some(n) = waits.road {
+                push(&["--road-wait", &n.to_string()]);
+            }
+            if let Some(n) = waits.league {
+                push(&["--league-wait", &n.to_string()]);
+            }
             for (key, option) in [
                 ("rest_road", "--rest-road"),
                 ("conserve_road", "--conserve-road"),
@@ -1656,6 +1735,7 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
         "grind" => {
             arguments.only(&[
                 "session",
+                "world_stream",
                 "target_level",
                 "max_battles",
                 "heal_below",
@@ -1687,7 +1767,14 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
             (seconds(&arguments)?, None)
         }
         "travel" => {
-            arguments.only(&["session", "to", "wild", "save", "max_seconds"])?;
+            arguments.only(&[
+                "session",
+                "to",
+                "wild",
+                "save",
+                "max_seconds",
+                "world_stream",
+            ])?;
             push(&["travel", "--session", arguments.required("session")?]);
             let to = arguments
                 .choice("to", &["viridian-city", "center", "route-1"])?
@@ -1807,6 +1894,9 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
         }
         _ => unreachable!("the caller checks the tool name"),
     };
+    if offers_world(name) && arguments.flag("world_stream")? {
+        command.push("--world-stream".into());
+    }
     Ok(Plan::Command {
         arguments: command,
         seconds,
@@ -1940,6 +2030,17 @@ impl Server {
             }
             return;
         };
+        // Inline replies must also be distinguishable from an outstanding
+        // command, including while its final response is being flushed.
+        if self.calls.lock().unwrap().contains_key(&id.to_string()) {
+            self.send(&error(
+                id,
+                INVALID_REQUEST,
+                "This request id belongs to a call that is still running",
+                None,
+            ));
+            return;
+        }
         if method == "initialize" {
             self.send(&self.initialize(id, &params));
             return;
@@ -1997,6 +2098,34 @@ impl Server {
     }
 
     fn call(self: &Arc<Self>, id: Value, params: Value) {
+        let token = params
+            .get("_meta")
+            .and_then(|meta| meta.get("progressToken"));
+        if let Some(token) = token {
+            if !token.is_number()
+                && token
+                    .as_str()
+                    .is_none_or(|s| s.len() > MAX_PROGRESS_TOKEN_BYTES)
+            {
+                self.send(&error(id, INVALID_PARAMS, &format!("progressToken must be a number or a string of at most {MAX_PROGRESS_TOKEN_BYTES} UTF-8 bytes"), None));
+                return;
+            }
+            if self
+                .calls
+                .lock()
+                .unwrap()
+                .values()
+                .any(|call| call.owns_token(token))
+            {
+                self.send(&error(
+                    id,
+                    INVALID_PARAMS,
+                    "This progressToken is still in use",
+                    None,
+                ));
+                return;
+            }
+        }
         let name = params.get("name").and_then(Value::as_str).unwrap_or("");
         let known = self
             .access
@@ -2052,12 +2181,14 @@ impl Server {
                 seconds,
                 line_as,
             }) => {
-                let token = params
-                    .get("_meta")
-                    .and_then(|meta| meta.get("progressToken"))
-                    .filter(|token| token.is_string() || token.is_number())
-                    .cloned();
-                self.start(id, arguments, seconds, line_as, token);
+                if arguments.iter().any(|arg| arg == "--world-stream") && token.is_none() {
+                    self.send(&complete(
+                        id,
+                        refusal("world_stream needs _meta.progressToken"),
+                    ));
+                    return;
+                }
+                self.start(id, arguments, seconds, line_as, token.cloned());
             }
             // A wrong argument is the caller's to fix, so it is a tool
             // result the model can read, not a protocol error.
@@ -2075,7 +2206,7 @@ impl Server {
         line_as: Option<&'static str>,
         token: Option<Value>,
     ) {
-        let running = Arc::new(Running::default());
+        let running = Arc::new(Running::new(seconds, token.clone()));
         {
             let mut calls = self.calls.lock().unwrap();
             // A second call under a running call's id could not be told
@@ -2086,6 +2217,20 @@ impl Server {
                     id,
                     INVALID_REQUEST,
                     "This request id belongs to a call that is still running",
+                    None,
+                ));
+                return;
+            }
+            // Check again under the same lock as insertion.
+            if token
+                .as_ref()
+                .is_some_and(|t| calls.values().any(|call| call.owns_token(t)))
+            {
+                drop(calls);
+                self.send(&error(
+                    id,
+                    INVALID_PARAMS,
+                    "This progressToken is still in use",
                     None,
                 ));
                 return;
@@ -2109,8 +2254,7 @@ impl Server {
         };
         thread::spawn(move || {
             let finished = slot.server.run(&arguments, seconds, &running, token);
-            let server = Arc::clone(&slot.server);
-            drop(slot);
+            running.progress_closed.store(true, Ordering::SeqCst);
             let result = match finished {
                 // No further message is sent for a cancelled request.
                 Ok(Finished {
@@ -2127,7 +2271,7 @@ impl Server {
                 Ok(finished) => outcome(finished, seconds, line_as),
                 Err(problem) => refusal(format!("The command could not be run: {problem}")),
             };
-            server.send(&complete(id, result));
+            slot.respond(&running, &complete(id, result));
         });
     }
 
@@ -2140,6 +2284,16 @@ impl Server {
         running: &Arc<Running>,
         token: Option<Value>,
     ) -> Result<Finished> {
+        if let Some(stopped) = running.stopped() {
+            return Ok(Finished {
+                success: false,
+                stdout: String::new(),
+                truncated: false,
+                stderr: Vec::new(),
+                stopped: Some(stopped),
+                left_running: false,
+            });
+        }
         let mut command = Command::new(&self.program);
         command.args(arguments);
         if let Some(backend) = &self.backend
@@ -2174,8 +2328,13 @@ impl Server {
             })
         });
         let notes = progress.clone();
+        let world_stream = arguments.iter().any(|arg| arg == "--world-stream");
+        // Keep already-read diagnostics available even if a descendant
+        // retains stderr until the request runs out of time.
+        let tail = Arc::new(Mutex::new(VecDeque::new()));
+        let diagnostics = Arc::clone(&tail);
         let lines = thread::spawn(move || {
-            let mut tail: VecDeque<String> = VecDeque::new();
+            let mut world = pokebrute::world_state::Cache::default();
             let mut last: Option<Instant> = None;
             let mut stderr = BufReader::new(stderr);
             let mut bytes = Vec::new();
@@ -2187,6 +2346,19 @@ impl Server {
                     Ok(_) => {}
                 }
                 let line = String::from_utf8_lossy(&bytes).trim_end().to_owned();
+                if world_stream
+                    && let Some(packet) = line.strip_prefix(pokebrute::world_state::PREFIX)
+                {
+                    // The world publisher coalesces at its source. Applying
+                    // the diagnostic throttle again would lose delta bases.
+                    // World samples never belong in the diagnostic tail.
+                    if world.apply(packet.as_bytes()).is_ok()
+                        && let Some(notes) = &notes
+                    {
+                        notes.note(&line);
+                    }
+                    continue;
+                }
                 // Progress is the command's own standard error, at most
                 // five lines a second.
                 if let Some(notes) = &notes
@@ -2195,58 +2367,66 @@ impl Server {
                     last = Some(Instant::now());
                     notes.note(&line);
                 }
+                let mut tail = diagnostics.lock().unwrap();
                 if tail.len() == 20 {
                     tail.pop_front();
                 }
                 tail.push_back(line);
             }
-            Vec::from(tail)
         });
         let started = Instant::now();
-        let deadline = started + Duration::from_secs(seconds);
         let mut heartbeat = started + HEARTBEAT;
-        let mut stopped = None;
+        let mut sending: Option<thread::JoinHandle<()>> = None;
         let status = loop {
-            if let Some(status) = child.try_wait()? {
-                break Some(status);
-            }
-            // A quiet command still says it is alive.
-            if let Some(progress) = &progress
-                && Instant::now() >= heartbeat
-            {
-                heartbeat += HEARTBEAT;
-                progress.note(&format!(
-                    "Running for {} seconds of at most {seconds}.",
-                    started.elapsed().as_secs()
-                ));
-            }
-            if running.cancelled.load(Ordering::SeqCst) {
-                stopped = Some(Stopped::Cancelled);
-            } else if Instant::now() >= deadline {
-                stopped = Some(Stopped::TimeBudget);
-            }
-            if stopped.is_some() {
-                // The game worker reads its commands from this child. When
-                // the child goes, the worker's input closes and it exits.
+            if running.stopped().is_some() {
+                // Closing the command closes its game worker's input.
                 let _ = child.kill();
                 let _ = child.wait();
                 break None;
             }
-            thread::sleep(Duration::from_millis(25));
+            match child.try_wait() {
+                Ok(Some(status)) => break Some(status),
+                Ok(None) => {}
+                Err(problem) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(problem.into());
+                }
+            }
+            // A blocked heartbeat must never delay the child watchdog.
+            // At most one heartbeat can be waiting on a slow output.
+            if let Some(progress) = &progress
+                && Instant::now() >= heartbeat
+                && sending.as_ref().is_none_or(thread::JoinHandle::is_finished)
+            {
+                heartbeat = Instant::now() + HEARTBEAT;
+                let progress = Arc::clone(progress);
+                sending = Some(thread::spawn(move || {
+                    progress.note(&format!(
+                        "Running for {} seconds of at most {seconds}.",
+                        started.elapsed().as_secs()
+                    ));
+                }));
+            }
+            thread::sleep(
+                Duration::from_millis(25)
+                    .min(running.deadline.saturating_duration_since(Instant::now())),
+            );
         };
-        // The pipes close when the last process holding them exits, and a
-        // worker holds the command's standard error. A worker that does
-        // not exit must not hold this call, and its slot, for good.
-        let output = join_within(reader, PIPE_WAIT);
-        let messages = join_within(lines, PIPE_WAIT);
+        // Both readers share one cleanup allowance inside the job deadline.
+        // A detached reader may still drain a pipe. It cannot publish late.
+        let until = running.deadline.min(Instant::now() + PIPE_WAIT);
+        let output = join_until(reader, until, running);
+        let messages = join_until(lines, until, running);
         let left_running = output.is_none() || messages.is_none();
         let (stdout, truncated) = output.unwrap_or_default();
+        let stderr = std::mem::take(&mut *tail.lock().unwrap()).into();
         Ok(Finished {
             success: status.is_some_and(|status| status.success()),
             stdout,
             truncated,
-            stderr: messages.unwrap_or_default(),
-            stopped,
+            stderr,
+            stopped: running.stopped(),
             left_running,
         })
     }
@@ -2272,6 +2452,30 @@ struct Slot {
     key: String,
 }
 
+impl Slot {
+    // Keep the id reserved through the final flush. Never hold the calls
+    // mutex while waiting for output. Cancellation can win after child exit
+    // or while a different response is using the output stream.
+    fn respond(self, running: &Running, message: &Value) {
+        let mut out = loop {
+            if running.cancelled.load(Ordering::SeqCst) {
+                return;
+            }
+            match self.server.out.try_lock() {
+                Ok(out) => break out,
+                Err(std::sync::TryLockError::WouldBlock) => {
+                    thread::sleep(Duration::from_millis(10))
+                }
+                Err(std::sync::TryLockError::Poisoned(_)) => return,
+            }
+        };
+        if !running.cancelled.load(Ordering::SeqCst) {
+            let _ = writeln!(out, "{message}");
+            let _ = out.flush();
+        }
+    }
+}
+
 impl Drop for Slot {
     fn drop(&mut self) {
         let mut calls = self
@@ -2279,19 +2483,21 @@ impl Drop for Slot {
             .calls
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        calls.remove(&self.key);
+        if let Some(call) = calls.remove(&self.key) {
+            call.progress_closed.store(true, Ordering::SeqCst);
+        }
     }
 }
 
-/// The thread's result, or None when it has not ended within `limit`. The
-/// thread is then left to end on its own.
-fn join_within<T>(handle: thread::JoinHandle<T>, limit: Duration) -> Option<T> {
-    let deadline = Instant::now() + limit;
+/// A late reader is left to end on its own.
+fn join_until<T>(handle: thread::JoinHandle<T>, deadline: Instant, running: &Running) -> Option<T> {
     while !handle.is_finished() {
-        if Instant::now() >= deadline {
+        if running.cancelled.load(Ordering::SeqCst) || Instant::now() >= deadline {
             return None;
         }
-        thread::sleep(Duration::from_millis(10));
+        thread::sleep(
+            Duration::from_millis(10).min(deadline.saturating_duration_since(Instant::now())),
+        );
     }
     handle.join().ok()
 }
@@ -2323,7 +2529,7 @@ fn training_outcome(mut finished: Finished, seconds: u64) -> Value {
 /// Turn a finished command into a tool result.
 fn outcome(finished: Finished, seconds: u64, line_as: Option<&'static str>) -> Value {
     let worker = if finished.left_running {
-        " A process it started did not exit within 5 seconds and may still hold the session."
+        " A pipe did not close in time. A worker may still hold the session."
     } else {
         ""
     };
@@ -2333,7 +2539,7 @@ fn outcome(finished: Finished, seconds: u64, line_as: Option<&'static str>) -> V
         .find(|line| line.starts_with("Named hunt branch "));
     if let Some(Stopped::TimeBudget) = finished.stopped {
         let mut text = format!(
-            "Stopped at the time budget of {seconds} seconds. The command was stopped before it printed a result.{worker} A step that was saving or sealing may be incomplete, so a catch can be saved without a keep record. Read the session before the next step."
+            "Stopped at the time budget of {seconds} seconds. The command or its output exceeded the deadline.{worker} A step that was saving or sealing may be incomplete, so a catch can be saved without a keep record. Read the session before the next step."
         );
         if branch.is_some() {
             text.push_str(
@@ -3077,6 +3283,33 @@ mod tests {
     }
 
     #[test]
+    fn neutral_campaign_timing_is_opt_in_and_shares_the_frame_budget() {
+        let mut request = json!({
+            "session":"s","checkpoint":"checkpoint-1","until":"C25",
+            "frames":200_000,"max_seconds":60,"road_wait":4,"league_wait":30
+        });
+        let args = planned("campaign", request.clone()).unwrap();
+        assert!(args.ends_with(&[
+            "--road-wait".into(),
+            "4".into(),
+            "--league-wait".into(),
+            "30".into()
+        ]));
+        for key in ["road_wait", "league_wait"] {
+            for value in [json!(0), json!(121), json!(true), json!("4"), json!(-1)] {
+                let mut invalid = request.clone();
+                invalid[key] = value;
+                assert!(planned("campaign", invalid).is_err());
+            }
+        }
+        request["frames"] = json!(35);
+        assert!(planned("campaign", request.clone()).is_err());
+        request["frames"] = json!(10_000);
+        request["until"] = json!("C23");
+        assert!(planned("campaign", request).is_err());
+    }
+
+    #[test]
     fn campaign_road_options_require_explicit_c23_booleans() {
         let campaign = tools()
             .into_iter()
@@ -3607,6 +3840,182 @@ mod tests {
         }
     }
 
+    #[test]
+    fn cancellation_after_child_exit_suppresses_the_queued_result() {
+        let sink = Sink::default();
+        let server = Arc::new(Server::new(
+            std::env::current_exe().unwrap(),
+            None,
+            Box::new(sink.clone()),
+        ));
+        let blocked = server.out.lock().unwrap();
+        // The test harness exits immediately without executing any tests.
+        server.start(
+            json!(41),
+            vec!["--exact".into(), "no-such-test".into()],
+            60,
+            None,
+            None,
+        );
+        let running = Arc::clone(&server.calls.lock().unwrap()["41"]);
+        until("child exit and reader cleanup", || {
+            running.progress_closed.load(Ordering::SeqCst)
+        });
+        assert!(!server.idle(), "request id released before final output");
+        server.handle(
+            &json!({"jsonrpc":"2.0","method":"notifications/cancelled",
+            "params":{"requestId":41}})
+            .to_string(),
+        );
+        assert!(running.cancelled.load(Ordering::SeqCst));
+        until("cancelled call to release its slot", || server.idle());
+        drop(blocked);
+        assert!(replies(&sink).is_empty());
+    }
+
+    #[test]
+    fn progress_token_size_is_measured_in_decoded_utf8_bytes() {
+        let (server, sink) = server();
+        let limit = "é".repeat(MAX_PROGRESS_TOKEN_BYTES / 2);
+        for (token, valid) in [
+            (json!(limit), true),
+            (json!(format!("{limit}a")), false),
+            (Value::Null, false),
+            (json!({}), false),
+        ] {
+            let mut metadata = meta();
+            metadata["progressToken"] = token;
+            let reply = ask(
+                &server,
+                &sink,
+                json!({
+                    "jsonrpc":"2.0","id":1,"method":"tools/call","params":{"_meta":metadata,"name":"guide"}
+                }),
+            );
+            if valid {
+                assert!(reply.get("result").is_some());
+            } else {
+                assert_eq!(reply["error"]["code"], INVALID_PARAMS);
+            }
+            assert!(server.idle());
+        }
+    }
+
+    #[test]
+    fn duplicate_ids_and_tokens_are_refused_before_inline_handlers() {
+        let (server, sink) = server();
+        let running = Arc::new(Running::new(60, Some(json!(1))));
+        server
+            .calls
+            .lock()
+            .unwrap()
+            .insert("7".into(), Arc::clone(&running));
+        for method in ["initialize", "ping", "tools/list", "tools/call"] {
+            let reply = ask(
+                &server,
+                &sink,
+                json!({
+                    "jsonrpc":"2.0","id":7,"method":method,"params":{"_meta": meta(), "name":"library"}
+                }),
+            );
+            assert_eq!(reply["error"]["code"], INVALID_REQUEST);
+        }
+        assert!(!server.handshake.load(Ordering::SeqCst));
+        for token in [json!(1), json!(1.0)] {
+            let mut metadata = meta();
+            metadata["progressToken"] = token;
+            let reply = ask(
+                &server,
+                &sink,
+                json!({
+                    "jsonrpc":"2.0","id":8,"method":"tools/call","params":{"_meta":metadata,"name":"library"}
+                }),
+            );
+            assert_eq!(reply["error"]["code"], INVALID_PARAMS);
+        }
+        assert!(!running.owns_token(&json!("1")));
+        assert!(!running.cancelled.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn request_id_and_token_stay_reserved_during_the_final_write() {
+        let sink = Sink::default();
+        let server = Arc::new(Server::new(
+            std::env::current_exe().unwrap(),
+            None,
+            Box::new(sink.clone()),
+        ));
+        let blocked = sink.0.lock().unwrap();
+        server.start(
+            json!(42),
+            vec!["--exact".into(), "no-such-test".into()],
+            60,
+            None,
+            Some(json!("active")),
+        );
+        until("final write to start", || server.out.try_lock().is_err());
+        assert!(server.calls.lock().unwrap()["42"].owns_token(&json!("active")));
+        drop(blocked);
+        until("final flush", || server.idle());
+        let all = replies(&sink);
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0]["id"], 42);
+        server.start(
+            json!(43),
+            vec!["--exact".into(), "no-such-test".into()],
+            60,
+            None,
+            Some(json!("active")),
+        );
+        until("token reuse", || server.idle());
+        assert!(replies(&sink)[1].get("result").is_some());
+    }
+
+    #[test]
+    fn delayed_progress_cannot_outlive_cancellation_or_the_final_reply() {
+        for cancel in [false, true] {
+            let (server, sink) = server();
+            let running = Arc::new(Running::new(60, None));
+            let progress = Progress {
+                out: Arc::clone(&server.out),
+                token: json!("late"),
+                running: Arc::clone(&running),
+                sent: Mutex::new(0),
+            };
+            let blocked = server.out.lock().unwrap();
+            thread::scope(|scope| {
+                scope.spawn(|| progress.note("waiting for output"));
+                until("notification to queue", || {
+                    progress.sent.try_lock().is_err()
+                });
+                if cancel {
+                    running.cancelled.store(true, Ordering::SeqCst);
+                } else {
+                    running.progress_closed.store(true, Ordering::SeqCst);
+                }
+                drop(blocked);
+            });
+            progress.note("after closure");
+            assert!(replies(&sink).is_empty());
+        }
+    }
+
+    #[test]
+    fn blocked_readers_share_the_request_deadline_and_observe_cancellation() {
+        for cancel in [false, true] {
+            let running = Running::new(if cancel { 60 } else { 0 }, None);
+            running.cancelled.store(cancel, Ordering::SeqCst);
+            let deadline = running.deadline.min(Instant::now() + PIPE_WAIT);
+            for _ in 0..2 {
+                let (release, held) = std::sync::mpsc::channel::<()>();
+                let reader = thread::spawn(move || held.recv_timeout(Duration::from_secs(2)));
+                // No cleanup grace period after expiry or cancellation.
+                assert!(join_until(reader, deadline, &running).is_none());
+                release.send(()).unwrap();
+            }
+        }
+    }
+
     /// A real child process, started the way a tool call starts one, is
     /// stopped by the client's cancellation and by its time budget.
     #[test]
@@ -3638,6 +4047,13 @@ mod tests {
         server.start(json!(7), child(), 300, None, Some(json!("p1")));
         // Its standard error arrives as progress while it runs.
         until("two progress notes", || progress(&sink).len() >= 2);
+        // A different id cannot redirect progress from the active call.
+        server.start(json!(9), child(), 300, None, Some(json!("p1")));
+        assert!(
+            replies(&sink)
+                .iter()
+                .any(|r| r["id"] == 9 && r["error"]["code"] == INVALID_PARAMS)
+        );
         // The id of a running call cannot start a second one.
         server.start(json!(7), child(), 300, None, None);
         until("the refusal", || {
@@ -3695,7 +4111,7 @@ mod tests {
         let started = Instant::now();
         server.start(json!(8), child(), 2, None, None);
         until("the late result", || {
-            replies(&sink).iter().any(|reply| reply["id"] == 8)
+            server.idle() && replies(&sink).iter().any(|reply| reply["id"] == 8)
         });
         assert!(started.elapsed() < Duration::from_secs(60));
         assert!(server.idle());
@@ -3717,7 +4133,7 @@ mod tests {
                 .calls
                 .lock()
                 .unwrap()
-                .insert(id.to_string(), Arc::new(Running::default()));
+                .insert(id.to_string(), Arc::new(Running::new(5, None)));
         }
         server.start(json!("next"), vec!["doctor".into()], 5, None, None);
         let all = replies(&sink);
@@ -3731,9 +4147,23 @@ mod tests {
     fn a_thread_that_does_not_end_is_not_waited_for() {
         let slow = thread::spawn(|| thread::sleep(Duration::from_secs(3)));
         let started = Instant::now();
-        assert!(join_within(slow, Duration::from_millis(100)).is_none());
+        assert!(
+            join_until(
+                slow,
+                Instant::now() + Duration::from_millis(100),
+                &Running::new(5, None)
+            )
+            .is_none()
+        );
         assert!(started.elapsed() < Duration::from_secs(2));
         let quick = thread::spawn(|| 5);
-        assert_eq!(join_within(quick, Duration::from_secs(5)), Some(5));
+        assert_eq!(
+            join_until(
+                quick,
+                Instant::now() + Duration::from_secs(5),
+                &Running::new(5, None)
+            ),
+            Some(5)
+        );
     }
 }

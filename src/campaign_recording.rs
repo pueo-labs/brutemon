@@ -115,12 +115,14 @@ pub(crate) fn run(
     budget: u64,
     conserve: bool,
     rest_road: bool,
+    world_stream: bool,
 ) -> Result<serde_json::Value> {
     let rom = game::read_bounded(&branch.join("game.gb"), game::MAX_ROM_SIZE, "ROM")?;
     let planner = Planner::from_rom(&rom)?;
     let bridge = Bridge::read(backend)?;
     let start = Session::open(branch)?.save.clone();
     let mut client = Client::spawn_headless(&std::env::current_exe()?, branch, backend)?;
+    crate::attach_world(&mut client, world_stream)?;
     let mut worker = WorkerDriver::start(&mut client)?;
     if conserve {
         worker.conserve_victory_road()?;
@@ -141,6 +143,7 @@ pub(crate) fn run(
             runner::CampaignPolicy {
                 league_pp: None,
                 rest_road,
+                ..Default::default()
             },
             |d, id| record.capture(d, id),
         )?;

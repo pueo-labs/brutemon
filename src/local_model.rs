@@ -3,8 +3,8 @@
 //!
 //! Safety boundaries:
 //! - Zero cloud/paid services and zero external hosts: only explicit `http://`
-//!   loopback endpoints (`127.0.0.1`, `[::1]`, or `localhost` resolving
-//!   strictly to loopback addresses) are permitted, and the player must opt in
+//!   loopback endpoints (`127.0.0.1`, `[::1]`, or `localhost` mapped
+//!   directly to loopback addresses) are permitted, and the player must opt in
 //!   (`user_approved_local_server = true`) before any socket is opened.
 //! - Zero raw buttons, zero save writes, and zero direct policy overrides:
 //!   - `Say` produces bounded commentary only and presses nothing.
@@ -31,7 +31,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::{
     io::{Read, Write},
-    net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs},
+    net::{IpAddr, SocketAddr, TcpStream},
     path::Path,
     time::{Duration, Instant},
 };
@@ -175,35 +175,17 @@ impl LocalEndpoint {
         &self.raw
     }
 
-    /// Resolve this endpoint to socket addresses and refuse if ANY returned
-    /// address is not loopback.
+    /// Treat localhost as a fixed pair of loopback literals. Never enter
+    /// the OS name resolver while a decision is pending.
     pub fn resolve_loopback(&self) -> Result<Vec<SocketAddr>> {
-        let addrs: Vec<SocketAddr> = match self.host.as_str() {
-            "127.0.0.1" => vec![SocketAddr::new(IpAddr::from([127, 0, 0, 1]), self.port)],
-            "[::1]" => vec![SocketAddr::new(
-                IpAddr::from([0, 0, 0, 0, 0, 0, 0, 1]),
-                self.port,
-            )],
-            "localhost" => {
-                let resolved: Vec<SocketAddr> =
-                    ("localhost", self.port).to_socket_addrs()?.collect();
-                if resolved.is_empty() {
-                    return Err("localhost resolved to no addresses".into());
-                }
-                for addr in &resolved {
-                    if !addr.ip().is_loopback() {
-                        return Err(format!(
-                            "Refusing localhost resolution to non-loopback address {}",
-                            addr.ip()
-                        )
-                        .into());
-                    }
-                }
-                resolved
-            }
-            other => return Err(format!("Refusing non-loopback host {other}").into()),
-        };
-        Ok(addrs)
+        let v4 = SocketAddr::new(IpAddr::from([127, 0, 0, 1]), self.port);
+        let v6 = SocketAddr::new(IpAddr::from([0, 0, 0, 0, 0, 0, 0, 1]), self.port);
+        match self.host.as_str() {
+            "127.0.0.1" => Ok(vec![v4]),
+            "[::1]" => Ok(vec![v6]),
+            "localhost" => Ok(vec![v4, v6]),
+            other => Err(format!("Refusing non-loopback host {other}").into()),
+        }
     }
 }
 
@@ -300,8 +282,8 @@ impl LocalModelConfig {
 /// Perform a bounded HTTP/1.1 JSON POST strictly to a loopback endpoint.
 pub fn post_json_loopback(config: &LocalModelConfig, body_json: &[u8]) -> Result<Vec<u8>> {
     config.validate()?;
-    let addrs = config.endpoint.resolve_loopback()?;
     let deadline = Instant::now() + Duration::from_millis(config.timeout_ms);
+    let addrs = config.endpoint.resolve_loopback()?;
     let mut last_err = None;
     let mut stream = None;
     for addr in addrs {
@@ -329,14 +311,22 @@ pub fn post_json_loopback(config: &LocalModelConfig, body_json: &[u8]) -> Result
         config.endpoint.path(),
         body_json.len()
     );
-    stream.set_write_timeout(Some(remaining_budget(deadline)?))?;
-    stream
-        .write_all(request_head.as_bytes())
-        .and_then(|()| stream.write_all(body_json))
-        .and_then(|()| stream.flush())
-        .map_err(map_io_timeout)?;
-
-    read_bounded_http_response(&mut stream, deadline, config.max_response_bytes)
+    // A partial write must not buy another full timeout. TCP is unbuffered
+    // here. Recompute the remaining time before every system call.
+    for mut part in [request_head.as_bytes(), body_json] {
+        while !part.is_empty() {
+            stream.set_write_timeout(Some(remaining_budget(deadline)?))?;
+            match stream.write(part) {
+                Ok(0) => return Err("Local server stopped accepting the request".into()),
+                Ok(count) => part = &part[count..],
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(map_io_timeout(e)),
+            }
+        }
+    }
+    let bytes = read_bounded_http_response(&mut stream, deadline, config.max_response_bytes)?;
+    remaining_budget(deadline)?;
+    Ok(bytes)
 }
 
 fn map_io_timeout(err: std::io::Error) -> Box<dyn std::error::Error + Send + Sync> {
@@ -1672,6 +1662,18 @@ mod tests {
             );
             assert!(cfg.validate().is_err());
         }
+    }
+
+    #[test]
+    fn localhost_uses_only_literal_loopback_addresses_at_the_requested_port() {
+        let endpoint = LocalEndpoint::parse("http://LOCALHOST:9999/api/generate").unwrap();
+        assert_eq!(
+            endpoint.resolve_loopback().unwrap(),
+            vec![
+                "127.0.0.1:9999".parse::<SocketAddr>().unwrap(),
+                "[::1]:9999".parse::<SocketAddr>().unwrap(),
+            ]
+        );
     }
 
     #[test]

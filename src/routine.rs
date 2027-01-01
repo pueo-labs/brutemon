@@ -339,13 +339,24 @@ impl Driver for WorkerDriver<'_> {
 pub struct Traced<'a, D: Driver> {
     pub inner: &'a mut D,
     last: String,
+    output: fn(std::fmt::Arguments<'_>),
 }
 
 impl<'a, D: Driver> Traced<'a, D> {
     pub fn new(inner: &'a mut D) -> Self {
+        Self::with_output(inner, Self::stderr)
+    }
+
+    pub fn stderr(text: std::fmt::Arguments<'_>) {
+        use std::io::Write;
+        let _ = writeln!(std::io::stderr().lock(), "{text}");
+    }
+
+    pub fn with_output(inner: &'a mut D, output: fn(std::fmt::Arguments<'_>)) -> Self {
         Self {
             inner,
             last: String::new(),
+            output,
         }
     }
 }
@@ -386,11 +397,11 @@ impl<D: Driver> Driver for Traced<'_, D> {
             observation.scene
         );
         if line != self.last {
-            eprintln!(
+            (self.output)(format_args!(
                 "trace {} keys={:?} {line}",
                 self.inner.frames(),
                 segments.first().map(|segment| segment.keys)
-            );
+            ));
             self.last = line;
         }
         Ok(observation)

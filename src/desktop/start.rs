@@ -6,6 +6,8 @@
 //! waits on a lock and the window never waits on a disk. One job runs at a
 //! time, and the buttons that start another are off until it ends.
 
+mod balances;
+
 use super::{
     place,
     preferences::{self, Preferences},
@@ -45,6 +47,8 @@ const READER_LINE: &str = "A GB Operator is plugged in. This copies the cartridg
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Entry {
     directory: PathBuf,
+    session_id: Option<String>,
+    game_id: Option<String>,
     title: String,
     player: String,
     team: String,
@@ -79,6 +83,10 @@ struct Checked {
 
 /// What another thread found or did.
 enum Event {
+    Budgets(
+        PathBuf,
+        std::result::Result<session::allowance::Page, String>,
+    ),
     History(PathBuf, std::result::Result<goals::History, String>),
     Goal(
         Box<SessionView>,
@@ -101,6 +109,7 @@ enum Event {
 /// Work for another thread.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Job {
+    Budgets(PathBuf, Option<String>),
     History(PathBuf, Option<usize>),
     Goal(PathBuf, goals::Request),
     UseFolder(String),
@@ -207,6 +216,7 @@ fn history_line(entry: &goals::HistoryEntry) -> String {
 
 /// Everything the screen shows.
 struct Model {
+    balances: Option<balances::Balances>,
     history: Option<GoalHistory>,
     goal: Option<(PathBuf, Box<goals::Report>)>,
     root: PathBuf,
@@ -243,6 +253,7 @@ impl Model {
     fn new(root: &Path) -> Self {
         Self {
             goal: None,
+            balances: None,
             history: None,
             root: root.into(),
             generation: 0,
@@ -362,6 +373,7 @@ impl Model {
     fn show_library(&mut self, library: Library, now: SystemTime) {
         self.goal = None;
         self.history = None;
+        self.balances = None;
         self.notebook = pokebrute::session::notebook::collect(&library);
         self.entries = entries(&library, now);
     }
@@ -507,6 +519,7 @@ impl Model {
             self.busy = None;
         }
         match event {
+            Event::Budgets(path, result) => self.show_budgets(&path, result),
             Event::History(directory, result) => {
                 let Some(history) = self.history.as_mut().filter(|h| h.directory == directory)
                 else {
@@ -829,6 +842,8 @@ fn entry(session: &SessionView, now: SystemTime) -> Entry {
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
     Entry {
+        session_id: session.session_id.clone(),
+        game_id: session.game_id.clone(),
         stats: format!(
             "{} publications   ·   {} unfinished   ·   {}",
             session.revisions.len(),
@@ -1027,6 +1042,10 @@ fn work(job: Job, root: &Path) -> Event {
         result.map_err(|error| error.to_string())
     }
     match job {
+        Job::Budgets(path, after) => {
+            let result = text(session::allowance::list(&path, after.as_deref()));
+            Event::Budgets(path, result)
+        }
         Job::History(path, before) => {
             let result = text(goals::history(&path, before));
             Event::History(path, result)
@@ -1142,9 +1161,48 @@ fn goal_text(report: &goals::Report) -> String {
     )
 }
 
+fn milestone_ja(id: &str) -> Option<(&'static str, &'static str)> {
+    Some(match id {
+        "published" => ("最初の一歩", "セーブデータを１つ記録する。"),
+        "changed_save" => (
+            "物語の続き",
+            "同じゲームで内容の異なるセーブを２つ記録する。",
+        ),
+        "level_25" => ("一人前", "手持ちにレベル25以上の仲間がいる。"),
+        "full_party" => ("満員御礼", "タマゴを除いて手持ちを６匹にする。"),
+        "six_species" => ("個性豊か", "手持ちに６種類の仲間をそろえる。"),
+        "pikachu" => ("高電圧", "手持ちにピカチュウがいる。"),
+        "eevee" => ("進化の可能性", "手持ちにイーブイがいる。"),
+        "magikarp_20" => ("まだまだはねる", "手持ちにレベル20以上のコイキングがいる。"),
+        "level_50" => ("折り返し地点", "手持ちにレベル50以上の仲間がいる。"),
+        "veteran_party" => ("歴戦の仲間", "手持ち６匹全員のレベルを50以上にする。"),
+        "kanto_starters" => (
+            "カントーの御三家",
+            "フシギダネ、ヒトカゲ、ゼニガメを同時に手持ちに入れる。",
+        ),
+        "shiny" => ("二度見", "手持ちに色違いの仲間がいる。"),
+        "max_stats" => ("最高の個体値", "手持ちにすべての個体値が最大の仲間がいる。"),
+        "level_100" => ("頂点へ", "手持ちにレベル100の仲間がいる。"),
+        "two_games" => ("旅慣れた人", "２種類のゲームでセーブを記録する。"),
+        "three_generations" => (
+            "時を超えて",
+            "第１世代から第３世代まですべての世代でセーブを記録する。",
+        ),
+        _ => return None,
+    })
+}
+
 fn render(app: &StartWindow, model: &Model, shown: &VecModel<GameCard>) {
     let games = model.shown();
     let first = games.iter().position(|entry| entry.kind == Kind::Ready);
+    let budgets = model
+        .balances
+        .as_ref()
+        .and_then(|v| games.iter().position(|row| v.matches(row)).map(|i| (i, v)));
+    app.set_budget_row(budgets.map_or(-1, |(i, _)| i as i32));
+    app.set_budget_text(budgets.map_or("", |(_, v)| v.text()).into());
+    app.set_budget_back(budgets.is_some_and(|(_, v)| v.back()));
+    app.set_budget_forward(budgets.is_some_and(|(_, v)| v.forward()));
     let cards: Vec<GameCard> = games
         .into_iter()
         .enumerate()
@@ -1230,10 +1288,16 @@ fn render(app: &StartWindow, model: &Model, shown: &VecModel<GameCard>) {
         let rows = book
             .entries
             .iter()
-            .map(|item| super::view::AchievementRow {
-                name: item.name.into(),
-                detail: item.detail.into(),
-                earned: item.earned,
+            .map(|item| {
+                let (name_ja, detail_ja) =
+                    milestone_ja(item.id).unwrap_or((item.name, item.detail));
+                super::view::AchievementRow {
+                    name: item.name.into(),
+                    detail: item.detail.into(),
+                    name_ja: name_ja.into(),
+                    detail_ja: detail_ja.into(),
+                    earned: item.earned,
+                }
             })
             .collect::<Vec<_>>();
         let (earned, open): (Vec<_>, Vec<_>) = rows.iter().cloned().partition(|row| row.earned);
@@ -1307,6 +1371,7 @@ fn current_preferences(app: &StartWindow, model: &Model) -> Preferences {
     Preferences {
         import_folder: app.get_import_folder().into(),
         pad_profile: app.get_pad_profile(),
+        japanese: app.get_japanese(),
         style: app.get_art_style(),
         plain_backdrop: app.get_plain_backdrop(),
         palettes: model.palettes,
@@ -1347,6 +1412,7 @@ pub fn choose(root: &Path, settings: Preferences) -> Result<Option<(PathBuf, Pre
     super::browser::connect(&app);
     app.set_import_folder(settings.import_folder.as_str().into());
     app.set_pad_profile(settings.pad_profile);
+    app.set_japanese(settings.japanese);
     app.set_art_style(settings.style);
     app.set_plain_backdrop(settings.plain_backdrop);
     app.set_profiles(ModelRc::new(VecModel::from(
@@ -1508,6 +1574,18 @@ fn connect(
             let Some(app) = weak.upgrade() else { return };
             let mut model = model.borrow_mut();
             if let Some(job) = model.party_goal(index, action.as_str(), level) {
+                spawn(job, &mut model, &sender);
+            }
+            render(&app, &model, &shown);
+        });
+    }
+    {
+        let (weak, model) = (app.as_weak(), Rc::clone(model));
+        let (shown, sender) = (Rc::clone(shown), sender.clone());
+        app.on_budget_action(move |index, step| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut model = model.borrow_mut();
+            if let Some(job) = model.budget_step(index, step) {
                 spawn(job, &mut model, &sender);
             }
             render(&app, &model, &shown);
@@ -1784,6 +1862,16 @@ mod tests {
     }
 
     #[test]
+    fn every_notebook_entry_has_a_japanese_name_and_condition() {
+        let book = pokebrute::session::notebook::Notebook::default();
+        for item in book.entries {
+            let (name, condition) = milestone_ja(item.id).expect("Japanese achievement");
+            assert!(!name.is_ascii() && !condition.is_ascii());
+        }
+        assert!(milestone_ja("future-id").is_none());
+    }
+
+    #[test]
     fn showing_search_copies_tracks_the_selected_folder_and_freezes_during_review() {
         let mut model = listed();
         assert_eq!(model.toggle_copies(1), 2);
@@ -1852,6 +1940,88 @@ mod tests {
         assert!(model.goal.is_none());
         assert!(model.notice.as_ref().unwrap().0.contains("locked"));
         assert!(model.open(1).is_some());
+    }
+
+    fn budget_page(id: &str, more: bool) -> session::allowance::Page {
+        session::allowance::Page {
+            schema_version: 1,
+            session_id: "saved".into(),
+            game_id: "crystal-en-1.1".into(),
+            entries: vec![session::allowance::Entry {
+                checkpoint: id.into(),
+                ledger: "private-digest".into(),
+                limit: 500,
+                charged: 30,
+                remaining: 470,
+            }],
+            next_after: more.then(|| id.into()),
+            authorizes_input: false,
+        }
+    }
+
+    #[test]
+    fn shared_budgets_load_per_game_and_follow_the_last_receipt() {
+        let mut model = listed();
+        let path = PathBuf::from("games/saved");
+        assert!(model.budget_step(2, 0).is_none());
+        assert_eq!(
+            model.budget_step(1, 0),
+            Some(Job::Budgets(path.clone(), None))
+        );
+        assert!(model.budget_step(1, 0).is_none());
+        let finish = |model: &mut Model, page| {
+            model.apply(Event::Budgets(path.clone(), page), now());
+        };
+        finish(&mut model, Ok(budget_page("one", true)));
+        let view = model.balances.as_ref().unwrap();
+        assert!(!view.back() && view.forward());
+        assert!(view.text().contains("470 left of 500"));
+        assert!(view.text().contains("30 charged"));
+        assert!(!view.text().contains("private-digest"));
+        assert!(model.budget_step(0, 1).is_none());
+        assert_eq!(
+            model.budget_step(1, 1),
+            Some(Job::Budgets(path.clone(), Some("one".into())))
+        );
+        finish(&mut model, Ok(budget_page("two", false)));
+        let view = model.balances.as_ref().unwrap();
+        assert!(view.back() && !view.forward());
+        assert!(view.text().contains("two"));
+        assert!(model.budget_step(1, -1).is_none());
+        assert!(model.balances.as_ref().unwrap().text().contains("one"));
+        assert!(model.budget_step(1, 1).is_none());
+        assert!(model.balances.as_ref().unwrap().text().contains("two"));
+        assert!(model.budget_step(1, 0).is_some());
+        finish(&mut model, Err("private path".into()));
+        let view = model.balances.as_ref().unwrap();
+        assert!(view.text().contains("unavailable") && !view.forward());
+        assert!(!view.text().contains("private"));
+    }
+
+    #[test]
+    fn changed_or_out_of_order_budgets_clear_the_entire_view() {
+        for broken in 0..6 {
+            let mut model = listed();
+            let path = PathBuf::from("games/saved");
+            model.budget_step(1, 0).unwrap();
+            model.apply(
+                Event::Budgets(path.clone(), Ok(budget_page("one", true))),
+                now(),
+            );
+            model.budget_step(1, 1).unwrap();
+            let mut bad = budget_page("two", false);
+            match broken {
+                0 => bad.session_id = "another".into(),
+                1 => bad.game_id = "another".into(),
+                2 => bad.entries[0].checkpoint = "one".into(),
+                3 => bad.entries[0].remaining = 499,
+                4 => bad.entries.clear(),
+                _ => bad.next_after = Some("unknown".into()),
+            }
+            model.apply(Event::Budgets(path, Ok(bad)), now());
+            let view = model.balances.unwrap();
+            assert!(view.text().contains("unavailable") && !view.back() && !view.forward());
+        }
     }
 
     fn history_page(session: &str, events: &[usize], next_before: Option<usize>) -> goals::History {
@@ -2422,9 +2592,39 @@ mod tests {
         theme::apply_start(&app, ThemeKind::IrisLight);
         save(&out.with_extension("light.ppm"));
         theme::apply_start(&app, model.theme);
+        let budget = Rc::new(RefCell::new(None));
+        let intent = Rc::clone(&budget);
+        app.on_budget_action(move |row, step| {
+            *intent.borrow_mut() = Some((row, step));
+        });
         app.invoke_navigate(3);
         save(&out.with_extension("stats.ppm"));
+        assert_eq!(budget.take(), Some((0, 0)));
+        for (step, key) in [(0, "before-starter"), (1, "second-choice")] {
+            let Some(Job::Budgets(path, _)) = model.budget_step(0, step) else {
+                panic!("expected a new budget page");
+            };
+            let mut page = budget_page(key, step == 0);
+            page.session_id = Game::Crystal.id().into();
+            page.game_id = page.session_id.clone();
+            model.apply(Event::Budgets(path, Ok(page)), now());
+            render(&app, &model, &shown);
+            assert!(app.get_budget_text().contains(key));
+            assert!(!app.get_budget_text().contains("private-digest"));
+            if step == 0 {
+                save(&out.with_extension("budgets.ppm"));
+                app.invoke_navigate(3);
+                assert_eq!(budget.take(), Some((0, 1)));
+            }
+        }
         app.invoke_navigate(-3);
+        assert_eq!(budget.take(), Some((0, -1)));
+        assert!(model.budget_step(0, -1).is_none());
+        render(&app, &model, &shown);
+        assert!(app.get_budget_text().contains("before-starter"));
+        app.invoke_navigate(-3);
+        assert!(budget.take().is_none());
+        app.on_budget_action(|_, _| {});
         app.invoke_navigate(2);
         app.invoke_navigate(1);
         app.invoke_navigate(0);
@@ -2616,6 +2816,11 @@ mod tests {
         );
         render(&app, &model, &shown);
         save(&out.with_extension("achievements.ppm"));
+        app.invoke_navigate(0);
+        assert!(app.get_japanese());
+        save(&out.with_extension("achievements-ja.ppm"));
+        app.invoke_navigate(0);
+        assert!(!app.get_japanese());
         let total = app.get_filtered_milestones().row_count();
         app.invoke_navigate(1);
         assert!(app.get_notebook_y() < 0.);
@@ -2688,6 +2893,23 @@ mod tests {
         click(693., 154.);
         assert_eq!(app.get_section(), 3);
         save(&out.with_extension("reactions.ppm"));
+        let replay = app.get_replay();
+        app.invoke_navigate(-3);
+        app.invoke_navigate(-3);
+        assert_eq!(
+            app.get_preview_index(),
+            super::super::acting::NAMES.len() as i32 - 1
+        );
+        app.invoke_navigate(3);
+        assert_eq!(app.get_preview_index(), 0);
+        app.invoke_navigate(0);
+        assert_eq!(app.get_replay(), replay, "still portraits stay still");
+        app.invoke_navigate(5);
+        assert!(!app.get_still_portraits());
+        app.invoke_navigate(0);
+        assert_eq!(app.get_replay(), replay + 1);
+        app.invoke_navigate(5);
+        assert!(app.get_still_portraits());
         app.set_profiles(ModelRc::new(VecModel::from(
             super::super::gamepad::PROFILES
                 .map(slint::SharedString::from)

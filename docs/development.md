@@ -106,6 +106,21 @@ four GBA builds kept all 14 sections of the earlier slot while writing
 four or eight new sections. None of these tests enables a session.
 Occupied storage, clock recovery and campaign play remain open.
 
+## Check a hunt budget on desktop
+
+Open **Play**, pick a game and press Right for **Stats & activity**.
+A ready session loads the same recorded allowances as
+`library --session DIR --receipts allowances` in the background.
+Left and Right move through checkpoint balances. Click **Previous**
+or **Next** for the same actions. Refresh starts over at the first
+checkpoint. Closing and reopening stats also rereads the list.
+
+Read "charged" as reserved, including any slots lost to interruption.
+An empty result means no shared budget has been recorded. A failed
+read discards the previous display. Entries are snapshots. A running
+worker may have reserved more since the last read. This screen cannot
+start a batch or approve a charge.
+
 ## Watching a starter hunt
 
 During a co-player hunt, single directional presses change only the view.
@@ -114,6 +129,20 @@ size. Release before pressing again. The estimated duration is time to
 the attempt limit at the observed rate. A rare result may never appear.
 Use the wheel or Page Up and Page Down for activity details. Stop stays
 visible even with long diagnostics at 900 by 600.
+
+If a running batch has no new result for 15 seconds, the hunt replaces
+its estimate with the time since the last result and active worker count.
+An update or another batch resets the timer. Silence alone never cancels
+a search. Use Stop, **T**, or the top face button to take over from a
+hunt or watch session. With one controller, release all buttons first
+and hold Start and Select together for one second. A disconnect, another
+pad or an input gap over 300 ms disarms the hold. A result prompt still
+requires its own answer.
+
+In **Achievements**, press the confirm button or Enter to switch between
+English and Japanese descriptions. This changes the interface language
+setting, independently of the edition being played. Test the filters,
+the first and last entries and the return path at handheld width.
 
 ## Mid-task takeover
 
@@ -180,6 +209,47 @@ Use `cargo test --locked --lib allowance_power_cuts` on Unix for
 [interruption during a retry](save-safety.md#interrupted-goals-and-searches).
 Run the [issue comparison](next-waves.md#detailed-checks) after triage.
 The default documentation check stays offline.
+
+## Follow the live world
+
+For movement, HP and inventory use the [world stream](world-stream.md).
+For saved goal history and charged attempts use the receipt commands
+below. A session may have many live turns between two saved records.
+
+```sh
+cargo test --locked --lib world_state::
+cargo test --locked --test native_world_stream -- --ignored --test-threads=1
+```
+
+The second command needs the six private fixtures and
+`POKEBRUTE_BACKEND`. Compare matching inputs with and without an
+observer. Verify the last frame, paired memory, state and save. Rewind
+or transfer control and reject old updates. Exercise a reader that
+stops consuming while the client shuts down. Check a real menu change
+in each GB and GBC session. Treat unread GBA pockets as unknown.
+
+The [episode advisor](world-stream.md#ask-for-coaching) is optional.
+It uses a separate fresh turn at a verified stop. A scripted comparison
+needs no service. A provider trial sends only the decision fields to
+an explicitly approved local endpoint. The episode still follows the
+selected starter and milestones. Use these private tests for isolation.
+
+```sh
+cargo test --locked --test native_episode_advice -- --ignored --test-threads=1
+cargo test --locked --test native_shared_interrupt -- --ignored --test-threads=1
+```
+
+Verify the Route 29 proof with an active, closed and unread observer.
+Cancel a Crystal batch after the debit, compare the surviving ledger with
+the CLI, reject the old token and resume at the first available delay.
+Restart a world stream before its closing packet and reject the old
+suggestion even with the same menu and game frame.
+
+MCP reserves a request ID and progress token until it finishes writing
+the result. A token is a number or at most 128 UTF-8 bytes of text. No
+queued notification or result can start after cancellation is observed.
+The watchdog runs independently of heartbeat writes. A reader that
+inherits an open pipe shares the remaining deadline for cleanup.
 
 ## Check progress during play
 
@@ -2288,6 +2358,10 @@ For either optional backend first inspect the table, approve the local
 service and check that its own network access and cloud inference are off.
 Loopback address validation does not sandbox someone else's server.
 The following examples require an already running local service.
+The client uses literal IPv4 and IPv6 loopback for `localhost`. A single
+elapsed deadline covers connection attempts, partial writes and reads.
+The [Route 29 comparison](measurements.md#20-world-observation-and-local-coaching)
+records what happened when a running provider missed the limit.
 
 ```sh
 brutemon model-eval --table decisions.json --backend ollama --model qwen3.6:35b --url http://127.0.0.1:11434/api/generate --allow-local-server
@@ -3493,6 +3567,21 @@ Do not use them to judge a model on unseen decisions. The staged tests
 start new games, stop at the shrine, then play the selected waits on
 separate copies. They also require both exports to continue at home in
 New Bark, with eight badges, the Hall flag set and Red still unbeaten.
+
+To try a [continuous timed approach](quick-start.md#try-a-different-league-timing)
+use `campaign --new` or `--checkpoint`. Set `--road-wait` for the C23 leg
+and `--league-wait` for C24. Each accepts 1 to 120 extra neutral frames.
+Omit either to retain the usual timing. The MCP checkpoint tool spells
+them `road_wait` and `league_wait`. A saved game start excludes both.
+
+A wait runs only if its leg starts. Recheck the tile, party, story,
+pockets and supported start before attempting the route. The command
+charges any extra two-frame observation on a continuous approach against
+the same leg. Read the requested extras in `report.wait_frames` and use
+`milestone_frames` for costs. Never add the waits to the total twice.
+Compare a continuous attempt and one resumed from C22 to independent
+staged runs. Check the resulting save bytes and cold boot each one.
+Keep the earlier table as evidence of the staged experiment.
 
 Set `POKEBRUTE_BACKEND` to the trusted native bridge and supply your own
 private fixture. Run all three cases with

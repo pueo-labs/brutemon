@@ -6,7 +6,8 @@ description: Use Brutémon to preview and customize story nicknames for Red, Blu
 # Brutémon
 
 Brutémon plays a ROM the user owns in a local emulator worker. Everything
-runs on the user's machine. It makes no network call and needs no model.
+runs on the user's machine. The MCP tools need no network or model.
+The separate episode CLI can request local coaching with explicit consent.
 
 Check the live tool list first. In offline mode use only `guide` and
 `name_preview`. Observe also allows `library` and `session`. Respect the
@@ -39,6 +40,18 @@ explain the tradeoff and leave execution to the player. Before taking a
 turn confirm the goal, budget and where to stop. Decline if a requested
 stop cannot be guaranteed. After interruption read fresh state before
 proposing another turn. Never retry a write on a missing reply alone.
+
+## Following a trip
+
+Only for an approved play request, ask for `world_stream: true` with a
+unique progress token of up to 128 UTF-8 bytes on `travel`, `grind`, `reach` or `campaign`. On the CLI
+use `--world-stream` and read stderr. Apply `@world ` records by cursor.
+Replace all sections on a snapshot and only the named sections on a
+delta with the right base. Clear the view on a gap, reset, close or
+change of worker. Wait for a fresh snapshot. Treat nulls as unknown.
+Report meaningful changes such as a new location or a teammate in
+trouble. Never treat the display as permission to act. Check the final
+result separately and keep local paths and private diagnostics private.
 
 ## Language
 
@@ -144,6 +157,10 @@ a session. For a Crystal stat and prerequisite check use the CLI
   consume the same PP. For an approved comparison, use campaign with
   league_pp set to standard, mixed or coverage. Use the same values with
   `campaign --league-pp` from a common checkpoint to C24 or C25.
+  A player may choose a specific timing on the checkpoint copy.
+  Use road_wait for the C23 leg and league_wait for C24. Each adds
+  1 to 120 neutral controller frames if that leg is played. Omit waits
+  by default. Count all attempts, including failures, in comparisons.
   Coverage budgets attacks for later rooms. Check prompts.interrupted
   and prompts.truncated before interpreting PP changes. Keep every loss.
   An unread pocket is unknown. Machine options can compete for a move slot or TM.
