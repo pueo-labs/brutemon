@@ -88,5 +88,6 @@ pub mod wall;
 mod waterfall_user;
 pub mod wild;
 pub mod world;
+pub mod world_state;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;

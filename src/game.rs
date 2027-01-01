@@ -27,6 +27,15 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{io::Read, path::Path};
 
+/// Canonical names for public views, independent of any supplied text.
+pub(crate) fn gen1_species_name(index: u8) -> Option<&'static str> {
+    tables::SPECIES.get(usize::from(index)).copied().flatten()
+}
+
+pub(crate) fn gen1_map_name(id: u8) -> Option<&'static str> {
+    tables::MAPS[usize::from(id)]
+}
+
 pub const YELLOW_SHA256: &str = "8cbaa499397e4f1a679c992ea9382a2dd7942ab398b48c19829c2d9529de47bf";
 /// English Pokemon Blue (UE), the build pret/pokered reproduces (SHA-1
 /// d7037c83e1ae5b39bde3c30787637ba1d4c48ce2).

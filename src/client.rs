@@ -55,6 +55,8 @@ pub struct Client {
     /// The session's newest revision as the last reply stated it.
     revision: Option<u64>,
     watchdog: Option<thread::JoinHandle<()>>,
+    world: Option<crate::world_state::Feed>,
+    turns: Option<crate::world_state::Turns>,
 }
 
 impl Client {
@@ -157,6 +159,8 @@ impl Client {
             broken: false,
             revision: None,
             watchdog: Some(watchdog),
+            world: None,
+            turns: None,
         })
     }
 
@@ -170,6 +174,34 @@ impl Client {
     /// writer lock, so no other writer's save is counted.
     pub fn revision(&self) -> Option<u64> {
         self.revision
+    }
+
+    /// Subscribe to existing paired samples. This never requests a frame
+    /// or changes the owner's input schedule. Only one local reader per client.
+    pub fn watch_world(
+        &mut self,
+        sink: impl FnMut(&crate::world_state::Packet) -> std::io::Result<()> + Send + 'static,
+    ) -> Result<()> {
+        if self.world.is_some() {
+            return Err("Already observing this worker".into());
+        }
+        self.world = Some(crate::world_state::Feed::open(&self.session, sink)?);
+        Ok(())
+    }
+
+    /// Track the exact worker reply used by a local advisor. The identity
+    /// expires with the next request, including a failed request.
+    pub fn track_turns(&mut self) -> Result<()> {
+        self.turns = Some(crate::world_state::Turns::new()?);
+        Ok(())
+    }
+
+    pub fn current_turn(&mut self) -> Option<crate::world_state::Cursor> {
+        let cursor = self.turns.as_ref()?.current.as_ref()?;
+        if self.broken || self.child.lock().ok()?.try_wait().ok()?.is_some() {
+            return None;
+        }
+        Some(cursor.clone())
     }
 
     pub fn request(&mut self, command: Command) -> Result<Reply> {
@@ -203,6 +235,12 @@ impl Client {
         self.revision = result.as_ref().ok().map(|reply| reply.header.revision);
         let result = result.map_err(|error| self.ended(error));
         self.opened |= result.is_ok();
+        if let Some(turns) = &mut self.turns {
+            turns.update(result.as_ref().ok());
+        }
+        if let (Some(feed), Ok(reply)) = (&mut self.world, &result) {
+            feed.observe(&command, reply);
+        }
         result
     }
 
