@@ -1,14 +1,32 @@
 # Autopilot capabilities by game
 
-This page describes **current source**. For the older source release,
-see the [0.7.0 preview](releases/0.7.0.md). The [game reader](../src/game.rs)
-admits six exact English builds by ROM hash. Unknown revisions are refused.
-The [guide](development.md#check-a-game-and-goal) also identifies six planned
-revisions for support queries only. These have no adapter or playable goals.
-A working adapter lets you open a game. The tables below list the tasks
-with evidence for that build. No title has a verified uninterrupted
-new game through credits. See the [platform checks](development.md#supported-game-builds)
-for the difference between a successful build and gameplay.
+**Six English builds can open sessions in current source.** The eleven
+classic titles span twelve English builds because LeafGreen has two
+revisions in scope. To check your edition before starting a game, run
+either command below. Replace `FILE` with the path to your own ROM.
+
+```sh
+brutemon guide --game all --goal play
+brutemon guide --rom FILE --goal play --json
+```
+
+The first command compares the catalog offline. The second checks the
+exact image without importing it. Manual play requires a desktop build.
+A headless executable can identify the same six adapters and report
+`play` unavailable. Check save eligibility separately.
+The [guide](development.md#check-a-game-and-goal) reports
+three kinds of catalog entry.
+
+| Catalog kind | Count | What you can do |
+| --- | --- | --- |
+| `adapter` | 6 | Open a [supported build](../src/game.rs) and check its available goals below. |
+| `identified_only` | 6 | Match an English image and see [pending checks](coverage-plan.md#private-save-checks). No session, save import or automation. |
+| `unverified_edition` | 12 | Look up a [Japanese edition](editions.md#try-it-now) by name. No verified ROM or save support. |
+
+The [0.7.0 preview](releases/0.7.0.md) describes the older release.
+No title has a verified uninterrupted new game through credits. See the
+[platform checks](development.md#supported-game-builds) for which builds
+have actually been played.
 
 Current source also offers [Crystal milestone exports](development.md#crystal-milestone-saves)
 and a [Yellow beach party check](development.md#yellow-beach-check).
@@ -19,9 +37,7 @@ checks backups, matchups, PP and the shopping plan. The CLI accepts a
 save or checkpoint. The local agent checks a checkpoint. Both leave
 teaching and switching decisions to a separate play step.
 
-Use [guide](development.md#check-a-game-and-goal) on main after v0.7.0
-to distinguish catalog support from an identified ROM. The Crystal
-habitat and Odd Egg reports are read-only. The [reserve estimates](development.md#reserve-training-checks)
+The Crystal habitat and Odd Egg reports are read-only. The [reserve estimates](development.md#reserve-training-checks)
 show XP and upcoming decisions without training anyone. A separate
 [CLI or agent training request](development.md#one-shared-training-win)
 can run one to five trips for one reserve from the Indigo nurse on a
@@ -48,8 +64,16 @@ Each row gives the furthest demonstrated scope of a feature. A checkpoint replay
 | `blue-en` | Manual | [Starter proof](../tests/native_proof.rs) | [Route 1 to Viridian](development.md#red-and-blue) | Starter DVs | No in-game shiny trait |
 | `yellow-en-canonical` | Manual | [Starter proof](../tests/native_proof.rs) | [Viridian healing and return](development.md#route-1-into-viridian) | Starter DVs | No in-game shiny trait |
 | `crystal-en-1.1` | Manual and guided | [Episode 1 milestones](../tests/native_run_proof.rs) | [Eight badges and Hall of Fame](development.md#elite-four-and-hall-of-fame) in linked checkpoints | Starter and [encounter DVs](development.md#fishing-headbutt-and-the-odd-egg) | Starter, grass, fishing, Headbutt, Odd Egg |
-| `leafgreen-en-1.0` | Manual | [Starter proof](../tests/native_leafgreen.rs) | [Five wild battles](../tests/native_leafgreen_play.rs) in a private test | CLI starter IV total or nature | CLI starter |
+| `leafgreen-en-1.0` | Manual | [Starter proof](../tests/native_leafgreen.rs) | [Five wild battles](../tests/native_leafgreen_play.rs) in a private test | Starter IV total or nature via CLI or MCP | Starter via CLI or MCP |
 | `emerald-en` | Manual | [Checkpoint](../tests/native_gba.rs) | [Five wild battles](../tests/native_emerald_play.rs) in a private test | None | None |
+
+The desktop supports manual play on all six builds. All six also support
+export and [saved party level goals](development.md#saved-party-goals).
+Red, Blue and Yellow have bounded grind and travel commands.
+[Route checks](development.md#offline-route-checks) cover Red, Blue and
+Crystal. Yellow has no route checker. A [starter allowance](development.md#starter-search-allowances)
+can cover future batches from a verified checkpoint on the five builds
+with starter search. Emerald has no starter search.
 
 The [starter tests](../tests/native_starter.rs) and [Gen 3 results](development.md#wave-8-additions-2026-12-26) cover specific runs. A best result is relative to its search budget. Crystal's shiny pattern excludes all four DVs at 15. The Odd Egg has fixed spreads and rejects perfect targets. A DV target alone says nothing about stat experience. No game has a verified all-species legal acquisition plan.
 
@@ -57,22 +81,26 @@ The [starter tests](../tests/native_starter.rs) and [Gen 3 results](development.
 
 [Phase 1](https://github.com/pueo-labs/brutemon/issues/267) covers eleven
 GB, GBC and GBA titles. The [twelve build targets](coverage-plan.md#eleven-core-games-twelve-build-targets)
-include two LeafGreen revisions. Only the second column reports current
-evidence. Every task to its right still needs game-specific proof.
+include two LeafGreen revisions. **Private test only** means a Linux
+[bridge test](../tests/native_planned_boot.rs) reached the introduction,
+saved through the menu, resumed, moved and saved again. It also recovered
+the previous position from one sample taken during overwrite.
+[These checks](coverage-plan.md#private-save-checks) grant no play access.
+The last two columns describe work still to prove.
 
 | Title | Source and gameplay evidence | Next campaign proof | Later goals |
 | --- | --- | --- | --- |
 | Red | `red-en`, starter and Route 1 | [Boulder Badge through credits](https://github.com/pueo-labs/brutemon/issues/319) | Cerulean Cave, Mewtwo, Safari Zone, Game Corner |
 | Blue | `blue-en`, starter and Viridian | [Verify Blue routes independently](https://github.com/pueo-labs/brutemon/issues/319) | Blue exclusives and optional encounters |
 | Yellow | `yellow-en-canonical`, starter and Viridian | [Pikachu route through credits](https://github.com/pueo-labs/brutemon/issues/319) | Cerulean Cave and [Pikachu's Beach](https://github.com/pueo-labs/brutemon/issues/281) entry and score |
-| Gold | No adapter | [Admit Gold and verify Johto](https://github.com/pueo-labs/brutemon/issues/320) | Kanto badges, Power Plant, Mt. Silver, Red, Bug-Catching Contest |
-| Silver | No adapter | [Admit Silver and verify Johto](https://github.com/pueo-labs/brutemon/issues/320) | Kanto, Red, Silver encounters and storage |
+| Gold | `gold-en`, bedroom, private test only | [Admit Gold and verify Johto](https://github.com/pueo-labs/brutemon/issues/320) | Kanto badges, Power Plant, Mt. Silver, Red, Bug-Catching Contest |
+| Silver | `silver-en`, bedroom, private test only | [Admit Silver and verify Johto](https://github.com/pueo-labs/brutemon/issues/320) | Kanto, Red, Silver encounters and storage |
 | Crystal | `crystal-en-1.1`, eight badges across checkpoints and reopened Hall saves | [Power-on through credits](https://github.com/pueo-labs/brutemon/issues/166) | [Kanto and Red](https://github.com/pueo-labs/brutemon/issues/167), Battle Tower, contest, Unown |
-| Ruby | No adapter | [Verify revision and Hoenn route](https://github.com/pueo-labs/brutemon/issues/322) | Battle Tower, contests, berries, secret bases |
-| Sapphire | No adapter | [Verify its own story and encounters](https://github.com/pueo-labs/brutemon/issues/322) | Battle Tower, contests and exclusives |
+| Ruby | `ruby-en-1.2`, moving truck, private test only | [Verify save sections, clock and Hoenn route](https://github.com/pueo-labs/brutemon/issues/322) | Battle Tower, contests, berries, secret bases |
+| Sapphire | `sapphire-en-1.2`, moving truck, private test only | [Verify its own story and encounters](https://github.com/pueo-labs/brutemon/issues/322) | Battle Tower, contests and exclusives |
 | Emerald | `emerald-en`, checkpoint and five wild battles | [Trainers, healing, gyms and credits](https://github.com/pueo-labs/brutemon/issues/174) | Battle Frontier symbols, Safari Zone and contests |
-| FireRed | No adapter | [Admit a verified build](https://github.com/pueo-labs/brutemon/issues/321) and prove its campaign | Sevii Islands, network quests and Trainer Tower |
-| LeafGreen | `leafgreen-en-1.0`, starter and five wild battles | [Finish 1.0](https://github.com/pueo-labs/brutemon/issues/173) and [qualify 1.1 separately](https://github.com/pueo-labs/brutemon/issues/321) | Sevii Islands, linked requirements and exclusives |
+| FireRed | `firered-en-1.1`, bedroom, private test only | [Qualify 1.1 flash and party data](https://github.com/pueo-labs/brutemon/issues/321) and prove its campaign | Sevii Islands, network quests and Trainer Tower |
+| LeafGreen | `leafgreen-en-1.0`, starter and five wild battles. `leafgreen-en-1.1`, bedroom, private test only | [Finish 1.0](https://github.com/pueo-labs/brutemon/issues/173) and [qualify 1.1 separately](https://github.com/pueo-labs/brutemon/issues/321) | Sevii Islands, linked requirements and exclusives |
 
 Use the same admission contract for each original title and revision:
 exact build/hash and reader, ordinary controls, validated save/checkpoint
@@ -212,8 +240,8 @@ separate research topics.
 
 | Game ID | Collection | Trade or external prerequisites | Controller handoff | Streaming |
 | --- | --- | --- | --- | --- |
-| `red-en` | Saved party, boxes, owned flags | Other version and trade paths unresolved | Route 1 supported, window unverified | Local layout only |
-| `blue-en` | Saved party, boxes, owned flags | Other version and trade paths unresolved | Route 1 supported, window unverified | Local layout only |
+| `red-en` | Saved party, boxes, owned flags | Other version and trade paths unresolved | Route 1 supported, window takeover unverified | Local layout only |
+| `blue-en` | Saved party, boxes, owned flags | Other version and trade paths unresolved | Route 1 supported, window takeover unverified | Local layout only |
 | `yellow-en-canonical` | Saved party, boxes, owned flags | Other version and trade paths unresolved | [Route 1 keyboard takeover](development.md#desktop-co-play-and-takeover) | Local layout only |
 | `crystal-en-1.1` | Saved party, boxes, owned flags, shiny status and [named wild catches](development.md#named-crystal-catches) | Starter choice, trades, version and event paths unresolved | [Starter replay forks](../tests/native_takeover.rs) and Episode 1 Watch | Local layout and sampled hunt views |
 | `leafgreen-en-1.0` | Saved party only | External paths unverified | Manual play only | Local layout only |
@@ -239,7 +267,7 @@ is no measured time to complete every game or collection.
 
 1. **Crystal campaign.** Use the existing branch tree (#146), divergence checks (#143), comparator (#145), legal actions (#140, #141) and recovery (#150). Preserve unexpected shinies (#148). [League qualification](https://github.com/pueo-labs/brutemon/issues/166) needs 20 wins in 100 copies from one level 50 start and a verified power-on recording through credits. Track Kanto and Red (#167) separately.
 2. **One collection.** Follow [the team plan](crystal-team.md) and [collection objective](https://github.com/pueo-labs/brutemon/issues/266). Extend the verified named catches (#83) and team care (#164) to PC storage, evolution and external prerequisites.
-3. **Other classic builds.** Independently finish the admitted Red, Blue, Yellow, LeafGreen (#172, #173) and Emerald (#174) campaigns, then admit Gold, Silver, FireRed, Ruby and Sapphire with their own game contracts. Record credits and postgame separately for all eleven. Gen1Recomp (#187 to #192) remains subject to the separate licence/adapter decision; qualify its exact builds independently. DS follows the classics in phase 2.
+3. **Other classic builds.** Prove the Red, Blue, Yellow, LeafGreen 1.0 (#172, #173) and Emerald (#174) campaigns independently. Qualify Gold, Silver, FireRed 1.1, LeafGreen 1.1, Ruby 1.2 and Sapphire 1.2 with their own game contracts. Record credits and postgame separately per revision. Gen1Recomp (#187 to #192) still needs a separate licensing decision and its own adapter tests. DS follows the classics in phase 2.
 4. **Watching and taking over.** Connect the campaign to Desktop Watch (#155), branch selection (#157), [takeover](https://github.com/pueo-labs/brutemon/issues/156) and [recording checks](https://github.com/pueo-labs/brutemon/issues/159). Measure latency and playback on the selected run.
 
 See [the umbrella issue](https://github.com/pueo-labs/brutemon/issues/267) for acceptance and the [roadmap](../ROADMAP.md#whats-next-and-why) for implementation order. Local scripted play remains available without a model or paid service.

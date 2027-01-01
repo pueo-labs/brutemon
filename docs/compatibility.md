@@ -39,12 +39,23 @@ Read-only system inspection on 2026-09-20 reported Windows, a Ryzen 7 7840U with
 
 ## Official games
 
+See the [eleven-title matrix](capabilities.md#completion-coverage-by-classic-title)
+for playable revisions. The cartridge column describes the intended
+destination and any recorded hardware results. A successful emulator
+test alone never qualifies a hardware write.
+
+The [private save checks](coverage-plan.md#private-save-checks) exercised
+English Gold, Silver, FireRed 1.1, LeafGreen 1.1, Ruby 1.2 and Sapphire 1.2
+on Linux. All six remain identification-only in the app. Only English
+LeafGreen **1.0** opens a LeafGreen session. The [Japanese edition
+catalog](editions.md#try-it-now) provides support information only.
+
 | Family | Initial scope | Runtime candidate | Cartridge route |
 | --- | --- | --- | --- |
 | Red / Blue / Yellow | English Yellow is identified and exercised on Windows: sessions, saves, checkpoints, observation, starter search, Route 1 co-play, and the desktop window. English Red and Blue (2026-12-23) are read through the Yellow reader, with starter searches for all three Kanto starters, Route 1 co-play, and export. Original games have no native shiny presentation; hunts target DVs that are shiny once traded to Gen 2 | mGBA through the Rust worker bridge (selected); Gen1Recomp deferred | Matching cartridge/save workflow; dumps of the owner's Red, Blue, and Yellow cartridges were read by `cart-dump`; a write to a Gen 1 cartridge is untested |
 | Gold / Silver / Crystal | Crystal 1.1 is the second official rules family. On Windows, sessions, saves, checkpoints, observation, navigation, starter search, and a shiny starter hunt in Elm's lab are verified. Grass, fishing, headbutt, and Odd Egg hunts were each played and sealed on the commercial ROM. Gold and Silver have no adapter | mGBA through the Rust worker bridge, with the MBC3 clock pinned in workers | Matching GB/GBC cartridge and checked 32,768-byte save (clock footer stripped) |
 | Ruby / Sapphire / Emerald | English Emerald (2026-12-23) has sessions, save validation, checkpoints, and export, checked headless on Linux. [Live observation and five wild battles](../tests/native_emerald_play.rs) in a private test. No hunt or qualified campaign. Ruby and Sapphire have no adapter | mGBA-backed integration | Matching GBA cartridge and checked save |
-| FireRed / LeafGreen | English LeafGreen 1.0 (2026-12-23) has sessions, save validation, checkpoints, export, and a command line starter search with a cold-booted save, checked headless on Linux. [Live observation and five wild battles](../tests/native_leafgreen_play.rs) in a private test. No wild hunt or qualified campaign. FireRed and LeafGreen 1.1 have no adapter | mGBA-backed integration | Matching GBA cartridge and checked save |
+| FireRed / LeafGreen | English LeafGreen 1.0 (2026-12-23) has sessions, save validation, checkpoints, export, and a command line starter search with a cold-booted save, checked headless on Linux. Current source also offers [MCP starter search](development.md#starter-search-allowances). [Live observation and five wild battles](../tests/native_leafgreen_play.rs) in a private test. No wild hunt or qualified campaign. FireRed and LeafGreen 1.1 have no adapter | mGBA-backed integration | Matching GBA cartridge and checked save |
 | Nintendo DS | [Phase 2](coverage-plan.md#phase-2-nintendo-ds) after the eleven classics. No admitted builds | Undecided | No qualified trade, transfer or hardware path |
 | Later console families | Deferred to separate integrations | Emulator/runtime to be researched per family | Separate hardware/save tooling required |
 
@@ -124,12 +135,12 @@ RTC metadata, flash/save hardware, ROM capacity, and real-hardware behavior requ
 
 Use the [qualification order](coverage-plan.md#eleven-core-games-twelve-build-targets).
 First extend Crystal, Red, Blue, Yellow, LeafGreen 1.0 and Emerald.
-Then qualify Gold and Silver, FireRed and another LeafGreen revision,
-Ruby and Sapphire. Each needs its own identity, save checks, live
+Then qualify Gold and Silver, FireRed 1.1, LeafGreen 1.1, Ruby 1.2 and
+Sapphire 1.2. Each identified build still needs save validation, live
 observations and played methods. An identical Emerald boot seed alone
 does not provide another independent search trial.
 
-Nintendo DS follows in phase 2. Keep Gen1Recomp on hold. Fan games
+Nintendo DS follows in phase 2. [Gen1Recomp compatibility planning](editions.md#modern-recompilations-and-recreations) is active. Implementation remains on hold. Fan games
 require a played hunt on the underlying retail title and separate
 build-specific rules. See the [original queue](https://github.com/pueo-labs/brutemon/issues/87)
 for historical context.

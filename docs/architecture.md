@@ -1,8 +1,8 @@
-# Architecture proposal
+# Architecture and planned extensions
 
-Updated 2026-12-28. The Rust worker, session, checkpoint and observation layers are implemented. Gameplay coverage varies by [game build](capabilities.md). The [development guide](development.md) records the current C ABI, worker protocol and tested behavior. Remaining interfaces below are proposals.
+Updated 2027-01-01. The Rust core, process-isolated workers and experimental Slint desktop share a session store. The [capability matrix](capabilities.md) records which builds can run each task. The [development guide](development.md) describes the protocol, commands and tests.
 
-The design supports a live co-player, starter selection, and shiny hunting through the same session engine. The user owns the controller; automation operates within an objective and can be interrupted. Yellow is the first game, running on the selected mGBA original-ROM runtime. Gen1Recomp work remains on hold. The [product design](../DESIGN.md) defines the experience and the [specification](specification.md) defines required behavior.
+The player can hand a bounded task to a scripted co-player. A local model can score recorded choices in a separate evaluation. A general agent that can take over a live game remains a [design goal](../DESIGN.md). See the [specification](specification.md) for acceptance requirements.
 
 ## Components
 
@@ -10,7 +10,8 @@ The design supports a live co-player, starter selection, and shiny hunting throu
 flowchart LR
     G[Game runtime] --> O[Local observation]
     O --> V[Validated game state]
-    V --> D[Decision provider]
+    V --> D[Scripted routine]
+    R[Saved choices] --> E[Offline evaluation]
     D --> C[Action checks and controller]
     U[User controls] --> C
     C --> G
@@ -20,21 +21,21 @@ flowchart LR
 
 | Component | Responsibility |
 | --- | --- |
-| Game runtime | Emulator core (mGBA today) or a later standalone-game integration; frames, audio, inputs, and persistence |
+| Game runtime | Run mGBA, deliver frames and audio, apply authorized inputs, and extract saves |
 | Game adapter | Identify the build, decode state, supply game rules, and expose supported capabilities |
-| Observation provider | Read memory/text or interpret captured game pixels locally |
-| Decision provider | Select from allowed actions using a scripted policy or an optional local model |
+| Observation provider | Decode supported memory fields and report uncertainty. Visual inference is proposed. |
+| Decision provider | Select scripted actions in play. Evaluate optional providers on saved choices. |
 | Controller | Own inputs, validate action preconditions, cancel work, and execute bounded routines |
 | Session store | Preserve source saves, working saves, checkpoints, candidates, and lineage |
 | User interface | Show the game, objective, control owner, stopping controls, and results |
 
-Keep these boundaries independent of OS-specific input APIs and model runtimes. Rust is the planned language for the shared core, session supervisor, and workers. Slint with Rust is the natively rendered desktop interface candidate. The application must run on Windows, macOS, and Linux without a web frontend, embedded browser, or required Python/Node runtime. The native binding is implemented; the UI toolkit decision remains open in milestone 0. See the [stack decision](stack-decision.md).
+The core, supervisor and workers use Rust. The optional desktop feature adds Slint, cpal and gilrs. The CLI and local MCP server work without the desktop feature. No game or model service is required to read the catalog. The final UI toolkit decision depends on platform tests in the [stack decision](stack-decision.md).
 
-These components are logical modules, not mandatory services or dependencies. Prefer standard threads and bounded channels, one chosen UI toolkit, and only the game backend needed by the workflow. Keep local metadata in versioned files initially. Provider transport and visual inference are optional capabilities; no database server, container runtime, or model service is required for manual play or deterministic search. Audit the actual build graph and package footprint under the [dependency policy](stack-decision.md#dependency-policy).
+Components can share one executable. Manual play and deterministic search need no model service. The [dependency policy](stack-decision.md#dependency-policy) applies to both headless and desktop builds.
 
 ## Game runtime boundary
 
-The implemented runtime is a Rust worker with a narrow C interface to pinned `libmgba` (ABI 7). <!-- current:abi --> It exposes per-frame input schedules (including GBA L and R buttons), side-effect-free `rawRead8` memory snapshots, raw engine state paired with SRAM, and audio capture. Gen1Recomp is on hold. The proposal uses an optional separate process, reached through a small mod (see the [assessment](gen1recomp.md)). Keep API credentials in the Rust supervisor, outside any game bridge. PyBoy remains reference material, not an application dependency.
+A worker owns one mGBA core through a narrow C bridge (ABI 7). <!-- current:abi --> It applies bounded input schedules, including GBA L and R, captures audio, reads memory snapshots and pairs raw engine state with SRAM. A [Gen1Recomp adapter](gen1recomp.md) would require independent qualification. It cannot inherit the emulator's checkpoint or replay guarantees.
 
 The wrapper should expose capabilities equivalent to:
 
@@ -49,13 +50,13 @@ These are interface requirements, not promises that each backend implements iden
 
 Bind a worker to the runtime it created. Avoid window-title matching and global desktop screenshots. A headless worker and a visible worker must share the same game logic.
 
-Keep native engine execution, provider waits, and UI rendering separate. Prefer a worker process to contain native-core crashes; a worker mode of the same executable is a candidate that avoids an additional service stack. Bound execution and queues, discard obsolete viewing frames, and supervise unresponsive workers. Request cancellation alone cannot stop an arbitrary native call. A separate Gen1Recomp window cannot be assumed to embed portably; frame transport, audio, focus, and takeover are part of runtime/UI selection.
+The supervisor launches the same executable in worker mode. Commands and replies travel over pipes. A watchdog limits stalled requests and gives save publication a longer deadline. The UI mutex stays unlocked during worker requests. A dispatched native call can finish after a player interrupts it. The task must check ownership again before using the reply.
 
 A native recreation has its own timing, RNG, rulesets, and save representation. Do not reuse cartridge RAM addresses, reset timing assumptions, or an emulator save-state decoder for it. Record engine version, ruleset, enabled mods, and converter identity in addition to ROM identity. Native presentation mods can change the view while the bridge still supplies game state, subject to per-mod compatibility checks.
 
 ## Local observation and JSON
 
-Use a layered reader:
+The current adapter decodes memory and validates fields. The proposed visual layers would extend this pipeline.
 
 1. **Game decoder:** translate tested memory structures, native engine snapshots, and game text/tile encodings into named fields.
 2. **Visual baseline:** recognize known menus, cursors, and text using templates/font decoding or OCR.
@@ -83,16 +84,16 @@ Observation schema 4 is implemented for Yellow, for Red and Blue through the Yel
 }
 ```
 
-Party entries also carry nickname, status, moves with PP, and experience. Schema 4 also carries optional `time_of_day`, `repel_steps`, `encounter_kind`, `bug_contest`, `travel`, `grass_swarm`, and `rate_music`. Absence means the adapter did not establish them. Crystal fills the first two from `wTimeOfDay` and `wRepelEffect` when two frames agree, the battle type from `wBattleType`, and the contest flag from the two contest countdown bytes. The contest flag is whether time remains, so a ticking nonzero countdown still agrees. `travel` is `wPlayerState`, `grass_swarm` is the swarm flags compared with the swarm maps and the current map, and `rate_music` is what `wMapMusic` does to the encounter rate. Yellow leaves all seven empty and does not list that as unknown. A Repel value of zero means the effect is off. A field is reported only when two samples from consecutive frames agree and pass structural checks. Otherwise it is absent and `unknown` records the reason. Session, branch, control epoch, and a state revision are carried by the worker protocol and control layer rather than this schema. Adapter version, capture time, and per-field evidence sources are planned additions. A model's self-reported confidence is not a substitute for measured extraction accuracy.
+Party entries can include nicknames, status, moves, PP, stats and experience. Crystal adds fields such as time of day, Repel steps and travel mode. Check the adapter and the observation's `unknown` entries before using a field. An absent value is different from a measured zero. See [the observation types](../src/observation.rs) for the full schema.
 
-`state_revision` changes when action-relevant state changes. Frame numbers can advance during harmless animation and can move backward after a checkpoint restore. Branch identity and a monotonic control epoch prevent an old response from applying after reset or handoff.
+The [worker reply](../src/protocol.rs) carries the game ID, frame, owner, control epoch and published save revision. That revision can stay unchanged through many gameplay decisions. Frame numbers can move backward on restore. A successful restore or rewind advances the control epoch even when ownership stays the same. Epochs are local to one worker lifetime. On restart, recheck the session, branch, checkpoint and latest save before resuming.
 
 ### Observation policy
 
 | Policy | What decisions may use | Consequence |
 | --- | --- | --- |
 | Memory-assisted | Tested memory or native engine fields, including hidden stats where the selected mode permits them | Exact starter evaluation and deterministic shiny detection can be supported. |
-| Screen-only | Information obtained from displayed frames and remembered observations | Hidden IVs/DVs remain unknown or calculated ranges unless legitimately revealed by the game. |
+| Screen-only (planned) | Information obtained from displayed frames and remembered observations | Hidden IVs/DVs remain unknown or calculated ranges unless legitimately revealed by the game. |
 
 Reading state does not itself modify the game. The initial gameplay policy should obtain Pokémon through ordinary game actions and use the selected game rules. RNG editing, stat editing, and item creation are outside the initial implementation. For fan games with in-game stat editors, their use would need an explicit task policy.
 
@@ -123,19 +124,27 @@ If existing readers fail repeatedly, a small supervised classifier/detector beco
 
 ## Native Brute harness
 
-Planned shared supervisor for [durable goals](https://github.com/pueo-labs/brutemon/issues/318) and [decision providers](https://github.com/pueo-labs/brutemon/issues/329). Use the [Pi agent loop](https://github.com/earendil-works/pi/blob/main/packages/agent/README.md) as a design reference. Keep the runtime in Rust with existing dependencies. The app grants no general command execution, filesystem tools or raw emulator access to a model.
+Three mechanisms already protect different parts of a handoff.
+
+| Mechanism | What it protects | Boundary |
+| --- | --- | --- |
+| [Saved party goals](development.md#saved-party-goals) | Desktop, CLI and MCP share receipts. A change must match the reviewed journal and newest verified save. | Tracking a level goal grants no game input. A preview records no receipt. |
+| [Starter allowances](development.md#starter-search-allowances) | CLI and MCP can reserve one batch across workers before dispatch. The preview binds the checkpoint, ledger history, target, budget, worker count and admission policy. | An allowance applies only to searches that use it. A lost reply does not refund slots. |
+| [Live controls](#controller-handoff-and-gameplay-routines) | The supervisor checks player intent. The worker checks ownership and the epoch on gameplay requests. | A token from either journal cannot transfer control. |
+
+The [shared supervisor](https://github.com/pueo-labs/brutemon/issues/318) and [live providers](https://github.com/pueo-labs/brutemon/issues/329) are still planned. The [Pi agent loop](https://github.com/earendil-works/pi/blob/main/packages/agent/README.md) is a design reference. Keep the following loop in Rust. Offer no shell, general file access or raw emulator controls to a model.
 
 1. **Accept a goal.** Bind one job ID to the exact build, protected session, parent revision, rules, controller epoch and budget. A duplicate request reads the existing receipt. Desktop, CLI and MCP share the same authority.
 2. **Observe.** Read a fresh snapshot. Describe unknown facts, blocked goals and legal typed options. The adapter owns game rules. The supervisor owns time, cancellation and the job journal.
 3. **Propose.** Start with CPU logic. A small local ranker can return scores or defer. A general local LLM can propose a bounded plan for review. Keep explanation separate from execution. Send only approved facts and options. Omit recordings, paths, names and future outcomes.
 4. **Check and act.** Recompute the menu and recheck its identity, observation, branch, epoch, cancellation and remaining budget before one action. Reject stale authority and stop. Fall back to the current script only when fresh state still permits it. Release UI locks before waiting.
-5. **Verify and journal.** Compare observed effects with the expected transition. Record cost and result. On interruption reconcile the last issued action against fresh observations before retrying. Steering invalidates pending proposals. Queue follow-ups behind the active job. A takeover revokes automation immediately.
+5. **Verify and journal.** Compare observed effects with the expected transition. Record cost and result. On interruption reconcile the last issued action against fresh observations before retrying. Steering invalidates pending proposals. Queue follow-ups behind the active job. A takeover blocks follow-up actions. Reconcile work already dispatched.
 
-Today the typed skills, loopback client, offline evaluation and session controls exist separately. The [offline ranker](development.md#offline-skill-ranker) exercises choice and deferral. The [NanoJev adapter](development.md#local-decision-providers) accepts typed distributions for offline scoring. Durable cross-client execution and qualification of a trained local [Jev-style provider](https://docs.typesafe.ai/introduction) remain planned. Hosted Jev and paid routes stay disabled.
+The [offline ranker](development.md#offline-skill-ranker) scores choices and deferrals without a server. [Ollama and NanoJev](development.md#local-decision-providers) can evaluate saved decisions through opt-in HTTP loopback endpoints. Checkpoint quality, calibration on unseen runs and performance under worker load still need independent evidence. No evaluation promotes a model to live control.
 
 ## Local decision provider
 
-Use a decision-provider interface so the game engine runs the same task with a scripted policy or an optional local model. The project incurs no paid cloud spend, so no provider may require an account, credential, or paid API. A local model runs behind a user-operated Ollama or llama.cpp endpoint; the supervisor talks to it over the local network only, and the base install never requires it. The earlier Jev/OpenRouter evaluation is withdrawn; its findings remain in [research](research.md) as history.
+The current client accepts loopback endpoints only. It does not start a server or install weights. The operator must check that the chosen server keeps inference local. The application cannot control a separate server's network access. Hosted Jev and paid providers are outside the design. The following requirements apply to a future live decision provider.
 
 Ask event-driven questions: when a battle menu opens, a battle ends, an HP threshold is crossed, or a routine finishes, never per frame. For mutually exclusive actions, offer one typed choice over the currently legal macro actions, including wait or pause-for-user. Each option carries a description of its locally computed consequence (for example type effectiveness, PP remaining, likely knockout). Menu cursors and button sequences stay in deterministic routines (`src/routine.rs`); never offer raw buttons, which public harnesses found unreliable. Constrain a local model's output to the allowed choices (for example with a JSON schema) and route low confidence, a timeout, or an invalid answer to the scripted policy or a pause. Supply recent outcomes and the current objective because the application owns persistent memory. Do not let a model write persistent notes; public long-running agents propagated errors through them.
 
@@ -145,7 +154,9 @@ The decision call must have finite deadlines (measure a local model's latency on
 
 ## Controller handoff and gameplay routines
 
-Exactly one owner may issue inputs to a session: the user or the agent. Taking over cancels the current routine, releases held buttons, invalidates pending decisions, and admits manual input without waiting for inference or network completion. Measure latency against the agreed control budget. Handing back creates a fresh observation and checks whether the prior objective still makes sense.
+A worker accepts gameplay input from one owner at a time. Paused workers accept none. During a grind a fresh gameplay press takes control. During the starter search display, result choice and Episode 1 watch, gameplay buttons cannot take control or answer a prompt. During the active search, directions can switch spectator views or resize the wall without driving the game. Use the explicit stop or takeover action, or press T. A late pad press cannot resume a paused task.
+
+The [desktop task driver](../src/desktop/tasks.rs) checks control before dispatch and again after the reply. If a restore completed during takeover, the supervisor retains the new worker epoch. It can also retain a published save revision without letting the task act on a late observation. The supervisor reconciles actual worker ownership with the player's request. Test interruption at both startup and active command boundaries.
 
 Initial routines are implemented for Yellow (new-game setup, dialogue, settling after warps, tile walking, continuing a saved game, and saving through the start menu); see [development](development.md#yellow-starter-search). Pathfinding over a decoded collision map (`src/walk.rs`), healing, and battle actions (`src/grind.rs`, `src/hunt.rs`) followed. Each routine has preconditions, a maximum frame/action budget, observable completion, and a recovery outcome. Replace fixed sleep sequences with state checks. Pause instead of endlessly repeating failed navigation.
 
@@ -155,7 +166,7 @@ Keep local controls responsive during model inference. Show actual observed outc
 
 Define targets as constraints plus a preference function: species, minimum stats, applicable nature/ability, shininess, and stopping conditions. Distinguish the best possible under proven rules from the best observed within a search budget.
 
-Yellow starter search begins on a fresh branch or a validated checkpoint before Pikachu generation. The identified local saves are post-starter progress fixtures and must not be reset in place. Crystal is the next official rules family for native shiny hunting; Gen 3 and fan builds get their own validated adapters.
+Starter search supports the identified Red, Blue, Yellow, Crystal and LeafGreen builds. The Game Boy games use DVs. LeafGreen tracks trainer IDs, personality and IVs. Other builds require their own evidence. The [ledger](development.md#large-trial-histories) indexes played outcomes by start and method. It cannot replace the checkpoint or a verified save.
 
 The game adapter supplies generation rules, stat decoding, shiny detection, encounter timing, and any restrictions. Check only after the candidate exists and is stable. Gen 2 and Gen 3 do not share a universal perfect-shiny formula. [Crystal check](https://github.com/pret/pokecrystal/blob/master/engine/gfx/color.asm), [Emerald generation and stats](https://github.com/pret/pokeemerald/blob/master/src/pokemon.c)
 
@@ -177,7 +188,7 @@ The implemented store uses complete staged directories for both revisions and ex
 
 Workers must have independent paths and writer locks even if they start from the same backup. Diversify attempts through gameplay/input timing and audit repeated sequences. Global scheduling includes CPU load, available memory, rendering cost, and local model capacity. Protect the foreground session's responsiveness.
 
-The scheduler targets a user-selected 1-16 hunt sessions and may admit more when measured budgets permit. Use dynamic worker/session collections rather than a fixed sixteen-slot engine. Start with one session; validate increasing counts and resource admission before enabling the multi-session interface. The current viewer owns one process-isolated session and is not a parallel hunt scheduler.
+The desktop shows one foreground game and can run a starter search on background copies. CLI and MCP starter search accept 1 to 64 requested workers. Admission and remaining budget can reduce the active count. An independent scheduler for many distinct player goals remains planned. Measure peak memory across the supervisor and worker processes separately from ledger loading.
 
 Record attempts, observed distinct RNG states/sequences, repeated sequences, and duplicate outcomes separately where visible. Equal candidate stats do not prove an identical RNG sequence; different process IDs or checkpoints do not prove independence. State when visibility limits reliable deduplication. Separate branches remain separate collections until a supported trading workflow explicitly combines Pokémon.
 

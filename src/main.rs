@@ -450,7 +450,11 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
                 }))?
             );
         }
-        "mcp" => mcp::serve(options.get("--backend").map(PathBuf::from))?,
+        "mcp" => mcp::serve(
+            options.get("--backend").map(PathBuf::from),
+            options.get("--access").map_or("play", String::as_str),
+            options.contains_key("--catalog"),
+        )?,
         "doctor" => {
             let code = doctor::run(&options)?;
             if code != 0 {
@@ -867,8 +871,14 @@ a fresh boot and export the new revision there. Keep the original untouched.",
     },
     CommandSpec {
         name: "mcp",
-        usage: "Usage: brutemon mcp [--backend LIBRARY]\n  --backend LIBRARY  Native bridge for every tool. Default: as each command.\nServe the bounded commands to a local agent as Model Context Protocol\ntools, one JSON message a line on standard input and output.\nProtocol 2026-07-28, and the initialize handshake of 2025-11-25 and\n2025-06-18. No socket, no network call, no model, nothing collected.\nTools: doctor, library, session, inspect, prepare, reach, guide, name_preview,\nleague_readiness, campaign, train_reserve, hunt, finds, grind, travel,\nstarter_search, party_goal, export. Played tools require explicit budgets.\nLeague readiness uses plan-prep on a temporary copy of a checkpoint.\nThere is no tool that edits a save, a DV, an item, or memory, no button\nstream, and no cartridge write. A tool call cannot choose the bridge.\nA cancelled or timed out tool stops its command and worker.",
-        options: &[value("--backend"), flag("--help"), flag("-h")],
+        usage: "Usage: brutemon mcp [--access MODE] [--catalog] [--backend LIBRARY]\n  --access MODE  offline for guide and name_preview, observe adds library and\n                 session, play for the full set (default). Fixed at launch.\n  --catalog      Print this mode's tool schemas as JSON and exit.\n  --backend LIBRARY  Native bridge for every tool. Default: as each command.\nServe the bounded commands to a local agent as Model Context Protocol\ntools, one JSON message a line on standard input and output.\nProtocol 2026-07-28, and the initialize handshake of 2025-11-25 and\n2025-06-18. No socket, no network call, no model, nothing collected.\nTools: doctor, library, session, inspect, prepare, reach, guide, name_preview,\nleague_readiness, campaign, train_reserve, hunt, finds, grind, travel,\nstarter_search, party_goal, export. Played tools require explicit budgets.\nLeague readiness uses plan-prep on a temporary copy of a checkpoint.\nThere is no tool that edits a save, a DV, an item, or memory, no button\nstream, and no cartridge write. A tool call cannot choose the bridge.\nA cancelled or timed out tool stops its command and worker.",
+        options: &[
+            value("--backend"),
+            value("--access"),
+            flag("--catalog"),
+            flag("--help"),
+            flag("-h"),
+        ],
     },
     CommandSpec {
         name: "prepare",
@@ -912,12 +922,14 @@ a fresh boot and export the new revision there. Keep the original untouched.",
     },
     CommandSpec {
         name: "starter-search",
-        usage: "Usage: brutemon starter-search --session DIRECTORY [options]\n  --session DIRECTORY  Session to search. Required.\n  --backend LIBRARY  Native bridge. Default: beside the program or build/native.\n  --allowance N  Fixed total new timings for this checkpoint's budget.\n                 Needs --attempts, --checkpoint and one worker. No save.\n  --preview     Show the next allowance charge and token without playing.\n  --expect ID   Reserve the previewed batch before play. No refunds.\n  --attempts N  Attempts to run. Default: until the target is met, through\n                5000000 delays; 64 with --target best. Not with --delay.\n  --target SPEC  perfect, shiny, best, ATK,DEF,SPD,SPC (0-15 each), or\n                 shiny:ATK,DEF,SPD,SPC (at least these DVs and shiny).\n                 perfect is the game's best: Crystal 15/10/10/10 shiny,\n                 Red, Blue, and Yellow 15/15/15/15. best keeps the best in\n                 the budget. Default: perfect.\n                 LeafGreen: shiny, a nature, total:N (the least the six\n                 IVs add up to), several of them with commas\n                 (shiny,timid), or best. Default: shiny.\n  --starter NAME  Crystal: chikorita, cyndaquil, or totodile (default\n                  cyndaquil). Red, Blue, LeafGreen: charmander, squirtle,\n                  bulbasaur (default charmander).\n  --checkpoint ID  Checkpoint to replay. Default: walk to the starter first.\n  --from-delay N  First delay to try. Default: the first one no earlier\n                  run from the same start has played.\n  --another  Look for one more: go on after the delays already played, and\n             leave out the starter an earlier run found.\n  --fresh  Play from delay 0 again. Attempts already in the ledger are\n           counted as repeated.\n  --delay N  Replay one delay. Requires --checkpoint. Default: none.\n  --workers N  Parallel workers, 1 to 64. Default: 1.\n  --admission MODE  measured or fixed. Default: measured.\n  --short-wait  Crystal only: 256x256 arrival and wait split (<= 8.54 s).\n  --save VALUE  Only best writes the starter into the game. Default: off.\nSearch starter DVs, or LeafGreen's IVs, nature, and shininess, across\nparallel worker sessions. LeafGreen needs a new game, and --save best also\ncontinues the save from power-on to check it.\nEvery attempt is kept in the session's ledger directory, so running the\nsame command again goes on where it stopped, after Ctrl-C or a crash too.\nThe first Ctrl-C stops the search and prints its report.",
+        usage: "Usage: brutemon starter-search --session DIRECTORY [options]\n  --session DIRECTORY  Session to search. Required.\n  --backend LIBRARY  Native bridge. Default: beside the program or build/native.\n  --allowance N  Fixed total new timings for this checkpoint's budget.\n                 Needs --attempts and --checkpoint. No save.\n  --allowance-status  Read charges with --session and --checkpoint only.\n  --share-allowance  Divide one batch among --workers 2..64.\n  --preview     Show the next allowance charge and token without playing.\n  --expect ID   Reserve the previewed batch before play. No refunds.\n  --attempts N  Attempts to run. Default: until the target is met, through\n                5000000 delays; 64 with --target best. Not with --delay.\n  --target SPEC  perfect, shiny, best, ATK,DEF,SPD,SPC (0-15 each), or\n                 shiny:ATK,DEF,SPD,SPC (at least these DVs and shiny).\n                 perfect is the game's best: Crystal 15/10/10/10 shiny,\n                 Red, Blue, and Yellow 15/15/15/15. best keeps the best in\n                 the budget. Default: perfect.\n                 LeafGreen: shiny, a nature, total:N (the least the six\n                 IVs add up to), several of them with commas\n                 (shiny,timid), or best. Default: shiny.\n  --starter NAME  Crystal: chikorita, cyndaquil, or totodile (default\n                  cyndaquil). Red, Blue, LeafGreen: charmander, squirtle,\n                  bulbasaur (default charmander).\n  --checkpoint ID  Checkpoint to replay. Default: walk to the starter first.\n  --from-delay N  First delay to try. Default: the first one no earlier\n                  run from the same start has played.\n  --another  Look for one more: go on after the delays already played, and\n             leave out the starter an earlier run found.\n  --fresh  Play from delay 0 again. Attempts already in the ledger are\n           counted as repeated.\n  --delay N  Replay one delay. Requires --checkpoint. Default: none.\n  --workers N  Parallel workers, 1 to 64. Default: 1.\n  --admission MODE  measured or fixed. Default: measured.\n  --short-wait  Crystal only: 256x256 arrival and wait split (<= 8.54 s).\n  --save VALUE  Only best writes the starter into the game. Default: off.\nSearch starter DVs, or LeafGreen's IVs, nature, and shininess, across\nparallel worker sessions. LeafGreen needs a new game, and --save best also\ncontinues the save from power-on to check it.\nEvery attempt is kept in the session's ledger directory, so running the\nsame command again goes on where it stopped, after Ctrl-C or a crash too.\nThe first Ctrl-C stops the search and prints its report.",
         options: &[
             value("--session"),
             value("--backend"),
             value("--attempts"),
             value("--allowance"),
+            flag("--share-allowance"),
+            flag("--allowance-status"),
             flag("--preview"),
             value("--expect"),
             value("--target"),
@@ -1988,6 +2000,17 @@ fn starter_search(options: &BTreeMap<String, String>) -> Result<()> {
         search::{self, KantoStarter, Roll, SearchDriver, leafgreen},
     };
     let get = |key: &str| options.get(key).map(String::as_str);
+    if options.contains_key("--allowance-status") {
+        if options.len() != 3 {
+            return Err("Allowance status takes only --session and --checkpoint".into());
+        }
+        let status = session::allowance::status(
+            Path::new(get("--session").ok_or("Missing session")?),
+            get("--checkpoint").ok_or("Missing checkpoint")?,
+        )?;
+        println!("{}", serde_json::to_string_pretty(&status)?);
+        return Ok(());
+    }
     if get("--allowance").is_some() {
         if get("--checkpoint").is_none()
             || get("--attempts").is_none()
@@ -2002,11 +2025,15 @@ fn starter_search(options: &BTreeMap<String, String>) -> Result<()> {
             ]
             .iter()
             .any(|flag| options.contains_key(*flag))
-            || get("--workers").is_some_and(|n| n != "1")
+            || (get("--workers").map_or(Ok(1), str::parse::<usize>)? > 1)
+                != options.contains_key("--share-allowance")
         {
-            return Err("An allowance requires --checkpoint, --attempts and either --preview or --expect. Use one worker, new delays only and no save".into());
+            return Err("An allowance requires --checkpoint, --attempts and either --preview or --expect. Use --share-allowance with multiple workers, new delays only and no save".into());
         }
-    } else if options.contains_key("--preview") || get("--expect").is_some() {
+    } else if options.contains_key("--preview")
+        || get("--expect").is_some()
+        || options.contains_key("--share-allowance")
+    {
         return Err("Starter preview and expect require --allowance".into());
     }
     let game = session_game(Path::new(get("--session").ok_or("Missing --session")?))?;
@@ -3220,6 +3247,8 @@ fn search_starters<V: pokebrute::search::Roll>(
                 checkpoint,
                 key: &key,
                 limit: limit.parse()?,
+                workers,
+                admission,
                 attempts: budget.ok_or("Missing --attempts")?,
                 target: get("--target").unwrap_or(if game == game::Game::LeafGreen {
                     "shiny"
@@ -3237,6 +3266,9 @@ fn search_starters<V: pokebrute::search::Roll>(
     } else {
         None
     };
+    let workers = allowance
+        .as_ref()
+        .map_or(workers, |quote| quote.worker_limit);
     let budget = allowance.as_ref().map(|quote| quote.batch).or(budget);
     let power_on = session.save.clone();
     drop(session);
@@ -3301,7 +3333,11 @@ fn search_starters<V: pokebrute::search::Roll>(
         .best(target)
         .filter(|known| target.is_none_or(|target| known.dvs.met(&target)))
         .filter(|_| resume && !another && allowance.is_none());
-    let mut progress = search::Progress::<V>::default();
+    let mut progress = allowance
+        .as_ref()
+        .map_or_else(search::Progress::<V>::default, |quote| {
+            search::Progress::reserved(quote.batch)
+        });
     if resume {
         progress.skip = ledger.played();
         progress.trainers = std::sync::Mutex::new(ledger.trainers());
@@ -3467,8 +3503,23 @@ fn search_starters<V: pokebrute::search::Roll>(
     if let Some(error) = &stop_error {
         output["stop_error"] = serde_json::json!(error);
     }
-    if let Some(quote) = allowance {
-        output["allowance"] = serde_json::to_value(quote)?;
+    if let Some(quote) = &allowance {
+        let started = progress
+            .started_slots()
+            .ok_or("Missing allowance accounting")?;
+        let reported = u32::try_from(report.attempts.len())?;
+        let mut charge = serde_json::to_value(quote)?;
+        charge["started"] = started.into();
+        charge["unreported"] = started
+            .checked_sub(reported)
+            .ok_or("Attempt count exceeds dispatches")?
+            .into();
+        charge["unused"] = quote
+            .batch
+            .checked_sub(started)
+            .ok_or("Dispatches exceeded the allowance")?
+            .into();
+        output["allowance"] = charge;
     }
     if progress.repeated_games() > 0 {
         output["repeated_games"] = serde_json::json!(progress.repeated_games());
@@ -3512,8 +3563,13 @@ fn search_starters<V: pokebrute::search::Roll>(
                 // With --another, the starter an earlier run found is still
                 // the best from this start.
                 let met = target.is_some_and(|target| best.dvs.met(&target));
+                let next = match &allowance {
+                    Some(q) if q.remaining_after == 0 => "The allowance is exhausted.",
+                    Some(_) => "Request a new --preview before another batch.",
+                    None => "To go on after the delays already played, run the same command again.",
+                };
                 format!(
-                    "{} in {attempts} attempts ({all} different ones from this start in all), so nothing was saved. The best was {} at delay {}. To keep it: {}. To go on after the delays already played, run the same command again.",
+                    "{} in {attempts} attempts ({all} different ones from this start in all), so nothing was saved. The best was {} at delay {}. To keep it: {}. {next}",
                     if met {
                         "The target was not met again"
                     } else {

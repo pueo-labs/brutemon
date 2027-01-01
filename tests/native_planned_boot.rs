@@ -41,9 +41,36 @@ fn advance(core: &mut runtime::Runtime) -> Sequence {
     }
 }
 
-#[test]
-#[ignore = "Requires six exact POKEBRUTE_PLANNED_ROMS and a trusted POKEBRUTE_BACKEND"]
-fn blank_boot_advances_without_input() {
+struct Fixture {
+    id: &'static str,
+    platform: Platform,
+    bridge: PathBuf,
+    rom: Vec<u8>,
+}
+
+impl Fixture {
+    fn try_open(&self, save: &[u8]) -> pokebrute::Result<runtime::Runtime> {
+        runtime::Runtime::open(&self.bridge, self.platform, &self.rom, save, false)
+    }
+
+    fn open(&self, save: &[u8]) -> runtime::Runtime {
+        let mut core = self
+            .try_open(save)
+            .unwrap_or_else(|e| panic!("{} failed to boot: {e}", self.id));
+        assert_eq!(
+            core.title_byte(),
+            self.rom[usize::from(self.platform.title_offset())],
+            "{}",
+            self.id
+        );
+        core
+    }
+}
+
+fn each_rom(check: impl Fn(&Fixture)) {
+    // Run the private suites serially even under a parallel test runner.
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = LOCK.lock().unwrap();
     let root = PathBuf::from(env::var_os("POKEBRUTE_PLANNED_ROMS").expect("private ROM folder"));
     let bridge = PathBuf::from(env::var_os("POKEBRUTE_BACKEND").expect("native bridge"));
 
@@ -68,17 +95,21 @@ fn blank_boot_advances_without_input() {
             "{id} now needs adapter tests"
         );
 
-        let boot = || {
-            let mut core =
-                runtime::Runtime::open(&bridge, platform, &rom, &platform.blank_save(), false)
-                    .unwrap_or_else(|e| panic!("{id} failed to boot: {e}"));
-            assert_eq!(
-                core.title_byte(),
-                rom[usize::from(platform.title_offset())],
-                "{id}"
-            );
-            core
-        };
+        check(&Fixture {
+            id,
+            platform,
+            rom,
+            bridge: bridge.clone(),
+        });
+    }
+}
+
+#[test]
+#[ignore = "Requires six exact POKEBRUTE_PLANNED_ROMS and a trusted POKEBRUTE_BACKEND"]
+fn blank_boot_advances_without_input() {
+    each_rom(|fixture| {
+        let id = fixture.id;
+        let boot = || fixture.open(&fixture.platform.blank_save());
         let mut core = boot();
         let first = advance(&mut core);
         let checkpoint = core.save_state().unwrap();
@@ -125,5 +156,172 @@ fn blank_boot_advances_without_input() {
         eprintln!(
             "{id}: {distinct} distinct nonuniform frames in 20 samples, 600 cold restart frames and 300 checkpoint replay frames matched"
         );
+    });
+}
+
+const A: u16 = 1;
+const B: u16 = 2;
+const START: u16 = 8;
+const LEFT: u16 = 32;
+const DOWN: u16 = 128;
+
+fn presses(core: &mut runtime::Runtime, key: u16, count: usize, period: usize) -> Vec<u8> {
+    let mut schedule = vec![0; count * period];
+    for interval in schedule.chunks_exact_mut(period) {
+        interval[..4].fill(key);
     }
+    core.run(&schedule, true).unwrap().expect("rendered frame")
+}
+
+// The bedroom or moving truck, the cursor on SAVE and the confirmation
+// prompt are checked in sequence. No reference images leave the process.
+#[derive(PartialEq)]
+struct SaveScreens {
+    room: Vec<u8>,
+    menu: Vec<u8>,
+    prompt: Vec<u8>,
+}
+
+fn save_screens(core: &mut runtime::Runtime, cancel: usize) -> SaveScreens {
+    let room = presses(core, B, cancel, 20);
+    select_save(core, room)
+}
+
+fn select_save(core: &mut runtime::Runtime, room: Vec<u8>) -> SaveScreens {
+    presses(core, START, 1, 60);
+    let menu = presses(core, DOWN, 2, 20);
+    let prompt = presses(core, A, 1, 120);
+    SaveScreens { room, menu, prompt }
+}
+
+fn confirm(core: &mut runtime::Runtime) -> Vec<u8> {
+    presses(core, A, 24, 20);
+    core.run(&[0; 240], false).unwrap();
+    core.save().unwrap()
+}
+
+fn continue_to_room(core: &mut runtime::Runtime) -> Vec<u8> {
+    core.run(&[0; 300], false).unwrap();
+    presses(core, A, 40, 20);
+    presses(core, B, 12, 20)
+}
+
+fn resume(fixture: &Fixture, cartridge: &[u8]) -> SaveScreens {
+    let mut core = fixture.open(cartridge);
+    let room = continue_to_room(&mut core);
+    select_save(&mut core, room)
+}
+
+// Sample the game's own overwrite in progress. The sampled export goes into
+// a fresh core, never back into the writer. This checks one cut per build,
+// not every possible interruption or any physical cartridge.
+fn overwrite(fixture: &Fixture, first: &[u8], initial: &SaveScreens) {
+    let id = fixture.id;
+    let mut core = fixture.open(first);
+    assert!(
+        continue_to_room(&mut core) == initial.room,
+        "{id} unexpected start"
+    );
+    let moved = presses(&mut core, LEFT, 2, 40);
+    assert!(moved != initial.room, "{id} no visible movement");
+    let second = select_save(&mut core, moved);
+    let before = core.save().unwrap();
+    presses(&mut core, A, 16, 20);
+    // Frame 1964 on GB or 2000 on GBA, during the saving message.
+    match fixture.platform {
+        Platform::GameBoy => presses(&mut core, A, 1, 4),
+        Platform::GameBoyAdvance => presses(&mut core, A, 2, 20),
+    };
+    let interrupted = core.save().unwrap();
+    assert!(
+        interrupted != before && interrupted != first,
+        "{id} no intermediate write"
+    );
+    if fixture.platform == Platform::GameBoy {
+        // Finish the 20-frame press interval split by the SRAM sample.
+        core.run(&[0; 16], false).unwrap();
+    }
+    let complete = confirm(&mut core);
+    drop(core);
+    assert!(
+        complete != first && complete != interrupted,
+        "{id} no second save"
+    );
+
+    // Elapsed minutes can change on the second save prompt. Compare the
+    // location and selected menu, which remain fixed on these builds.
+    let prior = resume(fixture, &interrupted);
+    assert!(
+        prior.room == initial.room && prior.menu == initial.menu,
+        "{id} interrupted overwrite did not recover prior position"
+    );
+    let latest = resume(fixture, &complete);
+    assert!(
+        latest.room == second.room && latest.menu == second.menu,
+        "{id} completed overwrite did not resume at new position"
+    );
+    assert!(
+        fixture.try_open(&complete[..complete.len() - 1]).is_err(),
+        "{id} accepted truncated cartridge"
+    );
+}
+
+#[test]
+#[ignore = "Requires six exact POKEBRUTE_PLANNED_ROMS and a trusted POKEBRUTE_BACKEND"]
+fn buttons_replay_the_intro_and_cold_resume_a_new_game_save() {
+    each_rom(|fixture| {
+        let id = fixture.id;
+        let blank = fixture.platform.blank_save();
+        let mut original = fixture.open(&blank);
+        original.run(&[0; 300], false).unwrap();
+        let intro = presses(&mut original, A, 80, 20);
+        let state = original.save_state().unwrap();
+        let cartridge = original.save().unwrap();
+
+        // Frame 1900 is in the professor's introduction. Advance through
+        // repeated A presses at name entry, close incidental text, then use START.
+        presses(&mut original, A, 180, 20);
+        let reference = save_screens(&mut original, 15);
+        assert!(
+            reference.room != reference.menu && reference.menu != reference.prompt,
+            "{id} inactive menu"
+        );
+        let before = original.save().unwrap();
+        let saved = confirm(&mut original);
+        assert!(
+            saved != before,
+            "{id} cartridge did not change on confirmation"
+        );
+        drop(original);
+
+        let mut replay = fixture.open(&blank);
+        let idle = replay.run(&[0; 1900], true).unwrap().unwrap();
+        assert!(intro != idle, "{id} no visible response to A");
+        replay.load_state(&state, &cartridge).unwrap();
+        presses(&mut replay, A, 180, 20);
+        assert!(
+            save_screens(&mut replay, 15) == reference,
+            "{id} introduction replay diverged"
+        );
+        assert!(
+            confirm(&mut replay) == saved,
+            "{id} replay cartridge differs"
+        );
+        drop(replay);
+
+        // No emulator state is supplied here. The same early Continue
+        // sequence must fail to reproduce these screens before saving.
+        assert!(
+            resume(fixture, &before) != reference,
+            "{id} unsaved control matched"
+        );
+        assert!(
+            resume(fixture, &saved) == reference,
+            "{id} cartridge-only resume failed"
+        );
+        overwrite(fixture, &saved, &reference);
+        eprintln!(
+            "{id}: introduction replay, two cold resumes, interrupted overwrite and truncated length checks passed"
+        );
+    });
 }

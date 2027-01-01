@@ -14,6 +14,12 @@ Use the same visual language from the opening landscape through the library and 
 
 ## Shared agent priorities
 
+Give the host three choices at launch. Offline advice sees only supplied
+arguments. Observation adds confined snapshots. Play exposes the full
+bounded tools and still needs permission for the requested task.
+Discovery and dispatch must use the same policy. A cached menu cannot
+grant access. Keep the CLI usable without a long-running client.
+
 Build the [native Brute harness](docs/architecture.md#native-brute-harness) before expanding game campaigns. The player should be able to start, interrupt and resume one goal across clients. A local ranker can defer and an optional local LLM can propose plans. The controller stays with the player until a valid handoff. Evaluate every provider against offline CPU play. Keep rejected experiments available only for study.
 
 ## Language and build identity
@@ -34,7 +40,9 @@ may finish. A request to search again expires on takeover.
 For starter searches, let the player bound future batches from a named
 checkpoint. Separate the slots reserved for a batch from verified outcomes.
 Charge before starting work so an interruption cannot silently restore a
-spent allowance. Keep the ordinary search available independently.
+spent allowance. Bind the worker count and admission policy to the preview.
+Charge every dispatch, including retries, against one shared ceiling. A
+read-only balance never grants permission to act. Keep the ordinary search available independently.
 
 ## Saved party progress
 

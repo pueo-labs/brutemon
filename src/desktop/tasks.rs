@@ -80,6 +80,9 @@ impl UiDriver<'_> {
                     return;
                 }
                 if state.choosing || state.hunting || state.episode_running {
+                    if state.hunting && pad_keys == fresh {
+                        super::hunt_direction(&mut state, fresh);
+                    }
                     // Held now, so it is not a new press after the hunt, episode, or answer.
                     self.held_pad_mask |= fresh;
                     return;
@@ -1373,6 +1376,15 @@ fn open_hunt_ledger(files: &SessionFiles, game: Game, base: &str) -> Result<Ledg
     Ledger::open(files.session, &key)
 }
 
+/// Count only timings the workers can still try. A resumed ledger can
+/// have holes as well as a final batch shorter than the selected budget.
+fn batch_budget(first_delay: u32, requested: u32, played: impl Fn(u32) -> bool) -> u32 {
+    (first_delay..search::MAX_ATTEMPTS)
+        .filter(|&delay| !played(delay))
+        .take(requested as usize)
+        .count() as u32
+}
+
 fn run_hunt(
     driver: &mut UiDriver,
     files: &SessionFiles,
@@ -1443,6 +1455,16 @@ fn run_hunt(
                     .event(&format!("Ledger unavailable: {error}"));
             }
         }
+        let attempts = batch_budget(first_delay, request.attempts, |delay| {
+            progress.skip.contains(delay)
+        });
+        if attempts == 0 {
+            driver.still_agent()?;
+            return Ok((
+                "Search limit reached".into(),
+                "No untried timings remain for this starter checkpoint.".into(),
+            ));
+        }
         let progress = Arc::new(progress);
         let started = Instant::now();
         {
@@ -1455,7 +1477,7 @@ fn run_hunt(
                 progress: Arc::clone(&progress),
                 started,
                 prior_time: batches.time,
-                attempts: request.attempts,
+                attempts,
                 shiny: request.target.is_some_and(|target| target.shiny),
                 perfect_shiny: request
                     .target
@@ -1475,7 +1497,7 @@ fn run_hunt(
             workers: request.workers,
             admission: search::Admission::Measured,
             first_delay,
-            attempts: request.attempts.min(search::MAX_ATTEMPTS - first_delay),
+            attempts,
             target: request.target,
             memory: Some(crate::hostmem::sample),
         };
@@ -1830,6 +1852,59 @@ mod tests {
             guard.bump_intent();
         }
         assert!(driver.still_agent().is_err());
+    }
+
+    #[test]
+    fn resumed_hunt_budget_excludes_played_timings_and_caps_the_last_batch() {
+        let end = search::MAX_ATTEMPTS;
+        assert_eq!(batch_budget(0, 500, |_| false), 500);
+        assert_eq!(batch_budget(end - 3, 500, |_| false), 3);
+        assert_eq!(batch_budget(end - 3, 500, |d| d == end - 2), 2);
+        assert_eq!(batch_budget(end - 6, 2, |d| d.is_multiple_of(2)), 2);
+        assert_eq!(batch_budget(end - 1, 500, |_| true), 0);
+        assert_eq!(batch_budget(end, 500, |_| false), 0);
+    }
+
+    #[test]
+    fn spectator_directions_require_release_and_never_control_the_worker() {
+        use crate::desktop::{
+            gamepad::{DOWN, LEFT, RIGHT},
+            theme::ThemeKind,
+        };
+        let state = Arc::new(Mutex::new(State::new()));
+        {
+            let mut guard = state.lock().unwrap();
+            guard.owner = Owner::Agent;
+            guard.task_running = true;
+            guard.hunting = true;
+            guard.show = Some(show::ShowState::new(Game::Crystal, None, ThemeKind::Night));
+        }
+        let (mut pad, keys) = TestPad::new();
+        let mut driver = test_driver(&state, &mut pad, RIGHT);
+        let mut press = |mask| {
+            keys.store(mask, Ordering::Relaxed);
+            driver.poll_takeover();
+            let guard = state.lock().unwrap();
+            assert_eq!(guard.owner, Owner::Agent);
+            assert_eq!(guard.keys, 0);
+            assert_eq!(guard.intent_generation, 0);
+            let show = guard.show.as_ref().unwrap();
+            (show.view, show.wall.size())
+        };
+        assert_eq!(press(RIGHT).0, show::ShowView::DotMap);
+        press(0);
+        assert_eq!(press(RIGHT | A).0, show::ShowView::DotMap);
+        press(0);
+        assert_eq!(press(RIGHT).0, show::ShowView::Wall);
+        press(0);
+        assert_eq!(press(DOWN).1, show::WallSize::S48);
+        assert_eq!(press(DOWN).1, show::WallSize::S48);
+        press(0);
+        state.lock().unwrap().choosing = true;
+        assert_eq!(press(LEFT).0, show::ShowView::Wall);
+        state.lock().unwrap().choosing = false;
+        press(0);
+        assert_eq!(press(LEFT).0, show::ShowView::DotMap);
     }
 
     #[test]

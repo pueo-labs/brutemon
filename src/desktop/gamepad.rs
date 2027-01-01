@@ -233,6 +233,22 @@ mod tests {
     }
 
     #[test]
+    fn in_game_help_matches_face_buttons_and_protected_tasks() {
+        let help = include_str!("view.rs");
+        for (profile, group) in [
+            (1, "NES / SNES uses"),
+            (2, "Xbox, PS5 and Steam use"),
+            (6, "USB two-button uses"),
+        ] {
+            let (a, b) = faces(profile);
+            let mapping = format!("{a:?} / {b:?}").to_ascii_lowercase();
+            assert!(help.contains(&format!("{group} {mapping}")));
+        }
+        assert!(help.contains("During a hunt or Crystal episode, use T or the Stop button"));
+        assert!(!help.contains("any key or button takes the controller back"));
+    }
+
+    #[test]
     fn stick_needs_a_deliberate_deflection() {
         assert_eq!(stick(0.3, RIGHT, LEFT), 0);
         assert_eq!(stick(0.9, RIGHT, LEFT), RIGHT);

@@ -39,9 +39,14 @@ impl Agent {
     }
 
     fn using(program: &str) -> Self {
+        Self::with_args(program, &[])
+    }
+
+    fn with_args(program: &str, args: &[&str]) -> Self {
         let sessions = scratch("sessions");
         let mut child = Command::new(program)
             .arg("mcp")
+            .args(args)
             .env("POKEBRUTE_SESSIONS", &sessions)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -959,7 +964,23 @@ fn starter_allowance_charges_once_across_clients_and_reopens() {
             .unwrap()
     };
     let token = show["token"].as_str().unwrap();
-    let run = cli(token);
+    // Two independent processes receive the same approval at once.
+    let start = std::sync::Barrier::new(2);
+    let compete = || {
+        start.wait();
+        cli(token)
+    };
+    let run = thread::scope(|scope| {
+        let other = scope.spawn(compete);
+        let first = compete();
+        let second = other.join().unwrap();
+        assert_ne!(first.status.success(), second.status.success());
+        if first.status.success() {
+            first
+        } else {
+            second
+        }
+    });
     assert!(run.status.success());
     let result: Value = serde_json::from_slice(&run.stdout).unwrap();
     assert_eq!(result["allowance"]["remaining_after"], 1);
@@ -981,4 +1002,236 @@ fn starter_allowance_charges_once_across_clients_and_reopens() {
     assert_eq!(pokebrute::session::newest_revision(&dir).unwrap(), 0);
     assert!(fs::read(rom).unwrap() == original);
     agent.finish();
+}
+
+#[test]
+#[ignore = "Requires private Yellow, Red, Blue, Crystal, LeafGreen and the native bridge"]
+fn parallel_allowance_is_shared_and_stale_worker_counts_are_refused() {
+    for path in [
+        "yellow/yellow.gb",
+        "red/red.gb",
+        "blue/blue.gb",
+        "crystal/crystal.gbc",
+        "leafgreen/leafgreen.gba",
+    ] {
+        check_shared_balance(path);
+    }
+}
+fn check_shared_balance(path: &str) {
+    let mut agent = Agent::start();
+    let rom = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(".local/fixtures")
+        .join(path);
+    let original = fs::read(&rom).unwrap();
+    let dir = pokebrute::session::prepare(&rom, None, &agent.sessions).unwrap();
+    let first = agent.call(
+        1,
+        "starter_search",
+        json!({"session":dir,"attempts":1,"target":"best"}),
+    );
+    let checkpoint = first["structuredContent"]["report"]["base_checkpoint"]
+        .as_str()
+        .unwrap();
+    let status = |agent: &mut Agent, id: u64| {
+        let _writer = pokebrute::session::Session::open(&dir).unwrap();
+        let cli = Command::new(env!("CARGO_BIN_EXE_brutemon"))
+            .args(["starter-search", "--session"])
+            .arg(&dir)
+            .args(["--checkpoint", checkpoint, "--allowance-status"])
+            .output()
+            .unwrap();
+        assert!(
+            cli.status.success(),
+            "{}",
+            String::from_utf8_lossy(&cli.stderr)
+        );
+        let value: Value = serde_json::from_slice(&cli.stdout).unwrap();
+        assert_eq!(value["authorizes_input"], false);
+        assert!(value.get("token").is_none());
+        assert_eq!(
+            value,
+            agent.call(
+                id,
+                "session",
+                json!({"session":dir,"allowance_checkpoint":checkpoint})
+            )["structuredContent"]
+        );
+        value
+    };
+    let before = status(&mut agent, 90);
+    assert!(before["limit"].is_null() && before["remaining"].is_null());
+    assert_eq!(before["charged"], 0);
+    let preview = json!({"session":dir,"attempts":12,"target":"best","checkpoint":checkpoint,
+        "allowance":13,"workers":3,"admission":"fixed","share_allowance":true,"preview":true});
+    let quote = agent.call(2, "starter_search", preview.clone())["structuredContent"].clone();
+    assert_eq!(quote["worker_limit"], 3);
+    let mut pay = preview.clone();
+    pay.as_object_mut().unwrap().remove("preview");
+    pay["expect"] = quote["token"].clone();
+    let mut bad = pay.clone();
+    bad["workers"] = 2.into();
+    assert_eq!(agent.call(3, "starter_search", bad)["isError"], true);
+    let result = agent.call(4, "starter_search", pay.clone())["structuredContent"].clone();
+    assert_eq!(result["report"]["workers"], 3);
+    assert_eq!(result["report"]["ledger"]["new"], 12);
+    assert_eq!(result["report"]["ledger"]["repeated"], 0);
+    assert_eq!(result["allowance"]["started"], 12);
+    assert_eq!(result["allowance"]["unreported"], 0);
+    assert_eq!(result["allowance"]["unused"], 0);
+    assert_eq!(result["allowance"]["remaining_after"], 1);
+    assert_eq!(
+        agent.call(5, "starter_search", pay.clone())["isError"],
+        true
+    );
+    assert_eq!(status(&mut agent, 91)["remaining"], 1);
+    let tail = agent.call(6, "starter_search", preview.clone())["structuredContent"].clone();
+    assert_eq!(tail["worker_limit"], 1);
+    pay["expect"] = tail["token"].clone();
+    let last = agent.call(7, "starter_search", pay)["structuredContent"].clone();
+    assert_eq!(last["report"]["workers"], 1);
+    assert_eq!(last["report"]["ledger"]["new"], 1);
+    assert_eq!(last["allowance"]["remaining_after"], 0);
+    assert!(agent.call(8, "starter_search", preview)["structuredContent"]["token"].is_null());
+    assert_eq!(pokebrute::session::newest_revision(&dir).unwrap(), 0);
+    assert!(fs::read(rom).unwrap() == original);
+    assert_eq!(status(&mut agent, 92)["remaining"], 0);
+    agent.finish();
+}
+
+#[test]
+#[ignore = "Requires private Yellow and the native bridge"]
+fn lost_allowance_reply_never_restores_the_charged_batch() {
+    let mut agent = Agent::start();
+    let rom = Path::new(env!("CARGO_MANIFEST_DIR")).join(".local/fixtures/yellow/yellow.gb");
+    let dir = pokebrute::session::prepare(&rom, None, &agent.sessions).unwrap();
+    let initial = agent.call(
+        1,
+        "starter_search",
+        json!({"session":dir,"attempts":1,"target":"best"}),
+    );
+    let checkpoint = initial["structuredContent"]["report"]["base_checkpoint"]
+        .as_str()
+        .unwrap();
+    let preview = json!({"session":dir,"attempts":500,"target":"best","checkpoint":checkpoint,
+        "allowance":501,"workers":2,"admission":"fixed","share_allowance":true,"preview":true});
+    let quote = agent.call(2, "starter_search", preview.clone());
+    let token = quote["structuredContent"]["token"].as_str().unwrap();
+    let mut job = Command::new(env!("CARGO_BIN_EXE_brutemon"))
+        .args(["starter-search", "--session"])
+        .arg(&dir)
+        .args([
+            "--checkpoint",
+            checkpoint,
+            "--target",
+            "best",
+            "--attempts",
+            "500",
+            "--allowance",
+            "501",
+            "--workers",
+            "2",
+            "--share-allowance",
+            "--admission",
+            "fixed",
+            "--expect",
+            token,
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let start = Instant::now();
+    let committed = loop {
+        if pokebrute::session::allowance::status(&dir, checkpoint)
+            .is_ok_and(|v| v["charged"] == 500)
+        {
+            break true;
+        }
+        if start.elapsed() >= PATIENCE || job.try_wait().unwrap().is_some() {
+            break false;
+        }
+        thread::sleep(Duration::from_millis(10));
+    };
+    let kill = job.kill();
+    let exit = job.wait().unwrap();
+    assert!(committed && kill.is_ok() && !exit.success());
+    let mut stale = preview.clone();
+    stale.as_object_mut().unwrap().remove("preview");
+    stale["expect"] = token.into();
+    assert_eq!(agent.call(3, "starter_search", stale)["isError"], true);
+    let remaining = agent.call(4, "starter_search", preview);
+    assert_eq!(remaining["structuredContent"]["batch"], 1);
+    assert_eq!(remaining["structuredContent"]["charged_before"], 500);
+    assert_eq!(pokebrute::session::newest_revision(&dir).unwrap(), 0);
+    agent.finish();
+}
+
+#[test]
+fn narrower_servers_refuse_hidden_tools_even_if_a_client_cached_the_full_list() {
+    let bin = env!("CARGO_BIN_EXE_brutemon");
+    let catalog = |mode: &str| {
+        let output = Command::new(bin)
+            .args(["mcp", "--catalog", "--access", mode])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let answer: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(answer["access"], mode);
+        answer["tools"].clone()
+    };
+    let full = catalog("play");
+    assert_eq!(full.as_array().unwrap().len(), 18);
+    for mode in ["offline", "observe"] {
+        let mut agent = Agent::with_args(bin, &["--access", mode]);
+        let listed = agent.ask(1, "tools/list", json!({}));
+        let tools = &listed["result"]["tools"];
+        assert_eq!(tools, &catalog(mode));
+        assert_eq!(listed["result"]["ttlMs"], 0);
+        assert_eq!(
+            tools.as_array().unwrap().len(),
+            if mode == "offline" { 2 } else { 4 }
+        );
+        for (i, tool) in full.as_array().unwrap().iter().enumerate() {
+            let name = tool["name"].as_str().unwrap();
+            let visible = matches!(name, "guide" | "name_preview")
+                || mode == "observe" && matches!(name, "session" | "library");
+            assert_eq!(tools.as_array().unwrap().contains(tool), visible);
+            if !visible {
+                let reply = agent.ask(
+                    10 + i as u64,
+                    "tools/call",
+                    json!({"name":name,"arguments":{"access":"play"}}),
+                );
+                assert_eq!(reply["error"]["code"], -32602);
+            }
+        }
+        assert_eq!(
+            agent.call(50, "guide", json!({"game":"all","language":"ja"}))["isError"],
+            false
+        );
+        if mode == "observe" {
+            fs::create_dir_all(&agent.sessions).unwrap();
+            assert_eq!(agent.call(51, "library", json!({}))["isError"], false);
+            assert_eq!(
+                agent.call(52, "session", json!({"session":"../outside"}))["isError"],
+                true
+            );
+        }
+        agent.finish();
+    }
+    for args in [
+        vec!["--access", "other"],
+        vec!["--access", "offline", "--backend", "x"],
+        vec!["--catalog", "--backend", "x"],
+    ] {
+        assert!(
+            !Command::new(bin)
+                .arg("mcp")
+                .args(args)
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
+    }
 }

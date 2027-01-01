@@ -1,6 +1,6 @@
 # How to qualify a game for autonomous play
 
-Planning review, 2026-12-30. Use the [capability matrix](capabilities.md) for current evidence and the [roadmap](../ROADMAP.md) for implementation order. This is a test plan. A passing boot, a playable save and a continuous credits run answer different questions.
+Qualification update, 2027-01-01. Use the [capability matrix](capabilities.md) for current evidence and the [roadmap](../ROADMAP.md) for implementation order. This is a test plan. A passing boot, a playable save and a continuous credits run answer different questions.
 
 First pass the [shared core checks](../ROADMAP.md#shared-core) with existing fixtures. The first new campaign milestone after that is to complete and replay Crystal on one traceable lineage. Build the recovery tests alongside that run. Use the same observations to explain why a specific save can continue, needs player help or has an unverified history. Record a new checkpoint only after verifying the expected transition. When blocked, retain the last good revision, the attempted decision and the observed discrepancy.
 
@@ -8,7 +8,7 @@ First pass the [shared core checks](../ROADMAP.md#shared-core) with existing fix
 
 The six admitted English builds cover six titles. Five more titles plus a second LeafGreen revision bring the proposed matrix to twelve builds. Track each row by game, region, revision and engine. A build reference identifies a target. It grants no play, import or write privileges.
 
-Follow [#267](https://github.com/pueo-labs/brutemon/issues/267) in dependency order. Catalog unsupported builds now so the library can explain what is missing. Finish admitted campaigns before expanding active automation. Keep every new build disabled until it passes its own checks.
+Follow [#267](https://github.com/pueo-labs/brutemon/issues/267) in dependency order. Use the guide to check pending work for identified builds. Finish admitted campaigns before expanding active automation. Keep every new build disabled until it passes its own checks.
 
 | Order | Scope | Next evidence needed |
 | --- | --- | --- |
@@ -29,6 +29,41 @@ Revision cross-checks on 2026-12-31 used the published SHA-1 listings for
 and [Sapphire Rev 2](https://github.com/pret/pokeruby/blob/5784633ce4ef7ade1a7f2d2d0c288e3d5e6cdd7f/sapphire_rev2.sha1).
 Names, headers and SHA-1 never grant access. Keep these entries outside
 the playable adapter list until the remaining checks pass.
+
+### Private save checks
+
+On 2027-01-01, all six identification-only builds passed the
+[private native tests](../tests/native_planned_boot.rs) on Linux.
+The tests use the trusted mGBA bridge directly on disposable copies with
+blank cartridge storage. They create no app sessions. See the
+[fixture setup and commands](development.md#checking-planned-builds).
+The separate [identification test](../tests/guide.rs) rejects modified and
+short images and confirms that even an exact match cannot start a session.
+
+| English builds tested separately | First location | Overwrite sampled after restart | Next storage check |
+| --- | --- | --- | --- |
+| `gold-en`, `silver-en` | Bedroom | Frame 1964 | Verify the active save and backup, then check clock and day rollover on each build. |
+| `firered-en-1.1`, `leafgreen-en-1.1` | Bedroom | Frame 2000 | Independently validate section checksums, flash slot selection and recovery. |
+| `ruby-en-1.2`, `sapphire-en-1.2` | Moving truck | Frame 2000 | Check flash sections, save ordering and clock continuity. |
+
+1. Cold boot twice and compare all 600 idle frames. Restore the first
+   core's frame 300 checkpoint and cartridge bytes into the second and
+   replay the final 300 frames.
+2. Compare a button run with an idle run at frame 1900. Replay from the
+   introduction checkpoint. Both runs of the button sequence must produce
+   matching room, menu and confirmation screens and identical save bytes.
+3. Start a fresh core using only the in-game save. Continue must reproduce
+   the three screens. Cartridge bytes captured before confirming the save
+   must fail that comparison.
+4. Move left, save again and reopen two exports independently. The sample
+   taken during overwrite must restore the prior room and menu. The
+   completed save must restore the moved position and menu. The bridge
+   must reject a cartridge image shortened by one byte.
+
+One interruption per build leaves other cut points untested. These checks
+compare screens and bytes inside a test process. The app still needs a
+validated reader, worker and session round trip, takeover and campaign
+evidence. Physical cartridge recovery requires separate testing.
 
 ### Promotion checks for each additional build
 
