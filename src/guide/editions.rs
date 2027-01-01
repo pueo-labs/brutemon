@@ -164,6 +164,19 @@ fn state_ja(state: pokebrute::session::goals::State) -> &'static str {
     }
 }
 
+pub(crate) fn preview_ja(p: &pokebrute::session::goals::Preview) -> String {
+    format!(
+        "プレビュー（未記録）：セーブ{}。{}から{}へ。目標レベル{}、対象{}匹中{}匹が到達。合計であと{}レベル必要です。ゲームは操作しません。",
+        p.revision,
+        state_ja(p.from_state),
+        state_ja(p.proposed_state),
+        p.progress.target,
+        p.progress.eligible,
+        p.progress.at_goal,
+        p.progress.remaining_levels
+    )
+}
+
 pub(crate) fn party_summary_ja(report: &pokebrute::session::goals::Report) -> String {
     let state = state_ja(report.state);
     let mut lines = vec![format!("レベル目標：{state}")];
@@ -240,17 +253,4 @@ mod tests {
             assert!(!goal_label(goal).is_empty());
         }
     }
-}
-
-pub(crate) fn preview_ja(p: &pokebrute::session::goals::Preview) -> String {
-    format!(
-        "プレビュー（未記録）：セーブ{}。{}から{}へ。目標レベル{}、対象{}匹中{}匹が到達。合計であと{}レベル必要です。ゲームは操作しません。",
-        p.revision,
-        state_ja(p.from_state),
-        state_ja(p.proposed_state),
-        p.progress.target,
-        p.progress.eligible,
-        p.progress.at_goal,
-        p.progress.remaining_levels
-    )
 }
