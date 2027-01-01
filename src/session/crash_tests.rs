@@ -949,7 +949,19 @@ fn party_goal_power_cuts_preserve_receipts_and_retries_do_not_duplicate_them() {
         let mut saw_prior = false;
         for tree in cuts {
             write_out(&tree, &root);
+            record::start();
+            let receipt = goals::latest(&restored).unwrap();
+            assert!(record::stop().is_empty());
             let seen = status(&restored);
+            assert_eq!(receipt.state, seen.state);
+            assert_eq!(receipt.events, seen.events);
+            assert!(!receipt.authorizes_input);
+            assert_eq!(
+                receipt.last.as_ref().map(|r| (r.job, r.revision, &r.party)),
+                seen.last
+                    .as_ref()
+                    .map(|r| (r.job, r.observed.revision, &r.observed.party)),
+            );
             if committed.contains(&tree) {
                 assert_eq!(seen, next);
             } else {
@@ -1229,7 +1241,7 @@ fn an_accepted_recovery_is_remembered_until_something_new_is_found() {
 /// A second cut during recovery must still leave at most one debit.
 #[test]
 fn allowance_power_cuts_and_interrupted_retries_charge_exactly_once() {
-    use super::allowance::{Request, review, status};
+    use super::allowance::{Request, list, review, status};
     use crate::{ledger, search};
 
     let scratch = Scratch::new();
@@ -1295,6 +1307,16 @@ fn allowance_power_cuts_and_interrupted_retries_charge_exactly_once() {
             let current = Session::open(&path).unwrap();
             assert_eq!(current.save, session.save);
             record::start();
+            let page = list(&path, None).unwrap();
+            assert!(record::stop().is_empty());
+            assert!(!page.authorizes_input);
+            assert_eq!(page.entries.len(), usize::from(charged > 0));
+            if let Some(entry) = page.entries.first() {
+                assert_eq!(entry.checkpoint, id);
+                assert_eq!(entry.charged, charged);
+                assert_eq!(entry.remaining, 5 - charged);
+            }
+            record::start();
             let retry = apply(&current, Some(token));
             let retry_ops = record::stop();
             assert_eq!(retry.is_ok(), charged == before);
@@ -1311,6 +1333,8 @@ fn allowance_power_cuts_and_interrupted_retries_charge_exactly_once() {
                     assert_eq!(survivor.save, session.save);
                     let count = status(&path, &id).unwrap()["charged"].as_u64().unwrap() as u32;
                     assert!(count == before || count == after);
+                    let page = list(&path, None).unwrap();
+                    assert_eq!(page.entries.first().map_or(0, |entry| entry.charged), count);
                     assert_eq!(apply(&survivor, Some(token)).is_ok(), count == before);
                     assert!(apply(&survivor, Some(token)).is_err());
                     assert_eq!(status(&path, &id).unwrap()["charged"], after);

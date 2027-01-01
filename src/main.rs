@@ -374,6 +374,23 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
             }
         },
         "library" => {
+            if ["--session", "--receipts", "--after", "--language"]
+                .iter()
+                .any(|key| options.contains_key(*key))
+            {
+                if options.contains_key("--sessions") || options.contains_key("--notebook") {
+                    return Err(
+                        "Use --session and --receipts without --sessions or --notebook".into(),
+                    );
+                }
+                let report = guide::receipts(
+                    Path::new(option("--session")?),
+                    option("--receipts")?,
+                    options.get("--after").map(String::as_str),
+                    options.get("--language").map_or("en", String::as_str),
+                )?;
+                return write_out(format_args!("{}", serde_json::to_string_pretty(&report)?));
+            }
             let root = options
                 .get("--sessions")
                 .map_or_else(doctor::session_root, PathBuf::from);
@@ -773,10 +790,25 @@ Without --strict, model scores are exploratory. Illegal outputs veto promotion."
     },
     CommandSpec {
         name: "library",
-        usage: "Usage: brutemon library [--sessions DIRECTORY] [--notebook]\n  --notebook  Show shared levels and achievements from published saves instead.\n  --sessions DIRECTORY  Where the sessions are. Default: the app's sessions.\nList sessions, their saved revisions, and what each holds, as JSON.\nReads only: no session lock, no file written, no save edited.\nOnly an identified ROM is counted. An unread box leaves a count incomplete.",
+        usage: "Usage: brutemon library [--sessions DIRECTORY] [--notebook]
+       brutemon library --session DIR --receipts goal|allowances [options]
+  --notebook  Show shared levels and achievements from published saves instead.
+  --sessions DIRECTORY  Where the sessions are. Default: the app's sessions.
+  --session DIR  Read published receipts for one session, even during play.
+  --receipts goal  Show the last party goal record. No live status or token.
+  --receipts allowances  List up to 16 charged starter checkpoints.
+  --after ID  For another page of allowances, pass the previous next_after.
+  --language en|ja  Language for a receipt summary. Default: en.
+List sessions, their saved revisions, and what each holds, as JSON.
+Reads only: no session lock, no file written, no save edited.
+Only an identified ROM is counted. An unread box leaves a count incomplete.",
         options: &[
             flag("--notebook"),
             value("--sessions"),
+            value("--session"),
+            value("--receipts"),
+            value("--after"),
+            value("--language"),
             flag("--help"),
             flag("-h"),
         ],

@@ -187,6 +187,11 @@ the last mutation on the same observation returns its receipt exactly once
 in the journal. Preserve the prior file on staging failure. Unknown journals,
 links, damaged GBA slots and pending recovery block goal operations. No action grants input.
 
+Allow observers to read the last published goal receipt during play. Return
+the recorded party and revision only. Keep current save checks under the
+writer lock. Bind the receipt to the session and validate the journal
+before exposing progress. Exclude tokens and save hashes.
+
 ### AGENT-03 Bounded starter batches
 
 Require a current starter checkpoint and exact engine, save revision, game,
@@ -197,8 +202,11 @@ before searching. Never credit an unused slot automatically. Count actual
 timings separately. Require explicit sharing for multiple workers. Clamp
 workers to remaining slots, count retries and report unused and unreported
 slots separately. Refuse a changed team or admission policy on confirmation.
-Read balances under a writer lock without issuing authority. Distinguish
-missing balances from exhausted ones. Forbid game saves and explicit replay. Ordinary searches remain outside this contract.
+Read balances while a worker owns the lock without issuing authority.
+Distinguish missing balances from exhausted ones. Offer discovery by
+checkpoint ID in bounded pages of 16. Reject an invalid or missing cursor,
+an unstable page and an oversized directory. Read-only CLI and MCP views
+must agree. Forbid game saves and explicit replay. Ordinary searches remain outside this contract.
 
 Pause and takeover must invalidate pending choices. Ignore delayed task
 results after revocation and recheck manual controls after blocking work.

@@ -173,6 +173,33 @@ Use `cargo test --locked --lib allowance_power_cuts` on Unix for
 Run the [issue comparison](next-waves.md#detailed-checks) after triage.
 The default documentation check stays offline.
 
+## Check progress during play
+
+Keep the game open. Replace `DIR` with one session directory. Both commands
+read published records without a writer lock, native bridge or model.
+
+```sh
+brutemon library --session DIR --receipts goal
+brutemon library --session DIR --receipts allowances
+```
+
+MCP `session` in observe or play mode returns the same reports. Set
+`receipts` to `goal` or `allowances`. For Japanese summaries add
+`--language ja` or `"language":"ja"`.
+
+* A goal report shows the last recorded party, its save revision, levels
+  still needed and changes since the preceding entry for that job. A null
+  `last` means no record. A friend may already have changed the party.
+  Close play and read `party-goal --action status` for a fresh check.
+* Allowances list up to 16 charged checkpoints in ID order. Use
+  `--after ID` or `after` with the returned `next_after` for the next page.
+  Charges include interrupted batches. Start a new scan at the beginning
+  so earlier additions are visible.
+
+These views issue no tokens. A directory with more than 4,096 entries
+cannot be listed. A changing page, broken record or missing cursor fails
+the read. Check the session and start a fresh read before acting.
+
 ## Large trial histories
 
 Ledger hashing reads 64 KiB chunks. Loading keeps the outcome index and

@@ -46,6 +46,12 @@ For Japanese support summaries set `language` to `ja` on `guide` and `party_goal
 
 ## Saved party goals
 
+During play use `session` with `receipts: goal` to read the last recorded
+team or `receipts: allowances` to find charged starter checkpoints. Pass
+`next_after` as `after` for another page. Both support `language: ja` and
+observe access. Describe the recorded revision and reserved slots. Never
+infer the current party, actual attempts or permission to play from them.
+
 For discovery, ask `guide` with `game: all` and an optional goal. Check each
 row's `supported_goals`, then query the exact build. Tracking a party and
 training the lead are separate requests. Report `progress.meets_now` separately

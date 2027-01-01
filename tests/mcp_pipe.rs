@@ -548,6 +548,120 @@ fn party_goal_requires_a_bounded_request_and_confined_path() {
     agent.finish();
 }
 
+fn same_receipts(agent: &mut Agent, id: u64, dir: &Path, kind: &str, language: &str) -> Value {
+    let cli = Command::new(env!("CARGO_BIN_EXE_brutemon"))
+        .args(["library", "--session"])
+        .arg(dir)
+        .args(["--receipts", kind, "--language", language])
+        .env_remove("POKEBRUTE_BACKEND")
+        .output()
+        .unwrap();
+    assert!(
+        cli.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli.stderr)
+    );
+    let report: Value = serde_json::from_slice(&cli.stdout).unwrap();
+    let answer = agent.call(
+        id,
+        "session",
+        json!({
+            "session": dir, "receipts": kind, "language": language,
+        }),
+    );
+    assert_eq!(answer["isError"], false, "{answer}");
+    assert_eq!(report, answer["structuredContent"]);
+    assert_eq!(report["authorizes_input"], false);
+    assert!(
+        report[if language == "ja" {
+            "summary_ja"
+        } else {
+            "summary"
+        }]
+        .is_string()
+    );
+    let serialized = report.to_string();
+    for key in ["token", "expect", "save_sha256", "current", "next"] {
+        assert!(!serialized.contains(&format!("\"{key}\":")));
+    }
+    report
+}
+
+#[test]
+fn observe_can_read_published_receipts_only_and_never_creates_a_lock() {
+    let bin = env!("CARGO_BIN_EXE_brutemon");
+    let mut agent = Agent::with_args(bin, &["--access", "observe"]);
+    let directory = agent.sessions.join("readable");
+    fs::create_dir_all(&directory).unwrap();
+    let game = pokebrute::game::Game::Crystal;
+    fs::write(
+        directory.join("session.json"),
+        json!({
+            "schema_version":3, "game_id": game.id(), "session_id":"readable",
+            "rom_sha256":game.rom_sha256(), "source_save":null
+        })
+        .to_string(),
+    )
+    .unwrap();
+    for (n, lang) in ["en", "ja"].into_iter().enumerate() {
+        let goal = same_receipts(&mut agent, n as u64 + 1, &directory, "goal", lang);
+        assert_eq!(goal["events"], 0);
+        assert!(goal["last"].is_null());
+        let page = same_receipts(&mut agent, n as u64 + 3, &directory, "allowances", lang);
+        assert_eq!(page["entries"], json!([]));
+        assert!(page["next_after"].is_null());
+    }
+    for (i, args) in [
+        json!({"receipts":"goal","after":"checkpoint-1"}),
+        json!({"receipts":"goal","expect":"stale"}),
+        json!({"receipts":"goal","allowance_checkpoint":"checkpoint-1"}),
+        json!({"receipts":"goal","language":"es"}),
+        json!({"after":"checkpoint-1"}),
+        json!({"language":"ja"}),
+        json!({"receipts":"allowances","after":"../elsewhere"}),
+        json!({"receipts":"allowances","after":"checkpoint-1"}),
+        json!({"receipts":"status"}),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut args = args;
+        args["session"] = json!(directory);
+        assert_eq!(agent.call(10 + i as u64, "session", args)["isError"], true);
+    }
+    assert_eq!(
+        agent.call(
+            20,
+            "session",
+            json!({
+                "session":agent.sessions.parent(), "receipts":"goal"
+            })
+        )["isError"],
+        true
+    );
+    for args in [
+        &["--receipts", "goal", "--notebook"][..],
+        &["--receipts", "goal", "--after", "checkpoint-1"],
+        &["--receipts", "allowances", "--language", "es"],
+        &["--receipts", "allowances", "--after", "../elsewhere"],
+        &["--language", "ja"],
+        &["--receipts", "history"],
+    ] {
+        let result = Command::new(bin)
+            .args(["library", "--session"])
+            .arg(&directory)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            !result.status.success() && result.stdout.is_empty(),
+            "{args:?}"
+        );
+    }
+    assert_eq!(files(&directory), ["session.json"]);
+    agent.finish();
+}
+
 #[test]
 #[ignore = "Requires the six private game fixtures"]
 fn cross_client_party_goals() {
@@ -739,7 +853,13 @@ fn cross_client_party_goals() {
             assert_eq!(page, call(history)["structuredContent"]);
             assert_eq!(page["authorizes_input"], false);
             assert_eq!(page["entries"][0]["party"].as_array(), Some(party));
-            assert_eq!(Session::open(&dir).unwrap().newest_save(), initial);
+            let active = Session::open(&dir).unwrap();
+            assert_eq!(active.newest_save(), initial);
+            id += 1;
+            let latest = same_receipts(&mut agent, id, &dir, "goal", "ja");
+            assert_eq!(latest["last"], page["entries"][0]);
+            assert_eq!(latest["events"], page["events"]);
+            assert_eq!(active.newest_save(), initial);
             assert_eq!(fs::read(&save).unwrap(), before);
         }
     }
@@ -1048,6 +1168,15 @@ fn check_shared_balance(path: &str) {
         let value: Value = serde_json::from_slice(&cli.stdout).unwrap();
         assert_eq!(value["authorizes_input"], false);
         assert!(value.get("token").is_none());
+        let page = same_receipts(agent, id + 10, &dir, "allowances", "ja");
+        if value["limit"].is_null() {
+            assert_eq!(page["entries"], json!([]));
+        } else {
+            assert_eq!(page["entries"].as_array().unwrap().len(), 1);
+            for key in ["checkpoint", "limit", "charged", "remaining"] {
+                assert_eq!(page["entries"][0][key], value[key]);
+            }
+        }
         assert_eq!(
             value,
             agent.call(

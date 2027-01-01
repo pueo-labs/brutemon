@@ -44,6 +44,11 @@ spent allowance. Bind the worker count and admission policy to the preview.
 Charge every dispatch, including retries, against one shared ceiling. A
 read-only balance never grants permission to act. Keep the ordinary search available independently.
 
+While a friend holds the controller, let observers find charged checkpoints
+and the last party goal receipt without closing the game. Show the save
+revision that the receipt describes. Reading it never refreshes a goal,
+reveals a change token or claims to know the live party.
+
 ## Saved party progress
 
 Let players and agents compare games without importing a file. Return the

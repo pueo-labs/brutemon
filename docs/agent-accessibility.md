@@ -53,6 +53,16 @@ The first two cases exercise existing catalog behavior. The third is a
 human evaluation of the helper. Run the [pipe and CLI tests](development.md#agent-surface)
 for protocol coverage. None of these cases require a model or prove gameplay.
 
+## Follow a friend during play
+
+With `--access observe`, ask `session` for
+`{"session":"DIR","receipts":"goal"}`. Tell the player which save revision
+you are reading. For a hunt, try `{"session":"DIR","receipts":"allowances"}`
+and use the returned `next_after` as `after` for more. The list counts
+reservations. A charged attempt may still be waiting to start. The
+[same reads work from a terminal](development.md#check-progress-during-play).
+Neither view permits changing the goal or starting another batch.
+
 ## What to design for
 
 Research informs the following proposals. No study here establishes that

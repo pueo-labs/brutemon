@@ -153,7 +153,7 @@ pub(crate) fn history_ja(history: &pokebrute::session::goals::History) -> String
     lines.join("\n")
 }
 
-fn state_ja(state: pokebrute::session::goals::State) -> &'static str {
+pub(super) fn state_ja(state: pokebrute::session::goals::State) -> &'static str {
     use pokebrute::session::goals::State;
     match state {
         State::Idle => "未設定",

@@ -47,6 +47,17 @@ brutemon guide --game green-ja --language ja
 brutemon guide --rom FILE --goal play --language ja --json
 ```
 
+## プレイ中に記録を読む
+
+ゲームを開いたまま、最後に記録した手持ちとパートナー探しの残り回数を確認できます。`DIR` はセッションフォルダーに置き換えてください。
+
+```sh
+brutemon library --session DIR --receipts goal --language ja
+brutemon library --session DIR --receipts allowances --language ja
+```
+
+`goal` の手持ちは記録時点のものです。今の手持ちを確認するには、セーブしてプレイ画面を閉じ、下の `status` を使います。`allowances` は中断した分も含めた予約枠を16件ずつ表示します。続きは `next_after` の値を `--after` に指定してください。
+
 ## 手持ちのレベルを確認する
 
 自分のゲームで通常どおりセーブし、プレイ画面を閉じます。次の例の `DIR` は、ゲームごとのセッションフォルダーに置き換えてください。

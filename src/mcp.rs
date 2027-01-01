@@ -426,7 +426,7 @@ pub fn tools() -> Vec<Value> {
         tool(
             "session",
             "Read one session",
-            "Read one session: its game, saved revisions, capabilities, counts, keep records, and export receipts. Reads only and takes no lock. Supply allowance_checkpoint to read only the charge balance without issuing a token. A keep record says what was preserved; it does not say the Pokemon is legitimate.",
+            "Read one session's capabilities, saved revisions, counts, keeps and exports. A keep records preservation only. During play use receipts for published party progress or starter charges, or allowance_checkpoint for one balance. These reads take no lock and issue no action token.",
             true,
             &["session"],
             |p| {
@@ -435,6 +435,23 @@ pub fn tools() -> Vec<Value> {
                     p,
                     "allowance_checkpoint",
                     "Read charges for this checkpoint ID only.",
+                );
+                choices(
+                    p,
+                    "receipts",
+                    "Last recorded goal or up to 16 charged starter checkpoints. No live party check.",
+                    crate::guide::RECEIPTS,
+                );
+                string(
+                    p,
+                    "after",
+                    "For allowances only, the previous page's next_after.",
+                );
+                choices(
+                    p,
+                    "language",
+                    "Receipt summary language",
+                    crate::guide::LANGUAGES,
                 );
             },
         ),
@@ -1230,8 +1247,28 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
             .map_err(|error| error.to_string());
         }
         "session" => {
-            arguments.only(&["session", "allowance_checkpoint"])?;
+            arguments.only(&[
+                "session",
+                "allowance_checkpoint",
+                "receipts",
+                "after",
+                "language",
+            ])?;
             let directory = Path::new(arguments.required("session")?);
+            if let Some(kind) = arguments.choice("receipts", crate::guide::RECEIPTS)? {
+                arguments.only(&["session", "receipts", "after", "language"])?;
+                return crate::guide::receipts(
+                    directory,
+                    kind,
+                    arguments.text("after")?,
+                    arguments
+                        .choice("language", crate::guide::LANGUAGES)?
+                        .unwrap_or("en"),
+                )
+                .map(Plan::Read)
+                .map_err(|e| e.to_string());
+            }
+            arguments.only(&["session", "allowance_checkpoint"])?;
             if let Some(id) = arguments.text("allowance_checkpoint")? {
                 check_checkpoint(id)?;
                 return crate::session::allowance::status(directory, id)
