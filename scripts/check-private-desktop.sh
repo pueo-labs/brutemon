@@ -131,7 +131,7 @@ sha256sum --check --status "$work/checksums" || fail "$game fixture changed"
 echo "$game passed new game, Episode 1 handover, retained control after Down and explicit takeover checks"
 
 # Start in a separate library with a blank party so no level can complete.
-# Check the public history response instead of reading the journal directly.
+# Wait for publication without competing for the writer lock. Verify via CLI.
 export POKEBRUTE_SESSIONS="$work/goals"
 session=$(timeout 30 "$bin" prepare --rom "$rom" --sessions "$POKEBRUTE_SESSIONS" 2>/dev/null) ||
     fail "goal session prepare"
@@ -148,6 +148,14 @@ goal_keys() {
 expect_goal() {
     local i
     for ((i = 0; i < 20; i++)); do
+        if (( $1 > 0 )) && ! python3 -c '
+import json, sys
+with open(sys.argv[1], "rb") as handle:
+    sys.exit(len(json.load(handle)["journal"]["events"]) < int(sys.argv[2]))
+' "$session/party-goals.json" "$1" 2>/dev/null; then
+            sleep 0.2
+            continue
+        fi
         if timeout 3 "$bin" party-goal --session "$session" --action history 2>/dev/null |
             python3 -c '
 import json, sys

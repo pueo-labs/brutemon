@@ -2157,6 +2157,11 @@ mod tests {
         app.on_goal_action(move |index, action, level| {
             *received.borrow_mut() = Some((index, action.to_string(), level));
         });
+        app.invoke_navigate(3);
+        app.invoke_navigate(1);
+        app.invoke_navigate(-3);
+        assert_eq!(clicked.take(), Some((1, "status".into(), 0)));
+        app.invoke_navigate(-1);
         app.invoke_navigate(-3);
         assert_eq!(clicked.take(), Some((0, "status".into(), 0)));
         click(554., 227.);

@@ -1360,7 +1360,10 @@ slint::slint! {
             } else if root.games.length > 0 && root.idle {
                 if step == -3 && root.detail-index == -1 && root.selected-game < root.games.length && root.games[root.selected-game].kind == 0 { root.show-goal(root.selected-game); return; }
                 if Math.abs(step) == 3 { root.detail-index = step == 3 && root.detail-index != root.selected-game ? root.selected-game : -1; }
-                if Math.abs(step) == 1 { root.selected-game = Math.mod(root.selected-game + step + root.games.length,root.games.length); }
+                if Math.abs(step) == 1 {
+                    root.detail-index = -1;
+                    root.selected-game = Math.mod(root.selected-game + step + root.games.length,root.games.length);
+                }
                 if step == 0 && root.selected-game < root.games.length && root.games[root.selected-game].kind == 0 {
                     root.open-game(root.selected-game);
                 }
