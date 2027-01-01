@@ -6,6 +6,8 @@ Remember handing a friend the Game Boy and saying, *“Can you get me past this 
 
 There’s a particular joy in seeing that shiny after hundreds of tries. There’s also the part where your thumbs hurt and the team still needs three more levels. We want you to choose which parts to play yourself, when to ask for advice, and when to let a friend take a shift.
 
+That’s where the brute force comes in. Give Brute a limited number of tries on copies of your game. Watch the attempts tick by, check the stats and decide whether to keep the result. Pick a companion and a palette. When you replay a run for friends, open the [Audience window](docs/gallery.md) to share just the game and leave your controls off the stream.
+
 And then there are the questions you could spend a whole summer on.
 
 - Could you beat a game with just **one Magikarp**? What would you do about that first battle?
@@ -23,6 +25,14 @@ Brutémon is a free, unofficial, noncommercial homebrew passion project. It runs
 
 Try `brutemon guide --game crystal-en-1.1 --language ja` for a Japanese summary. The long-term goal includes every official revision, Japanese Green, modern rereleases and separately tested community engines. The guide can describe Japanese editions before they are playable.
 
+## Where should we go next?
+
+Try a [one-fish challenge in Kanto](docs/players-kanto.md), plan a
+[Friday cave trip in Johto](docs/players-johto.md) or bring a friend
+along for [a fishing expedition in Hoenn](docs/players-gba.md).
+These are player guides for the eleven games. Check the [in-game clock](docs/game-time.md)
+before promising anyone a catch.
+
 ## What works today
 
 **Current source can open six exact English builds.** The [read-only guide](docs/development.md#check-a-game-and-goal) can also identify six planned revisions and explain why play is unavailable. Unknown games and revisions are refused. Check the [game and feature matrix](docs/capabilities.md) before planning a run. Opening a save does not mean every task can start there.
@@ -35,7 +45,7 @@ Try `brutemon guide --game crystal-en-1.1 --language ja` for a Japanese summary.
 | Emerald | Manual play and checkpoint replay. No starter search yet. |
 | Gold, Silver, Ruby, Sapphire and FireRed | Planned. No admitted builds yet. |
 
-In private runs, [all three Crystal starters](docs/development.md#three-starters-at-the-hall-of-fame) reached the Hall of Fame. Cyndaquil made it in one campaign call. Chikorita and Totodile needed checkpoint retries. In a separate [60-attempt comparison](docs/development.md#three-league-policies-on-paired-starts), seven saves reopened in New Bark with the expected team. Those attempts shared two starting teams. **No game has a verified continuous run from a new game through the credits.**
+In private runs, [all three Crystal starters](docs/development.md#three-starters-at-the-hall-of-fame) each made it from a new game to the Hall of Fame in a single campaign call. Chikorita and Totodile used timings found by practicing on earlier checkpoint copies. Each save reopened with the expected team. In a separate [60-attempt comparison](docs/development.md#three-league-policies-on-paired-starts), seven saves reopened in New Bark with the expected team. Those attempts shared two starting teams. **No game has a verified continuous run from a new game through the credits.**
 
 Choose **Play** for your library or **Let's Play** to set up a Crystal watch session. **Achievements** follows the whole collection. **Utilities** points to searches and backups. **Settings** keeps the folders and your co-player's appearance together.
 

@@ -249,6 +249,13 @@ sequence. Scope each view to a worker, build, policy, frame, revision,
 owner and epoch. Clear invalid sections, reject missing bases and
 discard old state across worker restarts. Limit each record to 16 KiB.
 Never forward raw dialogue, private names, files or trainer IDs.
+For stream schema 2 retain stable facts independently within the same
+fresh samples. Never backfill an unstable value from older views. Expire
+the view after six seconds without a game record. A heartbeat must not
+refresh game evidence. Keep diagnostics out of MCP world progress.
+Report local time only with consistent game, clock and period evidence.
+Treat schedule, event availability and actual controller permission as
+three separate checks. Require a fresh reading after a restore.
 Exercise slow readers and compare final inputs, frames and saves to
 unobserved runs. In MCP require play access and a progress token. Reserve active request
 IDs and tokens through the final response flush. Bound string tokens to

@@ -61,7 +61,7 @@ pub enum Weekday {
 }
 
 impl Weekday {
-    /// Decode Crystal's `wCurDay` value (`0 = Sunday` through `6 = Saturday`).
+    /// Decode a normalized Crystal weekday (`0 = Sunday` through `6 = Saturday`).
     /// Any other byte is unread (`None`), never wrapped.
     pub const fn from_crystal_byte(value: u8) -> Option<Self> {
         match value {

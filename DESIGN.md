@@ -36,7 +36,14 @@ Let a spectator remember the party between steps, follow a battle as
 HP falls and notice the next badge. Separate updates by what changed.
 Keep an unknown pocket distinct from an empty one. Hide player names
 and hidden opponent stats. After losing contact show that the view
-is stale until a new snapshot arrives.
+is stale until a new snapshot arrives. Expire the display after six
+seconds without game data. Keep independently verified facts only within
+a fresh pair. A process heartbeat does not renew them.
+
+Use the [game clock](docs/game-time.md) for an encounter window and a
+monotonic host timer for observation freshness. Let the player decide
+whether to wait or take a detour. A time window cannot authorize an
+action or establish that an encounter remains available.
 
 When a player asks for advice, use the [fresh turn](docs/world-stream.md#ask-for-coaching)
 at the stop. Offer the same options to a quick ranker and a slower

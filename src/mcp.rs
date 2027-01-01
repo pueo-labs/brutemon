@@ -423,6 +423,18 @@ const REACH_STOPS: [&str; crate::game::CRYSTAL_STOPS.len()] = {
     names
 };
 
+fn world_note(cache: &mut pokebrute::world_state::Cache, line: &str) -> String {
+    use pokebrute::world_state::{INVALIDATED, PREFIX};
+    if let Some(bytes) = line.strip_prefix(PREFIX)
+        && let Ok(packet) = cache.accept(bytes.as_bytes())
+        && let Ok(json) = serde_json::to_string(&packet)
+    {
+        return format!("{PREFIX}{json}");
+    }
+    cache.invalidate();
+    INVALIDATED.into()
+}
+
 fn offers_world(name: &str) -> bool {
     matches!(name, "campaign" | "grind" | "travel" | "reach")
 }
@@ -441,7 +453,7 @@ fn tool(
         boolean(
             &mut properties,
             "world_stream",
-            "Include sampled @world JSON in progress. Requires _meta.progressToken. No extra play or controller authority.",
+            "Send sampled @world JSON and heartbeats instead of diagnostic progress. Requires _meta.progressToken. No extra play or controller authority.",
         );
     }
     json!({
@@ -2360,22 +2372,18 @@ impl Server {
                     Ok(_) => {}
                 }
                 let line = String::from_utf8_lossy(&bytes).trim_end().to_owned();
-                if world_stream
-                    && let Some(packet) = line.strip_prefix(pokebrute::world_state::PREFIX)
-                {
-                    // The world publisher coalesces at its source. Applying
-                    // the diagnostic throttle again would lose delta bases.
-                    // World samples never belong in the diagnostic tail.
-                    if world.apply(packet.as_bytes()).is_ok()
-                        && let Some(notes) = &notes
-                    {
-                        notes.note(&line);
+                if world_stream && line.starts_with(pokebrute::world_state::PREFIX) {
+                    // The publisher already coalesces. A second throttle
+                    // would drop delta bases. Never relay unparsed bytes.
+                    if let Some(notes) = &notes {
+                        notes.note(&world_note(&mut world, &line));
                     }
                     continue;
                 }
                 // Progress is the command's own standard error, at most
                 // five lines a second.
-                if let Some(notes) = &notes
+                if !world_stream
+                    && let Some(notes) = &notes
                     && last.is_none_or(|last| last.elapsed() >= Duration::from_millis(200))
                 {
                     last = Some(Instant::now());
@@ -3878,6 +3886,20 @@ mod tests {
         until("cancelled call to release its slot", || server.idle());
         drop(blocked);
         assert!(replies(&sink).is_empty());
+    }
+
+    #[test]
+    fn world_relay_drops_raw_text_and_marks_a_gap() {
+        use pokebrute::world_state::{Cache, INVALIDATED};
+        let mut cache = Cache::default();
+        for bad in [
+            "session private-sentinel",
+            "@world private-sentinel",
+            "@world {\"secret\":\"private-sentinel\"}",
+        ] {
+            assert_eq!(world_note(&mut cache, bad), INVALIDATED);
+            assert!(cache.latest().is_none());
+        }
     }
 
     #[test]

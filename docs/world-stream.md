@@ -62,8 +62,10 @@ unique through the final reply. Cancellation suppresses queued replies and
 progress. A message already being written may still arrive. Discard it.
 Filter `notifications/progress` by that token and read `params.message`.
 The [MCP progress counter](https://modelcontextprotocol.io/specification/latest/basic/utilities/progress)
-also counts diagnostics and heartbeats. Use the world cursor to apply
-records. Always check the final tool result. A dropped stream does not
+also counts heartbeats. With `world_stream: true`, ordinary diagnostics
+stay out of the progress channel. A rejected record produces
+`@world-invalid`. Clear the view and wait for a new snapshot. Use the
+world cursor to apply records. Always check the final tool result. A dropped stream does not
 mean a stopped game. Observe access can read published receipts. It
 cannot start a new stream or subscribe to somebody else's window.
 
@@ -71,7 +73,7 @@ cannot start a new stream or subscribe to somebody else's window.
 
 Use one [Cache](../src/world_state.rs) per stream. The consumer reads at
 most 16 KiB of JSON per record. The stream starts with a snapshot. A
-record includes `schema_version: 1`, `authorizes_input: false`, `kind`,
+record includes `schema_version: 2`, `authorizes_input: false`, `kind`,
 `cursor`, `base_sequence` and `sections`.
 
 1. **Snapshot** replaces every section. The first sequence is 1. A new
@@ -85,6 +87,18 @@ record includes `schema_version: 1`, `authorizes_input: false`, `kind`,
 4. **Closed** ends this worker's stream. Discard cached facts on EOF,
    timeout, a dropped message, an unexpected identity or a parse error.
    Never combine two workers or fill a gap with remembered inventory.
+
+Version 2 adds an independent game calendar, distinguishes fainting from
+ailments and marks menu evidence. A version 1 consumer should reject it
+and upgrade before attaching. Keep a monotonic receive deadline of six
+seconds. If it passes, discard the display and reject further deltas
+until the next full snapshot. A process heartbeat cannot refresh the
+view. Save the last sequence separately so an old snapshot cannot be
+replayed after invalidation. The cache rejects unknown fields and duplicate
+object keys, including inside arrays and replacement sections. Text is
+restricted to known values such as species names and milestone IDs. The
+relay forwards the parsed packet. A display packet can still be wrong
+about the game. Never promote a display sample to a decision.
 
 The cursor carries an opaque worker identifier, game build, policy,
 sequence, emulated frame, save revision, owner and control epoch. Frames
@@ -109,13 +123,20 @@ prompts and is unsuitable as a replay, input log or proof of a rare event.
 | `map` | Area ID, map group where available, canonical name when known |
 | `player` | Trainer role and badge masks with counts |
 | `progress` | Verified milestones and unknown proofs, visited towns or game completion where supported |
+| `calendar` | [Local Crystal time](game-time.md), weekday and minute ticks until midnight or a period change when verified |
 | `roster` | Team in slot order, species, levels, move IDs and known held items |
 | `inventory` | Money and independently readable bag pockets |
 | `position` | Coordinates and verified facing or travel mode |
 | `navigation` | A validated local 10 by 9 grid where supported |
-| `scene` | Current scene and readable menu indices |
-| `party_status` | HP, condition and PP outside combat |
+| `scene` | Current scene and cursor evidence. Crystal leaves the unverified upper bound null |
+| `party_status` | HP, fainted state, ailment and PP outside combat |
 | `battle` | Active team member, opposing species and coarse opponent HP band |
+
+Two adjacent frames can agree on the map and disagree on a step, or
+agree on the roster and disagree on HP. The display compares those facts
+independently within the pair. It never carries a fact over a failed
+read. A cursor alone cannot identify a menu choice. Strict local decision
+readers keep their full checks even if a spectator can see part of the scene.
 
 A missing fact means unknown. An empty list means the reader established
 that nothing was there. In combat read the active battler. The party slot

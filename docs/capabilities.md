@@ -50,9 +50,10 @@ Two C22 imports reached independently reopened Hall saves with
 The recording ends at the Hall save. Continuous credits replay remains unverified.
 
 The [three starter routes](development.md#three-starters-at-the-hall-of-fame)
-each produced a Hall save that reopened with the expected roster. Only
-Cyndaquil completed the new game to Hall route in one campaign call.
-The other two used selected branches at the shrine and Indigo.
+each produced a Hall save that reopened with the expected roster.
+Cyndaquil did it on the first campaign attempt. Chikorita and Totodile
+finished in one call apiece in later Linux trials, using waits and move
+policies selected in earlier checkpoint practice.
 
 In a separate [League comparison](development.md#three-league-policies-on-paired-starts),
 seven of 60 attempts produced Hall saves that passed a fresh boot and
@@ -68,7 +69,7 @@ Each row gives the furthest demonstrated scope of a feature. A checkpoint replay
 | `red-en` | Manual | [Starter proof](../tests/native_proof.rs) | [Route 1 grind](development.md#red-and-blue) | Starter DVs | No in-game shiny trait |
 | `blue-en` | Manual | [Starter proof](../tests/native_proof.rs) | [Route 1 to Viridian](development.md#red-and-blue) | Starter DVs | No in-game shiny trait |
 | `yellow-en-canonical` | Manual | [Starter proof](../tests/native_proof.rs) | [Viridian healing and return](development.md#route-1-into-viridian) | Starter DVs | No in-game shiny trait |
-| `crystal-en-1.1` | Manual and guided | [Episode 1 milestones](../tests/native_run_proof.rs) | [Eight badges and Hall of Fame](development.md#elite-four-and-hall-of-fame) in linked checkpoints | Starter and [encounter DVs](development.md#fishing-headbutt-and-the-odd-egg) | Starter, grass, fishing, Headbutt, Odd Egg |
+| `crystal-en-1.1` | Manual and guided | [Episode 1 milestones](../tests/native_run_proof.rs) | [Eight badges and Hall of Fame](development.md#elite-four-and-hall-of-fame) in new-game and checkpoint trials | Starter and [encounter DVs](development.md#fishing-headbutt-and-the-odd-egg) | Starter, grass, fishing, Headbutt, Odd Egg |
 | `leafgreen-en-1.0` | Manual | [Starter proof](../tests/native_leafgreen.rs) | [Five wild battles](../tests/native_leafgreen_play.rs) in a private test | Starter IV total or nature via CLI or MCP | Starter via CLI or MCP |
 | `emerald-en` | Manual | [Checkpoint](../tests/native_gba.rs) | [Five wild battles](../tests/native_emerald_play.rs) in a private test | None | None |
 

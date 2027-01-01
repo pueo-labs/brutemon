@@ -243,7 +243,7 @@ fn bcd(bytes: &[u8]) -> Option<u32> {
     })
 }
 
-fn player(memory: &Snapshot) -> Result<Player> {
+pub(crate) fn player(memory: &Snapshot) -> Result<Player> {
     let name = decode_text(memory.slice(PLAYER_NAME, NAME_BYTES)).ok_or("unterminated name")?;
     let money = bcd(memory.slice(PLAYER_MONEY, 3)).ok_or("money is not decimal")?;
     Ok(Player {
@@ -457,7 +457,7 @@ fn checked(pokemon: Pokemon) -> Result<Pokemon> {
     Ok(pokemon)
 }
 
-fn party(memory: &Snapshot) -> Result<Vec<Pokemon>> {
+pub(crate) fn party(memory: &Snapshot) -> Result<Vec<Pokemon>> {
     let count = usize::from(memory.byte(PARTY_COUNT));
     if count > 6 || memory.byte(PARTY_SPECIES + count as u16) != 0xff {
         return Err("invalid party count or terminator".into());
@@ -569,7 +569,7 @@ pub(super) fn modifiers(
     })
 }
 
-fn location(memory: &Snapshot) -> Location {
+pub(crate) fn location(memory: &Snapshot) -> Location {
     let map_id = memory.byte(CUR_MAP);
     Location {
         map_group: None,
@@ -674,6 +674,7 @@ pub fn observe(
         time_of_day: None,
         repel_steps: None,
         encounter_kind: None,
+        game_clock: None,
         bug_contest: None,
         area,
         bag,

@@ -52,6 +52,11 @@ parent=$(./target/release/brutemon prepare --rom "crystal.gbc" --sessions "sessi
 ./target/release/brutemon campaign --session "$parent" --new --starter chikorita --until C25 --budget 10000000 --road-wait 1 --league-wait 7 --league-pp standard
 ```
 
+For Totodile, set `--starter totodile --road-wait 4 --league-wait 30 --league-pp mixed`
+in place of Chikorita's starter and timing choices. For Cyndaquil, use
+`--starter cyndaquil --league-pp coverage` and leave both waits out.
+These are three practiced lines. Other saves and different choices can lose.
+
 Use the [practice timings and verification steps](development.md#three-starters-at-the-hall-of-fame)
 to interpret the result. The branch has its own game and saves. Check
 the reported milestones and saved revision before exporting.

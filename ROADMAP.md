@@ -8,6 +8,8 @@ This is the execution order for the [73 open issues](https://github.com/pueo-lab
 
 See [twenty delivery waves and fifty acceptance checks](docs/next-waves.md) for the current work order, failure tests and release checks.
 
+**Game time and fresh observations (#160, #169, #318, #329).** [Read the local clock](docs/game-time.md) in Crystal and plan weekday visits without assuming availability. [World records](docs/world-stream.md) now separate stable map and party facts from movement and HP and expire during silence. Verify timed flags, cold continuity and player approval before automating a visit. See the [eleven-game player guides](docs/research.md#what-players-know-that-a-route-needs).
+
 **Desktop controls (#318, #329).** [Check recorded hunt budgets](docs/development.md#check-a-hunt-budget-on-desktop), read achievement conditions in Japanese or English, and take control from a hunt or watch session with a pad. Exercise real hardware and desktop approvals separately.
 
 **Observations and advice (#169, #171, #318, #329).** [Watch a worker](docs/world-stream.md) through the CLI or MCP. Keep slow changes to the trainer and roster separate from the scene, movement and battle updates. On Crystal, compare a scripted next step to optional local advice at episode milestones. Require intervention and held-out evaluation before considering provider control.
@@ -42,7 +44,7 @@ Live steering and recovery under interruption still need separate validation.
 
 **Handoff progress.** A private Yellow test pauses a goal, plays one bounded battle through MCP, rejects the old token and resumes from the CLI. A second test follows first saves in Red, Blue, Yellow, Crystal and LeafGreen, then checks bounded training from the new Red and Blue saves. Check actual worker interruption, Emerald gameplay and desktop handback next. The [catalog comparison](docs/development.md#catalog-comparison) separates command support from eligibility.
 
-**Crystal campaign check.** The [full route test](docs/development.md#crystal-campaign-checkpoints) covers a new Cyndaquil game, a separate Fly detour and a repeat from Indigo with two cold boots. [Chikorita and Totodile](docs/development.md#three-starters-at-the-hall-of-fame) also produced matching Hall exports on selected branches. Next measure new starts with no timing selection, preserve a failed catch, recognize a return to Blackthorn and recover from spent moves. Keep credits, Kanto and Red open.
+**Crystal campaign check.** The [full route test](docs/development.md#crystal-campaign-checkpoints) covers a new Cyndaquil game, a separate Fly detour and a repeat from Indigo with two cold boots. [Chikorita and Totodile](docs/development.md#three-starters-at-the-hall-of-fame) also finished in single calls from new games with practiced timings. Both matched their separate Indigo repeats. Next measure new starts with no timing selection, preserve a failed catch, recognize a return to Blackthorn and recover from spent moves. Keep credits, Kanto and Red open.
 
 **Core evidence (waves 1, 4, 8 and 9).** The [power-cut model](docs/save-safety.md#interrupted-goals-and-searches) now exercises a second cut during a reservation retry. [Local measurements](docs/measurements.md#19-local-advice-and-search-checks-on-2027-01-01) cover small parallel batches and an exploratory chooser. Keep existing admission defaults and scripted play. Extend the fault model to desktop receipt handback and repeat the benchmarks under controlled load.
 

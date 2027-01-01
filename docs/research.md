@@ -1,5 +1,18 @@
 # Research and decisions
 
+## What players know that a route needs
+
+| Player question | Research and resulting design |
+| --- | --- |
+| Could my Magikarp finish alone? | [Red, Blue and Yellow](players-kanto.md) distinguish what counts as help, battle exceptions, rival choices, trades and different Japanese encounters. Agree on the rules before training. |
+| Can we visit before the day ends? | [Gold, Silver and Crystal](players-johto.md) separate a badge from the surrounding conversations, weekly encounters and one-time choices. Recheck the [local game clock](game-time.md) and event flags before spending a trip. |
+| How do we make the search less tedious? | [Ruby, Sapphire, Emerald, FireRed and LeafGreen](players-gba.md) distinguish a fishing position from the tile fished, a viable doubles team from one strong lead, and a possible goal from an impossible stat combination. |
+| What should a spectator see? | [Observation cadence](world-stream.md#what-changes-together) follows fresh samples. During an HP change, compare roster identity separately. A countdown uses game minutes. A stale-view warning uses real elapsed time. |
+
+The guides include proposed regression checks, hints and decisions for
+players. They do not grant command support. Review the [capability matrix](capabilities.md)
+before offering a handoff.
+
 ## Delivery research, 2027-01-01
 
 These references inform the [wave tests](next-waves.md).

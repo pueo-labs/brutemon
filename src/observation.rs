@@ -22,6 +22,31 @@ pub enum TimeOfDay {
     Night,
 }
 
+/// Verified in-game calendar fields at minute precision. This says nothing
+/// about the host date, elapsed real time or progression across a reload.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GameClock {
+    pub weekday: crate::story::Weekday,
+    pub hour: u8,
+    pub minute: u8,
+}
+
+impl GameClock {
+    /// Crystal encounter periods. Do not generalize them to other titles.
+    pub fn crystal_period(self) -> Option<TimeOfDay> {
+        if self.minute >= 60 {
+            return None;
+        }
+        Some(match self.hour {
+            4..=9 => TimeOfDay::Morning,
+            10..=17 => TimeOfDay::Day,
+            0..=3 | 18..=23 => TimeOfDay::Night,
+            _ => return None,
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Policy {
@@ -319,6 +344,9 @@ pub struct Observation {
     /// empty and does not record an `unknown` entry for it.
     #[serde(default)]
     pub time_of_day: Option<TimeOfDay>,
+    /// Paired and cross-checked with the game clock. Crystal only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game_clock: Option<GameClock>,
     /// Remaining Repel steps when both frames agreed. `Some(0)` is off.
     /// Absence means the counter was not read, or the frames disagreed.
     /// Yellow leaves this empty.
