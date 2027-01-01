@@ -12,7 +12,7 @@ Follow [#267](https://github.com/pueo-labs/brutemon/issues/267) in dependency or
 
 | Order | Scope | Next evidence needed |
 | --- | --- | --- |
-| 1 | Crystal 1.1 | Reproduce one fresh start through credits, continue the resulting Hall save after a cold boot, then qualify Kanto and Red separately. Exercise takeover during travel and recovery after a battle loss. A linked Hall save alone cannot prove that run. |
+| 1 | Crystal 1.1 | After the [three starter checks](development.md#three-starters-at-the-hall-of-fame), reproduce one fresh start through credits, continue the resulting Hall save after a cold boot, then qualify Kanto and Red separately. Exercise takeover during travel and recovery after a battle loss. A linked Hall save alone cannot prove that run. |
 | 2 | Red, Blue, Yellow | Extend the opening routes through one complete badge, then repeat through the League per title. Include different starters, Yellow's follower, version exclusives and recovery after a blackout. Record postgame goals separately. |
 | 3 | LeafGreen 1.0 and Emerald | Extend the wild battle loops to trainer decisions, healing, gym entry and verified badge events. Follow [#172](https://github.com/pueo-labs/brutemon/issues/172), [#173](https://github.com/pueo-labs/brutemon/issues/173) and [#174](https://github.com/pueo-labs/brutemon/issues/174) through separate credits replays. |
 | 4 | Gold and Silver | The [build list](https://github.com/pret/pokegold#readme) identifies both English releases. Test each [save and clock path](https://github.com/pret/pokegold/blob/master/engine/menus/save.asm), including day rollover, backup recovery and game-specific prompts. Derive locations and events separately from Crystal. |

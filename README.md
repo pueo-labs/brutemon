@@ -35,7 +35,7 @@ Try `brutemon guide --game crystal-en-1.1 --language ja` for a Japanese summary.
 | Emerald | Manual play and checkpoint replay. No starter search yet. |
 | Gold, Silver, Ruby, Sapphire and FireRed | Planned. No admitted builds yet. |
 
-Crystal has reached the Hall of Fame from checkpoints. In a [60-attempt comparison](docs/development.md#three-league-policies-on-paired-starts), seven saves reopened in New Bark with the expected team. Those attempts shared two starting teams. **No game has a verified continuous run from a new game through the credits.**
+In private runs, [all three Crystal starters](docs/development.md#three-starters-at-the-hall-of-fame) reached the Hall of Fame. Cyndaquil made it in one campaign call. Chikorita and Totodile needed checkpoint retries. In a separate [60-attempt comparison](docs/development.md#three-league-policies-on-paired-starts), seven saves reopened in New Bark with the expected team. Those attempts shared two starting teams. **No game has a verified continuous run from a new game through the credits.**
 
 Choose **Play** for your library or **Let's Play** to set up a Crystal watch session. **Achievements** follows the whole collection. **Utilities** points to searches and backups. **Settings** keeps the folders and your co-player's appearance together.
 
