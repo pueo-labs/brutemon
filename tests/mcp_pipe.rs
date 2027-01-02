@@ -1368,6 +1368,21 @@ fn narrower_servers_refuse_hidden_tools_even_if_a_client_cached_the_full_list() 
     };
     let full = catalog("play");
     assert_eq!(full.as_array().unwrap().len(), 19);
+    let help = Command::new(bin).args(["mcp", "--help"]).output().unwrap();
+    assert!(help.status.success());
+    let help = String::from_utf8(help.stdout).unwrap();
+    let (_, tool_list) = help.split_once("Tools: ").unwrap();
+    let tool_list = tool_list.split_once('.').unwrap().0;
+    let mut names: Vec<_> = tool_list.split(',').map(str::trim).collect();
+    names.sort_unstable();
+    let mut expected: Vec<_> = full
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap())
+        .collect();
+    expected.sort_unstable();
+    assert_eq!(names, expected);
     for mode in ["offline", "observe"] {
         let mut agent = Agent::with_args(bin, &["--access", mode]);
         let listed = agent.ask(1, "tools/list", json!({}));

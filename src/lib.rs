@@ -36,6 +36,7 @@ pub mod hunt;
 mod ice_boulders;
 mod ice_path;
 pub mod journey;
+pub mod kanto_badge;
 mod league;
 mod league_care;
 pub mod league_readiness;

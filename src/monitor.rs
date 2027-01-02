@@ -51,17 +51,20 @@ pub(crate) fn open() -> Result<()> {
 
 pub(crate) fn attach(client: &mut Client, enabled: bool) -> Result<()> {
     if enabled {
-        let output = OUTPUT.get().ok_or("Missing observer output")?;
-        client.watch_world(move |record| {
-            let line = format!("{PREFIX}{}", serde_json::to_string(record)?);
-            // Only the independent feed thread can wait for a queue slot.
-            // It retains the published base and coalesces pending samples.
-            output
-                .send(Event::Line(line))
-                .map_err(|_| io::ErrorKind::BrokenPipe.into())
-        })?;
+        OUTPUT.get().ok_or("Missing observer output")?;
+        client.watch_world(packet)?;
     }
     Ok(())
+}
+
+pub(crate) fn packet(record: &pokebrute::world_state::Packet) -> io::Result<()> {
+    let output = OUTPUT.get().ok_or(io::ErrorKind::BrokenPipe)?;
+    let line = format!("{PREFIX}{}", serde_json::to_string(record)?);
+    // Only the independent feed thread can wait for a queue slot.
+    // It retains the published base and coalesces pending samples.
+    output
+        .send(Event::Line(line))
+        .map_err(|_| io::ErrorKind::BrokenPipe.into())
 }
 
 pub(crate) fn note(text: std::fmt::Arguments<'_>) {

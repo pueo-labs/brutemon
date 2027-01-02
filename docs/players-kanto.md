@@ -3,9 +3,23 @@
 "Get me through Rock Tunnel. Leave the next catch to me."
 
 Brutémon supports [manual play, starter searches and early trips](capabilities.md)
-on `red-en`, `blue-en` and `yellow-en-canonical`. The route below is for
+on `red-en`, `blue-en` and `yellow-en-canonical`. Use the new-game route below to play through Brock. The later travel tips are for
 players. [Automated play through credits](https://github.com/pueo-labs/brutemon/issues/319)
 is planned.
+
+## Take a new Kanto team to Brock
+
+Hand over the controller from the opening screen and follow the run to Pewter. With one of the exact supported English builds of Red, Blue or Yellow, choose a trusted local ROM copy and a separate sessions folder.
+
+```sh
+brutemon kanto-badge --new-game --rom /path/to/game.gb --sessions /path/to/sessions
+```
+
+This creates one playable session with no imported save. Leave it closed until the run ends. The route picks Bulbasaur in Red, Squirtle in Blue or Pikachu in Yellow. It accepts real in-game costs. Red and Blue play through a forest blackout, lose money and retrain. Yellow spends 1,600 in-game on eight balls, catches a male Nidoran and switches it into the lead to train for Double Kick.
+
+Progress appears on stderr. Add `--world-stream` for sampled, read-only `@world` packets. Each cold boot opens a new stream. Add `--json` for a success report containing the session ID within the chosen directory. The single attempt uses at most 240,000 frames, including waiting, saving and restarting. Set a smaller cap with `--frames N`. A stop can leave a new session with no saved progress yet. Open the latest valid save manually if the run stops early. Running the command again starts a different new game.
+
+Success means the Boulder Badge appeared after Brock and survived a fresh Continue from published SRAM. This is a fixed route for three builds. It makes no claim to solve arbitrary saves, win without losses or establish a speed record.
 
 ## Pick a game and a teammate
 

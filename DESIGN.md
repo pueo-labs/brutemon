@@ -4,6 +4,10 @@ Updated 2026-12-29. The experimental Rust, Slint and mGBA application recognizes
 
 The goal is virtual couch co-op. You both play the same adventure, one controller at a time. Open a save, see the team and current situation, choose a reachable goal and watch your co-player make progress. Take over for a tricky battle or a detour. The next handoff should reassess the world and explain any missing prerequisite before resuming. Starter selection and shiny hunting use the same session, viewing, control, and save system.
 
+## A first badge from a new game
+
+For English Red, Blue and Yellow, [the Brock route](docs/players-kanto.md#take-a-new-kanto-team-to-brock) starts a fresh session. Explain the cost before launch. Red and Blue can lose battles and money, Yellow buys balls and changes the lead. Show progress between cold starts, let the player interrupt, and give them a playable save at the last completed stage. This route never adopts a player's existing team. The separate finish planner can discuss a player's actual save.
+
 ## From the couch
 
 Start with an invitation to play, watch, check milestones, use a utility or configure the app. The library owns game-specific actions and activity. Setup may suggest a goal. The player still chooses a game and hands over explicitly. Show hunt progress where the action happens, with attempts, readable results and time beside the preview. Keep the source folder for imports separate from the managed library.

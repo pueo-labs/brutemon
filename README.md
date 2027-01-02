@@ -41,7 +41,7 @@ before promising anyone a catch.
 
 | Game | Available today |
 | --- | --- |
-| Red, Blue and Yellow | Manual play, starter stat searches and early Kanto tasks. These games have no in-game shiny trait. |
+| Red, Blue and Yellow | Manual play, starter stat searches and a [new game through Brock](docs/players-kanto.md#take-a-new-kanto-team-to-brock). These games have no in-game shiny trait. |
 | Crystal 1.1 | Manual and guided play, shiny hunts, [campaigns to the Hall of Fame](docs/development.md#crystal-campaign-checkpoints) with a fresh boot check, and selected team training tasks. |
 | LeafGreen 1.0 | Manual play and command-line starter searches for shininess, nature or IV total. |
 | Emerald | Manual play and checkpoint replay. No starter search yet. |
@@ -49,7 +49,7 @@ before promising anyone a catch.
 
 In private runs, [all three Crystal starters](docs/development.md#three-starters-at-the-hall-of-fame) each made it from a new game to the Hall of Fame in a single campaign call. Chikorita and Totodile used timings found by practicing on earlier checkpoint copies. Each save reopened with the expected team. In a separate [60-attempt comparison](docs/development.md#three-league-policies-on-paired-starts), seven saves reopened in New Bark with the expected team. Those attempts shared two starting teams. **No game has a verified continuous run from a new game through the credits.**
 
-In [private controller tests](docs/coverage-plan.md#playing-past-the-first-save), all eleven games now have battle evidence. Red, Blue and Yellow each kept the Boulder Badge after restarting. Gold and Silver fought on Route 29, Ruby and Sapphire rescued Birch, and both Kanto remakes reached Route 1. These are specific test routes. The table above lists what you can play.
+In [private controller tests](docs/coverage-plan.md#playing-past-the-first-save), all eleven games now have battle evidence. The new `kanto-badge` command earned the Boulder Badge in Red, Blue and Yellow and confirmed it after a restart. Gold and Silver fought on Route 29, Ruby and Sapphire rescued Birch, and both Kanto remakes reached Route 1. These are specific test routes. The table above lists what you can play.
 
 Choose **Play** for your library or **Let's Play** to set up a Crystal watch session. **Achievements** follows the whole collection. **Utilities** points to searches and backups. **Settings** keeps the folders and your co-player's appearance together.
 

@@ -354,6 +354,7 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
             Path::new(option("--rom")?),
             &backend(&options)?,
         )?,
+        "kanto-badge" => kanto_badge(&options)?,
         "grind" => grind(&options, &std::env::current_exe()?)?,
         "hunt" => hunt(&options)?,
         "reach" => reach(&options)?,
@@ -539,6 +540,7 @@ Play and autopilot:
   campaign        Continue Crystal on a copy through a selected milestone
   rotate-lead     Change the Crystal lead on a healed Indigo copy
   train-reserve   Train a Crystal reserve on a copy
+  kanto-badge     Start a new Red, Blue or Yellow session and challenge Brock
   grind           Train the lead on Route 1
   party-goal      Track saved party levels without playing
   fastest-finish  Check the next steps toward a first Hall of Fame finish
@@ -949,7 +951,7 @@ a fresh boot and export the new revision there. Keep the original untouched.",
     },
     CommandSpec {
         name: "mcp",
-        usage: "Usage: brutemon mcp [--access MODE] [--catalog] [--backend LIBRARY]\n  --access MODE  offline for guide and name_preview, observe adds library and\n                 session, play for the full set (default). Fixed at launch.\n  --catalog      Print this mode's tool schemas as JSON and exit.\n  --backend LIBRARY  Native bridge for every tool. Default: as each command.\nServe the bounded commands to a local agent as Model Context Protocol\ntools, one JSON message a line on standard input and output.\nProtocol 2026-07-28, and the initialize handshake of 2025-11-25 and\n2025-06-18. No socket, no network call, no model, nothing collected.\nTools: doctor, library, session, inspect, prepare, reach, guide, name_preview,\nleague_readiness, campaign, train_reserve, hunt, finds, grind, travel,\nstarter_search, party_goal, export. Played tools require explicit budgets.\nLeague readiness uses plan-prep on a temporary copy of a checkpoint.\nThere is no tool that edits a save, a DV, an item, or memory, no button\nstream, and no cartridge write. A tool call cannot choose the bridge.\nA cancelled or timed out tool stops its command and worker.",
+        usage: "Usage: brutemon mcp [--access MODE] [--catalog] [--backend LIBRARY]\n  --access MODE  offline offers guide and name_preview. observe adds library,\n                 session and fastest_finish. play offers every tool (default).\n                 Access is fixed at launch.\n  --catalog      Print this mode's tool schemas as JSON and exit.\n  --backend LIBRARY  Native bridge for every tool. Default: as each command.\nServe the bounded commands to a local agent as Model Context Protocol\ntools, one JSON message a line on standard input and output.\nProtocol 2026-07-28, and the initialize handshake of 2025-11-25 and\n2025-06-18. No socket, no network call, no model, nothing collected.\nTools: doctor, library, session, inspect, prepare, reach, guide, name_preview,\nleague_readiness, campaign, train_reserve, hunt, finds, grind, travel,\nstarter_search, party_goal, fastest_finish, export.\nPlayed tools require explicit budgets.\nLeague readiness uses plan-prep on a temporary copy of a checkpoint.\nThere is no tool that edits a save, a DV, an item, or memory, no button\nstream, and no cartridge write. A tool call cannot choose the bridge.\nA cancelled or timed out tool stops its command and worker.",
         options: &[
             value("--backend"),
             value("--access"),
@@ -1148,6 +1150,28 @@ The parent save stays unchanged. If play fails, keep the branch for recovery.\n 
             flag("--trace"),
             flag("--help"),
             flag("-h"),
+        ],
+    },
+    CommandSpec {
+        name: "kanto-badge",
+        usage: "Usage: brutemon kanto-badge --new-game --rom FILE --sessions DIRECTORY
+  --new-game      Required. One fresh session, no existing save or retry.
+  --rom FILE      Exact English Red, Blue or Yellow. Local copy only.
+  --sessions DIR  Library for the new playable session. Saved stages remain
+                  on a stop. Leave the new session closed until the run ends.
+  --frames N      Total limit including saves and restarts. 1 to 240000.
+                  Default 240000. Small limits can stop before the first save.
+  --backend FILE  Trusted native bridge. Default: the usual local bridge.
+  --world-stream  Send sampled @world JSON to stderr. Each boot starts fresh.
+  --json          Print a JSON report on success. Progress goes to stderr.
+Fixed routes use normal buttons and in-game saves. Red takes Bulbasaur and
+Blue takes Squirtle. Both play through a forest blackout and lose money.
+Yellow takes Pikachu, spends 1600 in-game on balls and trains a Nidoran.
+All three can stop short. Success requires a cold Continue with the badge.",
+        options: &[
+            flag("--new-game"), value("--rom"), value("--sessions"),
+            value("--frames"),value("--backend"),flag("--world-stream"),
+            flag("--json"),flag("--help"),flag("-h"),
         ],
     },
     CommandSpec {
@@ -4433,6 +4457,56 @@ fn backend(options: &BTreeMap<String, String>) -> Result<PathBuf> {
         format!("Native bridge {name} not found; searched {searched}; pass --backend LIBRARY")
             .into(),
     )
+}
+
+fn kanto_badge(options: &BTreeMap<String, String>) -> Result<()> {
+    use pokebrute::kanto_badge::{self, MAX_FRAMES, Request};
+    if !options.contains_key("--new-game") {
+        return Err("Kanto badge requires --new-game. Existing sessions cannot be used.".into());
+    }
+    let rom = Path::new(options.get("--rom").ok_or("Missing --rom")?);
+    let sessions = Path::new(options.get("--sessions").ok_or("Missing --sessions")?);
+    let frames = options
+        .get("--frames")
+        .map(|v| v.parse::<u64>())
+        .transpose()
+        .map_err(|_| "Use --frames 1 to 240000")?
+        .unwrap_or(MAX_FRAMES);
+    if !(1..=MAX_FRAMES).contains(&frames) {
+        return Err("Use --frames 1 to 240000".into());
+    }
+    let _watch = interrupt::watch();
+    let request = Request {
+        rom,
+        sessions,
+        frames,
+        backend: &backend(options)?,
+        program: &std::env::current_exe()?,
+        cancelled: interrupt::requested,
+        world: if options.contains_key("--world-stream") {
+            Some(monitor::packet)
+        } else {
+            None
+        },
+    };
+    monitor::note(format_args!(
+        "New game only. Red and Blue lose money in a blackout. Yellow spends 1600 in-game on balls. Published saves stay in the new session."
+    ));
+    let report = kanto_badge::new_game(request, |p| {
+        let level = p.level.map(|n| format!("  Lv {n}")).unwrap_or_default();
+        monitor::note(format_args!(
+            "Kanto {:?}  {}  {}/{frames} frames{level}",
+            p.stage, p.event, p.frames
+        ));
+    })?;
+    if options.contains_key("--json") {
+        return write_out(format_args!("{}", serde_json::to_string_pretty(&report)?));
+    }
+    write_out(format_args!(
+        "Boulder Badge verified on cold Continue in {} frames.\nPlay session {}",
+        report.frames,
+        printable(&sessions.join(&report.session_id).to_string_lossy())
+    ))
 }
 
 /// Local scripted co-play: continue the saved game and raise the party lead

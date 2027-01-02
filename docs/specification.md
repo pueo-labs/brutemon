@@ -97,6 +97,10 @@ For delay hunts count first hits only among verified draws, in delay order.
 Preserve the absolute delay separately. Missing earlier reads or conflicting
 history cannot support a cumulative probability.
 
+## Kanto to the first badge
+
+`kanto-badge --new-game` requires an exact English Red, Blue or Yellow image and a new managed session outside existing sessions. Refuse a source save, checkpoint, unrelated build or a budget above 240,000 frames. Run a single attempt. Count every frame across boots, including saves and cold verification. Recheck the team, trainer, position, stage and badge before continuing. Preserve the latest valid publication on a limit, interruption or disagreement. Only report success after a new process has continued from the publication with the Boulder Badge. The route accepts the [documented in-game costs](players-kanto.md#take-a-new-kanto-team-to-brock). Read-only world updates restart at each cold boot.
+
 ## Planning a finish from a save
 
 An advisory plan must bind the exact admitted game, the original

@@ -150,7 +150,7 @@ gh issue list --state open --limit 1000 --json number | python3 scripts/check-do
 | 43 | Admit Ruby and Sapphire | Run separate clock and flash tests. Verify version-specific teams, encounter tables, trades, badge routes, credits and postgame facilities. | [#322](https://github.com/pueo-labs/brutemon/issues/322) |
 
 [First badge and battle evidence](coverage-plan.md#playing-past-the-first-save)
-now covers the three Kanto originals through Brock on fixed test routes.
+now covers the three Kanto originals through Brock on fixed [new-game routes](players-kanto.md#take-a-new-kanto-team-to-brock).
 For checks 35 to 43, use the recorded recovery and cold reload as the
 starting point. Repeat from a new game, then expand to different teams
 and interrupted sessions. A [related revision](editions.md#which-revision-do-i-have)

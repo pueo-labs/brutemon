@@ -100,9 +100,9 @@ The last two columns describe work still to prove.
 
 | Title | Source and gameplay evidence | Next campaign proof | Later goals |
 | --- | --- | --- | --- |
-| Red | `red-en`, Boulder Badge after trainer loss in a private test | [Mt. Moon through credits](https://github.com/pueo-labs/brutemon/issues/319) | Cerulean Cave, Mewtwo, Safari Zone, Game Corner |
-| Blue | `blue-en`, Boulder Badge after poison recovery in a private test | [Verify Blue routes independently](https://github.com/pueo-labs/brutemon/issues/319) | Blue exclusives and optional encounters |
-| Yellow | `yellow-en-canonical`, Nidoran and Boulder Badge in a private test | [Pikachu route through credits](https://github.com/pueo-labs/brutemon/issues/319) | Cerulean Cave and [Pikachu's Beach](https://github.com/pueo-labs/brutemon/issues/281) entry and score |
+| Red | `red-en`, Boulder Badge after trainer loss with [`kanto-badge`](players-kanto.md#take-a-new-kanto-team-to-brock) | [Mt. Moon through credits](https://github.com/pueo-labs/brutemon/issues/319) | Cerulean Cave, Mewtwo, Safari Zone, Game Corner |
+| Blue | `blue-en`, Boulder Badge after poison recovery with [`kanto-badge`](players-kanto.md#take-a-new-kanto-team-to-brock) | [Verify Blue routes independently](https://github.com/pueo-labs/brutemon/issues/319) | Blue exclusives and optional encounters |
+| Yellow | `yellow-en-canonical`, Nidoran and Boulder Badge with [`kanto-badge`](players-kanto.md#take-a-new-kanto-team-to-brock) | [Pikachu route through credits](https://github.com/pueo-labs/brutemon/issues/319) | Cerulean Cave and [Pikachu's Beach](https://github.com/pueo-labs/brutemon/issues/281) entry and score |
 | Gold | `gold-en`, Route 29 wild win, private test only | [Admit Gold and verify Johto](https://github.com/pueo-labs/brutemon/issues/320) | Kanto badges, Power Plant, Mt. Silver, Red, Bug-Catching Contest |
 | Silver | `silver-en`, Route 29 wild win, private test only | [Admit Silver and verify Johto](https://github.com/pueo-labs/brutemon/issues/320) | Kanto, Red, Silver encounters and storage |
 | Crystal | `crystal-en-1.1`, eight badges across checkpoints and reopened Hall saves | [Power-on through credits](https://github.com/pueo-labs/brutemon/issues/166) | [Kanto and Red](https://github.com/pueo-labs/brutemon/issues/167), Battle Tower, contest, Unown |

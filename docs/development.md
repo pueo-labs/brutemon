@@ -116,8 +116,14 @@ cargo test --locked --test native_kanto_route
 cargo test --locked --test native_kanto_route -- --ignored --test-threads=1
 ```
 
-The first command checks malformed inventory evidence. The second plays
-the three specific routes to Brock. They can incur blackouts, spend money
+Public checks include malformed inventory, route selection and budget
+refusals. The opt-in checks run the [new-game CLI](players-kanto.md#take-a-new-kanto-team-to-brock)
+through Brock for each build and check an early frame stop across a boot.
+Each route has one shared budget. The tests independently reopen copies
+of all 16 published stages from SRAM alone. Red used 161,327 frames over
+five saves, Blue 114,957 over five and Yellow 184,887 over six in the
+Linux checks. These counts include cold verification. The routes are
+specific to one starting point and one build. They can incur blackouts, spend money
 and use healing stops on the disposable games. Never apply their loss
 policy to a player's existing save.
 

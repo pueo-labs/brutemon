@@ -13,7 +13,7 @@ Follow [#267](https://github.com/pueo-labs/brutemon/issues/267) in dependency or
 | Order | Scope | Next evidence needed |
 | --- | --- | --- |
 | 1 | Crystal 1.1 | After the [three starter checks](development.md#three-starters-at-the-hall-of-fame), reproduce one fresh start through credits, continue the resulting Hall save after a cold boot, then qualify Kanto and Red separately. Exercise takeover during travel and recovery after a battle loss. A linked Hall save alone cannot prove that run. |
-| 2 | Red, Blue, Yellow | Extend the private first badge routes through Mt. Moon and then the League per title. Include different starters, Yellow's follower, version exclusives and recovery after a blackout. Record postgame goals separately. |
+| 2 | Red, Blue, Yellow | Extend the first badge routes through Mt. Moon and then the League per title. Include different starters, Yellow's follower, version exclusives and recovery after a blackout. Record postgame goals separately. |
 | 3 | LeafGreen 1.0 and Emerald | Extend the wild battle loops to trainer decisions, healing, gym entry and verified badge events. Follow [#172](https://github.com/pueo-labs/brutemon/issues/172), [#173](https://github.com/pueo-labs/brutemon/issues/173) and [#174](https://github.com/pueo-labs/brutemon/issues/174) through separate credits replays. |
 | 4 | Gold and Silver | The [build list](https://github.com/pret/pokegold#readme) identifies both English releases. Test each [save and clock path](https://github.com/pret/pokegold/blob/master/engine/menus/save.asm), including day rollover, backup recovery and game-specific prompts. Derive locations and events separately from Crystal. |
 | 5 | LeafGreen 1.1 and FireRed 1.1 | The [revision list](https://github.com/pret/pokefirered#readme) separates original, Rev 1 and Switch builds. Compare LeafGreen 1.1 with 1.0 using equivalent play decisions. Recheck [flash slot selection](https://github.com/pret/pokefirered/blob/master/src/save.c), party, map, battle and starter observations independently for both new builds. |
@@ -82,6 +82,7 @@ The [capability matrix](capabilities.md) lists the available commands.
 | Ruby and Sapphire 1.2 | Torchic rescued Birch, lost four HP and healed in the lab in each game. | Party and position, followed by four steps |
 | LeafGreen 1.0 and Emerald | Separate tests from existing saves cover five wild battles per title. | Separate in-game save and checkpoint tests, without a first badge claim |
 
+The [new-game command](players-kanto.md#take-a-new-kanto-team-to-brock) plays to Brock.
 The [Kanto checks](../tests/native_kanto_route.rs) begin with a new
 temporary session each. Require the parcel to be absent, acquired, carried
 back to the lab and delivered before going north. Confirm both the loss
