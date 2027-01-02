@@ -4,10 +4,12 @@
 use crate::{
     Result,
     control::Owner,
+    episode::EpisodeRecorder,
     game::{
         self, Game,
         observe::{SNAPSHOT_BYTES, Snapshot},
     },
+    proof::Inputs,
     protocol::{Command, FRAME_BYTES, MEMORY_BYTES, Reply, Segment},
     routine::{A, WorkerDriver},
     runner,
@@ -216,6 +218,7 @@ struct Playback<'a, 'b> {
     frame: u64,
     revision: u64,
     remaining: u64,
+    ending: Ending,
 }
 
 impl Playback<'_, '_> {
@@ -239,6 +242,11 @@ impl Playback<'_, '_> {
         {
             return Err("Stale credits sample, changed Hall revision or missing video".into());
         }
+        for segment in segments {
+            self.ending
+                .inputs
+                .push(u8::try_from(segment.keys)?, u32::from(segment.frames));
+        }
         self.frame = next;
         Ok(reply)
     }
@@ -261,6 +269,55 @@ pub struct Report {
     pub title_verified: bool,
     #[serde(skip)]
     evidence: Evidence,
+    #[serde(skip)]
+    ending: Ending,
+}
+
+#[derive(Default, PartialEq, Eq)]
+struct Ending {
+    inputs: Inputs,
+    samples: Vec<(String, u64, Vec<u8>)>,
+}
+
+impl Ending {
+    fn note(&mut self, name: String, reply: &Reply) {
+        self.samples.push((
+            name,
+            self.inputs.frames(),
+            reply.memory[SNAPSHOT_BYTES..].to_vec(),
+        ));
+    }
+}
+
+impl Report {
+    /// Add the verified suffix of the live run to a private local proof.
+    /// The Hall publication must remain unchanged through the title.
+    pub fn append_recording(
+        &self,
+        rec: &mut EpisodeRecorder,
+        inputs: &mut Inputs,
+        hall_save: &[u8],
+    ) -> Result<()> {
+        let base = inputs.frames();
+        if !self.title_verified
+            || self.rendered_pages != PAGES.len()
+            || self.ending.inputs.frames() != self.frames
+            || !self
+                .ending
+                .samples
+                .last()
+                .is_some_and(|(label, frame, _)| label == "title" && *frame == self.frames)
+            || self.ending.samples.len() != PAGES.len() + 3
+        {
+            return Err("Incomplete credits recording".into());
+        }
+        for (name, offset, memory) in &self.ending.samples {
+            let frame = base.checked_add(*offset).ok_or("Recorded frame overflow")?;
+            rec.record_milestone(name, frame, memory, hall_save, None)?;
+        }
+        inputs.extend(&self.ending.inputs);
+        Ok(())
+    }
 }
 
 #[derive(Default, PartialEq, Eq)]
@@ -377,6 +434,7 @@ pub fn play(
         frame,
         revision,
         remaining: budget,
+        ending: Ending::default(),
     };
     let report = watch(&mut pilot, save)?;
     if report.frames != budget - pilot.remaining
@@ -430,7 +488,19 @@ fn watch(pilot: &mut Playback<'_, '_>, save: &[u8]) -> Result<Report> {
             }
             credits_started = true;
         }
-        if evidence.observe(&reply, pilot.frame - start)? {
+        let pages = evidence.pages.len();
+        let card = evidence.card.is_some();
+        let exited = evidence.observe(&reply, pilot.frame - start)?;
+        if evidence.pages.len() != pages {
+            pilot
+                .ending
+                .note(format!("credits-{:02}", evidence.pages.len()), &reply);
+        }
+        if !card && evidence.card.is_some() {
+            pilot.ending.note("end-card".into(), &reply);
+        }
+        if exited {
+            pilot.ending.note("credits-exit".into(), &reply);
             exit_at = Some(pilot.frame - start);
             break;
         }
@@ -451,6 +521,7 @@ fn watch(pilot: &mut Playback<'_, '_>, save: &[u8]) -> Result<Report> {
                 && center(&reply.pixels, true) != evidence.card
             {
                 evidence.title_image = Some(image);
+                pilot.ending.note("title".into(), &reply);
                 return Ok(Report {
                     frames: pilot.frame - start,
                     rating_at,
@@ -460,6 +531,7 @@ fn watch(pilot: &mut Playback<'_, '_>, save: &[u8]) -> Result<Report> {
                     exit_at,
                     title_verified: true,
                     evidence,
+                    ending: std::mem::take(&mut pilot.ending),
                 });
             }
             prior = Some(now);

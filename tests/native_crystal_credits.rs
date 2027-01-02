@@ -198,6 +198,34 @@ fn new_campaign_follows_c25_to_the_title_and_verifies_the_hall_save() {
         result["opening_frames"].as_u64().unwrap() + result["report"]["frames"].as_u64().unwrap();
     assert_eq!(budget, 10_000_000);
     assert!(total <= budget && total > through_hall);
+    assert_eq!(result["replayed"], true);
+    let recording = campaign.join("recording");
+    assert_eq!(Path::new(result["recording"].as_str().unwrap()), recording);
+    let start = fs::read(recording.join("start.sav")).unwrap();
+    assert_eq!(start, Game::Crystal.blank_save());
+    let proof =
+        pokebrute::run_proof::RunProof::read(&fs::read(recording.join("run-proof.json")).unwrap())
+            .unwrap();
+    assert_eq!(proof.start_sha256, game::sha256(&start));
+    assert_eq!(proof.frames, result["replay_frames"].as_u64().unwrap());
+    assert!(proof.frames <= total);
+    let names = proof
+        .milestones
+        .iter()
+        .map(|m| m.name.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(names.first(), Some(&"day-care"));
+    let hall = names.iter().position(|&n| n == "C25").unwrap();
+    let expected = (1..=39)
+        .map(|i| format!("credits-{i:02}"))
+        .chain(["end-card", "credits-exit", "title"].map(String::from))
+        .collect::<Vec<_>>();
+    assert_eq!(&names[hall + 1..], expected);
+    assert_eq!(proof.milestones.last().unwrap().frame, proof.frames);
+    assert_eq!(
+        proof.milestones[hall].frame + total - through_hall,
+        proof.frames
+    );
     let restored = run_copy(
         campaign,
         result["checkpoint"].as_str().unwrap(),
