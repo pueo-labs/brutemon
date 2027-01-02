@@ -115,6 +115,7 @@ fn same_progress(a: &Observation, b: &Observation) -> bool {
         && a.player == b.player
         && a.party.as_ref().is_some_and(|p| !p.is_empty())
         && a.party == b.party
+        && a.bag.is_some()
         && a.bag == b.bag
 }
 
@@ -339,6 +340,10 @@ mod tests {
             badges: 1,
         });
         assert!(same_progress(&a, &a));
+        let mut unknown = a.clone();
+        unknown.bag = None;
+        assert!(!same_progress(&unknown, &unknown));
+        assert!(!same_progress(&a, &unknown));
         let mut b = a.clone();
         b.player.as_mut().unwrap().badges = 0;
         assert!(!same_progress(&a, &b));

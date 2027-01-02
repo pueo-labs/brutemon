@@ -51,11 +51,15 @@ int main(void) {
     CHECK(r && pb_run(r, keys, 90, NULL, 0));
     CHECK(pb_clock_capture_v1(r, before, sizeof(before), prior, sizeof(prior)));
     CHECK(read_le32(prior + 4) == 210);
+    /* A successful rollback must replace the target SRAM as well. */
+    static unsigned char incoming[sizeof(save)];
+    memcpy(incoming, save, sizeof(save));
+    incoming[0] ^= 0x55;
     restore = r->core->savedataRestore;
     clone_save = r->core->savedataClone;
     r->core->savedataRestore = cut_after_write;
     r->core->savedataClone = read_back;
-    CHECK(!pb_clock_load_v1(r, state, sizeof(state), save, sizeof(save), meta, sizeof(meta), 120));
+    CHECK(!pb_clock_load_v1(r, state, sizeof(state), incoming, sizeof(incoming), meta, sizeof(meta), 120));
     CHECK(attempts == 2);
     CHECK(pb_clock_capture_v1(r, current, sizeof(current), after, sizeof(after)));
     CHECK(!memcmp(prior, after, sizeof(prior)) && !memcmp(before, current, sizeof(before)));
@@ -64,12 +68,12 @@ int main(void) {
 
     attempts = 0;
     bad_readback = 1;
-    CHECK(!pb_clock_load_v1(r, state, sizeof(state), save, sizeof(save), meta, sizeof(meta), 120));
+    CHECK(!pb_clock_load_v1(r, state, sizeof(state), incoming, sizeof(incoming), meta, sizeof(meta), 120));
     CHECK(attempts == 2);
     CHECK(!pb_save(r, checked, sizeof(checked)) && !pb_run(r, keys, 1, NULL, 0));
     CHECK(!pb_read_memory(r, current, PB_WRAM_BYTES + PB_HRAM_BYTES));
     CHECK(!pb_clock_capture_v1(r, current, sizeof(current), after, sizeof(after)));
-    CHECK(!pb_clock_load_v1(r, state, sizeof(state), save, sizeof(save), meta, sizeof(meta), 120));
+    CHECK(!pb_clock_load_v1(r, state, sizeof(state), incoming, sizeof(incoming), meta, sizeof(meta), 120));
     pb_destroy(r);
     puts("Verified clock rollback and refusal after failed readback");
     return 0;

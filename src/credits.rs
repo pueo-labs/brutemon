@@ -280,6 +280,23 @@ struct Ending {
 }
 
 impl Ending {
+    // A redraw can replace the candidate before the two agreeing pairs.
+    // Retain only the first sample of the currently visible card.
+    fn track_card(&mut self, evidence: &Evidence, sample: &[u8]) {
+        if let Some((name, at, _)) = self.samples.last()
+            && name == "end-card"
+        {
+            if evidence.card.is_some() && *at == evidence.end_card_at {
+                return;
+            }
+            self.samples.pop();
+        }
+        if evidence.card.is_some() && self.inputs.frames() == evidence.end_card_at {
+            self.samples
+                .push(("end-card".into(), evidence.end_card_at, sample.to_vec()));
+        }
+    }
+
     fn note(&mut self, name: String, reply: &Reply) {
         self.samples.push((
             name,
@@ -308,6 +325,10 @@ impl Report {
                 .last()
                 .is_some_and(|(label, frame, _)| label == "title" && *frame == self.frames)
             || self.ending.samples.len() != PAGES.len() + 3
+            || self.ending.samples[PAGES.len()].0 != "end-card"
+            || self.ending.samples[PAGES.len()].1 != self.end_card_at
+            || self.ending.samples[PAGES.len() + 1].0 != "credits-exit"
+            || self.ending.samples[PAGES.len() + 1].1 != self.exit_at
         {
             return Err("Incomplete credits recording".into());
         }
@@ -392,6 +413,7 @@ impl Evidence {
                 } else {
                     self.card = None;
                     self.card_seen = 0;
+                    self.end_card_at = 0;
                 }
             }
             Credits::Ready => {
@@ -489,16 +511,15 @@ fn watch(pilot: &mut Playback<'_, '_>, save: &[u8]) -> Result<Report> {
             credits_started = true;
         }
         let pages = evidence.pages.len();
-        let card = evidence.card.is_some();
         let exited = evidence.observe(&reply, pilot.frame - start)?;
         if evidence.pages.len() != pages {
             pilot
                 .ending
                 .note(format!("credits-{:02}", evidence.pages.len()), &reply);
         }
-        if !card && evidence.card.is_some() {
-            pilot.ending.note("end-card".into(), &reply);
-        }
+        pilot
+            .ending
+            .track_card(&evidence, &reply.memory[SNAPSHOT_BYTES..]);
         if exited {
             pilot.ending.note("credits-exit".into(), &reply);
             exit_at = Some(pilot.frame - start);
@@ -600,6 +621,33 @@ mod tests {
         assert_eq!(credits(&screen(19, 1)), None);
         assert!(probe(&mut Evidence::default(), 18, 18, 1).is_err());
         assert!(probe(&mut Evidence::default(), CARD, CARD, 1).is_err());
+    }
+
+    #[test]
+    fn replace_changed_or_blank_end_card_before_confirming_the_exit() {
+        for sequence in [&[50, 51, 51][..], &[50, 0, 51, 51]] {
+            let mut e = Evidence::default();
+            let mut tail = Ending::default();
+            for (i, cursor) in PAGES.into_iter().enumerate() {
+                assert!(!probe(&mut e, cursor, cursor, i as u8 + 1).unwrap());
+                tail.inputs.push(0, STRIDE.into());
+            }
+            for (index, &image) in sequence.iter().enumerate() {
+                assert!(!probe(&mut e, CARD, CARD, image).unwrap());
+                tail.inputs.push(0, STRIDE.into());
+                tail.track_card(&e, &[index as u8]);
+                assert_eq!(tail.samples.len(), usize::from(image != 0));
+            }
+            let first_stable = sequence.len() - 2;
+            let offset = (PAGES.len() + first_stable + 1) as u64 * u64::from(STRIDE);
+            assert_eq!(e.end_card_at, offset);
+            assert_eq!(
+                tail.samples,
+                [("end-card".into(), offset, vec![first_stable as u8])]
+            );
+            assert!(!probe(&mut e, EXIT, EXIT, 51).unwrap());
+            assert!(probe(&mut e, EXIT, EXIT, 51).unwrap());
+        }
     }
 
     #[test]

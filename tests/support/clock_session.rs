@@ -432,8 +432,13 @@ fn interrupted_publication_never_infers_an_origin_from_sram() -> Result<()> {
     // Simulate process exit after rename, before the parent directory flush.
     // Only the explicitly trusted complete pair can be re-opened.
     fs::rename(&pending, &next)?;
+    let renamed = resume()?;
+    assert_eq!(renamed.meta, record.meta);
+    assert!(renamed.sram() == record.sram());
     durable::sync_parent(&next)?;
     let loaded = resume()?;
+    assert_eq!(renamed.meta, loaded.meta);
+    assert!(renamed.sram() == loaded.sram());
     assert!(prior()?.sram() == loaded.sram() && prior()?.meta != loaded.meta);
     assert!(read(&first, &trusted, record.total, Some(&head)).is_err());
     assert!(read(&next, &head, 0, None).is_err());
