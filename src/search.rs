@@ -336,6 +336,14 @@ pub struct AttemptDot<V = Dvs> {
     pub shiny: bool,
 }
 
+/// Two readable results in worker publication order. Neither is proof that
+/// a candidate was preserved or a save succeeded.
+#[derive(Debug, Clone, Copy)]
+pub struct Observed<V> {
+    pub latest: (u32, V),
+    pub best: (u32, V),
+}
+
 /// Live state of a search, shared by its workers and whoever displays it.
 #[derive(Debug)]
 pub struct Progress<V: Roll = Dvs> {
@@ -359,7 +367,7 @@ pub struct Progress<V: Roll = Dvs> {
     /// Delays returned at any time. One that ends a second worker is a failed
     /// attempt, so it cannot end them all.
     ever_returned: Mutex<BTreeSet<u32>>,
-    best: Mutex<Option<(u32, V)>>,
+    observed: Mutex<Option<Observed<V>>>,
     distinct: Mutex<BTreeSet<V>>,
     /// Optional buffer of every readable attempt for live visualization.
     /// `None` keeps headless searches free of allocation and lock overhead.
@@ -387,7 +395,7 @@ impl<V: Roll> Default for Progress<V> {
             target_met: AtomicBool::default(),
             returned: Mutex::default(),
             ever_returned: Mutex::default(),
-            best: Mutex::default(),
+            observed: Mutex::default(),
             distinct: Mutex::default(),
             dots: None,
             journal: None,
@@ -455,7 +463,12 @@ impl<V: Roll> Progress<V> {
 
     /// Best outcome so far and the delay that produced it.
     pub fn best(&self) -> Option<(u32, V)> {
-        *self.best.lock().unwrap_or_else(PoisonError::into_inner)
+        self.observed().map(|seen| seen.best)
+    }
+
+    /// A bounded preview without enabling a queue of every attempt.
+    pub fn observed(&self) -> Option<Observed<V>> {
+        *lock(&self.observed)
     }
 
     /// Number of distinct outcomes observed so far.
@@ -493,13 +506,17 @@ impl<V: Roll> Progress<V> {
                 .insert(dvs);
         }
         {
-            let mut best = self.best.lock().unwrap_or_else(PoisonError::into_inner);
-            let better = best.is_none_or(|(known, current)| {
-                (dvs.rank(target), std::cmp::Reverse(delay))
-                    > (current.rank(target), std::cmp::Reverse(known))
+            let mut observed = lock(&self.observed);
+            let seen = observed.get_or_insert(Observed {
+                latest: (delay, dvs),
+                best: (delay, dvs),
             });
-            if better {
-                *best = Some((delay, dvs));
+            seen.latest = (delay, dvs);
+            let (known, current) = seen.best;
+            if (dvs.rank(target), std::cmp::Reverse(delay))
+                > (current.rank(target), std::cmp::Reverse(known))
+            {
+                seen.best = (delay, dvs);
             }
         }
         if let Some(dots) = &self.dots {

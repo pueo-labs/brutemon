@@ -1566,3 +1566,250 @@ fn played_tool_emits_a_reconstructible_world_on_the_requested_progress_token() {
     assert!(fs::read(dir.join("working.sav")).unwrap() == start);
     agent.finish();
 }
+
+#[test]
+fn starter_watch_requires_a_token_before_a_command_can_start() {
+    let mut agent = Agent::start();
+    let listed = agent.ask(1, "tools/list", json!({}));
+    for tool in listed["result"]["tools"].as_array().unwrap() {
+        let field = &tool["inputSchema"]["properties"]["search_stream"];
+        assert_eq!(field["type"] == "boolean", tool["name"] == "starter_search");
+    }
+    let dir = agent.sessions.join("empty");
+    fs::create_dir(&dir).unwrap();
+    let result = agent.call(
+        2,
+        "starter_search",
+        json!({"session":dir,"attempts":1,"search_stream":true}),
+    );
+    assert_eq!(result["isError"], true);
+    assert!(text(&result).contains("progressToken"));
+    assert!(files(&dir).is_empty());
+    agent.finish();
+}
+
+fn starter_watch_request(id: u64, args: Value) -> Value {
+    json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{
+        "_meta":{
+            "io.modelcontextprotocol/protocolVersion": PROTOCOL,
+            "io.modelcontextprotocol/clientCapabilities": {},
+            "io.modelcontextprotocol/clientInfo": { "name":"pipe-test","version":"0" },
+            "progressToken":format!("watch-{id}")
+        },
+        "name":"starter_search","arguments":args
+    }})
+}
+
+fn watch_starters(agent: &mut Agent, id: u64, args: Value) -> (Value, Vec<Value>) {
+    let request = starter_watch_request(id, args);
+    let token = &request["params"]["_meta"]["progressToken"];
+    agent.send(&request);
+    let mut samples = Vec::new();
+    let mut last_note = 0;
+    let mut last_sample = 0;
+    loop {
+        let reply = agent.next();
+        if reply["id"] == id {
+            return (reply["result"].clone(), samples);
+        }
+        assert_eq!(reply["method"], "notifications/progress");
+        assert_eq!(&reply["params"]["progressToken"], token);
+        let note = reply["params"]["progress"].as_u64().unwrap();
+        assert!(note > last_note);
+        last_note = note;
+        let message = reply["params"]["message"].as_str().unwrap();
+        if message.starts_with("Running for ") {
+            continue;
+        }
+        for private in [
+            agent.sessions.to_str().unwrap(),
+            "checkpoint-",
+            "trainer",
+            "personality",
+            "session",
+            "token",
+            "sha256",
+            "secret_id",
+            "memory",
+            "@world",
+        ] {
+            assert!(!message.contains(private));
+        }
+        let sample: Value =
+            serde_json::from_str(message.strip_prefix("@starter ").unwrap()).unwrap();
+        assert_eq!(sample["schema_version"], 1);
+        assert_eq!(sample["source"], "starter_search");
+        assert_eq!(sample["authorizes_input"], false);
+        let seq = sample["sequence"].as_u64().unwrap();
+        assert!(seq > last_sample);
+        last_sample = seq;
+        assert_eq!(
+            sample["finished"],
+            sample["readable"].as_u64().unwrap() + sample["unreadable"].as_u64().unwrap()
+        );
+        samples.push(sample);
+    }
+}
+
+#[test]
+#[ignore = "Requires private Yellow and POKEBRUTE_BACKEND"]
+fn starter_watch_reports_quick_searches_without_granting_a_save() {
+    let mut agent = Agent::start();
+    let rom = Path::new(env!("CARGO_MANIFEST_DIR")).join(".local/fixtures/yellow/yellow.gb");
+    let dir = pokebrute::session::prepare(&rom, None, &agent.sessions).unwrap();
+    let before = fs::read(dir.join("working.sav")).unwrap();
+    let (result, samples) = watch_starters(
+        &mut agent,
+        10,
+        json!({
+            "session":dir,"attempts":1,"target":"best","search_stream":true
+        }),
+    );
+    assert_eq!(result["isError"], false);
+    let output = &result["structuredContent"];
+    assert_eq!(output["report"]["completed"], 1);
+    assert!(output["export"].is_null());
+    let mut phases: Vec<_> = samples
+        .iter()
+        .map(|s| s["phase"].as_str().unwrap())
+        .collect();
+    phases.dedup();
+    assert_eq!(phases, ["approach_starter", "searching", "search_ended"]);
+    let end = samples.last().unwrap();
+    assert_eq!(end["attempt_budget"], 1);
+    assert_eq!(end["finished"], 1);
+    assert_eq!(end["readable"], 1);
+    assert_eq!(end["stop_reason"], "attempt_budget_exhausted");
+    assert!(end["latest_readable"]["time_capsule_shiny"].is_boolean());
+    assert!(end["latest_readable"]["shiny"].is_null());
+    assert!(end["charge"].is_null());
+
+    let checkpoint = &output["report"]["base_checkpoint"];
+    let preview = json!({"session":dir,"attempts":2,"target":"best","allowance":1,
+        "checkpoint":checkpoint,"preview":true});
+    let quote = agent.call(11, "starter_search", preview.clone());
+    let mut play = preview;
+    play.as_object_mut().unwrap().remove("preview");
+    let approval = quote["structuredContent"]["token"].as_str().unwrap();
+    play["expect"] = approval.into();
+    play["search_stream"] = true.into();
+    let (paid, samples) = watch_starters(&mut agent, 12, play.clone());
+    assert_eq!(paid["isError"], false);
+    assert_eq!(samples[0]["phase"], "restore_checkpoint");
+    for sample in &samples {
+        assert_eq!(sample["attempt_budget"], 1);
+        assert_eq!(sample["charge"]["batch"], 1);
+        assert_eq!(sample["charge"]["remaining_after"], 0);
+        assert_eq!(sample["history_recheck_planned"], false);
+        assert!(!sample.to_string().contains(approval));
+    }
+    let end = samples.last().unwrap();
+    assert_eq!(end["phase"], "search_ended");
+    assert_eq!(end["charge"]["started"], 1);
+    assert_eq!(end["readable"], 1);
+    assert_eq!(
+        paid["structuredContent"]["allowance"]["started"],
+        end["charge"]["started"]
+    );
+    let (stale, samples) = watch_starters(&mut agent, 13, play);
+    assert_eq!(stale["isError"], true);
+    assert!(samples.is_empty());
+    assert_eq!(pokebrute::session::newest_revision(&dir).unwrap(), 0);
+    assert!(fs::read(dir.join("working.sav")).unwrap() == before);
+    agent.finish();
+}
+
+#[test]
+#[ignore = "Requires private Crystal and LeafGreen and POKEBRUTE_BACKEND"]
+fn starter_watch_separates_dvs_and_ivs_across_two_workers() {
+    use pokebrute::game::Game;
+    for (game, name) in [
+        (Game::Crystal, "crystal/crystal.gbc"),
+        (Game::LeafGreen, "leafgreen/leafgreen.gba"),
+    ] {
+        let mut agent = Agent::start();
+        let rom = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(".local/fixtures")
+            .join(name);
+        let dir = pokebrute::session::prepare(&rom, None, &agent.sessions).unwrap();
+        let (result, samples) = watch_starters(
+            &mut agent,
+            10,
+            json!({
+                "session":dir,"attempts":4,"workers":2,"target":"best","search_stream":true
+            }),
+        );
+        assert_eq!(result["isError"], false);
+        let end = samples.last().unwrap();
+        assert_eq!(end["phase"], "search_ended");
+        assert_eq!(end["game_id"], game.id());
+        assert_eq!(end["readable"], 4);
+        assert_eq!(
+            end["readable"],
+            result["structuredContent"]["report"]["completed"]
+        );
+        assert!(samples.iter().all(|s| s["workers"].as_u64().unwrap() <= 2));
+        for preview in [&end["best_observed"], &end["latest_readable"]] {
+            assert_eq!(preview["dv_total"].is_number(), game == Game::Crystal);
+            assert_eq!(preview["iv_total"].is_number(), game == Game::LeafGreen);
+            assert!(preview["shiny"].is_boolean() && preview["time_capsule_shiny"].is_null());
+        }
+        assert_eq!(pokebrute::session::newest_revision(&dir).unwrap(), 0);
+        agent.finish();
+    }
+}
+
+#[test]
+#[ignore = "Requires private Yellow and POKEBRUTE_BACKEND"]
+fn starter_watch_cancellation_releases_the_session_without_a_late_result() {
+    let mut agent = Agent::start();
+    let rom = Path::new(env!("CARGO_MANIFEST_DIR")).join(".local/fixtures/yellow/yellow.gb");
+    let dir = pokebrute::session::prepare(&rom, None, &agent.sessions).unwrap();
+    agent.send(&starter_watch_request(
+        10,
+        json!({
+            "session":dir,"attempts":20000,"target":"best","search_stream":true
+        }),
+    ));
+    loop {
+        let reply = agent.next();
+        assert_eq!(reply["method"], "notifications/progress");
+        let message = reply["params"]["message"].as_str().unwrap();
+        if let Some(line) = message.strip_prefix("@starter ")
+            && serde_json::from_str::<Value>(line).unwrap()["phase"] == "searching"
+        {
+            break;
+        }
+    }
+    agent.send(
+        &json!({"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":10}}),
+    );
+    agent.send(&json!({"jsonrpc":"2.0","id":11,"method":"ping","params":{
+        "_meta":{
+            "io.modelcontextprotocol/protocolVersion": PROTOCOL,
+            "io.modelcontextprotocol/clientCapabilities": {},
+            "io.modelcontextprotocol/clientInfo": { "name":"pipe-test","version":"0" }
+        }
+    }}));
+    loop {
+        let reply = agent.next();
+        assert_ne!(reply["id"], 10, "cancelled command returned a result");
+        if reply["id"] == 11 {
+            assert!(reply.get("result").is_some());
+            break;
+        }
+        assert_eq!(reply["method"], "notifications/progress");
+    }
+    let lock = fs::File::open(dir.join("writer.lock")).unwrap();
+    let deadline = Instant::now() + PATIENCE;
+    while lock.try_lock_shared().is_err() {
+        assert!(
+            Instant::now() < deadline,
+            "cancelled worker retained the writer lock"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(pokebrute::session::newest_revision(&dir).unwrap(), 0);
+    drop(lock);
+    agent.finish();
+}

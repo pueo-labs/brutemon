@@ -101,7 +101,13 @@ fn while_open<T>(lock: &Mutex<T>, open: impl Fn() -> bool) -> Option<std::sync::
 
 impl Progress {
     fn note(&self, message: &str) {
-        let Some(mut sent) = while_open(&self.sent, || self.running.can_report()) else {
+        let received = Instant::now();
+        let preview = message.starts_with(crate::starter_watch::PREFIX);
+        let fresh = || {
+            self.running.can_report()
+                && (!preview || received.elapsed() < crate::starter_watch::MAX_AGE)
+        };
+        let Some(mut sent) = while_open(&self.sent, fresh) else {
             return;
         };
         *sent += 1;
@@ -110,12 +116,12 @@ impl Progress {
             "method": "notifications/progress",
             "params": { "progressToken": self.token, "progress": *sent, "message": message },
         });
-        let Some(mut out) = while_open(&self.out, || self.running.can_report()) else {
+        let Some(mut out) = while_open(&self.out, fresh) else {
             return;
         };
         // Serialization with the final reply happens here. A slow output
         // pipe can leave a reader waiting past cancellation or completion.
-        if !self.running.can_report() {
+        if !fresh() {
             return;
         }
         let _ = writeln!(out, "{note}");
@@ -424,11 +430,17 @@ const REACH_STOPS: [&str; crate::game::CRYSTAL_STOPS.len()] = {
     names
 };
 
+enum Feed {
+    Diagnostics,
+    World,
+    Starter(crate::starter_watch::Relay),
+}
+
 /// Read a physical line at a time. Never treat a fragment of an oversized
 /// record as a second update, or as an ordinary error for the final report.
 fn read_progress(
     source: impl Read,
-    world_stream: bool,
+    mut feed: Feed,
     diagnostics: &Mutex<VecDeque<String>>,
     mut emit: impl FnMut(&str),
 ) {
@@ -450,7 +462,15 @@ fn read_progress(
         let oversized = bytes.len() == LIMIT && !bytes.ends_with(b"\n");
         let line = bytes.strip_suffix(b"\n").unwrap_or(&bytes);
         let line = line.strip_suffix(b"\r").unwrap_or(line);
-        if world_stream && line.starts_with(b"@world") {
+        if line.starts_with(b"@starter") {
+            // A sample can arrive immediately before a short search ends.
+            // Never throttle it as text or put rejected frames in diagnostics.
+            if let Feed::Starter(relay) = &mut feed
+                && let Some(message) = relay.accept(line)
+            {
+                emit(&message);
+            }
+        } else if line.starts_with(b"@world") && matches!(feed, Feed::World) {
             // Validate the original length and UTF-8, including any padding.
             // Only the physical line ending is framing.
             if !oversized && let Ok(text) = std::str::from_utf8(line) {
@@ -459,10 +479,12 @@ fn read_progress(
                 world.invalidate();
                 emit(INVALIDATED);
             }
-        } else if !oversized {
+        } else if !oversized && !line.starts_with(b"@world") {
             let text = String::from_utf8_lossy(line);
             let text = text.trim_end();
-            if !world_stream && last.is_none_or(|at| at.elapsed() >= Duration::from_millis(200)) {
+            if matches!(feed, Feed::Diagnostics)
+                && last.is_none_or(|at| at.elapsed() >= Duration::from_millis(200))
+            {
                 last = Some(Instant::now());
                 emit(text);
             }
@@ -1136,6 +1158,11 @@ pub fn tools() -> Vec<Value> {
                     p,
                     "another",
                     "Look for one more: go on after the timings already played and leave out the starter an earlier call found. Default: false. Not with fresh.",
+                );
+                boolean(
+                    p,
+                    "search_stream",
+                    "Sample @starter JSON and heartbeats on _meta.progressToken during play. Counts include a possible historical replay. Read the final result for preservation and saves.",
                 );
                 boolean(
                     p,
@@ -1901,6 +1928,7 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
                 "workers",
                 "fresh",
                 "another",
+                "search_stream",
                 "keep_best",
                 "max_seconds",
             ])?;
@@ -1976,6 +2004,12 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
             }
             if arguments.flag("another")? {
                 push(&["--another"]);
+            }
+            if arguments.flag("search_stream")? {
+                if arguments.flag("preview")? {
+                    return Err("search_stream needs a played starter search".into());
+                }
+                push(&["--search-stream"]);
             }
             if arguments.flag("keep_best")? {
                 push(&["--save", "best"]);
@@ -2286,6 +2320,13 @@ impl Server {
                     ));
                     return;
                 }
+                if arguments.iter().any(|arg| arg == "--search-stream") && token.is_none() {
+                    self.send(&complete(
+                        id,
+                        refusal("search_stream needs _meta.progressToken"),
+                    ));
+                    return;
+                }
                 self.start(id, arguments, seconds, line_as, token.cloned());
             }
             // A wrong argument is the caller's to fix, so it is a tool
@@ -2392,6 +2433,13 @@ impl Server {
                 left_running: false,
             });
         }
+        let feed = if arguments.iter().any(|arg| arg == "--search-stream") {
+            Feed::Starter(crate::starter_watch::Relay::new(arguments, seconds)?)
+        } else if arguments.iter().any(|arg| arg == "--world-stream") {
+            Feed::World
+        } else {
+            Feed::Diagnostics
+        };
         let mut command = Command::new(&self.program);
         command.args(arguments);
         if let Some(backend) = &self.backend
@@ -2426,13 +2474,12 @@ impl Server {
             })
         });
         let notes = progress.clone();
-        let world_stream = arguments.iter().any(|arg| arg == "--world-stream");
         // Keep already-read diagnostics available even if a descendant
         // retains stderr until the request runs out of time.
         let tail = Arc::new(Mutex::new(VecDeque::new()));
         let diagnostics = Arc::clone(&tail);
         let lines = thread::spawn(move || {
-            read_progress(stderr, world_stream, &diagnostics, |line| {
+            read_progress(stderr, feed, &diagnostics, |line| {
                 if let Some(notes) = &notes {
                     notes.note(line);
                 }
@@ -3138,12 +3185,28 @@ mod tests {
     }
 
     #[test]
+    fn starter_stream_does_not_imply_play_budget_or_save() {
+        let call = |args| planned("starter_search", args);
+        let base = json!({"session":"s","attempts":3});
+        let mut watch = base.clone();
+        watch["search_stream"] = true.into();
+        let mut expected = call(base).unwrap();
+        expected.push("--search-stream".into());
+        assert_eq!(call(watch.clone()).unwrap(), expected);
+        watch["search_stream"] = "true".into();
+        assert!(call(watch).is_err());
+        assert!(call(json!({"session":"s","search_stream":true})).is_err());
+        assert!(call(json!({"session":"s","attempts":1,"world_stream":true})).is_err());
+    }
+
+    #[test]
     fn starter_allowance_cannot_fall_back_to_unbounded_play() {
         let args = json!({"session":"s","attempts":4,"allowance":7,"checkpoint":"checkpoint-1-2-0","preview":true});
         let call = |args| planned("starter_search", args);
         assert!(call(args.clone()).unwrap().contains(&"--preview".into()));
         for (field, value) in [
             ("preview", json!(false)),
+            ("search_stream", json!(true)),
             ("checkpoint", json!("../other")),
             ("expect", json!("a".repeat(64))),
             ("fresh", json!(true)),
@@ -3932,6 +3995,63 @@ mod tests {
     }
 
     #[test]
+    fn starter_reader_forwards_only_bounded_public_frames_and_ignores_other_feeds() {
+        use crate::starter_watch::{INVALIDATED, PREFIX, Relay};
+        let args = planned(
+            "starter_search",
+            json!({"session":"s","attempts":4,"search_stream":true}),
+        )
+        .unwrap();
+        let sample = |sequence| {
+            format!(
+                "{PREFIX}{}",
+                json!({
+                    "schema_version":1,"sequence":sequence,"source":"starter_search",
+                    "game_id":game::Game::Yellow.id(),"authorizes_input":false,
+                    "phase":"searching","elapsed_ms":24,"attempt_budget":4,
+                    "history_recheck_planned":false,"workers":1,"finished":0,"readable":0,"unreadable":0
+                })
+            )
+        };
+        let mut bytes = format!(
+            "{}\r\n@world private\n{}{}\n",
+            sample(2),
+            sample(3),
+            " ".repeat(2048)
+        )
+        .into_bytes();
+        bytes.extend_from_slice(b"@starter \xff\n@starter ");
+        bytes.extend(std::iter::repeat_n(b'x', 131_072));
+        bytes.extend_from_slice(b"private-fragment\nordinary error\n");
+        bytes.extend_from_slice(sample(5).as_bytes());
+        let diagnostics = Mutex::new(VecDeque::new());
+        let mut sent = Vec::new();
+        read_progress(
+            &bytes[..],
+            Feed::Starter(Relay::new(&args, 60).unwrap()),
+            &diagnostics,
+            |line| sent.push(line.to_owned()),
+        );
+        assert_eq!(sent.len(), 3);
+        assert_eq!(sent[1], INVALIDATED);
+        for (index, sequence) in [(0, 2), (2, 5)] {
+            let frame: Value =
+                serde_json::from_str(sent[index].strip_prefix(PREFIX).unwrap()).unwrap();
+            assert_eq!(frame["sequence"], sequence);
+            assert_eq!(frame["authorizes_input"], false);
+            assert!(!sent[index].contains("private"));
+        }
+        assert_eq!(diagnostics.into_inner().unwrap(), ["ordinary error"]);
+        for feed in [Feed::Diagnostics, Feed::World] {
+            let diagnostics = Mutex::new(VecDeque::new());
+            read_progress(sample(2).as_bytes(), feed, &diagnostics, |_| {
+                panic!("unrequested frame")
+            });
+            assert!(diagnostics.into_inner().unwrap().is_empty());
+        }
+    }
+
+    #[test]
     fn stream_reader_validates_framing_and_never_relabels_fragments() {
         use pokebrute::world_state::{
             Cursor, INVALIDATED, Kind, MAX_BYTES, PREFIX, Packet, SCHEMA_VERSION,
@@ -3969,7 +4089,7 @@ mod tests {
         bytes.extend_from_slice(reset(3).as_bytes());
         let diagnostics = Mutex::new(VecDeque::new());
         let mut sent = Vec::new();
-        read_progress(&bytes[..], true, &diagnostics, |line| {
+        read_progress(&bytes[..], Feed::World, &diagnostics, |line| {
             sent.push(line.to_owned())
         });
         assert_eq!(sent.len(), 7);

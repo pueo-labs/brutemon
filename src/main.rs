@@ -32,6 +32,7 @@ mod rotate_lead;
 pub(crate) mod runtime;
 #[cfg(unix)]
 mod serial;
+mod starter_watch;
 mod wild_hunt;
 mod worker;
 
@@ -133,7 +134,7 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
         println!("{}", command_help(command));
         return Ok(());
     }
-    if options.contains_key("--world-stream") {
+    if options.contains_key("--world-stream") || options.contains_key("--search-stream") {
         monitor::open()?;
     }
     let option = |key: &str| -> Result<&str> {
@@ -1003,7 +1004,7 @@ a fresh boot and export the new revision there. Keep the original untouched.",
     },
     CommandSpec {
         name: "starter-search",
-        usage: "Usage: brutemon starter-search --session DIRECTORY [options]\n  --session DIRECTORY  Session to search. Required.\n  --backend LIBRARY  Native bridge. Default: beside the program or build/native.\n  --allowance N  Fixed total new timings for this checkpoint's budget.\n                 Needs --attempts and --checkpoint. No save.\n  --allowance-status  Read charges with --session and --checkpoint only.\n  --share-allowance  Divide one batch among --workers 2..64.\n  --preview     Show the next allowance charge and token without playing.\n  --expect ID   Reserve the previewed batch before play. No refunds.\n  --attempts N  Attempts to run. Default: until the target is met, through\n                5000000 delays; 64 with --target best. Not with --delay.\n  --target SPEC  perfect, shiny, best, ATK,DEF,SPD,SPC (0-15 each), or\n                 shiny:ATK,DEF,SPD,SPC (at least these DVs and shiny).\n                 perfect is the game's best: Crystal 15/10/10/10 shiny,\n                 Red, Blue, and Yellow 15/15/15/15. best keeps the best in\n                 the budget. Default: perfect.\n                 LeafGreen: shiny, a nature, total:N (the least the six\n                 IVs add up to), several of them with commas\n                 (shiny,timid), or best. Default: shiny.\n  --starter NAME  Crystal: chikorita, cyndaquil, or totodile (default\n                  cyndaquil). Red, Blue, LeafGreen: charmander, squirtle,\n                  bulbasaur (default charmander).\n  --checkpoint ID  Checkpoint to replay. Default: walk to the starter first.\n  --from-delay N  First delay to try. Default: the first one no earlier\n                  run from the same start has played.\n  --another  Look for one more: go on after the delays already played, and\n             leave out the starter an earlier run found.\n  --fresh  Play from delay 0 again. Attempts already in the ledger are\n           counted as repeated.\n  --delay N  Replay one delay. Requires --checkpoint. Default: none.\n  --workers N  Parallel workers, 1 to 64. Default: 1.\n  --admission MODE  measured or fixed. Default: measured.\n  --short-wait  Crystal only: 256x256 arrival and wait split (<= 8.54 s).\n  --save VALUE  Only best writes the starter into the game. Default: off.\nSearch starter DVs, or LeafGreen's IVs, nature, and shininess, across\nparallel worker sessions. LeafGreen needs a new game, and --save best also\ncontinues the save from power-on to check it.\nEvery attempt is kept in the session's ledger directory, so running the\nsame command again goes on where it stopped, after Ctrl-C or a crash too.\nThe first Ctrl-C stops the search and prints its report.",
+        usage: "Usage: brutemon starter-search --session DIRECTORY [options]\n  --session DIRECTORY  Session to search. Required.\n  --backend LIBRARY  Native bridge. Default: beside the program or build/native.\n  --allowance N  Fixed total new timings for this checkpoint's budget.\n                 Needs --attempts and --checkpoint. No save.\n  --allowance-status  Read charges with --session and --checkpoint only.\n  --share-allowance  Divide one batch among --workers 2..64.\n  --preview     Show the next allowance charge and token without playing.\n  --expect ID   Reserve the previewed batch before play. No refunds.\n  --attempts N  Attempts to run. Default: until the target is met, through\n                5000000 delays; 64 with --target best. Not with --delay.\n  --target SPEC  perfect, shiny, best, ATK,DEF,SPD,SPC (0-15 each), or\n                 shiny:ATK,DEF,SPD,SPC (at least these DVs and shiny).\n                 perfect is the game's best: Crystal 15/10/10/10 shiny,\n                 Red, Blue, and Yellow 15/15/15/15. best keeps the best in\n                 the budget. Default: perfect.\n                 LeafGreen: shiny, a nature, total:N (the least the six\n                 IVs add up to), several of them with commas\n                 (shiny,timid), or best. Default: shiny.\n  --starter NAME  Crystal: chikorita, cyndaquil, or totodile (default\n                  cyndaquil). Red, Blue, LeafGreen: charmander, squirtle,\n                  bulbasaur (default charmander).\n  --checkpoint ID  Checkpoint to replay. Default: walk to the starter first.\n  --from-delay N  First delay to try. Default: the first one no earlier\n                  run from the same start has played.\n  --another  Look for one more: go on after the delays already played, and\n             leave out the starter an earlier run found.\n  --fresh  Play from delay 0 again. Attempts already in the ledger are\n           counted as repeated.\n  --delay N  Replay one delay. Requires --checkpoint. Default: none.\n  --workers N  Parallel workers, 1 to 64. Default: 1.\n  --admission MODE  measured or fixed. Default: measured.\n  --search-stream  Sample @starter JSON on stderr during ordinary searches.\n                   Counts include a possible replay before the new budget.\n                   Use the final report to check what was saved.\n                   Excludes preview, allowance status and short waits.\n  --short-wait  Crystal only: 256x256 arrival and wait split (<= 8.54 s).\n  --save VALUE  Only best writes the starter into the game. Default: off.\nSearch starter DVs, or LeafGreen's IVs, nature, and shininess, across\nparallel worker sessions. LeafGreen needs a new game, and --save best also\ncontinues the save from power-on to check it.\nEvery attempt is kept in the session's ledger directory, so running the\nsame command again goes on where it stopped, after Ctrl-C or a crash too.\nThe first Ctrl-C stops the search and prints its report.",
         options: &[
             value("--session"),
             value("--backend"),
@@ -1022,6 +1023,7 @@ a fresh boot and export the new revision there. Keep the original untouched.",
             value("--delay"),
             value("--workers"),
             value("--admission"),
+            flag("--search-stream"),
             flag("--short-wait"),
             value("--save"),
             flag("--help"),
@@ -2118,6 +2120,13 @@ fn starter_search(options: &BTreeMap<String, String>) -> Result<()> {
         search::{self, KantoStarter, Roll, SearchDriver, leafgreen},
     };
     let get = |key: &str| options.get(key).map(String::as_str);
+    if options.contains_key("--search-stream")
+        && ["--allowance-status", "--preview", "--short-wait"]
+            .iter()
+            .any(|k| options.contains_key(*k))
+    {
+        return Err("--search-stream requires a regular search without --allowance-status, --preview or --short-wait".into());
+    }
     if options.contains_key("--allowance-status") {
         if options.len() != 3 {
             return Err("Allowance status takes only --session and --checkpoint".into());
@@ -3413,6 +3422,14 @@ fn search_starters<V: pokebrute::search::Roll>(
         .as_ref()
         .map_or(workers, |quote| quote.worker_limit);
     let budget = allowance.as_ref().map(|quote| quote.batch).or(budget);
+    let mut stream = options.contains_key("--search-stream").then(|| {
+        starter_watch::Watch::prepare(
+            game,
+            get("--checkpoint").is_some(),
+            delay.map(|_| 1).or(budget),
+            allowance.as_ref(),
+        )
+    });
     let power_on = session.save.clone();
     drop(session);
     let mut client = Client::spawn_headless(&executable, directory, backend)?;
@@ -3501,12 +3518,16 @@ fn search_starters<V: pokebrute::search::Roll>(
             .workers
             .store(1, std::sync::atomic::Ordering::Relaxed);
     }
+    if let Some(stream) = &mut stream {
+        stream.begin(progress, attempts, known.is_some());
+    }
     let done = &std::sync::atomic::AtomicBool::new(false);
     let searched = std::thread::scope(|scope| {
         let watch = interrupt::watch();
         // The frames each worker plays before its first attempt.
         let wait = delay.unwrap_or(first_delay) % V::GAME_DELAYS;
-        scope.spawn(move || report_progress(progress, done, attempts, wait));
+        let stream = stream.as_mut();
+        scope.spawn(move || report_progress(progress, done, attempts, wait, stream));
         let mut played = || -> Result<search::Report<V>> {
             let again = known
                 .map(|known| {
@@ -3558,6 +3579,12 @@ fn search_starters<V: pokebrute::search::Roll>(
         drop(watch);
         searched
     });
+    if let Some(stream) = &mut stream {
+        stream.ended(
+            progress,
+            searched.as_ref().ok().map(|r| r.stop_reason.as_str()),
+        );
+    }
     let reason = match &searched {
         Ok(report) => report.stop_reason.clone(),
         Err(error) => error.to_string(),
@@ -3879,19 +3906,28 @@ fn unix_word(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }
 
-/// Print a progress line to stderr every five seconds until `done` is set.
+/// Print diagnostics every five seconds, or a bounded public sample each second.
 fn report_progress<V: pokebrute::search::Roll>(
     progress: &pokebrute::search::Progress<V>,
     done: &std::sync::atomic::AtomicBool,
     attempts: u32,
     wait: u32,
+    mut stream: Option<&mut starter_watch::Watch>,
 ) {
     use std::sync::atomic::Ordering;
     let started = std::time::Instant::now();
     let mut printed = started;
     while !done.load(Ordering::Acquire) {
         std::thread::sleep(std::time::Duration::from_millis(100));
-        if interrupt::requested() && !progress.cancel.swap(true, Ordering::AcqRel) {
+        let stopping = interrupt::requested() && !progress.cancel.swap(true, Ordering::AcqRel);
+        if let Some(stream) = stream.as_deref_mut() {
+            if stopping || printed.elapsed() >= std::time::Duration::from_secs(1) {
+                printed = std::time::Instant::now();
+                stream.update(progress);
+            }
+            continue;
+        }
+        if stopping {
             eprintln!(
                 "Stopping after the attempts now running, then printing the report. Press Ctrl-C again to quit at once."
             );
@@ -6422,6 +6458,24 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn starter_stream_is_only_for_regular_searches() {
+        for flag in ["--preview", "--allowance-status", "--short-wait"] {
+            let options = parse_options(
+                "starter-search",
+                ["--search-stream", flag].into_iter().map(String::from),
+            )
+            .unwrap();
+            assert!(
+                starter_search(&options)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("--search-stream")
+            );
+        }
+        assert!(parse_options("hunt", ["--search-stream"].into_iter().map(String::from)).is_err());
     }
 
     #[test]

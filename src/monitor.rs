@@ -17,7 +17,7 @@ enum Event {
 }
 
 // The executable serves one command. Its worker subprocesses have separate
-// output. This queue is used only on explicit world-stream invocations.
+// output. This queue is used only for explicit world and starter streams.
 static OUTPUT: OnceLock<SyncSender<Event>> = OnceLock::new();
 
 fn start(mut out: impl Write + Send + 'static) -> io::Result<SyncSender<Event>> {
