@@ -377,6 +377,7 @@ mod tests {
             experience: 12000,
             moves: [301, 302, 303, 0],
             pp: [2, 5, 2, 0],
+            pp_bonuses: 0,
             status: 0x380,
             attack: 35,
             defense: 24,

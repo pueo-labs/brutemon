@@ -70,7 +70,7 @@ const OUTPUT_LIMIT: u64 = 8 * 1024 * 1024;
 const LINE_LIMIT: usize = 4 * 1024 * 1024;
 const RECORD_LIMIT: usize = 65_536;
 
-const INSTRUCTIONS: &str = "Brutémon plays the user's own Pokemon Red, Blue, Yellow, or Crystal 1.1 ROM in a local emulator, and searches LeafGreen 1.0's starter. Check guide with an exact game ID for offline goal support. Check supported before planning. Use name_preview offline for story nicknames across all six builds. For play start with doctor, then library to see the sessions. A played tool (reach, hunt, grind, travel, starter_search) needs an explicit budget, takes the session's writer lock, and is refused while a window or another worker owns the session. Campaign and train_reserve require an engine checkpoint and explicit frame and time budgets. Both play and lock a new copy, leaving the parent untouched. Every result is the JSON the command of the same name prints. Read its stop reason before the next call: a stop is a handback, not a failure to retry blindly. A find of a hunt is the user's to decide: ask before catching it or setting it aside. There is no tool that edits a save, a DV, an item, or memory, no savestate frame search, no button stream, and no cartridge upload. A kept Pokemon is a record of what was preserved, not a claim that it is legitimate or tournament legal. An unread value is unknown, never a negative.";
+const INSTRUCTIONS: &str = "Brutémon plays the user's own Pokemon Red, Blue, Yellow, or Crystal 1.1 ROM in a local emulator, and searches LeafGreen 1.0's starter. Check guide with an exact game ID for offline goal support. Check supported before planning. Use name_preview offline for story nicknames across all six builds. Use fastest_finish for practice suggestions from a stable save. Suggestions never authorize an action. For play start with doctor, then library to see the sessions. A played tool (reach, hunt, grind, travel, starter_search) needs an explicit budget, takes the session's writer lock, and is refused while a window or another worker owns the session. Campaign and train_reserve require an engine checkpoint and explicit frame and time budgets. Both play and lock a new copy, leaving the parent untouched. Every result is the JSON the command of the same name prints. Read its stop reason before the next call: a stop is a handback, not a failure to retry blindly. A find of a hunt is the user's to decide: ask before catching it or setting it aside. There is no tool that edits a save, a DV, an item, or memory, no savestate frame search, no button stream, and no cartridge upload. A kept Pokemon is a record of what was preserved, not a claim that it is legitimate or tournament legal. An unread value is unknown, never a negative.";
 
 type Output = Arc<Mutex<Box<dyn Write + Send>>>;
 
@@ -186,7 +186,7 @@ impl Access {
                 "Offline advice only. Use guide or name_preview with inline data. No session access or play. オフライン専用です。セッションの参照や操作はできません。"
             }
             Self::Observe => {
-                "Read-only. Use guide or name_preview offline, library or session for saved progress. A snapshot never grants control. 読み取り専用です。保存済みの進行状況を確認できます。操作はできません。"
+                "Read-only. Use guide or name_preview offline, library or session for saved progress, fastest_finish for a practice plan from a closed session. A snapshot never grants control. 読み取り専用です。保存済みの進行状況を確認できます。操作はできません。"
             }
             Self::Play => INSTRUCTIONS,
         }
@@ -198,7 +198,8 @@ impl Access {
                 let name = tool["name"].as_str().unwrap_or_default();
                 self == Self::Play
                     || matches!(name, "guide" | "name_preview")
-                    || (self == Self::Observe && matches!(name, "library" | "session"))
+                    || (self == Self::Observe
+                        && matches!(name, "library" | "session" | "fastest_finish"))
             })
             .collect()
     }
@@ -553,6 +554,14 @@ pub fn tools() -> Vec<Value> {
                     "Return the shared field notebook instead of session details. No writes.",
                 );
             },
+        ),
+        tool(
+            "fastest_finish",
+            "Plan a practice finish from a saved game",
+            "Rank checks for a first Hall of Fame from the most recent verified save in a closed session. Includes team, evidence and unknowns. Gives no target time, leaderboard qualification or control. No game is started. 保存済みの状況から殿堂入りまでの確認事項を提案します。",
+            true,
+            &["session"],
+            |p| string(p, "session", SESSION),
         ),
         tool(
             "session",
@@ -1390,6 +1399,15 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
             }
             .map(Plan::Read)
             .map_err(|error| error.to_string());
+        }
+        "fastest_finish" => {
+            arguments.only(&["session"])?;
+            let directory = Path::new(arguments.required("session")?);
+            let route = pokebrute::session::fastest_finish(directory)
+                .map_err(|_| "A verified save in an idle, intact session is required".to_owned())?;
+            return serde_json::to_value(route)
+                .map(Plan::Read)
+                .map_err(|_| "The practice plan could not be encoded".to_owned());
         }
         "session" => {
             arguments.only(&[
@@ -2242,7 +2260,7 @@ impl Server {
         let checked = if matches!(name, "name_preview" | "guide") {
             // Inline data only, even before the first session exists.
             plan(name, given)
-        } else if matches!(name, "library" | "session") {
+        } else if matches!(name, "library" | "session" | "fastest_finish") {
             confine(name, given, &root).and_then(|()| plan(name, given))
         } else {
             plan(name, given).and_then(|planned| confine(name, given, &root).map(|()| planned))
@@ -2916,6 +2934,7 @@ mod tests {
             [
                 "doctor",
                 "library",
+                "fastest_finish",
                 "session",
                 "party_goal",
                 "inspect",

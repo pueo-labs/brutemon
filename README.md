@@ -4,7 +4,7 @@ Remember handing a friend the Game Boy and saying, *“Can you get me past this 
 
 **Brutémon is a local co-player for your own classic Pokémon games.** Start fresh or pick up a copy of a save you’ve carried for years. Play together with Brute, hand over a task, or settle in for a little Let’s Play. Press **T** during a desktop task when you want another turn.
 
-There’s a particular joy in seeing that shiny after hundreds of tries. There’s also the part where your thumbs hurt and the team still needs three more levels. We want you to choose which parts to play yourself, when to ask for advice, and when to let a friend take a shift.
+There’s a particular joy in seeing that shiny after hundreds of tries. Brute can try different timings on copies, show the best finds and leave you the choice of which one to keep. There’s also the part where your thumbs hurt and the team still needs three more levels. We want you to choose which parts to play yourself, when to ask for advice, and when to let a friend take a shift.
 
 That’s where the brute force comes in. Give Brute a limited number of tries on copies of your game. Watch the attempts tick by, check the stats and decide whether to keep the result. Pick a companion and a palette. When you replay a run for friends, open the [Audience window](docs/gallery.md) to share just the game and leave your controls off the stream.
 
@@ -32,6 +32,8 @@ Try a [one-fish challenge in Kanto](docs/players-kanto.md), plan a
 along for [a fishing expedition in Hoenn](docs/players-gba.md).
 These are player guides for the eleven games. Check the [in-game clock](docs/game-time.md)
 before promising anyone a catch.
+
+**Found an old save?** Ask for a [practice plan to finish from here](docs/finish-practice.md). Brute can check your saved party and point out things worth checking before the next gym. You choose whether to head out, heal up or take a detour.
 
 ## What works today
 

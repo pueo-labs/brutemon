@@ -21,6 +21,7 @@ mod cart_plan;
 pub(crate) mod desktop;
 mod doctor;
 mod find;
+mod finish_cli;
 mod guide;
 mod hostmem;
 mod interrupt;
@@ -142,6 +143,19 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
             .ok_or_else(|| format!("Missing {key}").into())
     };
     match command {
+        "fastest-finish" => {
+            let language = options.get("--language").map_or("en", String::as_str);
+            if !guide::LANGUAGES.contains(&language) {
+                return Err("Use --language en or ja".into());
+            }
+            let plan = session::fastest_finish(Path::new(option("--session")?))?;
+            let text = if options.contains_key("--json") {
+                serde_json::to_string_pretty(&plan)?
+            } else {
+                finish_cli::summary(&plan, language)
+            };
+            return write_out(format_args!("{text}"));
+        }
         "party-goal" => {
             let language = options.get("--language").map_or("en", String::as_str);
             if !guide::LANGUAGES.contains(&language) {
@@ -527,6 +541,7 @@ Play and autopilot:
   train-reserve   Train a Crystal reserve on a copy
   grind           Train the lead on Route 1
   party-goal      Track saved party levels without playing
+  fastest-finish  Check the next steps toward a first Hall of Fame finish
   travel          Walk between Route 1, Viridian City and its Center
 
 Hunt:
@@ -723,6 +738,23 @@ this engine, which says nothing about the proof.",
             value("--proof"),
             value("--rom"),
             value("--backend"),
+            flag("--help"),
+            flag("-h"),
+        ],
+    },
+    CommandSpec {
+        name: "fastest-finish",
+        usage: "Usage: brutemon fastest-finish --session DIR [--json] [--language en|ja]
+  --session DIR     Closed session with a verified save. Required.
+  --json            Print the same structured plan in either language.
+  --language en|ja  Plain summary language. Default: en.
+Read the newest published save or the initial save before any revision.
+Rank recovery and progress checks. No inputs, writes or recovery.
+The checklist cannot predict a time or prove the fastest route.",
+        options: &[
+            value("--session"),
+            flag("--json"),
+            value("--language"),
             flag("--help"),
             flag("-h"),
         ],
