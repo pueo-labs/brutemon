@@ -1239,6 +1239,14 @@ fn milestone_ja(id: &str) -> Option<(&'static str, &'static str)> {
 fn render(app: &StartWindow, model: &Model, shown: &VecModel<GameCard>) {
     let games = model.shown();
     let first = games.iter().position(|entry| entry.kind == Kind::Ready);
+    app.set_first_crystal(
+        games
+            .iter()
+            .position(|entry| {
+                entry.kind == Kind::Ready && entry.game_id.as_deref() == Some(Game::Crystal.id())
+            })
+            .map_or(-1, |n| n as i32),
+    );
     let budgets = model
         .balances
         .as_ref()
@@ -1261,6 +1269,7 @@ fn render(app: &StartWindow, model: &Model, shown: &VecModel<GameCard>) {
             let goal=model.goal.as_ref().filter(|(p,_)| p==&entry.directory).map(|(_,r)|r.as_ref());
             let history = model.history.as_ref().filter(|h| h.directory == entry.directory);
             GameCard {
+                crystal: entry.game_id.as_deref() == Some(Game::Crystal.id()),
                 goal_text:history.map(|h| if h.lines.is_empty() && model.busy.is_some() { "Reading goal history.".to_string() } else { h.text().to_owned() }).or_else(||goal.map(goal_text)).unwrap_or_default().into(),
                 can_cancel: goal.is_some_and(|r|r.next.contains(&"cancel")),
                 can_retarget:goal.is_some_and(|r|r.next.contains(&"retarget")),
@@ -1464,9 +1473,23 @@ fn menu_step(keys: u16, armed: &mut bool, focused: bool) -> Option<i32> {
     }
 }
 
+pub(super) struct Launch {
+    pub directory: PathBuf,
+    pub preferences: Preferences,
+    pub episode_menu: bool,
+}
+
 /// Show the screen until the player opens a game or closes it.
-pub fn choose(root: &Path, settings: Preferences) -> Result<Option<(PathBuf, Preferences)>> {
+pub(super) fn choose(
+    root: &Path,
+    settings: Preferences,
+    fullscreen: bool,
+) -> Result<Option<Launch>> {
     let app = StartWindow::new()?;
+    app.set_fullscreen_display(fullscreen);
+    if fullscreen {
+        app.window().set_fullscreen(true);
+    }
     super::browser::connect(&app);
     app.set_import_folder(settings.import_folder.as_str().into());
     app.set_pad_profile(settings.pad_profile);
@@ -1529,9 +1552,24 @@ pub fn choose(root: &Path, settings: Preferences) -> Result<Option<(PathBuf, Pre
                 if app.get_pad_hint().as_str() != hint {
                     app.set_pad_hint(hint.into());
                 }
+                let aux = match pads.layout {
+                    2 | 4 => "View",
+                    3 => "Create",
+                    5 => "Back",
+                    _ => "Select",
+                };
+                if app.get_pad_aux().as_str() != aux {
+                    app.set_pad_aux(aux.into());
+                }
                 app.set_pad_count(connected as i32);
                 app.set_pad_keys(i32::from(keys));
-                if let Some(step) = menu_step(keys, &mut armed, app.get_menu_focus()) {
+                if let Some(step) = menu_step(
+                    keys,
+                    &mut armed,
+                    connected == 1
+                        && !super::gamepad::GamepadBackend::blocked(&pads)
+                        && app.get_menu_focus(),
+                ) {
                     app.invoke_navigate(step);
                 }
             }
@@ -1549,10 +1587,11 @@ pub fn choose(root: &Path, settings: Preferences) -> Result<Option<(PathBuf, Pre
     result?;
     let model = model.borrow();
     super::set_lets_play_prefs(model.lets_play_goal, model.lets_play_value);
-    Ok(model
-        .chosen
-        .clone()
-        .map(|directory| (directory, current_preferences(&app, &model))))
+    Ok(model.chosen.clone().map(|directory| Launch {
+        directory,
+        preferences: current_preferences(&app, &model),
+        episode_menu: app.get_watch_library(),
+    }))
 }
 
 fn tick(
@@ -2651,6 +2690,41 @@ mod tests {
             std::fs::create_dir_all(parent).unwrap();
         }
         save(&out.with_extension("menu.ppm"));
+        for (w, h, layout, hint) in [
+            (1280, 800, "deck", "A Select   B Back"),
+            (1280, 720, "hd", "Cross Select   Circle Back"),
+            (1920, 1080, "tv", "A Select   B Back"),
+        ] {
+            window.window().set_size(slint::PhysicalSize::new(w, h));
+            app.set_pad_count(1);
+            app.set_pad_hint(hint.into());
+            app.set_pad_aux(if layout == "hd" { "Create" } else { "View" }.into());
+            save(&out.with_extension(format!("{layout}-home.ppm")));
+            app.invoke_navigate(1);
+            app.invoke_navigate(0);
+            assert!(app.get_settings_open() && app.get_section() == 1);
+            save(&out.with_extension(format!("{layout}-watch.ppm")));
+            app.invoke_navigate(0);
+            assert!(app.get_watch_library() && !app.get_settings_open());
+            assert!(app.get_first_crystal() >= 0);
+            assert_eq!(app.get_selected_game(), app.get_first_crystal());
+            assert!(!app.get_import_visible());
+            save(&out.with_extension(format!("{layout}-pick.ppm")));
+            app.invoke_navigate(5);
+            assert!(app.get_import_visible());
+            save(&out.with_extension(format!("{layout}-add.ppm")));
+            app.invoke_navigate(2);
+            assert!(!app.get_import_visible());
+            assert_eq!(app.get_selected_game(), app.get_first_crystal());
+            app.invoke_navigate(2);
+            assert!(app.get_menu_open() && !app.get_watch_library());
+            app.invoke_navigate(-1);
+            assert_eq!(app.get_cursor(), 0);
+        }
+        app.set_pad_count(0);
+        window
+            .window()
+            .set_size(slint::PhysicalSize::new(width, height));
         app.invoke_navigate(5);
         assert!(app.get_japanese() && app.get_menu_open());
         assert!(current_preferences(&app, &model).japanese);

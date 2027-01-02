@@ -75,6 +75,9 @@ impl UiDriver<'_> {
     fn poll_takeover(&mut self) {
         if let Some(pads) = self.pads.as_mut() {
             let (pad_keys, connected) = pads.poll();
+            // A hidden shortcut chord is never a neutral sample or an
+            // approval. Drop the single-pad latch until full release.
+            let connected = if pads.blocked() { 0 } else { connected };
             {
                 let mut state = self.state.lock().unwrap();
                 if state.shortcuts_enabled
@@ -396,14 +399,25 @@ fn begin_with<F>(
 where
     F: FnOnce(Owner) -> Result<pokebrute::protocol::Reply>,
 {
+    let stale = |state: &State| {
+        state.closed
+            || state.failed
+            || state.recovering
+            || state.close_failed
+            || state.task_running
+            || state.owner == Owner::Agent
+            || state.intent_generation != expected_generation
+    };
     {
         let mut state = state.lock().unwrap();
-        if state.closed || state.intent_generation != expected_generation {
+        if stale(&state) {
+            state.starting = None;
             return Ok(None);
         }
         // Asked for while the game was paused already. A pause after the
         // request changes the generation, and then nothing needs saying.
         if state.owner == Owner::Paused {
+            state.starting = None;
             state.panel = Some("play");
             state.activity = Activity::idle(
                 "The game is paused",
@@ -412,20 +426,28 @@ where
             return Ok(None);
         }
     }
-    let reply = request_control(Owner::Agent)?;
+    let reply = request_control(Owner::Agent);
     let mut state = state.lock().unwrap();
-    if state.closed
-        || state.owner == Owner::Paused
-        || state.intent_generation != expected_generation
-    {
+    // Release the startup slot in the same critical section as the grant
+    // or rejection. A later menu action cannot slip between these decisions.
+    state.starting = None;
+    let reply = reply?;
+    if stale(&state) || state.owner != Owner::Manual {
         return Ok(None);
     }
-    if let Some(error) = reply.header.error {
+    if let Some(recovery) = reply.header.recovery {
+        state.pause_for_review();
+        state.recovering = true;
+        state.activity = Activity::idle("Recovered progress needs your review", &recovery);
+        return Ok(None);
+    }
+    if let Some(error) = reply.header.error.or(reply.header.save_error) {
+        state.pause_for_review();
         state.activity = Activity::idle("The co-player could not start", &error);
         return Ok(None);
     }
     if reply.header.owner != Owner::Agent || reply.header.epoch == 0 {
-        state.owner = Owner::Paused;
+        state.pause_for_review();
         state.activity =
             Activity::idle("The co-player could not start", "Control was not granted.");
         return Ok(None);
@@ -2347,6 +2369,77 @@ mod tests {
             assert_eq!((driver.worker_owner, driver.epoch), (owner, 1));
             assert_eq!(state.lock().unwrap().owner, Owner::Paused);
             assert!(driver.still_agent().is_err());
+        }
+    }
+
+    #[test]
+    fn delayed_control_reply_reserves_one_start_and_back_revokes_it() {
+        use super::super::menu_pad;
+
+        let state = Arc::new(Mutex::new(State::new()));
+        let generation = {
+            let mut ui = state.lock().unwrap();
+            ui.episode_requested = Some(ui.intent_generation);
+            assert!(!menu_pad::available(&ui));
+            let generation = ui.take_start(|s| s.episode_requested.take()).unwrap();
+            assert!(!menu_pad::available(&ui), "dequeued but not yet sent");
+            generation
+        };
+        let result = begin_with(
+            |owner| {
+                assert_eq!(owner, Owner::Agent);
+                // Hold the grant until all these UI events have happened.
+                let mut ui = state.try_lock().expect("no mutex held during control IPC");
+                assert!(!menu_pad::available(&ui), "a second Start must be rejected");
+                ui.cancel_pending();
+                let cancelled = ui.intent_generation;
+                assert_ne!(cancelled, generation);
+                ui.cancel_pending();
+                assert_eq!(ui.intent_generation, cancelled);
+                assert!(!menu_pad::available(&ui), "wait for the stale reply");
+                Ok(ok_control_reply(7))
+            },
+            &state,
+            generation,
+            "Episode 1",
+            "Starting.",
+        );
+        assert!(result.unwrap().is_none());
+        let ui = state.lock().unwrap();
+        assert!(!ui.task_running && !ui.queued());
+        assert_eq!(ui.owner, Owner::Manual);
+        assert!(menu_pad::available(&ui));
+    }
+
+    #[test]
+    fn cancelled_or_failed_grants_release_the_start_slot() {
+        let state = Arc::new(Mutex::new(State::new()));
+        for cancel in [true, false] {
+            let generation = {
+                let mut ui = state.lock().unwrap();
+                ui.task_requested = Some(ui.intent_generation);
+                let generation = ui.take_start(|s| s.task_requested.take()).unwrap();
+                if cancel {
+                    ui.cancel_pending();
+                }
+                generation
+            };
+            let result = begin_with(
+                |_| {
+                    assert!(!cancel, "Back before the request must prevent IPC");
+                    Err("worker unavailable".into())
+                },
+                &state,
+                generation,
+                "Grinding",
+                "",
+            );
+            if cancel {
+                assert!(result.unwrap().is_none());
+            } else {
+                assert!(result.is_err());
+            }
+            assert_eq!(state.lock().unwrap().starting, None);
         }
     }
 

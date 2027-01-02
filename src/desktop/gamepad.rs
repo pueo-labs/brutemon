@@ -24,6 +24,11 @@ pub trait GamepadBackend: Send {
     fn north_pressed(&self) -> bool {
         false
     }
+    /// A reserved face button, a mixed chord or a reconnect is still held.
+    /// Zero worker keys here must not arm a menu or an approval.
+    fn blocked(&self) -> bool {
+        false
+    }
     fn wait_for_release(&mut self) {}
 }
 
@@ -133,8 +138,10 @@ impl Shortcut {
 pub struct Pads {
     gilrs: Option<Gilrs>,
     pub profile: i32,
+    pub layout: i32,
     pub hint: &'static str,
     shortcut: Shortcut,
+    menu: Shortcut,
     ready: bool,
     connected: usize,
 }
@@ -146,9 +153,13 @@ impl GamepadBackend for Pads {
     fn north_pressed(&self) -> bool {
         self.shortcut.pressed
     }
+    fn blocked(&self) -> bool {
+        !self.ready
+    }
     fn wait_for_release(&mut self) {
         self.ready = false;
         self.shortcut = Shortcut::default();
+        self.menu = Shortcut::default();
     }
 }
 
@@ -221,11 +232,18 @@ impl Pads {
         Self {
             gilrs: Gilrs::new().ok(),
             profile: 0,
+            layout: 0,
             hint: hints(0),
             shortcut: Shortcut::default(),
+            menu: Shortcut::default(),
             ready: false,
             connected: 0,
         }
+    }
+
+    /// Never steal Back on a two-button pad, where West is a game button.
+    pub(super) fn menu_pressed(&self) -> bool {
+        self.menu.pressed
     }
 
     /// Current button mask (A=0..Down=7, R=8, L=9) across connected pads and the number connected.
@@ -241,14 +259,18 @@ impl Pads {
             );
         }
         let mut north = false;
+        let mut west = false;
         let mut keys = 0u16;
         let mut connected = 0;
         self.hint = hints(self.profile);
+        self.layout = 0;
         for (_, pad) in gilrs.gamepads() {
             connected += 1;
             north |= pad.is_pressed(Button::North);
             let profile = resolve(self.profile, pad.vendor_id(), pad.name());
             let (confirm, back) = faces(profile);
+            west |= back != Button::West && confirm != Button::West && pad.is_pressed(Button::West);
+            self.layout = if connected == 1 { profile } else { 0 };
             if connected == 1 {
                 self.hint = hints(profile)
             }
@@ -275,14 +297,19 @@ impl Pads {
         }
         // A button held during launch or connection must not leak into play.
         changed |= connected != self.connected;
-        self.shortcut.update(north, keys, changed);
-        if changed {
-            self.ready = false;
-            self.connected = connected;
-        }
-        self.ready |= keys == 0 && !north;
+        self.shortcut
+            .update(north, keys | u16::from(west), changed || connected != 1);
+        self.menu
+            .update(west, keys | u16::from(north), changed || connected != 1);
+        self.connected = connected;
+        self.ready = released(self.ready, changed, north || west, keys);
         (if self.ready { keys } else { 0 }, connected)
     }
+}
+
+// Treat held shortcuts as physical input even after their rising edge.
+fn released(ready: bool, changed: bool, shortcut: bool, keys: u16) -> bool {
+    !shortcut && (keys == 0 || (ready && !changed))
 }
 
 fn stick(value: f32, positive: u16, negative: u16) -> u16 {
@@ -344,6 +371,18 @@ mod tests {
             shortcut.update(north, keys, changed);
             assert_eq!(shortcut.pressed, want);
         }
+    }
+
+    #[test]
+    fn mixed_shortcuts_and_reconnects_need_full_release_before_confirm() {
+        for (changed, shortcut) in [(false, true), (true, false), (true, true)] {
+            let blocked = released(true, changed, shortcut, A);
+            assert!(!blocked);
+            assert!(!released(blocked, false, true, 0));
+            assert!(!released(blocked, false, false, A));
+            assert!(released(blocked, false, false, 0));
+        }
+        assert!(released(true, false, false, A));
     }
 
     #[test]

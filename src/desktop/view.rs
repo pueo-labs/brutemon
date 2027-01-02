@@ -117,7 +117,7 @@ slint::slint! {
     // kind: 0 opens, 1 cannot be opened, 2 waits for a recovery to be accepted
     export struct AchievementRow { name: string, detail: string, name-ja: string, detail-ja: string, earned: bool }
     export struct BrowserRow { name: string, path: string, folder: bool }
-    export struct GameCard { stats: string, stats-ja: string, when-ja: string, team-ja: string, goal-text: string, can-cancel: bool, can-start: bool, can-retarget: bool, can-check: bool, can-resume: bool, title: string, player: string, team: string, when: string, note: string, kind: int, primary: bool, reviewing: bool }
+    export struct GameCard { crystal: bool, stats: string, stats-ja: string, when-ja: string, team-ja: string, goal-text: string, can-cancel: bool, can-start: bool, can-retarget: bool, can-check: bool, can-resume: bool, title: string, player: string, team: string, when: string, note: string, kind: int, primary: bool, reviewing: bool }
     export struct Ability { name: string, note: string, available: bool }
 
     export global Cast {
@@ -245,6 +245,17 @@ slint::slint! {
         in property <string> owner-text: "You";
         // 0 you, 1 co-player, 2 paused, 3 stopped
         in property <int> owner-kind: 0;
+        in property <int> pad-layout;
+        private property <string> pad-confirm: root.pad-layout == 3 ? "×" : root.pad-layout == 6 ? root.label-for("South","下") : "A";
+        private property <string> pad-back: root.pad-layout == 3 ? "○" : root.pad-layout == 6 ? root.label-for("West","左") : "B";
+        private property <string> pad-menu: root.pad-layout == 3 ? "□" : root.pad-layout == 1 ? "Y" : root.pad-layout == 6 || root.pad-layout == 0 ? "H" : "X";
+        private property <string> pad-stop: root.pad-layout == 3 ? "△" : root.pad-layout == 1 ? "X" : "Y";
+        private property <string> pad-actions: root.pad-confirm + root.label-for("  Select     ","  決定     ") + root.pad-back + root.label-for("  Back","  戻る");
+        private property <string> pad-guide: root.panel == "search-setup" ? root.label-for("Left/Right  Change     L/R  100     ","左右  変更     L/R  100     ") + root.pad-actions
+            : root.panel == "tasks" ? root.label-for("Up/Down  Choose     ","上下  選択     ") + root.pad-actions
+            : root.panel == "result" ? root.pad-back + root.label-for("  Not now","  あとで")
+            : root.panel == "task" ? (root.pad-layout == 6 ? root.label-for("Hold Start + Select to take control","スタートとセレクトを長押しで交代") : root.pad-stop + root.label-for("  Take control","  操作を取り戻す"))
+            : root.pad-confirm + " = A     " + root.pad-back + " = B" + (root.tasks-supported ? "     " + root.pad-menu + root.label-for("  Hand over","  相棒に任せる") : "") + (root.pad-layout == 6 ? "" : "     " + root.pad-stop + (root.owner-kind == 2 ? root.label-for("  Resume","  再開") : root.label-for("  Pause","  一時停止")));
         in property <string> speed-text: "1x";
         in property <bool> failed: false;
         in property <bool> recovering: false;
@@ -360,7 +371,75 @@ slint::slint! {
         callback release-keys();
         out property <bool> review-focus: game-input.has-focus;
         out property <bool> shortcuts-enabled: game-input.has-focus && !root.library-open && !root.help-open && (root.panel == "play" || root.panel == "task");
+        out property <bool> menu-focus: game-input.has-focus && !root.help-open && !root.library-open;
+        in-out property <int> task-cursor: 0;
+        in-out property <int> setup-row: 0;
+        changed hunt-mode => { if root.setup-row == 5 && root.hunt-mode != 1 { root.setup-row = 4; } }
+        changed hunt-budget => { if root.setup-row == 3 && root.hunt-budget != 4 { root.setup-row = 2; } }
+        callback panel-step(int);
+        function move-setup(step: int) {
+            // Skip hidden rows. Always leave a reachable confirm row.
+            let next = Math.mod(root.setup-row + step + 8,8);
+            if (next == 1 && !root.choose-starter) || (next == 3 && root.hunt-budget != 4) || (next == 5 && root.hunt-mode != 1) {
+                root.setup-row = next + step;
+            } else { root.setup-row = next; }
+        }
+        function edit-setup(step: int) {
+            if root.setup-row == 0 {
+                let choices = root.shiny-supported ? 3 : 2;
+                root.hunt-target = Math.mod(root.hunt-target + step + choices,choices);
+            }
+            if root.setup-row == 1 && root.choose-starter { root.hunt-starter = Math.mod(root.hunt-starter + step + 3,3); }
+            if root.setup-row == 2 { root.hunt-budget = Math.mod(root.hunt-budget + step + 5,5); }
+            if root.setup-row == 3 && root.hunt-budget == 4 { root.batch-size = Math.clamp(root.batch-size + step,1,5000000); }
+            if root.setup-row == 4 { root.hunt-mode = 1 - root.hunt-mode; }
+            if root.setup-row == 5 && root.hunt-mode == 1 { root.hunt-limit = Math.clamp(root.hunt-limit + step,1,5000000); }
+            if root.setup-row == 6 { root.hunt-workers = Math.clamp(root.hunt-workers + step,1,16); }
+        }
+        panel-step(step) => {
+            if step == 2 && (root.panel == "tasks" || root.panel == "search-setup")
+                && !root.library-open && !root.help-open && !root.failed && !root.closing
+                && !root.clean-capture && root.owner-kind != 1 {
+                root.cancel-pending();
+                root.panel = root.panel == "search-setup" && !root.recovering && !root.close-failed ? "tasks" : "play";
+                root.focus-game();
+                return;
+            }
+            if root.close-failed { return; }
+            if root.library-open || root.help-open || root.failed || root.closing || root.recovering || root.clean-capture || root.owner-kind != 0 { return; }
+            if root.panel == "result" && step == 2 { root.later-result(); root.focus-game(); return; }
+            if root.panel == "play" && step == 5 && root.tasks-supported {
+                root.details-open = false;
+                root.release-keys();
+                root.task-cursor = root.tasks.length > 1 && !root.tasks[0].available && root.tasks[1].available ? 1 : 0;
+                root.panel = "tasks";
+                root.focus-game();
+                return;
+            }
+            if root.panel == "tasks" {
+                if root.tasks.length == 0 { return; }
+                if Math.abs(step) == 1 {
+                    root.task-cursor = Math.mod(root.task-cursor + step + root.tasks.length,root.tasks.length);
+                }
+                if step == 0 && root.task-cursor < root.tasks.length && root.tasks[root.task-cursor].available {
+                    root.setup-row = 0; root.choose-task(root.task-cursor); root.focus-game();
+                }
+                return;
+            }
+            if root.panel == "search-setup" {
+                if Math.abs(step) == 1 { root.move-setup(step); }
+                if Math.abs(step) == 3 { root.edit-setup(step > 0 ? 1 : -1); }
+                if Math.abs(step) == 4 && (root.setup-row == 3 || root.setup-row == 5) { root.edit-setup(step > 0 ? 100 : -100); }
+                if step == 0 {
+                    if root.setup-row == 7 { root.start-hunt(); root.focus-game(); }
+                    else { root.move-setup(1); }
+                }
+            }
+        }
         callback focus-game();
+        callback cancel-pending();
+        callback resume-recovered();
+        callback retry-close();
         callback toggle-pause();
         callback export-save();
         callback open-library();
@@ -496,7 +575,7 @@ slint::slint! {
                 Button {
                     text: root.owner-kind == 2 ? root.label-for("Resume", "再開") : root.label-for("Pause", "一時停止"); width: 92px;
                     accessible-label: root.owner-kind == 2 ? root.label-for("Resume the game", "ゲームを再開") : root.label-for("Pause the game", "ゲームを一時停止");
-                    enabled: !root.failed && !root.closing;
+                    enabled: !root.failed && !root.closing && !root.recovering && !root.close-failed;
                     clicked => { root.toggle-pause(); root.focus-game(); }
                 }
                 Button {
@@ -535,6 +614,28 @@ slint::slint! {
                                     return accept;
                                 }
                                 let code = root.key-code(event.text);
+                                if root.panel == "play" && (event.text == "h" || event.text == "H") && root.menu-focus {
+                                    if !event.repeat { root.panel-step(5); }
+                                    return accept;
+                                }
+                                if root.panel == "result" {
+                                    if !event.repeat && root.owner-kind == 0 && (event.text == Key.Escape || code == 2) {
+                                        root.panel-step(2);
+                                    }
+                                    return accept;
+                                }
+                                if root.panel == "tasks" || root.panel == "search-setup" {
+                                    if event.repeat { return accept; }
+                                    if event.text == Key.Escape || code == 2 { root.panel-step(2); }
+                                    if code == 1 || code == 8 { root.panel-step(0); }
+                                    if code == 64 { root.panel-step(-1); }
+                                    if code == 128 { root.panel-step(1); }
+                                    if code == 32 { root.panel-step(-3); }
+                                    if code == 16 { root.panel-step(3); }
+                                    if code == 512 { root.panel-step(-4); }
+                                    if code == 256 { root.panel-step(4); }
+                                    return accept;
+                                }
                                 if root.panel == "budget" {
                                     if !event.repeat {
                                         root.budget-input(root.budget-id, event.text == Key.Escape ? 2 : event.text == Key.Return ? 1 : code);
@@ -551,7 +652,10 @@ slint::slint! {
                             }
                             key-released(event) => {
                                 let code = root.key-code(event.text);
-                                if code != 0 { root.key-input(code, false); return accept; }
+                                if code != 0 {
+                                    if root.panel == "play" || root.panel == "task" { root.key-input(code, false); }
+                                    return accept;
+                                }
                                 return reject;
                             }
                             focus-lost => { root.release-keys(); }
@@ -860,8 +964,8 @@ slint::slint! {
                         }
                     }
                     if root.show-hint && !root.help-open && !root.library-open && !root.show-active && !root.clean-capture: Text {
-                        text: root.label-for("Arrow keys move. Z is A, X is B, Enter is Start, Space is Select. Click the game to play.", "画面をクリックして操作。方向キーで移動、Z は A、X は B、Enter はスタート、スペースはセレクト。");
-                        color: Theme.text-muted; font-size: 12px; horizontal-alignment: center;
+                        text: root.pad-layout > 0 ? root.pad-guide : root.label-for("Arrow keys move. Z is A, X is B, Enter is Start, Space is Select. Click the game to play.", "画面をクリックして操作。方向キーで移動、Z は A、X は B、Enter はスタート、スペースはセレクト。");
+                        color: root.pad-layout > 0 ? Theme.text-body : Theme.text-muted; font-size: root.pad-layout > 0 ? 16px : 12px; horizontal-alignment: center;
                     }
                 }
 
@@ -949,7 +1053,7 @@ slint::slint! {
                                 }
                                 for task[index] in root.tasks: VerticalLayout {
                                     spacing: 3px;
-                                    Button { text: task.title; enabled: task.available; clicked => { root.choose-task(index); root.focus-game(); } }
+                                    Button { text: (root.task-cursor == index ? "> " : "") + task.title; primary: root.task-cursor == index; enabled: task.available; clicked => { root.task-cursor = index; root.panel-step(0); } }
                                     Body { text: task.detail; font-size: 12px; color: Theme.text-dim; }
                                 }
                             }
@@ -957,24 +1061,26 @@ slint::slint! {
                             if root.panel == "search-setup": VerticalLayout {
                                 alignment: start;
                                 spacing: 6px;
-                                Text { text: root.label-for("Find a starter","最初の１匹を探す"); color: Theme.text; font-family: Theme.heading; font-size: 20px; font-weight: 600; }
-                                Caption { text: root.label-for("GOAL","目標"); }
+                                Text { text: root.label-for("Starter   /   Arrows  A  B","最初の１匹   /   方向  A  B"); color: Theme.text; font-family: Theme.heading; font-size: 20px; font-weight: 600; }
+                                Caption { text: (root.setup-row == 0 ? "> " : "") + root.label-for("GOAL","目標"); }
                                 ComboBox { model: root.shiny-supported ? [root.label-for("The perfect shiny (15/10/10/10)","最高個体値の色違い (15/10/10/10)"), root.label-for("Any shiny","色違い"), root.label-for("Best stats in the budget","回数内で一番の個体値")] : [root.label-for("Perfect stats (15/15/15/15)","最高個体値 (15/15/15/15)"), root.label-for("Best stats in the budget","回数内で一番の個体値")]; current-index <=> root.hunt-target; }
-                                if root.choose-starter: Caption { text: root.label-for("STARTER","最初の１匹"); }
+                                if root.choose-starter: Caption { text: (root.setup-row == 1 ? "> " : "") + root.label-for("STARTER","最初の１匹"); }
                                 if root.choose-starter: ComboBox { model: root.kanto-starters ? [root.label-for("Charmander","ヒトカゲ"), root.label-for("Squirtle","ゼニガメ"), root.label-for("Bulbasaur","フシギダネ")] : [root.label-for("Cyndaquil","ヒノアラシ"), root.label-for("Totodile","ワニノコ"), root.label-for("Chikorita","チコリータ")]; current-index <=> root.hunt-starter; }
-                                Caption { text: root.label-for("ATTEMPTS","試行回数"); }
+                                Caption { text: (root.setup-row == 2 ? "> " : "") + root.label-for("ATTEMPTS","試行回数"); }
                                 HorizontalLayout {
                                     spacing: 8px;
                                     ComboBox { model: ["500", "5,000", "50,000", root.label-for("Until found","見つかるまで"), root.label-for("Custom","指定する")]; current-index <=> root.hunt-budget; horizontal-stretch: 1; }
+                                    if root.hunt-budget == 4 && root.setup-row == 3: Caption { text: ">"; vertical-alignment: center; }
                                     if root.hunt-budget == 4: SpinBox { minimum: 1; maximum: 5000000; value <=> root.batch-size; accessible-label: root.label-for("Attempts per batch","今回の試行回数"); }
                                 }
-                                Caption { text: root.label-for("CHECKPOINT BUDGET","チェックポイントの試行上限"); }
+                                Caption { text: (root.setup-row == 4 ? "> " : "") + root.label-for("CHECKPOINT BUDGET","チェックポイントの試行上限"); }
                                 HorizontalLayout {
                                     spacing: 8px;
                                     ComboBox { model: [root.label-for("One search","今回のみ"), root.label-for("Shared limit","上限を共有")]; current-index <=> root.hunt-mode; horizontal-stretch: 1; }
+                                    if root.hunt-mode == 1 && root.setup-row == 5: Caption { text: ">"; vertical-alignment: center; }
                                     if root.hunt-mode == 1: SpinBox { minimum: 1; maximum: 5000000; value <=> root.hunt-limit; accessible-label: root.label-for("Shared limit for this checkpoint","このチェックポイントの共有上限"); }
                                 }
-                                Caption { text: root.label-for("BACKGROUND COPIES","同時に動かすコピー"); }
+                                Caption { text: (root.setup-row == 6 ? "> " : "") + root.label-for("BACKGROUND COPIES","同時に動かすコピー"); }
                                 HorizontalLayout {
                                     spacing: 8px;
                                     Text { text: root.label-for("Up to","最大"); color: Theme.text-body; vertical-alignment: center; }
@@ -1028,17 +1134,30 @@ slint::slint! {
 
                             if root.panel != "play" && root.panel != "task": Rectangle { vertical-stretch: 1; }
 
-                            if root.panel == "play" && root.recovering: Button { text: root.label-for("Resume recovered save", "復旧したセーブから再開"); height: 38px; primary: true; clicked => { root.toggle-pause(); root.focus-game(); } }
-                            if root.panel == "play" && root.close-failed: Button { text: root.label-for("Close using last saved revision", "前回のセーブを使って閉じる"); height: 38px; primary: true; clicked => { root.force-close(); } }
-                            if root.panel == "play" && root.tasks-supported: Button {
-                                text: root.label-for("Hand over", "相棒に任せる");
+                            if root.panel == "play" && root.recovering && !root.close-failed: Button {
+                                text: root.label-for("Resume recovered save", "復旧したセーブから再開");
+                                height: 38px; primary: true; enabled: !root.failed && !root.closing;
+                                clicked => { root.resume-recovered(); root.focus-game(); }
+                            }
+                            if root.panel == "play" && root.close-failed: Button {
+                                text: root.label-for("Retry saving and close", "もう一度保存して閉じる");
+                                height: 38px; primary: true; enabled: !root.failed && !root.closing;
+                                clicked => { root.retry-close(); }
+                            }
+                            if root.panel == "play" && root.close-failed: Button {
+                                text: root.label-for("Close using last saved revision", "前回のセーブを使って閉じる");
+                                height: 38px; enabled: !root.failed && !root.closing;
+                                clicked => { root.force-close(); }
+                            }
+                            if root.panel == "play" && root.tasks-supported && !root.recovering && !root.close-failed: Button {
+                                text: root.label-for("Hand over", "相棒に任せる") + "   [" + root.pad-menu + "]";
                                 primary: true;
                                 accessible-label: root.label-for("Hand over: choose a task for the co-player", "相棒に任せる作業を選ぶ");
-                                height: 40px; enabled: !root.failed && !root.closing && !root.recovering;
-                                clicked => { root.panel = "tasks"; }
+                                height: 40px; enabled: root.owner-kind == 0 && !root.failed && !root.closing && !root.recovering;
+                                clicked => { root.panel-step(5); }
                             }
                             if root.panel == "task": Button { text: root.primary-text; primary: true; height: 40px; clicked => { root.take-control(); root.focus-game(); } }
-                            if root.panel == "tasks": Button { text: root.label-for("Back", "戻る"); height: 36px; clicked => { root.panel = "play"; } }
+                            if root.panel == "tasks": Button { text: root.label-for("Back", "戻る"); height: 36px; clicked => { root.panel-step(2); } }
                             if root.panel == "budget": HorizontalLayout {
                                 spacing: 8px;
                                 Button { text: root.label-for("Cancel","キャンセル"); primary: !root.budget-yes; height: 40px; clicked => { root.budget-input(root.budget-id,-1); root.focus-game(); } }
@@ -1046,8 +1165,8 @@ slint::slint! {
                             }
                             if root.panel == "search-setup": HorizontalLayout {
                                 spacing: 8px;
-                                Button { text: root.label-for("Back","戻る"); height: 38px; clicked => { root.panel = "tasks"; } }
-                                Button { text: root.hunt-mode == 1 ? root.label-for("Walk to preview","確認へ進む") : root.label-for("Start search","探索開始"); primary: true; accessible-label: root.hunt-mode == 1 ? root.label-for("Walk to the checkpoint and preview shared attempts","チェックポイントまで進み、共有の試行回数を確認") : root.label-for("Start the starter search","最初の１匹を探す"); height: 38px; horizontal-stretch: 1; clicked => { root.start-hunt(); root.focus-game(); } }
+                                Button { text: root.label-for("Back","戻る"); height: 38px; clicked => { root.panel-step(2); } }
+                                Button { text: (root.setup-row == 7 ? "> " : "") + (root.hunt-mode == 1 ? root.label-for("Walk to preview","確認へ進む") : root.label-for("Start search","探索開始")); primary: root.setup-row == 7; accessible-label: root.hunt-mode == 1 ? root.label-for("Walk to the checkpoint and preview shared attempts","チェックポイントまで進み、共有の試行回数を確認") : root.label-for("Start the starter search","最初の１匹を探す"); height: 38px; horizontal-stretch: 1; clicked => { root.start-hunt(); root.focus-game(); } }
                             }
                             if root.panel == "result": VerticalLayout {
                                 spacing: 8px;
@@ -1142,6 +1261,11 @@ slint::slint! {
             return root.japanese ? ja : en;
         }
         in-out property <bool> notebook-open;
+        changed japanese => {
+            if root.preference-notice == "Applies now. Save settings to keep this layout." || root.preference-notice == "配置を変更しました。次回も使うには設定を保存してください。" {
+                root.preference-notice = root.label-for("Applies now. Save settings to keep this layout.", "配置を変更しました。次回も使うには設定を保存してください。");
+            }
+        }
         function switch-language() {
             if root.saving-preferences || root.changing-folder { return; }
             root.japanese = !root.japanese;
@@ -1192,6 +1316,7 @@ slint::slint! {
             : root.busy != "" || root.loading ? 3 : root.found-title != "" ? 7 : 1;
         callback edit-name(string);
         private property <bool> wide: root.width >= 1050px;
+        private property <float> shelf-scale: Math.clamp(min(root.width / 1120px, root.height / 650px),1.0,3.0);
         // A result or a problem that belongs to no single card.
         in property <string> notice;
         in property <bool> notice-warning: false;
@@ -1339,7 +1464,7 @@ slint::slint! {
         callback save-preferences();
         in property <bool> saving-preferences;
         in-out property <string> preference-notice;
-        private property <bool> settings-open;
+        out property <bool> settings-open;
         in-out property <int> section;
         private property <string> folder-input;
         in-out property <int> folder-cursor;
@@ -1519,11 +1644,24 @@ slint::slint! {
             start-keys.focus();
         }
         in property <string> pad-hint: "A Select   B Back";
+        in property <string> pad-aux: "Select";
         in-out property <int> cursor;
         in-out property <int> selected-game;
         private property <int> tool-index;
         private property <int> detail-index: -1;
         private property <bool> watch-setup;
+        in-out property <bool> watch-library: false;
+        in property <bool> fullscreen-display: false;
+        private property <bool> couch: root.fullscreen-display || root.pad-count > 0 || root.watch-library;
+        out property <bool> import-visible: !root.couch || !root.wide || root.library-empty || root.add-cursor >= 0 || root.reader-found || root.tools-open;
+        private property <bool> quick-stats: root.wide && !root.import-visible;
+        in property <int> first-crystal: -1;
+        function pick-episode() {
+            root.settings();
+            root.watch-library = true;
+            root.detail-index = -1;
+            if root.first-crystal >= 0 { root.selected-game = root.first-crystal; }
+        }
         out property <bool> menu-focus: start-keys.has-focus;
         property <[string]> choices: root.japanese
             ? ["プレイ", "おまかせプレイ", "実績", "ツール", "設定"]
@@ -1536,7 +1674,7 @@ slint::slint! {
             if root.settings-open { root.settings(); }
             if root.tools-open { root.toggle-tools(); }
             root.notebook-open = false;
-            root.menu-open = true; root.add-cursor = -1;
+            root.menu-open = true; root.add-cursor = -1; root.watch-library = false;
             start-keys.focus();
         }
         function choose(i: int) {
@@ -1591,7 +1729,9 @@ slint::slint! {
                 }
                 if root.section == 4 && step == 0 { root.testing-pad = true; }
                 if root.section == 4 && step == 4 && !root.saving-preferences && root.name-valid { root.save-preferences(); }
-                if step == 0 && root.section == 1 { root.settings(); }
+                if step == 0 && root.section == 1 {
+                    if root.watch-setup { root.pick-episode(); } else { root.settings(); }
+                }
             } else if root.tools-open {
                 if step == 0 { root.open-tool(["starter-search","wild-hunt","library","cartridge","export"][root.tool-index]); }
                 else { root.tool-index = Math.mod(root.tool-index + (step > 0 ? 1 : -1) + 5,5); }
@@ -1760,7 +1900,7 @@ slint::slint! {
                 }
                 Button {
                     x: parent.width - self.width - 24px; y: 20px; width: 190px; height: 36px;
-                    text: root.label-for("I / Select   日本語", "I / Select   English");
+                    text: (root.pad-count > 0 ? root.pad-aux : "I / Select") + root.label-for("   日本語", "   English");
                     enabled: !root.saving-preferences && !root.changing-folder;
                     clicked => { root.switch-language(); }
                 }
@@ -1801,32 +1941,129 @@ slint::slint! {
                     }
                 }
             }
+            if root.settings-open && root.watch-setup && !root.picking: watch := Rectangle {
+                width: root.width; height: root.height;
+                background: Theme.modern ? @linear-gradient(150deg, Theme.background, Theme.surface-header) : Theme.background;
+                property <length> unit: min(self.height / 240, self.width / 384);
+                property <length> body-size: max(15px, self.unit * 6.2);
+                property <length> choice-size: max(16px, self.unit * 6.9);
+                if Theme.eight && !root.plain-backdrop: Skyline { }
+                if Theme.art-style == 0 && !root.plain-backdrop: Image {
+                    source: @image-url("assets/summit.png"); width: 100%; height: 100%;
+                    image-fit: fill; image-rendering: pixelated;
+                }
+                if Theme.modern && !root.plain-backdrop: Rectangle {
+                    width: watch.unit * 122; height: self.width; border-radius: self.width / 2;
+                    x: watch.width * 0.761 - self.width / 2; y: watch.height * 0.496 - self.height / 2;
+                    background: Theme.accent-dim;
+                }
+                for c[i] in [#14102f, #9c385f, #ff984a, #ffe381]: Text {
+                    visible: (Theme.art-style == 0 && !root.plain-backdrop) || i == 3;
+                    x: watch.width * 0.06; y: watch.height * 0.06 - i * watch.unit;
+                    text: root.label-for("Let's Play", "おまかせプレイ");
+                    font-family: root.japanese ? "" : Theme.heading; font-size: watch.unit * 19;
+                    font-weight: 700; color: Theme.art-style == 0 && !root.plain-backdrop ? c : Theme.text;
+                }
+                Button {
+                    x: watch.width * 0.94 - self.width; y: watch.height * 0.065;
+                    width: watch.unit * 55; height: watch.unit * 15;
+                    text: root.label-for("Menu", "メニュー"); label-size: watch.body-size;
+                    clicked => { root.home(); }
+                }
+                if root.guide-visible && root.avatar != 6 && !Theme.eight: CrewArt {
+                    x: watch.width * 0.761 - self.width / 2; y: watch.height * 0.764 - self.height;
+                    avatar: root.avatar; width: watch.unit * 128; height: self.width;
+                    accessible-label: root.crew-names[root.avatar];
+                }
+                if root.guide-visible && (root.avatar == 6 || Theme.eight): Portrait {
+                    x: watch.width * 0.761 - self.width / 2; y: watch.height * 0.685 - self.height;
+                    avatar: root.avatar; width: watch.unit * 87; height: self.width;
+                    motion: !root.still-portraits; reaction: root.lets-play-value + 1;
+                }
+                BoxFrame {
+                    x: watch.width * 0.06; y: watch.height * 0.205; width: watch.width * 0.51; height: watch.height * 0.56;
+                    VerticalLayout {
+                        padding: watch.unit * 9; spacing: watch.unit * 3;
+                        Text {
+                            text: root.label-for("CRYSTAL   /   GOAL", "クリスタル   /   目標");
+                            color: Theme.accent-bright; font-size: watch.body-size; font-family: root.japanese ? "" : Theme.heading;
+                        }
+                        for title[i] in [root.label-for("Next badge", "次のバッジ"), root.label-for("Episode 1   /   Headbutt", "第１話   /   ずつき")]: Button {
+                            height: watch.unit * 18; text: title; label-size: watch.choice-size;
+                            primary: root.lets-play-goal == i;
+                            clicked => { root.set-lets-play-goal(i); start-keys.focus(); }
+                        }
+                        Text {
+                            text: root.label-for("PRIORITY", "優先すること");
+                            color: Theme.accent-bright; font-size: watch.body-size;
+                            font-family: root.japanese ? "" : Theme.heading; vertical-alignment: bottom;
+                        }
+                        HorizontalLayout {
+                            spacing: watch.unit * 3;
+                            for title[i] in [root.label-for("Safe", "安全"), root.label-for("Rare finds", "色違い"), root.label-for("Fast", "速さ")]: Button {
+                                height: watch.unit * 17; text: title; label-size: watch.choice-size;
+                                primary: root.lets-play-value == i;
+                                clicked => { root.set-lets-play-value(i); start-keys.focus(); }
+                            }
+                        }
+                        Text {
+                            text: root.lets-play-value == 2 ? root.label-for("Repeat walks at 8x. Battles at 1x.", "通った道は８倍速、バトルは等速。")
+                                : root.lets-play-value == 1 ? root.label-for("Pause on a shiny. Same odds in all modes.", "色違いで一時停止。確率は全モード共通。")
+                                : root.label-for("Repeat walks at 4x. Battles at 1x.", "通った道は４倍速、バトルは等速。");
+                            color: Theme.text; font-family: root.japanese ? "" : Theme.heading;
+                            font-size: watch.body-size; wrap: word-wrap; vertical-alignment: center;
+                        }
+                    }
+                }
+                BoxFrame {
+                    x: watch.width * 0.06; y: watch.height * 0.815; width: watch.width * 0.88; height: watch.height * 0.15;
+                    HorizontalLayout {
+                        padding: watch.unit * 6; padding-left: watch.unit * 9; spacing: watch.unit * 4;
+                        VerticalLayout {
+                            alignment: center; spacing: watch.unit * 2; horizontal-stretch: 1;
+                            Text {
+                                text: root.label-for("Up / Down   Goal      Left / Right   Priority", "上下で目標を、左右で優先項目を変更");
+                                color: Theme.text; font-size: watch.body-size; font-family: root.japanese ? "" : Theme.heading;
+                            }
+                            Text {
+                                text: root.pad-count > 0 ? root.pad-hint : root.label-for("Enter   Choose a game      Esc   Back", "Enter  ゲームを選ぶ     Esc  戻る");
+                                color: Theme.accent-bright; font-size: watch.body-size; font-family: root.japanese ? "" : Theme.heading;
+                            }
+                        }
+                        Button {
+                            width: watch.unit * 94; height: watch.unit * 22; primary: true;
+                            text: root.label-for("Choose a game", "ゲームを選ぶ"); label-size: watch.choice-size;
+                            clicked => { root.pick-episode(); }
+                        }
+                    }
+                }
+            }
             VerticalLayout {
-            visible: !root.menu-open && !root.picking;
+            visible: !root.menu-open && !root.picking && !root.watch-setup;
             x: 0px; y: 0px; width: parent.width; height: parent.height;
             padding: root.wide ? 24px : 14px; spacing: 16px;
             HorizontalLayout {
-                height: 46px; spacing: 10px;
-                Image { source: @image-url("assets/mark.svg"); width: 40px; height: 40px; }
+                height: 46px * root.shelf-scale; spacing: 10px * root.shelf-scale;
+                Image { source: @image-url("assets/mark.svg"); width: 40px * root.shelf-scale; height: 40px * root.shelf-scale; }
                 VerticalLayout {
                     alignment: center; horizontal-stretch: 1;
-                    Text { text: "Brutémon"; color: Theme.text; font-family: Theme.heading; font-size: 26px; font-weight: 800; letter-spacing: -0.7px; }
+                    Text { text: "Brutémon"; color: Theme.text; font-family: Theme.heading; font-size: 26px * root.shelf-scale; font-weight: 800; letter-spacing: -0.7px; }
                 }
-                Button { text: root.label-for("Menu", "メニュー"); enabled: !root.changing-folder; width: 80px; clicked => { root.home(); } }
-                notebook-btn := Button { visible: !root.settings-open;
+                Button { label-size: 15px * root.shelf-scale; text: root.label-for("Menu", "メニュー"); enabled: !root.changing-folder; width: 80px * root.shelf-scale; clicked => { root.home(); } }
+                notebook-btn := Button { label-size: 15px * root.shelf-scale; visible: !root.settings-open;
                     text: root.notebook-open ? root.label-for("Back to library", "ライブラリに戻る") : root.label-for("Achievements", "実績");
-                    width: 146px;
+                    width: 146px * root.shelf-scale;
                     clicked => { if root.tools-open { root.toggle-tools(); } root.notebook-open = !root.notebook-open; }
                 }
-                tools-btn := Button { visible: !root.settings-open;
-                    text: root.tools-open ? root.label-for("Hide tools", "閉じる") : root.label-for("Tools", "ツール"); width: 100px;
+                tools-btn := Button { label-size: 15px * root.shelf-scale; visible: !root.settings-open;
+                    text: root.tools-open ? root.label-for("Hide tools", "閉じる") : root.label-for("Tools", "ツール"); width: 100px * root.shelf-scale;
                     accessible-label: root.label-for("Tools menu: starter search, wild hunt, library, cartridge reader, export save. Press Escape while open to close.", "ツール：最初の１匹の探索、野生の探索、ライブラリ、カートリッジ、セーブの書き出し。Esc で閉じます。");
                     clicked => { root.notebook-open = false; root.toggle-tools(); }
                 }
-                Button { visible: !root.settings-open; text: root.label-for("Refresh", "更新"); width: 94px; enabled: root.idle; accessible-label: root.label-for("Look again for games and for a cartridge reader", "ゲームと読み取り機を再検出"); clicked => { root.refresh(); } }
-                gear := Button {
+                Button { label-size: 15px * root.shelf-scale; visible: !root.settings-open; text: root.label-for("Refresh", "更新"); width: 94px * root.shelf-scale; enabled: root.idle; accessible-label: root.label-for("Look again for games and for a cartridge reader", "ゲームと読み取り機を再検出"); clicked => { root.refresh(); } }
+                gear := Button { label-size: 15px * root.shelf-scale;
                     icon: @image-url("assets/gear.svg"); accessible-label: root.settings-open ? root.label-for("Back to library", "ライブラリに戻る") : root.label-for("App settings", "アプリの設定");
-                    text: root.settings-open ? root.label-for("Done", "完了") : ""; width: root.settings-open ? 104px : 44px;
+                    text: root.settings-open ? root.label-for("Done", "完了") : ""; width: (root.settings-open ? 104px : 44px) * root.shelf-scale;
                     enabled: !root.changing-folder; clicked => { root.settings(); }
                 }
             }
@@ -1960,8 +2197,8 @@ slint::slint! {
                     width: min(680px, root.width - 56px);
                     x: (root.width - (root.wide ? 48px : 28px) - self.width) / 2;
                     alignment: start; spacing: 18px;
-                    Text { text: root.watch-setup ? root.label-for("Let's Play", "おまかせプレイ") : root.label-for("Settings", "設定"); color: Theme.text; font-family: root.japanese ? "" : Theme.heading; font-size: 26px; font-weight: 700; }
-                    if !root.watch-setup: HorizontalLayout {
+                    Text { text: root.label-for("Settings", "設定"); color: Theme.text; font-family: root.japanese ? "" : Theme.heading; font-size: 26px; font-weight: 700; }
+                    HorizontalLayout {
                         spacing: 8px;
                         for label[i] in [root.label-for("Library", "ライブラリ"), root.label-for("Play", "プレイ"), root.label-for("Appearance", "外観"), root.label-for("Reactions", "リアクション"), root.label-for("Controls", "操作")]: Button {
                             text: label; primary: root.section == i; height: 38px;
@@ -2048,7 +2285,7 @@ slint::slint! {
                             accessible-role: groupbox; accessible-label: root.label-for("Let's Play preferences", "おまかせプレイの設定");
                             VerticalLayout {
                                 padding: 14px; spacing: 10px;
-                                Text { text: root.watch-setup ? root.label-for("Crystal   /   Choose your adventure", "クリスタル   /   冒険を選ぶ") : root.label-for("Let's Play", "おまかせプレイ"); color: Theme.text; font-family: root.japanese ? "" : Theme.heading; font-size: 17px; font-weight: 600; }
+                                Text { text: root.label-for("Let's Play", "おまかせプレイ"); color: Theme.text; font-family: root.japanese ? "" : Theme.heading; font-size: 17px; font-weight: 600; }
                                 HorizontalLayout {
                                     spacing: 12px;
                                     VerticalLayout {
@@ -2072,9 +2309,7 @@ slint::slint! {
                                         }
                                     }
                                 }
-                                if root.watch-setup: Body { text: root.label-for("Up / Down   Goal      Left / Right   Priority      Select   Library", "上下で目標、左右で優先項目、決定でライブラリへ"); color: Theme.accent-bright; }
-                                if root.watch-setup: Button { primary: true; height: 42px; text: root.label-for("Choose a game", "ゲームを選ぶ"); clicked => { root.settings(); } }
-                                Body { text: root.label-for("For this launch. In Crystal, use Hand over to watch Episode 1. Press T to take control.", "今回限りの設定です。クリスタルで「相棒に任せる」から第１話を選びます。T で操作を取り戻せます。"); font-size: 12px; color: Theme.text-dim; }
+                                Body { text: root.label-for("For this launch. In Crystal, use Hand over to watch Episode 1.", "今回限りの設定です。クリスタルで「相棒に任せる」から第１話を選びます。"); font-size: 12px; color: Theme.text-dim; }
                             }
                         }
 
@@ -2302,7 +2537,7 @@ slint::slint! {
                 width: root.width - (root.wide ? 48px : 28px); spacing: 16px; vertical-stretch: 1;
 
                 games-view := Flickable {
-                    width: parent.width - side-view.width - 16px;
+                    width: parent.width - (root.import-visible ? side-view.width + 16px : 0px);
                     content-width: self.width;
                     content-height: max(self.height, games-column.preferred-height);
                     // Tab can reach a button that is scrolled out of view.
@@ -2336,15 +2571,21 @@ slint::slint! {
                             Body { text: root.label-for("English Red, Blue, Yellow and Crystal support automation. LeafGreen 1.0 and Emerald support manual play.", "英語版の赤・青・ピカチュウ・クリスタルは自動操作に対応。リーフグリーン 1.0 とエメラルドは手動で遊べます。"); color: Theme.text-dim; }
                         }
                         if !root.library-empty: HorizontalLayout {
-                            Text { text: root.label-for("Game library", "ゲームライブラリ"); color: Theme.text; font-family: root.japanese ? "" : Theme.heading; font-size: 26px; font-weight: 700; }
-                            if root.wide: Body { text: root.goal-open && root.history-open ? root.label-for("Back   Return to goal", "戻る   目標へ") : root.goal-open ? root.label-for("Back   Close panel", "戻る   閉じる") : root.label-for("Left   Level goal      Right   Stats", "左   レベル目標      右   記録") + (root.copies > 0 ? root.label-for("      Start / C   Copies", "      スタート / C   コピー") : ""); horizontal-alignment: right; vertical-alignment: center; }
+                            Text { text: root.watch-library ? root.label-for("Let's Play", "おまかせプレイ") : root.label-for("Game library", "ゲームライブラリ"); color: Theme.text; font-family: root.japanese ? "" : Theme.heading; font-size: 26px * root.shelf-scale; font-weight: 700; }
+                            if root.wide: Body { font-size: 15px * root.shelf-scale; text: root.goal-open && root.history-open ? root.label-for("Back   Return to goal", "戻る   目標へ") : root.goal-open ? root.label-for("Back   Close panel", "戻る   閉じる") : root.label-for("Left   Level goal      Right   Stats", "左   レベル目標      右   記録") + (root.copies > 0 ? root.label-for("      Start / C   Copies", "      スタート / C   コピー") : ""); horizontal-alignment: right; vertical-alignment: center; }
                         }
-                        if root.loading: Body { text: root.label-for("Reading your games.", "ゲームを読み込んでいます。"); color: Theme.text-dim; }
+                        if root.loading: Body { font-size: 15px * root.shelf-scale; text: root.label-for("Reading your games.", "ゲームを読み込んでいます。"); color: Theme.text-dim; }
                         if !root.library-empty && !root.loading: HorizontalLayout {
-                            spacing: 12px;
-                            if root.guide-visible: Portrait { avatar: root.avatar; width: 48px; height: 48px; motion: !root.still-portraits; reaction: root.library-reaction; }
-                            Body { text: root.guide-visible ? root.buddy-name + "   ·   " + root.label-for(root.guide-title,["かけだし","道案内","攻略研究員","リーグコーチ","記録の守り手"][Math.clamp(root.guide-level - 1,0,4)]) + "   ·   Lv. " + root.guide-level + "   ·   " + root.guide-xp + " XP" : root.label-for("Goal   ·   ", "目標   ·   ") + (root.lets-play-goal == 0 ? root.label-for("Next badge", "次のバッジ") : root.label-for("Headbutt", "ずつき")); vertical-alignment: center; }
-                            Button { text: root.label-for("Play options", "プレイ設定"); width: 118px; clicked => { root.settings(); root.section = 1; } }
+                            spacing: 14px * root.shelf-scale;
+                            if root.guide-visible: Portrait { avatar: root.avatar; width: 48px * root.shelf-scale; height: 48px * root.shelf-scale; motion: !root.still-portraits; reaction: root.library-reaction; }
+                            Body { font-size: 15px * root.shelf-scale; text: root.guide-visible ? root.buddy-name + "   ·   " + root.label-for(root.guide-title,["かけだし","道案内","攻略研究員","リーグコーチ","記録の守り手"][Math.clamp(root.guide-level - 1,0,4)]) + "   ·   Lv. " + root.guide-level + "   ·   " + root.guide-xp + " XP" : root.label-for("Goal   ·   ", "目標   ·   ") + (root.lets-play-goal == 0 ? root.label-for("Next badge", "次のバッジ") : root.label-for("Headbutt", "ずつき")); vertical-alignment: center; }
+                            if root.couch && root.wide && !root.reader-found && !root.tools-open && !root.goal-open: Button {
+                                height: 34px * root.shelf-scale; width: 195px * root.shelf-scale;
+                                text: root.add-cursor >= 0 ? root.label-for("Close", "閉じる") : root.pad-count > 0 ? root.pad-aux + root.label-for("   Add a game", "   ゲームを追加") : root.label-for("I   Add a game", "I   ゲームを追加");
+                                label-size: 15px * root.shelf-scale; primary: root.add-cursor >= 0;
+                                clicked => { root.navigate(5); start-keys.focus(); }
+                            }
+                            Button { label-size: 15px * root.shelf-scale; text: root.label-for("Play options", "プレイ設定"); height: 34px * root.shelf-scale; width: 136px * root.shelf-scale; clicked => { root.settings(); root.section = 1; } }
                         }
                         for game[index] in root.games: card := Card {
                             property <bool> expanded: root.detail-index == index;
@@ -2356,48 +2597,58 @@ slint::slint! {
                             accessible-role: groupbox;
                             accessible-label: game.title + ". " + game.player + ". " + root.label-for(game.team,game.team-ja) + " " + root.label-for(game.when,game.when-ja) + " " + game.note;
                             VerticalLayout {
-                                padding: 14px; spacing: 8px;
+                                padding: 14px * root.shelf-scale; spacing: 8px * root.shelf-scale;
                                 HorizontalLayout {
-                                    spacing: 14px;
+                                    spacing: 14px * root.shelf-scale;
                                     if root.wide: CartridgeIcon { title: game.title; }
                                     VerticalLayout {
-                                        horizontal-stretch: 1; spacing: 4px; alignment: center;
+                                        horizontal-stretch: 1; spacing: 4px * root.shelf-scale; alignment: center;
                                         HorizontalLayout {
-                                            spacing: 10px;
-                                            Text { text: game.title; color: Theme.text; font-family: Theme.heading; font-size: 19px; vertical-alignment: center; }
-                                            Text { text: game.player; color: Theme.text-body; font-size: 13px; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; }
+                                            spacing: 10px * root.shelf-scale;
+                                            Text { text: game.title; color: Theme.text; font-family: Theme.heading; font-size: 19px * root.shelf-scale; vertical-alignment: center; }
+                                            Text { text: game.player; color: Theme.text-body; font-size: 15px * root.shelf-scale; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; }
                                         }
-                                        if game.team != "": Body { text: root.label-for(game.team,game.team-ja); }
-                                        if game.when != "": Body { text: root.label-for(game.when,game.when-ja); color: Theme.text-dim; font-size: 12px; }
+                                        if game.team != "": Body { font-size: 15px * root.shelf-scale; text: root.label-for(game.team,game.team-ja); }
+                                        if game.when != "": Body { text: root.label-for(game.when,game.when-ja); color: Theme.text-dim; font-size: 14px * root.shelf-scale; }
+                                    }
+                                    if root.quick-stats: VerticalLayout {
+                                        alignment: center; width: 176px * root.shelf-scale;
+                                        Button {
+                                            label-size: 16px * root.shelf-scale;
+                                            text: card.expanded ? root.label-for("Hide stats", "記録を隠す") : root.label-for("Stats & activity", "記録と履歴");
+                                            width: 176px * root.shelf-scale; height: 40px * root.shelf-scale; enabled: root.idle;
+                                            clicked => { root.stats(index); }
+                                            changed has-focus => { if self.has-focus { games-view.reveal(card.y, card.y + card.height); } }
+                                        }
                                     }
                                     if game.kind == 0: VerticalLayout {
-                                        alignment: center;
-                                        Button {
+                                        alignment: center; width: (root.wide ? 136px : 108px) * root.shelf-scale;
+                                        Button { label-size: 16px * root.shelf-scale; width: (root.wide ? 136px : 108px) * root.shelf-scale;
                                             text: game.goal-text == "" ? root.label-for("Level goal", "レベル目標") : root.label-for("Close goal", "目標を閉じる");
-                                            enabled: root.idle; height: 36px;
+                                            enabled: root.idle; height: 40px * root.shelf-scale;
                                             clicked => { root.show-goal(index); }
                                         }
                                     }
                                     VerticalLayout {
                                         alignment: center;
-                                        if game.kind == 0: Button {
-                                            text: root.label-for("Play", "プレイ"); width: 92px; height: 36px; primary: card.current && root.add-cursor < 0 && !root.goal-open; enabled: root.idle && root.goal-pending == "";
-                                            accessible-label: root.label-for("Play ", "プレイ ") + game.title + " " + game.player;
+                                        if game.kind == 0: Button { label-size: 15px * root.shelf-scale;
+                                            text: root.watch-library && game.crystal ? root.label-for("Episode 1", "第１話") : root.label-for("Play", "プレイ"); width: 100px * root.shelf-scale; height: 40px * root.shelf-scale; primary: card.current && root.add-cursor < 0 && !root.goal-open; enabled: root.idle && root.goal-pending == "";
+                                            accessible-label: (root.watch-library && game.crystal ? root.label-for("Choose an episode for ", "第１話の確認 ") : root.label-for("Play ", "プレイ ")) + game.title + " " + game.player;
                                             clicked => { root.open-game(index); }
                                             changed has-focus => { if self.has-focus { games-view.reveal(card.y, card.y + card.height); } }
                                         }
-                                        if game.kind == 2 && !game.reviewing: Button {
-                                            text: root.label-for("Review", "確認"); width: 92px; height: 36px; enabled: root.idle;
+                                        if game.kind == 2 && !game.reviewing: Button { label-size: 15px * root.shelf-scale;
+                                            text: root.label-for("Review", "確認"); width: 92px * root.shelf-scale; height: 40px * root.shelf-scale; enabled: root.idle;
                                             accessible-label: root.label-for("Review the interrupted save of ", "中断したセーブを確認 ") + game.title + " " + game.player;
                                             clicked => { root.review-game(index); }
                                             changed has-focus => { if self.has-focus { games-view.reveal(card.y, card.y + card.height); } }
                                         }
                                     }
                                 }
-                                HorizontalLayout {
-                                    spacing: 8px;
-                                    Button { text: card.expanded ? root.label-for("Hide stats", "記録を隠す") : root.label-for("Stats & activity", "記録と履歴"); height: 30px; enabled: root.idle; clicked => { root.stats(index); } }
-                                    if card.expanded: Body { text: root.label-for(game.stats,game.stats-ja); color: Theme.text-body; }
+                                if !root.quick-stats || card.expanded: HorizontalLayout {
+                                    spacing: 8px * root.shelf-scale;
+                                    if !root.quick-stats: Button { label-size: 15px * root.shelf-scale; text: card.expanded ? root.label-for("Hide stats", "記録を隠す") : root.label-for("Stats & activity", "記録と履歴"); height: 30px * root.shelf-scale; enabled: root.idle; clicked => { root.stats(index); } }
+                                    if card.expanded: Body { font-size: 15px * root.shelf-scale; text: root.label-for(game.stats,game.stats-ja); color: Theme.text-body; }
                                 }
                                 if card.expanded && root.budget-row == index: VerticalLayout {
                                     spacing: 4px;
@@ -2472,64 +2723,65 @@ slint::slint! {
                 }
 
                 side-view := Flickable {
-                    width: root.wide ? (root.library-empty ? min(root.width * 0.39, 580px) : 360px) : 318px;
+                    visible: root.import-visible;
+                    width: root.wide ? (root.library-empty ? min(root.width * 0.39, 580px * root.shelf-scale) : 360px * root.shelf-scale) : 318px;
                     content-width: self.width;
                     content-height: max(self.height, side.preferred-height);
                     // The cartridge card can be below a small window.
                     function to-end() { self.content-y = min(0px, self.height - self.content-height); }
                     side := VerticalLayout {
-                        width: side-view.width; spacing: 12px; alignment: start;
+                        width: side-view.width; spacing: 14px * root.shelf-scale; alignment: start;
                         padding-top: root.library-empty && root.wide ? 28px : 0px;
                         Card {
                             VerticalLayout {
-                                padding: 14px; spacing: 8px;
-                                Text { text: root.add-cursor >= 0 ? root.label-for("Add a game   /   Back to exit", "ゲームを追加   /   戻るで終了") : root.label-for("Add a game   [I / Select]", "ゲームを追加   [I / セレクト]"); color: Theme.text; font-family: root.japanese ? "" : Theme.heading; font-size: 18px; font-weight: 600; }
-                                HorizontalLayout { Text { text: root.label-for("Game file", "ゲームファイル"); horizontal-stretch: 1; color: Theme.text-body; font-size: 13px; } Button { width: 96px; text: root.label-for("Browse", "参照"); primary: root.add-cursor == 0; accessible-label: root.label-for("Browse games", "ゲームを探す"); enabled: root.idle && !root.browsing; clicked => { root.browse(0,root.import-folder,0); } } }
-                                LineEdit {
+                                padding: 14px * root.shelf-scale; spacing: 8px * root.shelf-scale;
+                                Text { text: root.add-cursor >= 0 ? root.label-for("Add a game   /   Back to exit", "ゲームを追加   /   戻るで終了") : root.label-for("Add a game   [I / Select]", "ゲームを追加   [I / セレクト]"); color: Theme.text; font-family: root.japanese ? "" : Theme.heading; font-size: 18px * root.shelf-scale; font-weight: 600; }
+                                HorizontalLayout { Text { text: root.label-for("Game file", "ゲームファイル"); horizontal-stretch: 1; color: Theme.text-body; font-size: 14px * root.shelf-scale; } Button { label-size: 15px * root.shelf-scale; height: 32px * root.shelf-scale; width: 96px * root.shelf-scale; text: root.label-for("Browse", "参照"); primary: root.add-cursor == 0; accessible-label: root.label-for("Browse games", "ゲームを探す"); enabled: root.idle && !root.browsing; clicked => { root.browse(0,root.import-folder,0); } } }
+                                LineEdit { font-size: 14px * root.shelf-scale;
                                     text <=> root.rom-path; placeholder-text: root.label-for("Path to a .gb, .gbc or .gba file", ".gb、.gbc、.gba のパス"); enabled: root.idle;
                                     accessible-label: root.label-for("Game file: path to a .gb, .gbc or .gba file", "ゲームファイルのパス（.gb、.gbc、.gba）");
                                     edited => { root.paths-edited(); }
                                     accepted => { root.check-files(); }
                                     changed has-focus => { if self.has-focus { side-view.content-y = 0px; } }
                                 }
-                                HorizontalLayout { Text { text: root.label-for("Save file, if you have one", "セーブファイル（任意）"); horizontal-stretch: 1; color: Theme.text-body; font-size: 13px; } Button { width: 96px; text: root.label-for("Browse", "参照"); primary: root.add-cursor == 1; accessible-label: root.label-for("Browse saves", "セーブを探す"); enabled: root.idle && !root.browsing; clicked => { root.browse(1,root.import-folder,0); } } }
-                                LineEdit {
+                                HorizontalLayout { Text { text: root.label-for("Save file, if you have one", "セーブファイル（任意）"); horizontal-stretch: 1; color: Theme.text-body; font-size: 14px * root.shelf-scale; } Button { label-size: 15px * root.shelf-scale; height: 32px * root.shelf-scale; width: 96px * root.shelf-scale; text: root.label-for("Browse", "参照"); primary: root.add-cursor == 1; accessible-label: root.label-for("Browse saves", "セーブを探す"); enabled: root.idle && !root.browsing; clicked => { root.browse(1,root.import-folder,0); } } }
+                                LineEdit { font-size: 14px * root.shelf-scale;
                                     text <=> root.save-path; placeholder-text: root.label-for("Empty starts a new game", "空欄なら最初から"); enabled: root.idle;
                                     accessible-label: root.label-for("Save file, optional. Empty starts a new game.", "セーブファイルは任意です。空欄なら最初から遊びます。");
                                     edited => { root.paths-edited(); }
                                     accepted => { root.check-files(); }
                                 }
                                 if root.add-problem != "": Body { text: root.add-problem; color: Theme.warning; }
-                                if root.found-title == "": Button {
-                                    text: root.label-for("Check the files", "ファイルを確認"); primary: root.add-cursor == 2; height: 36px; enabled: root.idle && root.rom-path != "";
+                                if root.found-title == "": Button { label-size: 15px * root.shelf-scale;
+                                    text: root.label-for("Check the files", "ファイルを確認"); primary: root.add-cursor == 2; height: 36px * root.shelf-scale; enabled: root.idle && root.rom-path != "";
                                     accessible-label: root.label-for("Check the files: identify the game before anything is added", "追加の前にゲームを判別します。");
                                     clicked => { root.check-files(); }
                                 }
                                 if root.found-title != "": VerticalLayout {
-                                    spacing: 8px;
-                                    Rectangle { height: 1px; background: Theme.line; }
-                                    Text { text: root.found-title; color: Theme.text; font-family: Theme.heading; font-size: 20px; font-weight: 600; wrap: word-wrap; }
+                                    spacing: 8px * root.shelf-scale;
+                                    Rectangle { height: 1px * root.shelf-scale; background: Theme.line; }
+                                    Text { text: root.found-title; color: Theme.text; font-family: Theme.heading; font-size: 20px * root.shelf-scale; font-weight: 600; wrap: word-wrap; }
                                     Body { text: root.found-save; }
                                     HorizontalLayout {
-                                        spacing: 8px;
-                                        Button { text: root.label-for("Add and play", "追加して遊ぶ"); height: 38px; primary: root.add-cursor < 0; horizontal-stretch: 1; enabled: root.idle; clicked => { root.add-game(true); } }
-                                        Button { text: root.label-for("Just add", "追加のみ"); primary: root.add-cursor == 2; height: 38px; enabled: root.idle; accessible-label: root.label-for("Just add: keep it in the library and stay here", "ライブラリに追加し、この画面に戻ります。"); clicked => { root.add-game(false); } }
+                                        spacing: 8px * root.shelf-scale;
+                                        Button { label-size: 15px * root.shelf-scale; text: root.label-for("Add and play", "追加して遊ぶ"); height: 38px * root.shelf-scale; primary: root.add-cursor < 0; horizontal-stretch: 1; enabled: root.idle; clicked => { root.add-game(true); } }
+                                        Button { label-size: 15px * root.shelf-scale; text: root.label-for("Just add", "追加のみ"); primary: root.add-cursor == 2; height: 38px * root.shelf-scale; enabled: root.idle; accessible-label: root.label-for("Just add: keep it in the library and stay here", "ライブラリに追加し、この画面に戻ります。"); clicked => { root.add-game(false); } }
                                     }
                                     for ability in root.found-abilities: VerticalLayout {
-                                        spacing: 1px;
-                                        Text { text: ability.name + (ability.available ? "" : ": not here"); color: ability.available ? Theme.text : Theme.text-dim; font-size: 12px; font-weight: 600; }
-                                        Body { text: ability.note; color: Theme.text-dim; font-size: 12px; }
+                                        spacing: 1px * root.shelf-scale;
+                                        Text { text: ability.name + (ability.available ? "" : ": not here"); color: ability.available ? Theme.text : Theme.text-dim; font-size: 14px * root.shelf-scale; font-weight: 600; }
+                                        Body { text: ability.note; color: Theme.text-dim; font-size: 14px * root.shelf-scale; }
                                     }
                                 }
                             }
                         }
                         Card {
                             VerticalLayout {
-                                padding: 14px; spacing: 8px;
-                                Text { text: root.label-for("Cartridges", "カートリッジ"); color: Theme.text; font-family: root.japanese ? "" : Theme.heading; font-size: 18px; font-weight: 600; }
-                                Body { text: root.label-for(root.reader-line, root.reader-line-ja); font-size: 12px; color: Theme.text-dim; }
-                                if root.reader-found: Button {
-                                    text: root.label-for("Read the cartridge", "カートリッジを読み取る"); height: 36px; enabled: root.idle;
+                                padding: 14px * root.shelf-scale; spacing: 8px * root.shelf-scale;
+                                Text { text: root.label-for("Cartridges", "カートリッジ"); color: Theme.text; font-family: root.japanese ? "" : Theme.heading; font-size: 18px * root.shelf-scale; font-weight: 600; }
+                                Body { text: root.label-for(root.reader-line, root.reader-line-ja); font-size: 14px * root.shelf-scale; color: Theme.text-dim; }
+                                if root.reader-found: Button { label-size: 15px * root.shelf-scale;
+                                    text: root.label-for("Read the cartridge", "カートリッジを読み取る"); height: 36px * root.shelf-scale; enabled: root.idle;
                                     accessible-label: root.label-for("Read the cartridge: copy its game and save. Nothing is written to it.", "ゲームとセーブをコピーします。カートリッジには書き込みません。");
                                     clicked => { root.read-cartridge(); }
                                     changed has-focus => { if self.has-focus { side-view.to-end(); } }

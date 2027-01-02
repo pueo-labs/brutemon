@@ -380,6 +380,7 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
                 options.get("--checkpoint").map(String::as_str),
                 options.get("--companion").map(Path::new),
                 options.contains_key("--world-stream"),
+                options.contains_key("--fullscreen"),
             )?,
             (None, _) if options.contains_key("--world-stream") => {
                 return Err("Use --world-stream with one --session".into());
@@ -400,6 +401,7 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
                     &root,
                     &backend(&options)?,
                     options.get("--companion").map(Path::new),
+                    options.contains_key("--fullscreen"),
                 )?;
             }
         },
@@ -974,9 +976,10 @@ a fresh boot and export the new revision there. Keep the original untouched.",
     },
     CommandSpec {
         name: "play",
-        usage: "Usage: brutemon play [--session DIRECTORY | --sessions DIRECTORY]\n       [--checkpoint ID] [--backend LIBRARY] [--companion FILE]\n       brutemon play --check-companion FILE\n  --companion FILE  Preview a local co-player profile on launch.\n  --check-companion FILE  Validate a profile without opening a window.\n  --session DIRECTORY  Open this game. Default: choose one in the window.\n  --checkpoint ID  With --session, start paused at this\n                   checkpoint, such as a hunt's match.\n  --sessions DIRECTORY  Folder of games to choose from. Default: the app's\n                        sessions.\nRun the desktop window with live game view and controller handoff. Without\n--session it opens on your games, where you can add one from files or read\none from a cartridge in a GB Operator. The cartridge is only read.\n  --world-stream  Emit @world JSON on stderr. Requires --session.",
+        usage: "Usage: brutemon play [--session DIRECTORY | --sessions DIRECTORY]\n       [--checkpoint ID] [--backend LIBRARY] [--companion FILE] [--fullscreen]\n       brutemon play --check-companion FILE\n  --companion FILE  Preview a local co-player profile on launch.\n  --check-companion FILE  Validate a profile without opening a window.\n  --session DIRECTORY  Open this game. Default: choose one in the window.\n  --checkpoint ID  With --session, start paused at this\n                   checkpoint, such as a hunt's match.\n  --sessions DIRECTORY  Folder of games to choose from. Default: the app's\n                        sessions.\nRun the desktop window with live game view and controller handoff. Without\n--session it opens on your games, where you can add one from files or read\none from a cartridge in a GB Operator. The cartridge is only read.\n  --fullscreen  Open both the library and the game fullscreen.\n  --world-stream  Emit @world JSON on stderr. Requires --session.",
         options: &[
             flag("--world-stream"),
+            flag("--fullscreen"),
             value("--companion"),
             value("--check-companion"),
             value("--session"),
