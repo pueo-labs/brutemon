@@ -6,6 +6,7 @@ mod effects;
 mod fanout_view;
 mod gamepad;
 mod library;
+mod menu_pad;
 mod notify;
 mod preferences;
 pub(crate) mod replay;
@@ -181,7 +182,9 @@ struct State {
     /// Emulated frames per displayed frame: 1, 2, or 4.
     speed: u32,
     gamepads: usize,
+    pad_layout: i32,
     shortcuts_enabled: bool,
+    menu_pad: menu_pad::MenuPad,
     audio: String,
     /// The user asked the co-player to grind (tagged with the intent generation).
     task_requested: Option<u64>,
@@ -196,6 +199,8 @@ struct State {
     /// Monotonic counter incremented on user ownership/pause/close changes so an
     /// in-flight task startup cannot overwrite a newer user action.
     intent_generation: u64,
+    /// Keep the slot occupied from dequeue through the worker's control reply.
+    starting: Option<u64>,
     /// The co-player holds the controller.
     task_running: bool,
     /// Panel to show next; the window also switches panels on its own.
@@ -306,7 +311,9 @@ impl State {
             frame_received: Instant::now(),
             speed: 1,
             gamepads: 0,
+            pad_layout: 0,
             shortcuts_enabled: false,
+            menu_pad: menu_pad::MenuPad::default(),
             audio: String::new(),
             task_requested: None,
             episode_requested: None,
@@ -315,6 +322,7 @@ impl State {
             budget: None,
             charge: None,
             intent_generation: 0,
+            starting: None,
             task_running: false,
             panel: None,
             activity: playing(None),
@@ -364,6 +372,51 @@ impl State {
     /// task startup from an older generation.
     fn bump_intent(&mut self) {
         self.intent_generation = self.intent_generation.wrapping_add(1);
+        self.task_requested = None;
+        self.episode_requested = None;
+        self.hunt_requested = None;
+        self.keep_requested = None;
+    }
+
+    fn queued(&self) -> bool {
+        self.task_requested.is_some()
+            || self.episode_requested.is_some()
+            || self.hunt_requested.is_some()
+            || self.keep_requested.is_some()
+    }
+
+    /// The supervisor holds one lock across dequeue and marking the request
+    /// in flight. It drops that lock before any work or control IPC.
+    fn take_start<T>(&mut self, take: impl FnOnce(&mut Self) -> Option<T>) -> Option<T> {
+        let request = take(self)?;
+        self.starting = Some(self.intent_generation);
+        Some(request)
+    }
+
+    fn cancel_pending(&mut self) {
+        if !self.task_running && (self.queued() || self.starting == Some(self.intent_generation)) {
+            self.bump_intent();
+        }
+    }
+
+    /// An unexpected pause must surface its reason and revoke any request
+    /// queued while the worker was busy, including a click behind a modal.
+    fn pause_for_review(&mut self) {
+        self.bump_intent();
+        self.owner = Owner::Paused;
+        self.keys = 0;
+        self.reviewing = false;
+        self.export = false;
+        self.acknowledge_recovery = false;
+        self.clean_capture = false;
+        self.panel = Some("play");
+    }
+
+    fn request_close(&mut self) {
+        self.closed = true;
+        self.bump_intent();
+        self.keys = 0;
+        self.activity = Activity::idle("Closing", "Preserving saved progress before closing.");
     }
 
     /// Record an event for the timeline, keeping the most recent few.
@@ -654,6 +707,7 @@ pub fn run(
     checkpoint: Option<&str>,
     profile: Option<&Path>,
     world_stream: bool,
+    fullscreen: bool,
 ) -> Result<()> {
     pokebrute::session::require_session(session)?;
     select_renderer()?;
@@ -663,15 +717,25 @@ pub fn run(
         checkpoint,
         &appearance(profile)?,
         world_stream,
+        fullscreen,
+        false,
     )
 }
 
 /// Open the Library start screen on the sessions in `root`, then the window
 /// of the session the player opens there.
-pub fn start(root: &Path, backend: &Path, profile: Option<&Path>) -> Result<()> {
+pub fn start(root: &Path, backend: &Path, profile: Option<&Path>, fullscreen: bool) -> Result<()> {
     select_renderer()?;
-    match start::choose(root, appearance(profile)?)? {
-        Some((session, prefs)) => play(&session, backend, None, &prefs, false),
+    match start::choose(root, appearance(profile)?, fullscreen)? {
+        Some(launch) => play(
+            &launch.directory,
+            backend,
+            None,
+            &launch.preferences,
+            false,
+            fullscreen,
+            launch.episode_menu,
+        ),
         None => Ok(()),
     }
 }
@@ -742,12 +806,17 @@ fn play(
     checkpoint: Option<&str>,
     prefs: &preferences::Preferences,
     world_stream: bool,
+    fullscreen: bool,
+    episode_menu: bool,
 ) -> Result<()> {
     // The worker and the supervisor keep the path as it was given. Only the
     // library compares it with the folders it lists, so only that gets the
     // canonical form.
     let listed_as = &pokebrute::session::require_session(session)?;
     let app = App::new()?;
+    if fullscreen {
+        app.window().set_fullscreen(true);
+    }
     app.set_buddy_name(prefs.buddy_name.as_str().into());
     app.set_avatar(prefs.avatar);
     app.set_still_portraits(prefs.still_portraits);
@@ -779,6 +848,12 @@ fn play(
         let mut state = state.lock().unwrap();
         state.game = Some(game);
         state.activity = playing(state.game);
+        // Presentation only. Episode selection requires a fresh action
+        // after opening this window and the supervisor checks state again.
+        if episode_menu && game == Game::Crystal {
+            state.panel = Some("tasks");
+            app.set_task_cursor(2);
+        }
         state.theme = theme;
         // Unread, the worker says why the session does not open.
         state.unsaved =
@@ -845,6 +920,18 @@ fn play(
                 return;
             }
             render(&app, &mut state, game, &mut shown);
+            let surface = menu_pad::Surface::current(&app, &state);
+            let generation = state.intent_generation;
+            state.menu_pad.present(surface, generation, &app);
+            if surface != menu_pad::Surface::Play {
+                state.keys = 0;
+            }
+            let step = state.menu_pad.next();
+            drop(state);
+            // Navigation may synchronously call another UI callback.
+            if let Some(step) = step {
+                app.invoke_panel_step(step);
+            }
         });
     }
     app.invoke_focus_game();
@@ -1003,15 +1090,32 @@ fn handle_open_set_aside(state: &mut State) {
 fn handle_pause_button(state: &mut State, resume: bool) {
     // A save failure can pause the worker after the window drew "Pause".
     // Never interpret that stale click as permission to resume.
-    if state.failed || state.closed || resume != (state.owner == Owner::Paused) {
+    if state.failed
+        || state.closed
+        || state.recovering
+        || state.close_failed
+        || resume != (state.owner == Owner::Paused)
+    {
         return;
-    }
-    if resume && state.recovering {
-        state.acknowledge_recovery = true;
     }
     state.owner = if resume { Owner::Manual } else { Owner::Paused };
     state.bump_intent();
     state.keys = 0;
+}
+
+fn resume_recovered(state: &mut State) {
+    if state.recovering
+        && state.owner == Owner::Paused
+        && state.panel.is_none()
+        && !state.failed
+        && !state.closed
+        && !state.close_failed
+        && !state.acknowledge_recovery
+    {
+        // Stay paused until the worker confirms this specific acknowledgement.
+        state.bump_intent();
+        state.acknowledge_recovery = true;
+    }
 }
 
 /// Only a pause initiated by the pad can be resumed from the pad. A
@@ -1094,6 +1198,7 @@ fn handle_key_input(state: &mut State, keys: i32, down: bool) {
         return;
     }
     if state.choosing
+        || state.reviewing
         || state.hunting
         || state.episode_running
         || state.failed
@@ -1144,6 +1249,8 @@ fn connect(
             }
         });
     }
+    app.on_cancel_pending(shared(State::cancel_pending));
+    app.on_resume_recovered(shared(resume_recovered));
     app.on_take_control(shared(handle_takeover_key));
     app.on_takeover_key(shared(handle_takeover_key));
     app.on_toggle_flash_limiter(shared(|state| {
@@ -1278,19 +1385,31 @@ fn connect(
     }
     app.on_search_more(shared(|state| answer(state, Choice::More)));
     app.on_later_result(shared(|state| answer(state, Choice::Later)));
+    app.on_retry_close(shared(|state| {
+        if state.close_failed && !state.closed && !state.failed {
+            state.request_close();
+        }
+    }));
     app.on_force_close(shared(|state| {
-        state.force_close = true;
-        state.closed = true;
-        state.bump_intent();
+        if state.close_failed && !state.closed && !state.failed {
+            state.force_close = true;
+            state.closed = true;
+            state.bump_intent();
+        }
     }));
     app.on_release_keys(shared(|state| {
         state.keys = 0;
         state.shortcuts_enabled = false;
+        state.menu_pad.clear();
         if let Some(review) = &mut state.budget {
             review.focus_lost();
         }
     }));
-    app.on_export_save(shared(|state| state.export = true));
+    app.on_export_save(shared(|state| {
+        if !state.failed && !state.closed && !state.recovering {
+            state.export = true;
+        }
+    }));
     app.set_library_cartridge(ModelRc::new(VecModel::from(
         library::CARTRIDGE
             .iter()
@@ -1343,7 +1462,10 @@ fn connect(
                 .ok()
                 .and_then(|index| options.get(index))
                 .is_some_and(|option| option.2);
-            if !available || state.task_running || state.failed || state.recovering {
+            if !available
+                || !menu_pad::available(&state)
+                || weak.upgrade().is_none_or(|app| app.get_panel() != "tasks")
+            {
                 return;
             }
             let Some(title) = usize::try_from(index)
@@ -1446,27 +1568,30 @@ fn connect(
                 .then(|| app.get_hunt_limit().clamp(1, search::MAX_ATTEMPTS as i32) as u32);
             let workers = usize::try_from(app.get_hunt_workers().clamp(1, 16)).unwrap_or(1);
             let nickname = app.get_hunt_nickname().trim().to_owned();
+            let mut state = state.lock().unwrap();
+            if !menu_pad::available(&state)
+                || app.get_panel() != "search-setup"
+                || game.gen3()
+                || state.team.as_ref().is_some_and(|team| !team.is_empty())
+            {
+                return;
+            }
             if let Err(error) = show::sanitize_nickname(&nickname) {
-                let mut state = state.lock().unwrap();
                 state.activity = Activity::idle("Check the nickname", &error.to_string());
                 state.panel = Some("search-setup");
                 return;
             }
-            let mut state = state.lock().unwrap();
-            if !state.task_running && !state.failed && !state.recovering && !state.closed {
-                let generation = state.intent_generation;
-                state.hunt_nickname = nickname.clone();
-                state.hunt_requested = Some(HuntRequest {
-                    target,
-                    starter,
-                    kanto,
-                    attempts,
-                    shared_limit,
-                    workers,
-                    nickname,
-                    generation,
-                });
-            }
+            state.hunt_nickname = nickname.clone();
+            state.hunt_requested = Some(HuntRequest {
+                target,
+                starter,
+                kanto,
+                attempts,
+                shared_limit,
+                workers,
+                nickname,
+                generation: state.intent_generation,
+            });
         });
     }
     {
@@ -1476,10 +1601,7 @@ fn connect(
             if state.failed {
                 return CloseRequestResponse::HideWindow;
             }
-            state.closed = true;
-            state.bump_intent();
-            state.keys = 0;
-            state.activity = Activity::idle("Closing", "Preserving saved progress before closing.");
+            state.request_close();
             CloseRequestResponse::KeepWindowShown
         });
     }
@@ -2095,6 +2217,7 @@ fn render(app: &App, state: &mut State, game: Game, shown: &mut Shown) {
         }
     };
     app.set_owner_kind(kind);
+    app.set_pad_layout(state.pad_layout);
     let owner = if japanese {
         match kind {
             0 => "あなた",
@@ -2412,8 +2535,11 @@ fn manual_frame_keys(state: &State, worker: Owner, generation: u64, pad: u16) ->
         && state.owner == Owner::Manual
         && state.intent_generation == generation
         && !state.task_running
+        && !state.reviewing
+        && !state.choosing
         && !state.closed
         && !state.failed
+        && !state.close_failed
         && !state.recovering)
         .then_some(state.keys | pad)
 }
@@ -2457,9 +2583,8 @@ fn supervise(
     }
     if let Some(recovery) = initial.header.recovery {
         let mut state = state.lock().unwrap();
-        state.owner = Owner::Paused;
+        state.pause_for_review();
         state.recovering = true;
-        state.keys = 0;
         state.activity = Activity::idle("Recovered progress needs your review", &recovery);
         if checkpoint.is_some() {
             return Err("Review the recovered progress first, then open the checkpoint".into());
@@ -2482,8 +2607,7 @@ fn supervise(
         }
         state.frame = shown.header.frame;
         state.pixels = Some(shown.pixels);
-        state.owner = Owner::Paused;
-        state.keys = 0;
+        state.pause_for_review();
         state.activity = Activity::idle(
             "Opened at a checkpoint",
             "The game is paused at the moment that was kept. Play from here, and save in the game to keep what you do.",
@@ -2542,18 +2666,21 @@ fn supervise(
                     let mut state = state.lock().unwrap();
                     state.closed = false;
                     state.close_failed = true;
-                    state.owner = Owner::Paused;
+                    state.pause_for_review();
                     state.activity = Activity::idle(
                         "Close blocked",
                         &format!(
-                            "{error}. Unsaved progress is still at risk; retry saving, or close using the last saved revision."
+                            "{error}. Unsaved progress is at risk. Retry saving and close, use More > Export saved progress to enable Resume, or close using the last saved revision."
                         ),
                     );
                     continue;
                 }
             }
         }
-        let hunt_request = state.lock().unwrap().hunt_requested.take();
+        let hunt_request = state
+            .lock()
+            .unwrap()
+            .take_start(|s| s.hunt_requested.take());
         if let Some(request) = hunt_request {
             (owner, epoch) = tasks::hunt(
                 &mut client,
@@ -2571,7 +2698,10 @@ fn supervise(
             )?;
             continue;
         }
-        let keep = state.lock().unwrap().keep_requested.take();
+        let keep = state
+            .lock()
+            .unwrap()
+            .take_start(|s| s.keep_requested.take());
         if let Some(generation) = keep {
             (owner, epoch) = tasks::keep_recorded(
                 &mut client,
@@ -2589,7 +2719,10 @@ fn supervise(
             )?;
             continue;
         }
-        let episode_request = state.lock().unwrap().episode_requested.take();
+        let episode_request = state
+            .lock()
+            .unwrap()
+            .take_start(|s| s.episode_requested.take());
         if let Some(generation) = episode_request {
             let prefs = lets_play_prefs();
             (owner, epoch) = tasks::watch_episode_one(
@@ -2611,7 +2744,10 @@ fn supervise(
             )?;
             continue;
         }
-        let requested = state.lock().unwrap().task_requested.take();
+        let requested = state
+            .lock()
+            .unwrap()
+            .take_start(|s| s.task_requested.take());
         if let Some(generation) = requested {
             (owner, epoch) = tasks::co_play(
                 &mut client,
@@ -2632,16 +2768,25 @@ fn supervise(
                 continue;
             }
             (
-                std::mem::take(&mut state.acknowledge_recovery),
+                state.acknowledge_recovery,
                 std::mem::take(&mut state.export),
             )
         };
         if acknowledge {
             let reply = client.request(Command::AcknowledgeRecovery)?;
-            if let Some(error) = reply.header.error {
+            if let Some(error) = reply.header.error.or(reply.header.save_error) {
                 return Err(error.into());
             }
-            state.lock().unwrap().recovering = false;
+            if reply.header.recovery.is_some() || reply.header.owner != Owner::Paused {
+                return Err("The worker did not confirm the recovered save.".into());
+            }
+            let mut state = state.lock().unwrap();
+            state.acknowledge_recovery = false;
+            state.recovering = false;
+            if !state.closed && !state.close_failed && state.intent_generation == generation {
+                state.owner = Owner::Manual;
+            }
+            continue;
         }
         if desired != owner {
             let reply = client.request(Command::Control { owner: desired })?;
@@ -2676,13 +2821,16 @@ fn supervise(
             if reply.header.save_error.is_some() {
                 // An earlier pad pause cannot authorize resuming past a save failure.
                 pad_paused = None;
-                state.owner = Owner::Paused;
+                state.pause_for_review();
             }
             match (
                 reply.header.export,
                 reply.header.error.or(reply.header.save_error),
             ) {
-                (Some(path), _) => {
+                (Some(path), None) => {
+                    // A successful export validates and preserves the current
+                    // save. Resume must still be an explicit action.
+                    state.close_failed = false;
                     state.event("Exported saved progress");
                     state.activity = Activity::idle("Exported saved progress", &path);
                 }
@@ -2695,11 +2843,33 @@ fn supervise(
         let frame_keys = {
             let mut state = state.lock().unwrap();
             state.gamepads = connected;
+            state.pad_layout = pads.layout;
             if gamepad::GamepadBackend::north_pressed(&pads) {
                 pad_pause(&mut state, generation, &mut pad_paused);
             }
-            state.input_seen |= pad_keys != 0;
-            manual_frame_keys(&state, owner, generation, pad_keys)
+            let current = state.intent_generation;
+            let keys = if current == generation
+                && state.owner == owner
+                && matches!(owner, Owner::Manual | Owner::Paused)
+                && !state.task_running
+                && !state.recovering
+                && !state.failed
+                && !state.closed
+            {
+                if gamepad::GamepadBackend::blocked(&pads) && !pads.menu_pressed() {
+                    state.menu_pad.suppress();
+                    0
+                } else {
+                    state
+                        .menu_pad
+                        .poll(generation, pad_keys, connected, pads.menu_pressed())
+                }
+            } else {
+                state.menu_pad.clear();
+                0
+            };
+            state.input_seen |= keys != 0;
+            manual_frame_keys(&state, owner, generation, keys)
         };
         if let Some(mut keys) = frame_keys {
             if keys & 48 == 48 {
@@ -2747,7 +2917,7 @@ fn supervise(
                 state.note(observation);
             }
             if let Some(error) = reply.header.save_error {
-                state.owner = Owner::Paused;
+                state.pause_for_review();
                 state.activity = Activity::idle(
                     "Save preservation failed",
                     &format!("{error}. Previous revisions remain intact."),
@@ -3263,6 +3433,27 @@ mod tests {
                 }
                 let path = staging.join(format!("{name}{theme_suffix}.ppm"));
                 std::fs::write(&path, ppm).unwrap();
+                if theme_suffix.is_empty() && matches!(name, "tasks-crystal" | "setup-crystal") {
+                    for (w, h, profile) in [(1280, 800, 4), (1280, 720, 3), (1920, 1080, 2)] {
+                        app.set_pad_layout(profile);
+                        app.set_task_cursor(2);
+                        window.window().set_size(slint::PhysicalSize::new(w, h));
+                        slint::platform::update_timers_and_animations();
+                        window.request_redraw();
+                        let mut buf = vec![PremultipliedRgbaColor::default(); (w * h) as usize];
+                        window.draw_if_needed(|renderer| {
+                            renderer.render(&mut buf, w as usize);
+                        });
+                        let mut ppm = format!("P6\n{w} {h}\n255\n").into_bytes();
+                        ppm.extend(buf.iter().flat_map(|p| [p.red, p.green, p.blue]));
+                        std::fs::write(staging.join(format!("{name}-{h}.ppm")), ppm).unwrap();
+                    }
+                    app.set_task_cursor(0);
+                    app.set_pad_layout(0);
+                    window
+                        .window()
+                        .set_size(slint::PhysicalSize::new(width, height));
+                }
             }
         }
 
@@ -3390,6 +3581,76 @@ mod tests {
         assert_eq!(state.lock().unwrap().keys, A);
         app.window()
             .dispatch_event(WindowEvent::KeyReleased { text: "z".into() });
+
+        app.set_tasks_supported(true);
+        app.set_choose_starter(true);
+        app.set_shiny_supported(true);
+        app.set_hunt_budget(3);
+        app.set_hunt_mode(0);
+        let press = |text: &str| {
+            app.window()
+                .dispatch_event(WindowEvent::KeyPressed { text: text.into() });
+            app.window()
+                .dispatch_event(WindowEvent::KeyReleased { text: text.into() });
+        };
+        press("h");
+        assert_eq!(app.get_panel(), "tasks");
+        assert_eq!(app.get_task_cursor(), 1);
+        app.invoke_panel_step(1);
+        assert_eq!(app.get_task_cursor(), 2);
+        assert_eq!(state.lock().unwrap().episode_requested, None);
+        app.invoke_panel_step(-1);
+        press("z");
+        assert_eq!(app.get_panel(), "search-setup");
+        assert_eq!(app.get_setup_row(), 0);
+        press("z");
+        assert_eq!(app.get_setup_row(), 1);
+        press("z");
+        app.invoke_panel_step(3);
+        assert_eq!(app.get_hunt_budget(), 4);
+        app.invoke_panel_step(1);
+        assert_eq!(app.get_setup_row(), 3);
+        app.set_batch_size(24);
+        press("e");
+        assert_eq!(app.get_batch_size(), 124);
+        press("q");
+        assert_eq!(app.get_batch_size(), 24);
+        app.invoke_panel_step(1);
+        app.invoke_panel_step(1);
+        assert_eq!(app.get_setup_row(), 6);
+        app.invoke_panel_step(1);
+        assert_eq!(app.get_setup_row(), 7);
+        assert!(state.lock().unwrap().hunt_requested.is_none());
+        state.lock().unwrap().owner = Owner::Paused;
+        app.invoke_panel_step(0);
+        assert!(state.lock().unwrap().hunt_requested.is_none());
+        state.lock().unwrap().owner = Owner::Manual;
+        press("x");
+        assert_eq!(app.get_panel(), "tasks");
+        press("x");
+        assert_eq!(app.get_panel(), "play");
+        assert_eq!(state.lock().unwrap().keys, 0);
+        assert!(state.lock().unwrap().hunt_requested.is_none());
+
+        press("h");
+        press("z");
+        app.set_hunt_nickname("".into());
+        app.invoke_start_hunt();
+        assert!(state.lock().unwrap().hunt_requested.is_some());
+        press("x");
+        assert!(!state.lock().unwrap().queued());
+        assert_eq!(app.get_panel(), "tasks");
+        press("z");
+        assert_eq!(app.get_panel(), "search-setup");
+        app.invoke_toggle_pause();
+        refresh();
+        press("x");
+        assert_eq!(app.get_panel(), "tasks");
+        press("x");
+        assert_eq!(app.get_panel(), "play");
+        assert_eq!(state.lock().unwrap().owner, Owner::Paused);
+        app.invoke_toggle_pause();
+        refresh();
 
         open();
         click(995., 650.);
@@ -4467,6 +4728,54 @@ mod tests {
     }
 
     #[test]
+    fn reviewing_an_earlier_find_blocks_keyboard_and_worker_keys() {
+        let mut state = State::new();
+        let generation = state.intent_generation;
+        state.reviewing = true;
+        handle_key_input(&mut state, 1, true);
+        assert_eq!((state.keys, state.intent_generation), (0, generation));
+        assert_eq!(
+            manual_frame_keys(&state, Owner::Manual, generation, 1),
+            None
+        );
+        answer(&mut state, Choice::Later);
+        assert!(state.keep_requested.is_none() && !state.reviewing);
+        assert_eq!(state.panel, Some("play"));
+    }
+
+    #[test]
+    fn a_worker_pause_reveals_review_and_revokes_stale_requests() {
+        for recovering in [true, false] {
+            let mut state = State::new();
+            state.panel = Some("tasks");
+            state.episode_requested = Some(state.intent_generation);
+            state.export = true;
+            state.keys = 1;
+            state.clean_capture = true;
+            state.recovering = recovering;
+            state.close_failed = !recovering;
+            state.pause_for_review();
+            assert_eq!(state.panel, Some("play"));
+            assert!(!state.clean_capture && !state.queued() && !state.export);
+            assert_eq!((state.keys, state.owner), (0, Owner::Paused));
+            handle_pause_button(&mut state, true);
+            resume_recovered(&mut state);
+            assert!(!state.acknowledge_recovery, "wait until review is rendered");
+            state.panel = None;
+            handle_pause_button(&mut state, true);
+            assert_eq!(state.owner, Owner::Paused);
+            assert!(!state.acknowledge_recovery);
+            resume_recovered(&mut state);
+            assert_eq!(state.acknowledge_recovery, recovering);
+            assert_eq!(state.owner, Owner::Paused);
+            if !recovering {
+                state.request_close();
+                assert!(state.closed && !state.force_close);
+            }
+        }
+    }
+
+    #[test]
     fn late_manual_frames_recheck_ownership_and_key_release() {
         let mut state = State::new();
         handle_key_input(&mut state, 2, true);
@@ -4490,7 +4799,10 @@ mod tests {
         handle_pause_button(&mut state, false);
         assert!(!state.acknowledge_recovery);
         handle_pause_button(&mut state, true);
+        assert!(!state.acknowledge_recovery);
+        resume_recovered(&mut state);
         assert!(state.acknowledge_recovery);
+        assert_eq!(state.owner, Owner::Paused);
         assert_eq!(
             manual_frame_keys(&state, Owner::Manual, state.intent_generation, 1),
             None
