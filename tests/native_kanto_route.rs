@@ -260,7 +260,11 @@ fn cross_boot_limit_keeps_the_last_revision_without_claiming_the_badge() -> Resu
     let logs = std::str::from_utf8(&output.stderr)?;
     assert!(logs.contains("Kanto frame limit reached"));
     assert!(logs.contains("Forest"));
-    let entries = fs::read_dir(&tmp.0)?.collect::<std::io::Result<Vec<_>>>()?;
+    verify_first_blue_save(&tmp.0)
+}
+
+fn verify_first_blue_save(dir: &Path) -> Result<()> {
+    let entries = fs::read_dir(dir)?.collect::<std::io::Result<Vec<_>>>()?;
     assert_eq!(entries.len(), 1);
     let stored = session::Session::open(&entries[0].path())?;
     assert!(stored.recovery().is_none());
@@ -270,4 +274,40 @@ fn cross_boot_limit_keeps_the_last_revision_without_claiming_the_badge() -> Resu
     assert_eq!(plan.context.kanto_badge_mask, Some(0));
     assert_eq!(plan.context.map, Some("VIRIDIAN_FOREST"));
     Ok(())
+}
+
+#[test]
+#[ignore = "Requires the private Blue ROM and trusted native bridge"]
+fn cancellation_after_a_save_preserves_only_the_first_stage() -> Result<()> {
+    use pokebrute::kanto_badge::{Request, Stage, new_game};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static STOP: AtomicBool = AtomicBool::new(false);
+    let tmp = scratch::Scratch::new();
+    let rom = env::var_os("POKEBRUTE_BLUE_ROM")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            Path::new(env!("CARGO_MANIFEST_DIR")).join(".local/fixtures/blue/blue.gb")
+        });
+    let request = Request {
+        rom: &rom,
+        sessions: &tmp.0,
+        program: Path::new(EXE),
+        backend: &backend(),
+        frames: MAX_FRAMES,
+        world: None,
+        cancelled: || STOP.load(Ordering::Relaxed),
+    };
+    let result = new_game(request, |progress| {
+        if progress.stage == Stage::Forest && progress.event == "starting" {
+            STOP.store(true, Ordering::Relaxed);
+        }
+    });
+    assert!(STOP.load(Ordering::Relaxed));
+    assert!(
+        result
+            .unwrap_err()
+            .to_string()
+            .contains("Kanto run interrupted")
+    );
+    verify_first_blue_save(&tmp.0)
 }

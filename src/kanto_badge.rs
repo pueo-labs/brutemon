@@ -115,6 +115,7 @@ fn same_progress(a: &Observation, b: &Observation) -> bool {
         && a.player == b.player
         && a.party.as_ref().is_some_and(|p| !p.is_empty())
         && a.party == b.party
+        && a.bag == b.bag
 }
 
 // Route helpers only see this driver's bounded run method. Count continuations,

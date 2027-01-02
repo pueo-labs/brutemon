@@ -621,7 +621,7 @@ pub(super) fn advance(
             },
         ),
         Stage::Shop => (yellow::shop(d)?, Stage::Recruit),
-        Stage::Recruit => (yellow::recruit(d)?, Stage::Raise),
+        Stage::Recruit => (yellow::recruit(d, resume()?)?, Stage::Raise),
         Stage::Raise => (yellow::prepare(d, resume()?)?, Stage::Pewter),
         Stage::Train => (retrain(d, resume()?)?, Stage::Return),
         Stage::Return => (retry(d)?, Stage::Pewter),

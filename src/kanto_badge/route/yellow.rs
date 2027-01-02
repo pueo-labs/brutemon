@@ -106,7 +106,15 @@ fn leave(d: &mut Play<'_>) -> Result<Observation> {
     Ok(next)
 }
 
-pub(super) fn recruit(d: &mut Play<'_>) -> Result<Observation> {
+fn check_stock(continued: &Observation) -> Result<()> {
+    require(
+        journey::poke_balls(continued) == Some(8),
+        "Expected eight balls after continuing the purchase",
+    )
+}
+
+pub(super) fn recruit(d: &mut Play<'_>, continued: &Observation) -> Result<Observation> {
+    check_stock(continued)?;
     tile(d, SHOP, 3, 7)?;
     check_map(d, SHOP)?;
     door(d, SHOP, PEWTER, DOWN)?;
@@ -200,4 +208,30 @@ pub(super) fn prepare(d: &mut Play<'_>, start: &Observation) -> Result<Observati
 fn return_to_city(d: &mut Play<'_>) -> Result<Observation> {
     walk_to(d, ROUTE_TWO, Goal::Edge(UP), PEWTER)?;
     check_map(d, PEWTER)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        observation::{Bag, ItemCount},
+        testkit,
+    };
+
+    #[test]
+    fn new_worker_must_read_the_eight_purchased_balls_before_leaving() {
+        let mut seen = testkit::overworld(vec![testkit::mon(1, [0, 0], 5)], 0);
+        seen.bag = None;
+        assert!(check_stock(&seen).is_err());
+        for count in [0, 1, 7, 8, 9] {
+            seen.bag = Some(Bag {
+                balls: vec![ItemCount {
+                    item: journey::POKE_BALL,
+                    count,
+                }],
+                key_items: Vec::new(),
+            });
+            assert_eq!(check_stock(&seen).is_ok(), count == 8);
+        }
+    }
 }
