@@ -1,6 +1,7 @@
 //! Reconcile a campaign goal against observed proofs after every milestone.
 //! Only a game adapter owns movement, dialogue and battle choices.
 mod budget;
+mod waits;
 pub use crate::hall::{HallVerification, verify_hall_save};
 use crate::{
     Result,
@@ -19,6 +20,7 @@ use crate::{
 };
 use serde::Serialize;
 use std::collections::BTreeSet;
+pub use waits::{CampaignWaits, MAX_WAIT_FRAMES};
 
 /// Only the requested goal and its transitive prerequisites are eligible.
 /// A new runner is constructed after restore or takeover.
@@ -143,6 +145,9 @@ pub struct RunReport {
     pub observation_frames: u64,
     /// Frames charged per new task, including trials discarded by restores.
     pub milestone_frames: std::collections::BTreeMap<String, u64>,
+    /// Explicit extra neutral frames. Already charged to milestone_frames.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub wait_frames: std::collections::BTreeMap<String, u64>,
     pub frames: u64,
     pub badge: Option<Episode2Report>,
     pub bottle: Option<BottleReport>,
@@ -344,7 +349,7 @@ pub fn run_campaign_with_pp<D: SearchDriver>(
         budget,
         CampaignPolicy {
             league_pp: pp,
-            rest_road: false,
+            ..Default::default()
         },
         checkpoint,
     )
@@ -354,6 +359,7 @@ pub fn run_campaign_with_pp<D: SearchDriver>(
 pub struct CampaignPolicy {
     pub league_pp: Option<LeaguePp>,
     pub rest_road: bool,
+    pub waits: CampaignWaits,
 }
 
 /// Explicit options survive the recording and budget wrappers around the driver.
@@ -365,6 +371,7 @@ pub fn run_campaign_with_policy<D: SearchDriver>(
     policy: CampaignPolicy,
     checkpoint: impl FnMut(&mut D, &str) -> Result<()>,
 ) -> Result<(Observation, RunReport)> {
+    policy.waits.validate(goal, budget)?;
     if policy.rest_road && (goal != "C23" || policy.league_pp.is_some()) {
         return Err("Route 26 recovery requires the C23 approach".into());
     }
@@ -450,14 +457,16 @@ pub fn run_campaign_with_policy<D: SearchDriver>(
             "C21" => crate::clair::defeat(d, graph, current),
             "C22" => crate::den::earn(d, graph, current, planner.habitats()),
             "C23" => {
+                let fresh;
+                let start = if let Some(wait) = policy.waits.road {
+                    fresh = waits::observe(d, current, report, "C23", wait)?;
+                    &fresh
+                } else {
+                    current
+                };
                 d.road = Some(Box::default());
-                let result = crate::league::approach(
-                    d,
-                    graph,
-                    current,
-                    planner.habitats(),
-                    policy.rest_road,
-                );
+                let result =
+                    crate::league::approach(d, graph, start, planner.habitats(), policy.rest_road);
                 if let Some(track) = d.road.take() {
                     let evidence = track.finish(result.as_ref().ok());
                     match result {
@@ -471,7 +480,27 @@ pub fn run_campaign_with_policy<D: SearchDriver>(
                     result
                 }
             }
-            "C24" => crate::champion::challenge(d, planner, current, pp, &mut report.league_fights),
+            "C24" => {
+                // A comparison resumed at Indigo starts by reading the checkpoint.
+                // Charge the same neutral observation to C24 after an uninterrupted
+                // approach. Ordinary campaigns keep their original input schedule.
+                let fresh;
+                let start = if let Some(wait) = policy.waits.league {
+                    fresh = waits::observe(d, current, report, "C24", wait)?;
+                    &fresh
+                } else if pp.is_some() && report.completed.last().is_some_and(|id| id == "C23") {
+                    fresh = observe_for_goal(d, Some(goal))?;
+                    if fresh.frame <= current.frame
+                        || !crate::champion::supported_start(&fresh, false)
+                    {
+                        return Err("Could not reconfirm the Indigo checkpoint".into());
+                    }
+                    &fresh
+                } else {
+                    current
+                };
+                crate::champion::challenge(d, planner, start, pp, &mut report.league_fights)
+            }
             "C25" => crate::hall::enter(d, current),
             _ => Err("Unsupported Crystal milestone".into()),
         },
@@ -538,6 +567,7 @@ fn execute<D: Driver>(
         completed: vec![],
         observation_frames: 0,
         milestone_frames: Default::default(),
+        wait_frames: Default::default(),
         frames: 0,
         badge: None,
         bottle: None,

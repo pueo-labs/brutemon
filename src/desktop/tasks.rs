@@ -2,6 +2,8 @@
 //! them: grinding and the starter search. Each task holds the agent's
 //! controller epoch; any user input revokes it and the task stops.
 
+pub(super) mod budget;
+
 use super::{
     Activity, Choice, HuntRequest, HuntView, State, audio, gamepad::GamepadBackend, notify, show,
     thousands,
@@ -50,6 +52,7 @@ pub struct UiDriver<'a> {
     pub state: &'a Arc<Mutex<State>>,
     pub pads: Option<&'a mut dyn GamepadBackend>,
     pub held_pad_mask: u16,
+    stop_hold: super::gamepad::StopHold,
     pub audio: Option<&'a (u32, audio::Sink)>,
     pub audio_rate: u32,
     pub epoch: u64,
@@ -72,16 +75,57 @@ impl UiDriver<'_> {
     fn poll_takeover(&mut self) {
         if let Some(pads) = self.pads.as_mut() {
             let (pad_keys, connected) = pads.poll();
+            // A hidden shortcut chord is never a neutral sample or an
+            // approval. Drop the single-pad latch until full release.
+            let connected = if pads.blocked() { 0 } else { connected };
+            {
+                let mut state = self.state.lock().unwrap();
+                if state.shortcuts_enabled
+                    && state.owner == Owner::Agent
+                    && !state.closed
+                    && !state.failed
+                    && !state.choosing
+                    && !state.reviewing
+                {
+                    let shortcut = pads.north_pressed() && pad_keys == 0;
+                    let held = (state.hunting || state.episode_running)
+                        && self.stop_hold.sample(Instant::now(), pad_keys, connected);
+                    if shortcut || held {
+                        super::handle_takeover_key(&mut state);
+                        drop(state);
+                        // Keep the chord out of the first manual frame.
+                        pads.wait_for_release();
+                        return;
+                    }
+                } else {
+                    self.stop_hold = Default::default();
+                }
+            }
+            {
+                let mut state = self.state.lock().unwrap();
+                if let Some(review) = state.budget.as_mut() {
+                    self.held_pad_mask = pad_keys;
+                    review.pad(pad_keys, connected);
+                    return;
+                }
+            }
             self.held_pad_mask &= pad_keys;
             let fresh = pad_keys & !self.held_pad_mask;
             if fresh != 0 {
                 let mut state = self.state.lock().unwrap();
+                if state.closed || state.owner != Owner::Agent {
+                    return;
+                }
                 if state.choosing || state.hunting || state.episode_running {
+                    if state.hunting && pad_keys == fresh {
+                        super::hunt_direction(&mut state, fresh);
+                    }
                     // Held now, so it is not a new press after the hunt, episode, or answer.
                     self.held_pad_mask |= fresh;
                     return;
                 }
                 state.input_seen = true;
+                state.bump_intent();
                 state.owner = Owner::Manual;
                 state.keys = pad_keys;
                 state.gamepads = connected;
@@ -98,30 +142,54 @@ impl UiDriver<'_> {
         Ok(())
     }
 
-    /// Send a state-changing request as the agent. Refuses once the user has
-    /// the controller, and reports a rejected epoch as a takeover.
+    /// Send a state-changing request without holding the UI lock.
     fn agent_request(&mut self, command: Command) -> Result<Reply> {
+        self.request_with(command, |client, command| {
+            client
+                .expect("Client required for agent request")
+                .request(command)
+        })
+    }
+
+    fn request_with(
+        &mut self,
+        command: Command,
+        send: impl FnOnce(Option<&mut Client>, Command) -> Result<Reply>,
+    ) -> Result<Reply> {
         self.still_agent()?;
-        let client = self
-            .client
-            .as_mut()
-            .expect("Client required for agent request");
-        let reply = client.request(command)?;
-        if let Some(error) = reply.header.error.clone() {
-            self.still_agent()?;
-            return Err(error.into());
+        let restore = matches!(command, Command::Restore { .. } | Command::Rewind { .. });
+        let reply = send(self.client.as_deref_mut(), command)?;
+        // Checkpoint publication can fail without changing the worker's
+        // owner. Return its actual owner so the supervisor still sends Pause.
+        self.worker_owner = reply.header.owner;
+        let advance = restore && reply.header.error.is_none();
+        if reply.header.save_error.is_some()
+            || reply.header.owner != Owner::Agent
+            || self.epoch.checked_add(u64::from(advance)) != Some(reply.header.epoch)
+            || reply.header.game_id != self.game.id()
+        {
+            let mut state = self.state.lock().unwrap();
+            state.owner = Owner::Paused;
+            state.bump_intent();
+            state.keys = 0;
+            if let Some(error) = reply.header.save_error {
+                self.epoch = reply.header.epoch;
+                return Err(format!("Save preservation failed: {error}").into());
+            }
+            return Err("Unexpected worker authority or game".into());
         }
-        if let Some(error) = reply.header.save_error.clone() {
-            self.epoch = reply.header.epoch;
-            self.worker_owner = Owner::Paused;
-            self.state.lock().unwrap().owner = Owner::Paused;
-            return Err(format!("Save preservation failed: {error}").into());
-        }
+        // The worker may have restored a checkpoint or published a save
+        // before the user interrupted it. Keep those facts for handback,
+        // but never feed a late observation or export into the routine.
         self.epoch = reply.header.epoch;
         self.state
             .lock()
             .unwrap()
             .note_revision(reply.header.revision);
+        self.still_agent()?;
+        if let Some(error) = reply.header.error {
+            return Err(error.into());
+        }
         Ok(reply)
     }
 }
@@ -331,14 +399,25 @@ fn begin_with<F>(
 where
     F: FnOnce(Owner) -> Result<pokebrute::protocol::Reply>,
 {
+    let stale = |state: &State| {
+        state.closed
+            || state.failed
+            || state.recovering
+            || state.close_failed
+            || state.task_running
+            || state.owner == Owner::Agent
+            || state.intent_generation != expected_generation
+    };
     {
         let mut state = state.lock().unwrap();
-        if state.closed || state.intent_generation != expected_generation {
+        if stale(&state) {
+            state.starting = None;
             return Ok(None);
         }
         // Asked for while the game was paused already. A pause after the
         // request changes the generation, and then nothing needs saying.
         if state.owner == Owner::Paused {
+            state.starting = None;
             state.panel = Some("play");
             state.activity = Activity::idle(
                 "The game is paused",
@@ -347,20 +426,33 @@ where
             return Ok(None);
         }
     }
-    let reply = request_control(Owner::Agent)?;
-    if let Some(error) = reply.header.error {
-        let mut state = state.lock().unwrap();
+    let reply = request_control(Owner::Agent);
+    let mut state = state.lock().unwrap();
+    // Release the startup slot in the same critical section as the grant
+    // or rejection. A later menu action cannot slip between these decisions.
+    state.starting = None;
+    let reply = reply?;
+    if stale(&state) || state.owner != Owner::Manual {
+        return Ok(None);
+    }
+    if let Some(recovery) = reply.header.recovery {
+        state.pause_for_review();
+        state.recovering = true;
+        state.activity = Activity::idle("Recovered progress needs your review", &recovery);
+        return Ok(None);
+    }
+    if let Some(error) = reply.header.error.or(reply.header.save_error) {
+        state.pause_for_review();
         state.activity = Activity::idle("The co-player could not start", &error);
         return Ok(None);
     }
-    let game = Game::from_id(&reply.header.game_id).ok_or("Worker reported an unsupported game")?;
-    let mut state = state.lock().unwrap();
-    if state.closed
-        || state.owner == Owner::Paused
-        || state.intent_generation != expected_generation
-    {
+    if reply.header.owner != Owner::Agent || reply.header.epoch == 0 {
+        state.pause_for_review();
+        state.activity =
+            Activity::idle("The co-player could not start", "Control was not granted.");
         return Ok(None);
     }
+    let game = Game::from_id(&reply.header.game_id).ok_or("Worker reported an unsupported game")?;
     state.owner = Owner::Agent;
     state.task_running = true;
     state.choice = None;
@@ -392,6 +484,12 @@ fn finish(state: &Arc<Mutex<State>>, title: &str, text: String) {
     let mut state = state.lock().unwrap();
     state.task_running = false;
     state.hunting = false;
+    state.budget = None;
+    let text = if let Some(receipt) = state.charge.take() {
+        format!("{text}\n{receipt}")
+    } else {
+        text
+    };
     state.hunt = None;
     state.show = None;
     state.replay_control = None;
@@ -437,6 +535,7 @@ pub fn co_play(
         state,
         pads: Some(pads),
         held_pad_mask,
+        stop_hold: Default::default(),
         audio,
         audio_rate,
         epoch,
@@ -518,6 +617,7 @@ pub fn co_play(
     })();
     let epoch = driver.epoch;
     let worker_owner = driver.worker_owner;
+    let paused = state.lock().unwrap().owner == Owner::Paused;
     match result {
         Ok(report) => finish(
             state,
@@ -535,7 +635,7 @@ pub fn co_play(
         Err(error) => finish(
             state,
             "Co-player paused",
-            if worker_owner == Owner::Paused {
+            if paused {
                 format!("{error}. Game paused to protect your save.")
             } else {
                 format!("{error}. You have the controller.")
@@ -618,7 +718,7 @@ pub struct EpisodeWatchOptions {
 /// Run Crystal Episode 1 live in the desktop window using `skill::run_skill_in_run`,
 /// `road::Run`, and `episode::EpisodeRecorder` (read-only reuse of existing APIs).
 /// Zero UI mutex is held during emulation, IPC, or checkpoint disk reads.
-/// Only pressing `T` or clicking Stop episode ends the watch.
+/// The explicit Stop action, T or the dedicated pad shortcut ends the watch.
 pub fn watch_episode_one(
     client: &mut Client,
     state: &Arc<Mutex<State>>,
@@ -646,7 +746,7 @@ pub fn watch_episode_one(
         state,
         expected_generation,
         "Watching Crystal Episode 1",
-        "Playing Episode 1 with live story view. Press T or Stop episode to take over.",
+        "Playing Episode 1 with live story view. Press T, the top face button or Stop episode to take over.",
     )?
     else {
         let owner = restore_owner_after_cancelled_begin(state);
@@ -659,7 +759,9 @@ pub fn watch_episode_one(
             "Episode 1 watch unavailable",
             "Live Episode 1 story watch is built for Crystal 1.1 only.".into(),
         );
-        return Ok((Owner::Manual, epoch));
+        // Control was granted before the game check. The supervisor must
+        // still revoke the agent's epoch on its next iteration.
+        return Ok((Owner::Agent, epoch));
     }
     let previous_speed = {
         let mut s = state.lock().unwrap();
@@ -680,7 +782,7 @@ pub fn watch_episode_one(
         };
         s.activity.facts = vec![
             format!("Goal: {goal_label} | Value: {value_label}."),
-            "Game keys stay muted during the show. Press T or Stop episode to take over.".into(),
+            "Press T or the top face button to take over. With one pad, hold Start + Select for a second.".into(),
         ];
         prev
     };
@@ -694,6 +796,7 @@ pub fn watch_episode_one(
         state,
         pads: Some(pads),
         held_pad_mask,
+        stop_hold: Default::default(),
         audio,
         audio_rate,
         epoch,
@@ -834,17 +937,18 @@ pub fn watch_episode_one(
 
     let epoch = driver.epoch;
     let worker_owner = driver.worker_owner;
+    let paused = state.lock().unwrap().owner == Owner::Paused;
     match result {
         Ok(summary) => finish(state, "Episode 1 watch finished", summary),
         Err(error) if error.to_string() == TAKEN_OVER => finish(
             state,
             "You took control",
-            "Episode 1 watch stopped on T or Stop episode; you have the controller.".into(),
+            "Episode 1 stopped. You have the controller.".into(),
         ),
         Err(error) => finish(
             state,
             "Episode 1 watch paused",
-            if worker_owner == Owner::Paused {
+            if paused {
                 format!("{error}. Game paused to protect your save.")
             } else {
                 format!("{error}. You have the controller.")
@@ -897,7 +1001,7 @@ fn species(game: Game, request: &HuntRequest) -> &'static str {
 /// Search for a starter from this session: walk to it live, search in
 /// admitted background workers branched from that point, then let the player
 /// keep, extend, or set aside the best result. Keeping replays the attempt here
-/// and saves it in the game. Any key, pausing, or closing stops the search.
+/// and saves it in the game. Explicit takeover, pausing, or closing stops the search.
 /// Returns the controller owner and epoch the supervisor continues with.
 pub fn hunt(
     client: &mut Client,
@@ -915,7 +1019,7 @@ pub fn hunt(
         state,
         request.generation,
         "Co-player: finding a starter",
-        "Walking to the starter. Press Stop search or T to end the hunt.",
+        "Walking to the starter. Press Stop search, T or the top face button to end the hunt.",
     )?
     else {
         let owner = restore_owner_after_cancelled_begin(state);
@@ -933,6 +1037,7 @@ pub fn hunt(
         state,
         pads: Some(pads),
         held_pad_mask,
+        stop_hold: Default::default(),
         audio,
         audio_rate,
         epoch,
@@ -948,6 +1053,7 @@ pub fn hunt(
     let result = run_hunt(&mut driver, files, request);
     let epoch = driver.epoch;
     let worker_owner = driver.worker_owner;
+    let paused = state.lock().unwrap().owner == Owner::Paused;
     match result {
         Ok((title, text)) => finish(state, &title, text),
         Err(error) if error.to_string() == TAKEN_OVER => finish(
@@ -958,7 +1064,7 @@ pub fn hunt(
         Err(error) => finish(
             state,
             "Starter search stopped",
-            if worker_owner == Owner::Paused {
+            if paused {
                 format!("{error}. Game paused to protect your save.")
             } else {
                 format!("{error}. You have the controller.")
@@ -984,11 +1090,12 @@ fn choose(driver: &mut UiDriver<'_>) -> Choice {
         driver.poll_takeover();
         {
             let mut state = driver.state.lock().unwrap();
+            if state.owner != Owner::Agent || state.closed {
+                state.choice = None;
+                break Choice::Later;
+            }
             if let Some(choice) = state.choice.take() {
                 break choice;
-            }
-            if state.owner != Owner::Agent || state.closed {
-                break Choice::Later;
             }
         }
         thread::sleep(Duration::from_millis(50));
@@ -1185,6 +1292,7 @@ pub fn keep_recorded(
         state,
         pads: Some(pads),
         held_pad_mask,
+        stop_hold: Default::default(),
         audio,
         audio_rate,
         epoch,
@@ -1263,8 +1371,8 @@ impl Batches {
 
     /// Counters for the next batch. They know what came before, so the best
     /// and the distinct outcomes shown are those of the whole search.
-    fn progress(&self, target: Option<search::Target>) -> search::Progress {
-        let mut progress = search::Progress::default();
+    fn progress(&self, target: Option<search::Target>, paid: Option<u32>) -> search::Progress {
+        let mut progress = paid.map_or_else(search::Progress::default, search::Progress::reserved);
         for (delay, dvs) in &self.outcomes {
             progress.offer(target, *delay, *dvs);
         }
@@ -1322,7 +1430,7 @@ fn record(
     Ok(())
 }
 
-fn open_hunt_ledger(files: &SessionFiles, game: Game, base: &str) -> Result<Ledger<Dvs>> {
+fn hunt_key(files: &SessionFiles, game: Game, base: &str) -> Result<pokebrute::ledger::Key> {
     let bridge = crate::find::Bridge::read(files.backend)?;
     let start = crate::find::receipt(files.session, base)?;
     let key = bridge.key(
@@ -1331,7 +1439,16 @@ fn open_hunt_ledger(files: &SessionFiles, game: Game, base: &str) -> Result<Ledg
         Some(start.state_sha256),
         "starter".into(),
     );
-    Ledger::open(files.session, &key)
+    Ok(key)
+}
+
+/// Count only timings the workers can still try. A resumed ledger can
+/// have holes as well as a final batch shorter than the selected budget.
+fn batch_budget(first_delay: u32, requested: u32, played: impl Fn(u32) -> bool) -> u32 {
+    (first_delay..search::MAX_ATTEMPTS)
+        .filter(|&delay| !played(delay))
+        .take(requested as usize)
+        .count() as u32
 }
 
 fn run_hunt(
@@ -1381,28 +1498,79 @@ fn run_hunt(
     let theme = state.lock().unwrap().theme;
     {
         let mut guard = state.lock().unwrap();
-        guard.show = Some(show::ShowState::new(game, request.target, theme));
+        let mut show = show::ShowState::new(game, request.target, theme);
+        show.shared = request.shared_limit.is_some();
+        guard.show = Some(show);
         guard.replay_control = None;
         guard.hunting = true;
     }
     let mut batches = Batches::default();
-    let mut first_delay = open_hunt_ledger(files, game, &base)
-        .map(|ledger| ledger.played().span(0, 1).start)
-        .unwrap_or(0);
+    let mut first_delay = 0;
     loop {
-        let mut progress = batches.progress(request.target);
-        match open_hunt_ledger(files, game, &base) {
-            Ok(ledger) => {
-                progress.skip = ledger.played();
-                progress.trainers = Mutex::new(ledger.trainers());
-                progress.journal = Some(Journal::new(ledger));
-            }
+        let journal = match hunt_key(files, game, &base).and_then(|key| {
+            let ledger = if request.shared_limit.is_some() {
+                Ledger::<Dvs>::open_for_review(files.session, &key)?
+            } else {
+                Ledger::<Dvs>::open(files.session, &key)?
+            };
+            Ok((key, ledger))
+        }) {
+            Ok(opened) => Some(opened),
+            Err(error) if request.shared_limit.is_some() => return Err(error),
             Err(error) => {
                 state
                     .lock()
                     .unwrap()
                     .event(&format!("Ledger unavailable: {error}"));
+                None
             }
+        };
+        let skip = journal
+            .as_ref()
+            .map(|(_, ledger)| ledger.played())
+            .unwrap_or_default();
+        if first_delay == 0 {
+            first_delay = skip.span(0, 1).start;
+        }
+        let available = batch_budget(first_delay, request.attempts, |delay| skip.contains(delay));
+        if available == 0 {
+            driver.still_agent()?;
+            return Ok((
+                "Search limit reached".into(),
+                "No untried timings remain for this starter checkpoint.".into(),
+            ));
+        }
+        let allowance = if let Some(limit) = request.shared_limit {
+            let history = journal.as_ref().ok_or("Missing starter ledger")?;
+            let (key, ledger) = history;
+            let Some(quote) =
+                budget::reserve(driver, history, &base, &request, limit, available, name)?
+            else {
+                return Ok((
+                    "Search set aside".into(),
+                    "No attempts reserved for this batch.".into(),
+                ));
+            };
+            ledger.check_review(quote.history_sha256.as_deref())?;
+            if quote.history_sha256 != pokebrute::ledger::snapshot(files.session, key)? {
+                return Err(
+                    "Starter history changed before launch. Check Stats before retrying.".into(),
+                );
+            }
+            Some(quote)
+        } else {
+            None
+        };
+        let attempts = allowance.as_ref().map_or(available, |quote| quote.batch);
+        let workers = allowance
+            .as_ref()
+            .map_or(request.workers, |quote| quote.worker_limit);
+        let mut progress =
+            batches.progress(request.target, allowance.as_ref().map(|quote| quote.batch));
+        if let Some((_, ledger)) = journal {
+            progress.skip = skip;
+            progress.trainers = Mutex::new(ledger.trainers());
+            progress.journal = Some(Journal::new(ledger));
         }
         let progress = Arc::new(progress);
         let started = Instant::now();
@@ -1416,12 +1584,12 @@ fn run_hunt(
                 progress: Arc::clone(&progress),
                 started,
                 prior_time: batches.time,
-                attempts: request.attempts,
+                attempts,
                 shiny: request.target.is_some_and(|target| target.shiny),
                 perfect_shiny: request
                     .target
                     .is_some_and(|target| target.shiny && target.attack == 15),
-                workers: request.workers,
+                workers,
                 prior_finished: batches.finished(),
                 prior_readable: batches.readable,
                 prior_unreadable: batches.finished().saturating_sub(batches.readable),
@@ -1433,13 +1601,16 @@ fn run_hunt(
             backend: files.backend,
             parent: files.session,
             base: &base,
-            workers: request.workers,
+            workers,
             admission: search::Admission::Measured,
             first_delay,
-            attempts: request.attempts.min(search::MAX_ATTEMPTS - first_delay),
+            attempts,
             target: request.target,
             memory: Some(crate::hostmem::sample),
         };
+        // Loading the ledger or stopping a previous replay can take time.
+        // Do not start another batch on an answer the player has revoked.
+        driver.still_agent()?;
         let mut wall_sampler: Option<show::WallSampler> = None;
         let report = thread::scope(|scope| {
             let search = scope.spawn(|| search::search_parallel(&options, &progress));
@@ -1449,7 +1620,7 @@ fn run_hunt(
                     let mut guard = state.lock().unwrap();
                     let stop = guard.owner != Owner::Agent || guard.closed;
                     let wall_info = guard.show.as_mut().map(|show| {
-                        let wants_wall = show.view == show::ShowView::Wall;
+                        let wants_wall = allowance.is_none() && show.view == show::ShowView::Wall;
                         let sample = show.last_sample.take();
                         let generation = show.wall.generation();
                         let slots = show.wall.slots();
@@ -1511,6 +1682,16 @@ fn run_hunt(
                 .as_ref()
                 .map(|journal| journal.finish(&error.to_string(), request.target)),
         };
+        if let Some(quote) = &allowance {
+            let receipt = budget::receipt(
+                quote,
+                progress.started_slots(),
+                report.as_ref().ok().map(|r| r.attempts.len()),
+            )?;
+            let mut guard = state.lock().unwrap();
+            guard.event(&receipt);
+            guard.charge = Some(receipt);
+        }
         // Absorb any remaining attempt dots before clearing `hunt`.
         {
             let mut guard = state.lock().unwrap();
@@ -1603,6 +1784,7 @@ fn run_hunt(
         let winning_replay = best
             .replay
             .as_ref()
+            .filter(|_| allowance.is_none())
             .and_then(|taken| taken.log.whole(way.as_ref().map(|w| &w.inputs)))
             .zip(files.rom)
             .map(|(inputs, rom)| {
@@ -1649,6 +1831,7 @@ fn run_hunt(
                 stats: stat_bars(&best.dvs),
                 stats_title: "DVS, 15 IS THE MAXIMUM".into(),
                 facts: [
+                    state.charge.clone(),
                     shiny.then(|| "Shiny because Defense, Speed, and Special are 10 and Attack is 2, 3, 6, 7, 10, 11, 14, or 15.".to_owned()),
                     (!wanted).then(|| format!(
                         "Better than {:.1}% of readable attempts in this search.",
@@ -1674,6 +1857,7 @@ fn run_hunt(
             replay.stop();
         }
         state.lock().unwrap().replay_control = None;
+        driver.still_agent()?;
         match choice {
             Choice::More => {
                 if first_delay >= search::MAX_ATTEMPTS {
@@ -1749,6 +1933,7 @@ mod tests {
             state,
             pads: Some(pads),
             held_pad_mask,
+            stop_hold: Default::default(),
             audio: None,
             audio_rate: 0,
             epoch: 1,
@@ -1787,6 +1972,89 @@ mod tests {
             guard.bump_intent();
         }
         assert!(driver.still_agent().is_err());
+    }
+
+    #[test]
+    fn resumed_hunt_budget_excludes_played_timings_and_caps_the_last_batch() {
+        let end = search::MAX_ATTEMPTS;
+        assert_eq!(batch_budget(0, 500, |_| false), 500);
+        assert_eq!(batch_budget(end - 3, 500, |_| false), 3);
+        assert_eq!(batch_budget(end - 3, 500, |d| d == end - 2), 2);
+        assert_eq!(batch_budget(end - 6, 2, |d| d.is_multiple_of(2)), 2);
+        assert_eq!(batch_budget(end - 1, 500, |_| true), 0);
+        assert_eq!(batch_budget(end, 500, |_| false), 0);
+    }
+
+    #[test]
+    fn dedicated_pad_shortcut_stops_watch_and_hunt_without_answering_a_find() {
+        for hunt in [false, true] {
+            let state = Arc::new(Mutex::new(State::new()));
+            {
+                let mut ui = state.lock().unwrap();
+                ui.owner = Owner::Agent;
+                ui.task_running = true;
+                ui.hunting = hunt;
+                ui.episode_running = !hunt;
+            }
+            let (mut pad, _) = TestPad::new();
+            pad.north = true;
+            let mut driver = test_driver(&state, &mut pad, 0);
+            assert!(driver.still_agent().is_ok());
+            {
+                let mut ui = state.lock().unwrap();
+                ui.shortcuts_enabled = true;
+                ui.choosing = true;
+            }
+            assert!(driver.still_agent().is_ok());
+            state.lock().unwrap().choosing = false;
+            assert!(driver.still_agent().is_err());
+            let ui = state.lock().unwrap();
+            assert_eq!(ui.owner, Owner::Manual);
+            assert!(ui.choice.is_none());
+            assert_eq!((ui.keys, ui.intent_generation), (0, 1));
+        }
+    }
+
+    #[test]
+    fn spectator_directions_require_release_and_never_control_the_worker() {
+        use crate::desktop::{
+            gamepad::{DOWN, LEFT, RIGHT},
+            theme::ThemeKind,
+        };
+        let state = Arc::new(Mutex::new(State::new()));
+        {
+            let mut guard = state.lock().unwrap();
+            guard.owner = Owner::Agent;
+            guard.task_running = true;
+            guard.hunting = true;
+            guard.show = Some(show::ShowState::new(Game::Crystal, None, ThemeKind::Night));
+        }
+        let (mut pad, keys) = TestPad::new();
+        let mut driver = test_driver(&state, &mut pad, RIGHT);
+        let mut press = |mask| {
+            keys.store(mask, Ordering::Relaxed);
+            driver.poll_takeover();
+            let guard = state.lock().unwrap();
+            assert_eq!(guard.owner, Owner::Agent);
+            assert_eq!(guard.keys, 0);
+            assert_eq!(guard.intent_generation, 0);
+            let show = guard.show.as_ref().unwrap();
+            (show.view, show.wall.size())
+        };
+        assert_eq!(press(RIGHT).0, show::ShowView::DotMap);
+        press(0);
+        assert_eq!(press(RIGHT | A).0, show::ShowView::DotMap);
+        press(0);
+        assert_eq!(press(RIGHT).0, show::ShowView::Wall);
+        press(0);
+        assert_eq!(press(DOWN).1, show::WallSize::S48);
+        assert_eq!(press(DOWN).1, show::WallSize::S48);
+        press(0);
+        state.lock().unwrap().choosing = true;
+        assert_eq!(press(LEFT).0, show::ShowView::Wall);
+        state.lock().unwrap().choosing = false;
+        press(0);
+        assert_eq!(press(LEFT).0, show::ShowView::DotMap);
     }
 
     #[test]
@@ -1926,6 +2194,32 @@ mod tests {
     }
 
     #[test]
+    fn pause_supersedes_a_search_more_answer_before_it_is_consumed() {
+        struct Interrupt(Arc<Mutex<State>>);
+        impl GamepadBackend for Interrupt {
+            fn poll(&mut self) -> (u16, usize) {
+                let mut state = self.0.lock().unwrap();
+                assert!(state.choosing);
+                state.choice = Some(Choice::More);
+                state.owner = Owner::Paused;
+                state.bump_intent();
+                (A, 1)
+            }
+        }
+        let state = Arc::new(Mutex::new(State::new()));
+        state.lock().unwrap().owner = Owner::Agent;
+        let (mut pad, _) = TestPad::new();
+        let mut interrupt = Interrupt(Arc::clone(&state));
+        let mut driver = test_driver(&state, &mut pad, 0);
+        driver.pads = Some(&mut interrupt);
+        assert_eq!(choose(&mut driver), Choice::Later);
+        let ui = state.lock().unwrap();
+        assert_eq!(ui.owner, Owner::Paused);
+        assert!(ui.choice.is_none());
+        assert!(!ui.choosing);
+    }
+
+    #[test]
     fn search_wait_takeover_by_gamepad_press() {
         let state = Arc::new(Mutex::new(State::new()));
         state.lock().unwrap().owner = Owner::Agent;
@@ -1972,6 +2266,7 @@ mod tests {
                 audio_frames: 0,
                 export: None,
                 checkpoint: None,
+                allowance: None,
                 revision: 0,
                 recovery: None,
                 save_error: None,
@@ -1980,6 +2275,171 @@ mod tests {
             pixels: Vec::new(),
             memory: Vec::new(),
             audio: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn interruption_during_restore_keeps_worker_epoch_but_blocks_the_next_request() {
+        for owner in [Owner::Manual, Owner::Paused] {
+            let state = Arc::new(Mutex::new(State::new()));
+            {
+                let mut ui = state.lock().unwrap();
+                ui.owner = Owner::Agent;
+                ui.task_running = true;
+            }
+            let (mut pad, buttons) = TestPad::new();
+            let mut driver = test_driver(&state, &mut pad, 0);
+            let result = driver.request_with(
+                Command::Restore {
+                    epoch: 1,
+                    owner: Owner::Agent,
+                    checkpoint: "start".into(),
+                    instead_of: None,
+                },
+                |_, _| {
+                    // Input arrives after dispatch and must not undo Pause.
+                    let mut ui = state.try_lock().expect("UI locked during IPC");
+                    ui.owner = owner;
+                    ui.bump_intent();
+                    buttons.store(A, Ordering::Relaxed);
+                    let mut reply = ok_control_reply(2);
+                    reply.header.revision = 5;
+                    Ok(reply)
+                },
+            );
+            assert_eq!(result.err().unwrap().to_string(), TAKEN_OVER);
+            assert_eq!((driver.worker_owner, driver.epoch), (Owner::Agent, 2));
+            assert!(
+                driver
+                    .request_with(Command::Export, |_, _| panic!("export after takeover"))
+                    .is_err()
+            );
+            let ui = state.lock().unwrap();
+            assert_eq!(ui.revision, Some(5));
+            assert_eq!(ui.owner, owner);
+            assert_eq!(ui.keys, 0);
+        }
+    }
+
+    #[test]
+    fn late_pad_takeover_discards_export_and_invalidates_pending_tasks() {
+        let state = Arc::new(Mutex::new(State::new()));
+        state.lock().unwrap().owner = Owner::Agent;
+        let (mut pad, buttons) = TestPad::new();
+        let mut driver = test_driver(&state, &mut pad, 0);
+        let result = driver.request_with(Command::Export, |_, _| {
+            buttons.store(A, Ordering::Relaxed);
+            let mut reply = ok_control_reply(1);
+            reply.header.export = Some("late".into());
+            Ok(reply)
+        });
+        assert_eq!(result.err().unwrap().to_string(), TAKEN_OVER);
+        let ui = state.lock().unwrap();
+        assert_eq!(ui.owner, Owner::Manual);
+        assert_eq!(ui.intent_generation, 1);
+    }
+
+    #[test]
+    fn rejected_authority_and_checkpoint_failures_pause_before_another_request() {
+        for (owner, epoch, failed) in [
+            (Owner::Manual, 2, false),
+            (Owner::Paused, 2, false),
+            (Owner::Agent, 0, false),
+            (Owner::Agent, 2, false),
+            (Owner::Agent, 1, true),
+        ] {
+            let state = Arc::new(Mutex::new(State::new()));
+            state.lock().unwrap().owner = Owner::Agent;
+            let (mut pad, _) = TestPad::new();
+            let mut driver = test_driver(&state, &mut pad, 0);
+            let result = driver.request_with(
+                Command::Checkpoint {
+                    epoch: 1,
+                    owner: Owner::Agent,
+                    label: "test".into(),
+                },
+                |_, _| {
+                    let mut reply = ok_control_reply(epoch);
+                    reply.header.owner = owner;
+                    reply.header.save_error = failed.then(|| "disk full".into());
+                    Ok(reply)
+                },
+            );
+            assert!(result.is_err());
+            assert_eq!((driver.worker_owner, driver.epoch), (owner, 1));
+            assert_eq!(state.lock().unwrap().owner, Owner::Paused);
+            assert!(driver.still_agent().is_err());
+        }
+    }
+
+    #[test]
+    fn delayed_control_reply_reserves_one_start_and_back_revokes_it() {
+        use super::super::menu_pad;
+
+        let state = Arc::new(Mutex::new(State::new()));
+        let generation = {
+            let mut ui = state.lock().unwrap();
+            ui.episode_requested = Some(ui.intent_generation);
+            assert!(!menu_pad::available(&ui));
+            let generation = ui.take_start(|s| s.episode_requested.take()).unwrap();
+            assert!(!menu_pad::available(&ui), "dequeued but not yet sent");
+            generation
+        };
+        let result = begin_with(
+            |owner| {
+                assert_eq!(owner, Owner::Agent);
+                // Hold the grant until all these UI events have happened.
+                let mut ui = state.try_lock().expect("no mutex held during control IPC");
+                assert!(!menu_pad::available(&ui), "a second Start must be rejected");
+                ui.cancel_pending();
+                let cancelled = ui.intent_generation;
+                assert_ne!(cancelled, generation);
+                ui.cancel_pending();
+                assert_eq!(ui.intent_generation, cancelled);
+                assert!(!menu_pad::available(&ui), "wait for the stale reply");
+                Ok(ok_control_reply(7))
+            },
+            &state,
+            generation,
+            "Episode 1",
+            "Starting.",
+        );
+        assert!(result.unwrap().is_none());
+        let ui = state.lock().unwrap();
+        assert!(!ui.task_running && !ui.queued());
+        assert_eq!(ui.owner, Owner::Manual);
+        assert!(menu_pad::available(&ui));
+    }
+
+    #[test]
+    fn cancelled_or_failed_grants_release_the_start_slot() {
+        let state = Arc::new(Mutex::new(State::new()));
+        for cancel in [true, false] {
+            let generation = {
+                let mut ui = state.lock().unwrap();
+                ui.task_requested = Some(ui.intent_generation);
+                let generation = ui.take_start(|s| s.task_requested.take()).unwrap();
+                if cancel {
+                    ui.cancel_pending();
+                }
+                generation
+            };
+            let result = begin_with(
+                |_| {
+                    assert!(!cancel, "Back before the request must prevent IPC");
+                    Err("worker unavailable".into())
+                },
+                &state,
+                generation,
+                "Grinding",
+                "",
+            );
+            if cancel {
+                assert!(result.unwrap().is_none());
+            } else {
+                assert!(result.is_err());
+            }
+            assert_eq!(state.lock().unwrap().starting, None);
         }
     }
 
@@ -2145,7 +2605,7 @@ mod tests {
         assert_eq!((batches.count, batches.time), (5, 5 * second));
         assert_eq!((batches.finished(), batches.readable), (11, 6));
         assert_eq!(batches.best.as_ref().unwrap().delay, 4);
-        let next = batches.progress(None);
+        let next = batches.progress(None, None);
         assert_eq!(next.distinct_outcomes(), 3);
         assert_eq!(next.best().unwrap().0, 4);
         // The next batch counts its own attempts from zero.
@@ -2264,6 +2724,7 @@ mod tests {
             starter: search::CrystalStarter::Totodile,
             kanto: search::KantoStarter::Squirtle,
             attempts: 12,
+            shared_limit: None,
             workers: 2,
             nickname: String::new(),
             generation: state.lock().unwrap().intent_generation,
@@ -2316,6 +2777,122 @@ mod tests {
                 .is_empty()
         );
         drop(reopened);
+        std::fs::remove_dir_all(scratch).unwrap();
+    }
+
+    #[test]
+    #[ignore = "Requires the private Crystal fixture, native bridge and matching brutemon"]
+    fn shared_desktop_hunt_charges_each_confirmation_and_preserves_the_parent() {
+        use pokebrute::session::{allowance, prepare};
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let fixture = root.join(".local/fixtures/crystal");
+        let backend = std::env::var_os("POKEBRUTE_BACKEND")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| root.join("build/native/libpokebrute_runtime.so"));
+        let program = std::env::var_os("POKEBRUTE_PROGRAM")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| root.join("target/release/brutemon"));
+        let scratch = root.join(format!(".local/paid-starter-{}", std::process::id()));
+        std::fs::create_dir(&scratch).unwrap();
+        let session = prepare(
+            &fixture.join("crystal.gbc"),
+            Some(&fixture.join("progress.sav")),
+            &scratch,
+        )
+        .unwrap();
+        let rom = std::fs::read(session.join("game.gb")).unwrap();
+        let save = std::fs::read(session.join("working.sav")).unwrap();
+        let files = SessionFiles {
+            session: &session,
+            backend: &backend,
+            rom: Some(&rom),
+            program: &program,
+        };
+        let mut client = Client::spawn(&program, &session, &backend).unwrap();
+        let (mut pad, _) = TestPad::new();
+        let state = Arc::new(Mutex::new(State::new()));
+        state.lock().unwrap().speed = 120;
+        let request = HuntRequest {
+            target: None,
+            starter: search::CrystalStarter::Totodile,
+            kanto: search::KantoStarter::Squirtle,
+            attempts: 3,
+            shared_limit: Some(4),
+            workers: 2,
+            nickname: String::new(),
+            generation: state.lock().unwrap().intent_generation,
+        };
+        state.lock().unwrap().panel = None;
+        let watcher = {
+            let state = Arc::clone(&state);
+            let session = session.clone();
+            thread::spawn(move || {
+                let mut last = 0;
+                let mut questions = Vec::new();
+                let mut balances = Vec::new();
+                let start = Instant::now();
+                loop {
+                    let card = {
+                        let mut s = state.lock().unwrap();
+                        if s.panel == Some("play") {
+                            break;
+                        }
+                        if start.elapsed() > Duration::from_secs(300) {
+                            s.closed = true;
+                            break;
+                        }
+                        if let Some(review) = s.budget.as_mut()
+                            && review.id() != last
+                        {
+                            last = review.id();
+                            review.present(true, true);
+                            questions.push(s.activity.text.clone());
+                            budget::input(&mut s, last, -2);
+                        }
+                        s.choosing && s.choice.is_none() && balances.len() < questions.len()
+                    };
+                    if card {
+                        // Read exactly what the launcher would see under the writer lock.
+                        let page = allowance::list(&session, None);
+                        let mut s = state.lock().unwrap();
+                        if let Ok(page) = page
+                            && page.entries.len() == 1
+                        {
+                            let row = &page.entries[0];
+                            balances.push((row.charged, row.remaining));
+                            s.choice = Some(if balances.len() == 1 {
+                                Choice::More
+                            } else {
+                                Choice::Later
+                            });
+                        } else {
+                            s.closed = true;
+                            break;
+                        }
+                    }
+                    thread::sleep(Duration::from_millis(20));
+                }
+                (questions, balances)
+            })
+        };
+        hunt(&mut client, &state, &mut pad, None, 0, &files, request).unwrap();
+        let (questions, balances) = watcher.join().unwrap();
+        let message = state.lock().unwrap().activity.text.clone();
+        assert_eq!(questions.len(), 2, "{message}");
+        assert_eq!(pad.releases, questions.len());
+        assert!(questions[0].contains("Reserve 3 attempts across up to 2 copies"));
+        assert!(questions[1].contains("Reserve 1 attempt"));
+        assert_eq!(balances, [(3, 1), (4, 0)], "{message}");
+        assert!(message.contains("0 left of 4"), "{message}");
+        assert!(
+            message.contains("1 started / 0 unreported / 0 unused"),
+            "{message}"
+        );
+        assert!(!starter_result::load(&session).unwrap().unwrap().kept);
+        client.stop().unwrap();
+        assert_eq!(std::fs::read(session.join("working.sav")).unwrap(), save);
+        let page = allowance::list(&session, None).unwrap();
+        assert_eq!(page.entries[0].remaining, 0);
         std::fs::remove_dir_all(scratch).unwrap();
     }
 
@@ -2405,6 +2982,7 @@ mod tests {
             starter,
             kanto: search::KantoStarter::Charmander,
             attempts: 4,
+            shared_limit: None,
             workers: 2,
             nickname: nickname.into(),
             generation: state.lock().unwrap().intent_generation,

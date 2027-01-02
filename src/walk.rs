@@ -443,6 +443,7 @@ mod tests {
                 time_of_day: None,
                 repel_steps: None,
                 encounter_kind: None,
+                game_clock: None,
                 bug_contest: None,
                 area: Some(self.area.clone()),
                 bag: None,

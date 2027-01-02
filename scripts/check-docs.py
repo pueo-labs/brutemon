@@ -4,6 +4,7 @@ Run with python3 scripts/check-docs.py. Only list tests, never run a recipe.
 Use the headless debug harness even for examples measuring release builds.
 """
 
+import argparse
 from functools import cache
 import json
 from pathlib import Path
@@ -124,8 +125,54 @@ def test_recipes(name, text, errors):
             yield at, target, "--ignored" in args, exact, filters
 
 
-def check():
+def check_plan(plan, specification, expected_issues=None):
+    """Cross-check the delivery order without network access in CI."""
     errors = []
+    waves, _, checks = plan.partition("## Detailed checks")
+    rows = re.findall(r"^\| (\d+) \| [^|]+ \| ([\d,]+) \| ([^|]+) \| [^|]+ \|$", waves, re.M)
+    if [int(row[0]) for row in rows] != list(range(1, 21)):
+        errors.append("Expected delivery waves 1 to 20 in order")
+    assigned = [int(n) for _, ids, _ in rows for n in ids.split(",") if n]
+    detail = re.findall(r"^\| (\d+) \| [^|]+ \| [^|]+ \| ([^|]+) \|$", checks, re.M)
+    numbers = list(range(1, 51))
+    if sorted(assigned) != numbers or [int(n) for n, _ in detail] != numbers:
+        errors.append("Give every detailed check from 1 to 50 exactly one delivery wave")
+    requirements = re.findall(r"^### ([A-Z]+-(?:[A-Z]+|\d+)) ", specification, re.M)
+    listed = {key for _, _, keys in rows for key in keys.split()}
+    if len(requirements) != len(set(requirements)) or set(requirements) != listed:
+        errors.append(f"Check unique specification IDs and coverage {set(requirements) ^ listed}")
+    issues = set()
+    for n, links in detail:
+        ids = re.findall(r"\[#(\d+)\]\(https://github\.com/pueo-labs/brutemon/issues/\1\)", links)
+        if not ids or len(ids) != len(set(ids)) or len(ids) != links.count("]("):
+            errors.append(f"Check {n} needs distinct issue links with matching numbers")
+        issues.update(map(int, ids))
+    total = re.search(r"includes (\d+) open issues", checks)
+    if not total or int(total[1]) != len(issues):
+        errors.append(f"Check issue snapshot size against {len(issues)} distinct linked issues")
+    if expected_issues is not None and expected_issues != issues:
+        errors.append(f"Unmapped {sorted(expected_issues - issues)}, no longer open {sorted(issues - expected_issues)}")
+    return errors
+
+
+def issue_ids(payload):
+    """Accept only gh issue list --json number, never issue body text."""
+    rows = json.loads(payload)
+    if not isinstance(rows, list) or any(
+        not isinstance(row, dict) or set(row) != {"number"}
+        or type(row["number"]) is not int or row["number"] < 1
+        for row in rows
+    ):
+        raise ValueError("Expected an array of positive issue numbers from gh issue list --json number")
+    ids = {row["number"] for row in rows}
+    if len(ids) != len(rows):
+        raise ValueError("Duplicate issue number in snapshot")
+    return ids
+
+
+def check(expected_issues=None):
+    errors = check_plan((ROOT / "docs/next-waves.md").read_text(),
+                        (ROOT / "docs/specification.md").read_text(), expected_issues)
     recipes = []
     source = (ROOT / "src/main.rs").read_text()
     commands = set(re.findall(r'CommandSpec\s*\{\s*name: "([\w-]+)"', source))
@@ -155,7 +202,15 @@ def check():
 
 
 if __name__ == "__main__":
-    problems = check()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--open-issues", action="store_true",
+                        help="Compare the plan to gh issue list --json number on stdin")
+    args = parser.parse_args()
+    try:
+        live = issue_ids(sys.stdin.read()) if args.open_issues else None
+    except ValueError as exc:
+        parser.error(str(exc))
+    problems = check(live)
     if problems:
         sys.exit("\n".join(problems))
     print("Documentation links, subcommands and test filters passed")

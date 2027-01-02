@@ -36,10 +36,11 @@ use crate::{
     search::{MAX_ATTEMPTS, Roll},
 };
 use serde::{Deserialize, Serialize, Serializer, ser::SerializeStruct};
+use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     fs::{self, File, OpenOptions},
-    io::Write,
+    io::{BufRead, BufReader, ErrorKind, Read, Write},
     ops::Range,
     path::{Path, PathBuf},
     sync::{Mutex, MutexGuard, PoisonError},
@@ -58,7 +59,7 @@ const SYNC_EVERY: Duration = Duration::from_secs(1);
 const BATCH_EVERY: Duration = Duration::from_millis(250);
 /// Every delay takes four characters, or sixteen in Gen 3; the rest is room
 /// for line overhead.
-const MAX_BYTES: usize = 256 * 1024 * 1024;
+pub(crate) const MAX_BYTES: usize = 256 * 1024 * 1024;
 
 /// Everything that decides an outcome. A change to any field is another
 /// ledger.
@@ -88,6 +89,150 @@ impl Key {
         hash.truncate(32);
         Ok(hash)
     }
+}
+
+const READ_BYTES: usize = 64 * 1024;
+
+fn ledger_directory(session: &Path) -> Result<Option<PathBuf>> {
+    let directory = session.join("ledger");
+    match fs::symlink_metadata(&directory) {
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(game::named(&directory, error).into()),
+        Ok(metadata) if metadata.is_dir() => Ok(Some(directory)),
+        Ok(_) => Err("Invalid hunt ledger directory".into()),
+    }
+}
+
+// Use one descriptor for reading and appending. An existing history must
+// never be replaced with a blank file if it disappears during open.
+fn open_file(path: &Path, append: bool) -> Result<Option<(File, u64, bool)>> {
+    let created = match fs::symlink_metadata(path) {
+        Err(error) if error.kind() == ErrorKind::NotFound => true,
+        Err(error) => return Err(game::named(path, error).into()),
+        Ok(metadata) if !metadata.is_file() => return Err("Invalid hunt ledger file".into()),
+        Ok(_) => false,
+    };
+    if created && !append {
+        return Ok(None);
+    }
+    let mut options = OpenOptions::new();
+    options.read(true).append(append).create_new(created);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(
+        &mut options,
+        libc::O_NONBLOCK | libc::O_NOFOLLOW,
+    );
+    // A live writer must keep its directory entry on Windows. Readers,
+    // including a worker pricing a batch, can still open the history.
+    #[cfg(windows)]
+    if append {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.share_mode(0x1 | 0x2); // FILE_SHARE_READ | FILE_SHARE_WRITE
+    }
+    let file = options
+        .open(path)
+        .map_err(|error| game::named(path, error))?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() {
+        return Err("Invalid hunt ledger file".into());
+    }
+    Ok(Some((file, metadata.len(), created)))
+}
+
+// The session lock excludes other writers. Check the byte count too so a
+// truncated read cannot issue an allowance token or authorize an append.
+fn stream<R: Read>(
+    input: R,
+    length: u64,
+    read: impl FnOnce(&mut BufReader<std::io::Take<R>>) -> Result<()>,
+) -> Result<()> {
+    if length > MAX_BYTES as u64 {
+        return Err(format!("Hunt ledger exceeds the {MAX_BYTES}-byte limit").into());
+    }
+    let mut reader = BufReader::with_capacity(READ_BYTES, input.take(length + 1));
+    read(&mut reader)?;
+    if !reader.buffer().is_empty() || reader.get_ref().limit() != 1 {
+        return Err("Hunt ledger length changed while reading".into());
+    }
+    Ok(())
+}
+
+/// Bind an allowance preview to the exact search history. The caller
+/// holds the session writer lock. Never create a ledger during preview.
+pub fn snapshot(session: &Path, key: &Key) -> Result<Option<String>> {
+    snapshot_for_batch(session, key, 0)
+}
+
+// All normal stop reasons fit. A worker failure can have arbitrary detail.
+const STOP_SPACE: u64 = 512;
+
+/// Assume every delay gets its own line. Include a key even for an existing
+/// file because a torn first record can require publishing it again.
+fn batch_space(key: &Key, batch: u32) -> Result<u64> {
+    if batch == 0 {
+        return Ok(0);
+    }
+    let header = Line {
+        key: Some(key.clone()),
+        ..Line::default()
+    };
+    let mut row = Line {
+        from: Some(MAX_ATTEMPTS - 1),
+        ..Line::default()
+    };
+    if game::Game::ALL
+        .into_iter()
+        .any(|g| g.rom_sha256() == key.rom_sha256 && !g.gen3())
+    {
+        row.dvs = Some("ffff");
+    } else {
+        row.species = Some(u8::MAX);
+        row.trainer = Some([u16::MAX; 2]);
+        row.starters = Some("ffffffff3fffffff");
+    }
+    // One separator before the key, plus a newline after each record.
+    let header_bytes = serde_json::to_vec(&header)?.len() as u64 + 2;
+    let row_bytes = serde_json::to_vec(&row)?.len() as u64 + 1;
+    Ok(header_bytes + row_bytes * u64::from(batch) + STOP_SPACE)
+}
+
+/// Preflight both previews and reservations on the same descriptor that
+/// supplies the history digest. This checks the format cap, not free disk.
+pub(crate) fn snapshot_for_batch(session: &Path, key: &Key, batch: u32) -> Result<Option<String>> {
+    let reserve = batch_space(key, batch)?;
+    let check = |length: u64| -> Result<()> {
+        if reserve > (MAX_BYTES as u64).saturating_sub(length) {
+            return Err(
+                "Insufficient hunt ledger space for this batch. Preview fewer attempts.".into(),
+            );
+        }
+        Ok(())
+    };
+    check(0)?;
+    let Some(directory) = ledger_directory(session)? else {
+        return Ok(None);
+    };
+    let path = directory.join(format!("{}.jsonl", key.id()?));
+    let Some((file, length, _)) = open_file(&path, false)? else {
+        return Ok(None);
+    };
+    check(length)?;
+    let mut hash = Sha256::new();
+    stream(file, length, |reader| {
+        loop {
+            let bytes = match reader.fill_buf() {
+                Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+                result => result?,
+            };
+            if bytes.is_empty() {
+                return Ok(());
+            }
+            hash.update(bytes);
+            let used = bytes.len();
+            reader.consume(used);
+        }
+    })?;
+    Ok(Some(game::digest_hex(hash.finalize().into())))
 }
 
 /// One line of the file. Exactly one kind of field is set.
@@ -356,6 +501,7 @@ pub struct Ledger<V: Roll = Dvs> {
     id: String,
     path: PathBuf,
     file: File,
+    reviewed_history: Option<String>,
     delays: Vec<Cell<V>>,
     trials: BTreeMap<u64, Trial>,
     new: u32,
@@ -374,34 +520,48 @@ impl<V: Roll> Ledger<V> {
     /// Open or start the ledger for `key` in a session. The caller holds the
     /// session through its worker, so there is one writer.
     pub fn open(session: &Path, key: &Key) -> Result<Self> {
-        let directory = session.join("ledger");
-        fs::create_dir_all(&directory).map_err(|error| game::named(&directory, error))?;
+        Self::open_inner(session, key, None)
+    }
+
+    /// Bind the exact bytes that produced the skip list to a later worker
+    /// preview, including a new header and a separator after a torn line.
+    pub fn open_for_review(session: &Path, key: &Key) -> Result<Self> {
+        Self::open_inner(session, key, Some(Sha256::new()))
+    }
+
+    /// Compare against a fresh worker snapshot before a reviewed batch
+    /// starts. The session writer lock remains required throughout.
+    pub fn check_review(&self, history: Option<&str>) -> Result<()> {
+        if history.is_none() || self.reviewed_history.as_deref() != history {
+            return Err("Starter history changed since it was read. Review a new batch.".into());
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let open = self.file.metadata()?;
+            let named = fs::symlink_metadata(&self.path)?;
+            if !named.is_file() || (open.dev(), open.ino()) != (named.dev(), named.ino()) {
+                return Err("Starter history was replaced. Review a new batch.".into());
+            }
+        }
+        Ok(())
+    }
+
+    fn open_inner(session: &Path, key: &Key, mut history: Option<Sha256>) -> Result<Self> {
+        if ledger_directory(session)?.is_none() {
+            let directory = session.join("ledger");
+            fs::create_dir_all(&directory).map_err(|error| game::named(&directory, error))?;
+        }
+        let directory = ledger_directory(session)?.ok_or("Missing hunt ledger directory")?;
         let id = key.id()?;
         let path = directory.join(format!("{id}.jsonl"));
-        let created = match fs::symlink_metadata(&path) {
-            Ok(found) if !found.file_type().is_file() => {
-                return Err(
-                    format!("The hunt ledger {} is not a regular file", path.display()).into(),
-                );
-            }
-            Ok(_) => false,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => true,
-            Err(error) => return Err(game::named(&path, error).into()),
-        };
-        let bytes = if created {
-            Vec::new()
-        } else {
-            game::read_bounded(&path, MAX_BYTES, "hunt ledger")?
-        };
-        let file = OpenOptions::new()
-            .append(true)
-            .create(true)
-            .open(&path)
-            .map_err(|error| game::named(&path, error))?;
+        let (file, length, created) = open_file(&path, true)?.ok_or("Missing hunt ledger")?;
+        let input = file.try_clone()?;
         let mut ledger = Self {
             id,
             path,
             file,
+            reviewed_history: None,
             delays: Vec::new(),
             trials: BTreeMap::new(),
             new: 0,
@@ -409,15 +569,21 @@ impl<V: Roll> Ledger<V> {
             conflicts: 0,
             damaged: 0,
             waiting: Vec::new(),
-            torn: bytes.last().is_some_and(|&byte| byte != b'\n'),
+            torn: false,
             synced: Instant::now(),
             error: None,
         };
-        if !ledger.read(&bytes, key)? {
+        if !ledger.read(input, length, key, history.as_mut())? {
             ledger.line(&Line {
                 key: Some(key.clone()),
                 ..Line::default()
             });
+            if let Some(hash) = &mut history {
+                if ledger.torn {
+                    hash.update(b"\n");
+                }
+                hash.update(&ledger.waiting);
+            }
             ledger.sync();
             if let Some(error) = &ledger.error {
                 return Err(format!(
@@ -426,40 +592,63 @@ impl<V: Roll> Ledger<V> {
                 )
                 .into());
             }
-            #[cfg(unix)]
-            if created {
+            if cfg!(unix) && created {
                 File::open(&directory)?.sync_all()?;
                 File::open(session)?.sync_all()?;
             }
         }
+        ledger.reviewed_history = history.map(|hash| game::digest_hex(hash.finalize().into()));
         Ok(ledger)
     }
 
     /// Load every readable line. False when the file holds none, so its key
     /// has to be written.
-    fn read(&mut self, bytes: &[u8], key: &Key) -> Result<bool> {
+    fn read(
+        &mut self,
+        input: impl Read,
+        length: u64,
+        key: &Key,
+        mut history: Option<&mut Sha256>,
+    ) -> Result<bool> {
         let mut keyed = false;
-        for text in bytes.split(|&byte| byte == b'\n') {
-            if text.is_empty() {
-                continue;
-            }
-            let Ok(line) = serde_json::from_slice::<Line>(text) else {
-                self.damaged += 1;
-                continue;
-            };
-            if let Some(found) = &line.key {
-                if found != key {
-                    return Err(self.foreign());
+        // Keep one record, even if a legacy run spans millions of delays.
+        let mut text = Vec::new();
+        stream(input, length, |reader| {
+            loop {
+                text.clear();
+                if reader.read_until(b'\n', &mut text)? == 0 {
+                    return Ok(());
                 }
-                keyed = true;
-            } else if !keyed {
-                // Outcomes with no key above them could be from any start.
-                return Err(self.foreign());
-            } else if !self.load(&line) {
-                self.damaged += 1;
+                if let Some(hash) = &mut history {
+                    hash.update(&text);
+                }
+                self.torn = !text.ends_with(b"\n");
+                self.read_line(text.strip_suffix(b"\n").unwrap_or(&text), key, &mut keyed)?;
             }
-        }
+        })?;
         Ok(keyed)
+    }
+
+    fn read_line(&mut self, text: &[u8], key: &Key, keyed: &mut bool) -> Result<()> {
+        if text.is_empty() {
+            return Ok(());
+        }
+        let Ok(line) = serde_json::from_slice::<Line>(text) else {
+            self.damaged += 1;
+            return Ok(());
+        };
+        if let Some(found) = &line.key {
+            if found != key {
+                return Err(self.foreign());
+            }
+            *keyed = true;
+        } else if !*keyed {
+            // Outcomes with no key above them could be from any start.
+            return Err(self.foreign());
+        } else if !self.load(&line) {
+            self.damaged += 1;
+        }
+        Ok(())
     }
 
     fn foreign(&self) -> Box<dyn std::error::Error + Send + Sync> {
@@ -473,25 +662,7 @@ impl<V: Roll> Ledger<V> {
     /// Take one outcome line. False when it makes no sense.
     fn load(&mut self, line: &Line) -> bool {
         match (line.from, line.trial, line.dvs) {
-            (Some(from), None, _) => {
-                let run = Run {
-                    species: line.species,
-                    trainer: line.trainer,
-                    dvs: line.dvs.map(str::to_owned),
-                    starters: line.starters.map(str::to_owned),
-                };
-                let Some(outcomes) = V::read_run(&run) else {
-                    return false;
-                };
-                let end = from as usize + outcomes.len();
-                if end > MAX_ATTEMPTS as usize {
-                    return false;
-                }
-                for (delay, dvs) in (from as usize..end).zip(outcomes) {
-                    self.put(delay, dvs);
-                }
-                true
-            }
+            (Some(from), None, _) => self.load_run(from, line),
             (None, Some(at), dvs) => {
                 let Some(dvs) = dvs.map_or(Some(None), |text| {
                     (text.len() == 4)
@@ -509,6 +680,53 @@ impl<V: Roll> Ledger<V> {
             (None, None, None) => line.stop.is_some(),
             _ => false,
         }
+    }
+
+    /// Older runs may span millions of consecutive delays. Validate the
+    /// whole line before crediting any prefix, but decode in bounded blocks.
+    fn load_run(&mut self, from: u32, line: &Line) -> bool {
+        let (text, width) = match (line.dvs, line.starters) {
+            (Some(text), None) => (text, 4),
+            (None, Some(text)) => (text, 16),
+            _ => return false,
+        };
+        if from > MAX_ATTEMPTS
+            || !text.len().is_multiple_of(width)
+            || text.len() / width > (MAX_ATTEMPTS - from) as usize
+        {
+            return false;
+        }
+        let decode = |chunk: &[u8]| {
+            let text = std::str::from_utf8(chunk).ok()?;
+            V::read_run(&Run {
+                species: line.species,
+                trainer: line.trainer,
+                dvs: line.dvs.map(|_| text.to_owned()),
+                starters: line.starters.map(|_| text.to_owned()),
+            })
+            .filter(|outcomes| outcomes.len() == chunk.len() / width)
+        };
+        if text.len() <= READ_BYTES {
+            let Some(outcomes) = decode(text.as_bytes()) else {
+                return false;
+            };
+            for (delay, dvs) in (from as usize..).zip(outcomes) {
+                self.put(delay, dvs);
+            }
+            return true;
+        }
+        let chunks = text.as_bytes().chunks(READ_BYTES);
+        if chunks.clone().any(|chunk| decode(chunk).is_none()) {
+            return false;
+        }
+        let mut delay = from as usize;
+        for chunk in chunks {
+            for dvs in decode(chunk).expect("the same immutable block passed validation") {
+                self.put(delay, dvs);
+                delay += 1;
+            }
+        }
+        true
     }
 
     /// Record an outcome unless one with DVs is already there.
@@ -658,6 +876,20 @@ impl<V: Roll> Ledger<V> {
         if self.waiting.is_empty() {
             return;
         }
+        let pending = self.waiting.len() as u64 + u64::from(self.torn);
+        match self.file.metadata() {
+            Ok(meta) if pending <= (MAX_BYTES as u64).saturating_sub(meta.len()) => {}
+            Ok(_) => {
+                self.error = Some(format!(
+                    "Hunt ledger would exceed the {MAX_BYTES}-byte limit"
+                ));
+                return;
+            }
+            Err(error) => {
+                self.error = Some(error.to_string());
+                return;
+            }
+        }
         if self.torn {
             self.waiting.insert(0, b'\n');
             self.torn = false;
@@ -680,12 +912,28 @@ impl<V: Roll> Ledger<V> {
 
     /// Note why the run ended, write everything, and say what it added.
     pub fn finish(&mut self, reason: &str, target: Option<V::Target>) -> Summary<V> {
-        self.line(&Line {
+        let stop = Line {
             stop: Some(reason.into()),
             new: Some(self.new),
             repeated: Some(self.repeated),
             ..Line::default()
-        });
+        };
+        let before = self.waiting.len();
+        self.line(&stop);
+        // Do not let an unusually long diagnostic displace played outcomes.
+        // Preserve the full reason in the returned error if the file is full.
+        let shortened = (self.waiting.len() - before) as u64 > STOP_SPACE
+            && self.file.metadata().is_ok_and(|m| {
+                self.waiting.len() as u64 + u64::from(self.torn)
+                    > (MAX_BYTES as u64).saturating_sub(m.len())
+            });
+        if shortened {
+            self.waiting.truncate(before);
+            self.line(&Line {
+                stop: Some("stop detail exceeds ledger space".into()),
+                ..stop
+            });
+        }
         self.sync();
         Summary {
             key: self.id.clone(),
@@ -696,7 +944,9 @@ impl<V: Roll> Ledger<V> {
             damaged_lines: self.damaged,
             next_delay: self.next_delay(),
             cumulative: self.cumulative(target),
-            error: self.error.clone(),
+            error: self.error.clone().or_else(|| {
+                shortened.then(|| format!("Stop detail exceeded ledger space: {reason}"))
+            }),
         }
     }
 
@@ -885,6 +1135,216 @@ mod tests {
     /// Delays `span`, each with its own number as its DVs.
     fn outcomes(span: Range<u32>) -> Vec<(u32, Option<Dvs>)> {
         span.map(|delay| (delay, dvs(delay as u16))).collect()
+    }
+
+    /// Emulate a source returning short reads and one interrupted call.
+    struct Fragments<'a> {
+        bytes: &'a [u8],
+        width: usize,
+        interrupted: bool,
+    }
+
+    impl Read for Fragments<'_> {
+        fn read(&mut self, destination: &mut [u8]) -> std::io::Result<usize> {
+            assert!(destination.len() <= READ_BYTES);
+            if !self.interrupted {
+                self.interrupted = true;
+                return Err(ErrorKind::Interrupted.into());
+            }
+            let count = destination.len().min(self.width);
+            self.bytes.read(&mut destination[..count])
+        }
+    }
+
+    #[test]
+    fn short_reads_preserve_retries_conflicts_damage_and_a_final_unterminated_record() {
+        let scratch = Scratch::new("ledger-stream");
+        let key = key("starter");
+        let mut ledger: Ledger = Ledger::open(&scratch.0, &key).unwrap();
+        let mut bytes = fs::read(ledger.path()).unwrap();
+        bytes.extend_from_slice(b"\n{broken\n{\"from\":0,\"dvs\":\"....1234\"}\r\n");
+        bytes.extend_from_slice(b"{\"from\":0,\"dvs\":\"aaaa0000\"}");
+        for width in [1, 7, 41, READ_BYTES] {
+            let input = Fragments {
+                bytes: &bytes,
+                width,
+                interrupted: false,
+            };
+            assert!(ledger.read(input, bytes.len() as u64, &key, None).unwrap());
+            assert!(ledger.torn);
+            assert_eq!(ledger.damaged, 1);
+            assert_eq!(ledger.delays[0].dvs(), dvs(0xaaaa));
+            assert_eq!(ledger.delays[1].dvs(), dvs(0x1234));
+            ledger.damaged = 0;
+            ledger.delays.clear();
+        }
+        fs::write(ledger.path(), &bytes).unwrap();
+        assert_eq!(
+            snapshot(&scratch.0, &key).unwrap(),
+            Some(game::sha256(&bytes))
+        );
+        ledger = Ledger::open(&scratch.0, &key).unwrap();
+        ledger.add(vec![(1, dvs(0xffff)), (2, dvs(0x1212))]);
+        let done = ledger.finish("stop", None);
+        assert_eq!(
+            (done.damaged_lines, done.new, done.repeated, done.conflicts),
+            (1, 1, 1, 1)
+        );
+        let again: Ledger = Ledger::open(&scratch.0, &key).unwrap();
+        assert_eq!(again.delays[1].dvs(), dvs(0x1234));
+        assert_eq!(again.next_delay(), 3);
+        assert_eq!(again.damaged, 1);
+        assert!(!again.torn);
+    }
+
+    #[test]
+    fn starter_history_is_bound_to_the_bytes_used_for_the_skip_list() {
+        let scratch = Scratch::new("ledger-review");
+        let key = key("starter");
+        let ledger: Ledger = Ledger::open_for_review(&scratch.0, &key).unwrap();
+        let current = || snapshot(&scratch.0, &key).unwrap().unwrap();
+        assert!(ledger.check_review(None).is_err());
+        ledger.check_review(Some(&current())).unwrap();
+        let path = ledger.path().to_owned();
+        let mut file = OpenOptions::new().append(true).open(&path).unwrap();
+        writeln!(file, r#"{{"from":0,"dvs":"1234"}}"#).unwrap();
+        file.write_all(b"incomplete").unwrap();
+        assert!(ledger.check_review(Some(&current())).is_err());
+        assert_eq!(ledger.next_delay(), 0);
+        drop(ledger);
+        let replay: Ledger = Ledger::open_for_review(&scratch.0, &key).unwrap();
+        assert_eq!(replay.next_delay(), 1);
+        replay.check_review(Some(&current())).unwrap();
+        drop(replay);
+        fs::write(&path, b"torn header").unwrap();
+        let repaired: Ledger = Ledger::open_for_review(&scratch.0, &key).unwrap();
+        repaired.check_review(Some(&current())).unwrap();
+    }
+
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn starter_history_replacement_before_preview_cannot_redirect_the_writer() {
+        let scratch = Scratch::new("ledger-review-swapped");
+        let key = key("starter");
+        let ledger: Ledger = Ledger::open_for_review(&scratch.0, &key).unwrap();
+        let path = ledger.path();
+        let prior = scratch.0.join("prior");
+        #[cfg(windows)]
+        assert!(fs::rename(path, &prior).is_err());
+        #[cfg(unix)]
+        {
+            fs::rename(path, &prior).unwrap();
+            fs::copy(&prior, path).unwrap();
+            let quote = snapshot(&scratch.0, &key).unwrap();
+            assert_eq!(quote, ledger.reviewed_history);
+            assert!(ledger.check_review(quote.as_deref()).is_err());
+        }
+    }
+
+    #[test]
+    fn a_damaged_legacy_run_never_credits_a_valid_prefix() {
+        let scratch = Scratch::new("ledger-long-line");
+        let key = key("starter");
+        let ledger: Ledger = Ledger::open(&scratch.0, &key).unwrap();
+        let mut file = OpenOptions::new().append(true).open(ledger.path()).unwrap();
+        let block = "faaa".repeat(READ_BYTES / 4);
+        writeln!(file, r#"{{"from":0,"dvs":"{block}zzz0"}}"#).unwrap();
+        writeln!(file, r#"{{"from":4294967295,"dvs":"0000"}}"#).unwrap();
+        writeln!(file, r#"{{"from":1,"dvs":"{block}ffff"}}"#).unwrap();
+        let bytes = fs::read(ledger.path()).unwrap();
+        assert_eq!(
+            snapshot(&scratch.0, &key).unwrap(),
+            Some(game::sha256(&bytes))
+        );
+        let again: Ledger = Ledger::open(&scratch.0, &key).unwrap();
+        assert_eq!(again.damaged, 2);
+        assert_eq!(again.next_delay(), 0);
+        assert_eq!(again.delays[1].dvs(), dvs(0xfaaa));
+        assert_eq!(again.delays.last().unwrap().dvs(), dvs(0xffff));
+        assert_eq!(again.delays.len(), READ_BYTES / 4 + 2);
+    }
+
+    #[test]
+    fn allowance_counts_unmerged_delays_and_reserves_a_stop_record() {
+        let scratch = Scratch::new("ledger-batch-cap");
+        let mut key = key("starter");
+        key.rom_sha256 = game::Game::Crystal.rom_sha256().into();
+        let mut ledger: Ledger = Ledger::open(&scratch.0, &key).unwrap();
+        let one = batch_space(&key, 1).unwrap();
+        let two = batch_space(&key, 2).unwrap();
+        assert!(two > one);
+        assert!(batch_space(&key, MAX_ATTEMPTS).unwrap() <= MAX_BYTES as u64);
+        let file = OpenOptions::new().write(true).open(ledger.path()).unwrap();
+        // Simulate a history with room for just one worst-case outcome.
+        let start = MAX_BYTES as u64 - one;
+        file.set_len(start).unwrap();
+        ledger.torn = true;
+        assert!(snapshot_for_batch(&scratch.0, &key, 2).is_err());
+        ledger.add(vec![(42, dvs(0xffff))]);
+        let reason = "x".repeat(4096);
+        let done = ledger.finish(&reason, None);
+        assert!(done.error.unwrap().contains(&reason));
+        let mut file = File::open(ledger.path()).unwrap();
+        std::io::Seek::seek(&mut file, std::io::SeekFrom::Start(start)).unwrap();
+        let mut tail = String::new();
+        file.read_to_string(&mut tail).unwrap();
+        let mut lines = tail.strip_prefix('\n').unwrap().lines();
+        let outcome: Line = serde_json::from_str(lines.next().unwrap()).unwrap();
+        assert_eq!(outcome.from, Some(42));
+        assert_eq!(outcome.dvs, Some("ffff"));
+        let stop: Line = serde_json::from_str(lines.next().unwrap()).unwrap();
+        assert_eq!(stop.new, Some(1));
+        assert!(stop.stop.is_some());
+        assert!(lines.next().is_none());
+        assert!(file.metadata().unwrap().len() <= MAX_BYTES as u64);
+        key.rom_sha256 = game::Game::LeafGreen.rom_sha256().into();
+        assert!(batch_space(&key, 2).unwrap() > two);
+        assert!(snapshot_for_batch(&scratch.0, &key, MAX_ATTEMPTS).is_err());
+    }
+
+    #[test]
+    fn changing_or_oversize_histories_cannot_issue_a_snapshot_or_replace_existing_bytes() {
+        let scratch = Scratch::new("ledger-bounds");
+        let key = key("starter");
+        assert!(snapshot(&scratch.0, &key).unwrap().is_none());
+        assert!(!scratch.0.join("ledger").exists());
+        let mut ledger: Ledger = Ledger::open(&scratch.0, &key).unwrap();
+        let original = fs::read(ledger.path()).unwrap();
+        let length = original.len() as u64;
+        for wrong in [length - 1, length + 1, MAX_BYTES as u64 + 1] {
+            assert!(ledger.read(original.as_slice(), wrong, &key, None).is_err());
+        }
+        // Sparse file, rejected by length before its contents are read.
+        let file = OpenOptions::new().write(true).open(ledger.path()).unwrap();
+        file.set_len(MAX_BYTES as u64 + 1).unwrap();
+        assert!(snapshot(&scratch.0, &key).is_err());
+        assert!(Ledger::<Dvs>::open(&scratch.0, &key).is_err());
+        file.set_len(MAX_BYTES as u64 - 1).unwrap();
+        ledger.add(vec![(0, dvs(0x1234))]);
+        ledger.sync();
+        assert!(ledger.error.is_some());
+        assert_eq!(ledger.file.metadata().unwrap().len(), MAX_BYTES as u64 - 1);
+        file.set_len(length).unwrap();
+        assert_eq!(fs::read(ledger.path()).unwrap(), original);
+        ledger.sync();
+        assert!(ledger.error.is_none());
+        assert_eq!(
+            Ledger::<Dvs>::open(&scratch.0, &key).unwrap().next_delay(),
+            1
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ledger_directory_links_are_refused_even_during_preview() {
+        let scratch = Scratch::new("ledger-directory");
+        let key = key("starter");
+        let directory = scratch.0.join("elsewhere");
+        fs::create_dir(&directory).unwrap();
+        std::os::unix::fs::symlink(&directory, scratch.0.join("ledger")).unwrap();
+        assert!(snapshot(&scratch.0, &key).is_err());
+        assert!(Ledger::<Dvs>::open(&scratch.0, &key).is_err());
+        assert_eq!(fs::read_dir(directory).unwrap().count(), 0);
     }
 
     #[test]
@@ -1162,5 +1622,6 @@ mod tests {
         fs::rename(&path, &elsewhere).unwrap();
         std::os::unix::fs::symlink(&elsewhere, &path).unwrap();
         assert!(Ledger::<Dvs>::open(&scratch.0, &key("starter")).is_err());
+        assert!(snapshot(&scratch.0, &key("starter")).is_err());
     }
 }

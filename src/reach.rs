@@ -61,11 +61,26 @@ impl Opening {
         until: &str,
         trace: bool,
     ) -> Result<(Observation, Memory)> {
+        self.play_with_output(
+            run,
+            starter,
+            until,
+            trace.then_some(Traced::<Run<'_, D>>::stderr),
+        )
+    }
+
+    pub fn play_with_output<D: SearchDriver>(
+        &self,
+        run: &mut Run<'_, D>,
+        starter: CrystalStarter,
+        until: &str,
+        trace: Option<fn(std::fmt::Arguments<'_>)>,
+    ) -> Result<(Observation, Memory)> {
         if let Some(kept) = &self.from {
             run.go_to(kept)?;
         }
-        if trace {
-            self.road(&mut Traced::new(run), starter, until)
+        if let Some(output) = trace {
+            self.road(&mut Traced::with_output(run, output), starter, until)
         } else {
             self.road(run, starter, until)
         }

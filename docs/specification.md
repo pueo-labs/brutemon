@@ -4,6 +4,28 @@ Updated 2026-12-29. These are acceptance requirements. See [current capabilities
 
 This is the canonical acceptance contract. The [product design](../DESIGN.md) explains the experience, the [architecture](architecture.md) proposes implementation, and the [roadmap](../ROADMAP.md) orders delivery. “Must” defines a requirement; a candidate or experiment remains undecided until its gate passes. Requirement IDs remain stable when wording is refined.
 
+## Launcher and hunt feedback
+
+The launcher must accept menu selection without a pointer. A held pad button must not activate a second choice. Returning to the menu or changing watch preferences must not start automation. Browsing a folder must not import a game, change a session or move files. Retain the selected import directory across launches only through saved settings. The active session library stays independent. Filter achievements without changing XP. A running starter preview must distinguish completed attempts from readable results and show elapsed time. Progress measures the attempt budget, never the probability of success.
+
+### Co-player and language
+
+The player can preview every built-in character before committing to a
+choice. An explicitly edited name survives portrait changes. Reset must
+restore the default portrait, name and visibility together. Labels,
+descriptions and availability reasons must refer to the same action
+when translated. A language or appearance change must never alter game
+compatibility, controller mapping, task availability or the cost of a
+batch. Verify both languages at desktop and compact window sizes.
+
+### Controller acceptance
+
+Offer automatic and manual mappings. Persist the chosen layout on explicit settings save and apply it in both launcher and play. Require neutral input at startup and on a change in connected pad count. A profile change in the launcher must not count as a second selection. The tester must not send gameplay input. Verify each physical device separately, including the Steam Input virtual gamepad path. Keyboard and pointer entry must remain available without any pad.
+
+## Offline decision scoring
+
+The offline ranker must accept only a bounded common-horizon table and an optional seed. Fit on open rows alone and score sealed rows without opening a server connection or a game. Reject overlapping run IDs, repeated moments, inconsistent outcomes and mixed server options. Reordering options must preserve the selected skill on unique scores. Ties and unknown skill families must defer to the recorded script. Report coverage, per-trial Brier score and regret against both baselines. No ranking report grants input authority or promotes a provider.
+
 ## Identity and upgrades
 
 Both `brutemon` and `pokebrute` must accept the same arguments and produce equivalent output and exit status for the same inputs. Both must open the existing library and preferences without a migration, preserve MCP identity and native discovery, and verify prior supported proofs. See the [compatibility table](upgrade.md).
@@ -16,7 +38,7 @@ Replay audience output must label manual play and replay, suppress operator deta
 
 ## First-run and evidence contracts
 
-The empty launcher must show the active library path before import. Switching to an absolute folder must leave the previous files intact and clear stale import results on success. Failed switches must keep the previous library selected. A switch must not interrupt a pending operation or recovery review. The gear must separate storage, play and appearance. Only an explicit appearance save persists the theme, visibility, co-player name, portrait and motion preference. Existing theme and visibility settings must survive the addition of the profile fields. Allow 1 to 20 Unicode scalar values including a letter or number. Reject surrounding whitespace, controls and bidirectional overrides. Allow six built-in portraits and a versioned local pixel overlay. Validate the shape, coordinates, palette, name and 3200-byte input bound before displaying or saving. Reject unknown fields. Validation alone must require no game and write nothing. Preview reactions must be local, finite and independent of game input. Turning portrait motion off must stop animation, including previews. A change must leave game files, controller authority, replay audience output and achievement calculations untouched. Missing or invalid preferences must fall back to System with Brute visible.
+The empty launcher must show the active library path before import. Switching to an absolute folder must leave the previous files intact and clear stale import results on success. Failed switches must keep the previous library selected. A switch must not interrupt a pending operation or recovery review. The gear must separate storage, play and appearance. Back must unwind one appearance page at a time. Custom text and accent colors must each meet 4.5:1 contrast on both background and panel. Invalid edits must preserve every slot. Only an explicit appearance save persists the interface, scenery, palettes, theme, visibility, co-player name, portrait and motion preference. Existing theme and visibility settings must survive the addition of the profile fields. Allow 1 to 20 Unicode scalar values including a letter or number. Reject surrounding whitespace, controls and bidirectional overrides. Allow six built-in portraits and a versioned local pixel overlay. Validate the shape, coordinates, palette, name and 3200-byte input bound before displaying or saving. Reject unknown fields. Validation alone must require no game and write nothing. Preview reactions must be local, finite and independent of game input. Turning portrait motion off must stop animation, including previews. A change must leave game files, controller authority, replay audience output and achievement calculations untouched. Missing or invalid preferences must fall back to System with Brute visible.
 
 Every command must have consistent task help and build availability.
 Keep diagnostic reason codes and next steps additive. Test missing,
@@ -85,9 +107,34 @@ For delay hunts count first hits only among verified draws, in delay order.
 Preserve the absolute delay separately. Missing earlier reads or conflicting
 history cannot support a cumulative probability.
 
+## Kanto to the first badge
+
+`kanto-badge --new-game` requires an exact English Red, Blue or Yellow image and a new managed session outside existing sessions. Refuse a source save, checkpoint, unrelated build or a budget above 240,000 frames. Run a single attempt. Count every frame across boots, including saves and cold verification. Recheck the team, trainer, position, stage and badge before continuing. Preserve the latest valid publication on a limit, interruption or disagreement. Only report success after a new process has continued from the publication with the Boulder Badge. The route accepts the [documented in-game costs](players-kanto.md#take-a-new-kanto-team-to-brock). Read-only world updates restart at each cold boot.
+
+## Planning a finish from a save
+
+An advisory plan must bind the exact admitted game, the original
+session baseline and its newest published save, or a verified initial
+import. A checkpoint-only branch needs a publication of its own. Omit
+members marked as eggs in either GBA field. Check per-slot PP bonuses.
+Reject busy, ambiguous, damaged and interrupted cases. Reading
+the plan must create no files or checkpoints. Rank recovery and progress
+checks using only validated saved data. Keep unknowns explicit. Suppress
+personal names, persistent trainer identifiers, paths and raw bytes from
+the plan. Neither a recorded win nor a route suggestion grants input or
+claims optimality. Live revalidation and separate consent are required
+for a played action. CLI JSON and read-only MCP must agree.
+
 ## Sessions, viewing, and saves
 
 ### VIEW-01 Live game and understandable controls
+
+Provide a dedicated takeover shortcut for watching and hunting. On pads
+with few buttons support a deliberate one-second Start and Select hold,
+armed only after release with one connected pad. A reconnect or a missed
+sample interval over 300 ms must disarm it. Never convert a result prompt
+or a recovery prompt into an approval. Show time since the last completed
+attempt after 15 seconds of quiet and remove a stale estimate.
 
 A replay takeover requires a presented frame. Ignore game keys before
 takeover, clear held keys at ownership changes and preserve the
@@ -135,7 +182,94 @@ The start screen lists games under the same rules, except that the default sessi
 
 ### AGENT-01 Local agent surface
 
+Fix the tool set at launch. Offline permits only inline guide and name
+queries. Observe adds confined library and session reads. Neither accepts
+a backend or may run commands. Reject hidden tools before planning even
+after a client caches a larger list. Catalog mode must exit after returning
+the same schemas as live discovery. Parallel searches and revision branches
+must keep sibling copies inside the session root.
+
 Folders an agent names as `session` or `sessions` must resolve, after symlinks, inside the sessions directory. The native bridge must never be loaded from a path relative to the working directory. `brutemon mcp` must speak the Model Context Protocol revision named in `docs/development.md` over standard input and output only, refuse any other revision with the supported list, open no socket, make no network call, start no model, and collect nothing. Its tools must be the bounded commands the command line has. No tool may write a stat, a DV, an item, RNG, memory, a save file, or a cartridge, take a button stream, or choose the native bridge. A played tool must require an explicit budget, take the session writer lock as its command does, and be refused on a session another controller owns. A cancelled or timed out tool must stop its command, nothing may be sent for a cancelled request afterwards, and a process that outlives the stop must be reported, never hidden. `export` must refuse when the newest revision could not be read. Results carry the command's JSON, hashes, and paths, never ROM or save bytes. An unknown or unread value must stay unknown in a result. The skill file and the tool descriptions must state the refusals: no save editor, no savestate frame search, no cartridge upload, and no claim that a kept Pokemon is legitimate.
+
+### LANG-01 Independent language selection
+
+Accept only English or Japanese summaries for guide and party goals. Compare both locales for identical evidence, token, supported status and legal actions. Reject unsupported locale requests before mutation. An unverified edition has no adapter ID, digest, or offered actions. Japanese family IDs cannot match ROM bytes or open a session.
+
+The 24 primary comparison rows may list related `reference_ids`. Each
+of the 30 additional revision lookups must stay unsupported in both
+languages, with no inherited commands, zero save access and no input
+authority. Only CLI file comparison may claim `exact_rom_match`. Check
+all bytes against a verified digest. Test wrong bytes, a requested name
+without a file, and a reference with no verified digest. Omit paths and
+digests in replies. MCP must refuse file input.
+
+### AGENT-02 Saved party goals
+
+A catalog comparison must reject file inputs and keep unverified rows empty.
+Report current level deficits without counting eggs or subtracting excess
+levels. A completed goal may coexist with a current party below target.
+Reject inconsistent historical tokens even when the outer digest matches.
+
+For one session, desktop, CLI and MCP must share one versioned journal.
+Require the writer lock and a verified newest save or a known blank start.
+Only start, check and resume may record completion. Require at least one
+non-egg and every current non-egg at or above the requested level (1 to 100).
+Pause, retarget and cancel never claim a win. Allow a different target
+only on an active or paused job with room to score and cancel. Preserve
+job and state. Require the same fresh token as for other changes.
+Evaluate a proposed change under the same lock, observation, token,
+transition and serialization limits as recording it. A preview must
+not publish a receipt, reveal a future token, or reserve a change.
+Refuse stale or already recorded previews. Revalidate at submission.
+When leaving desktop history, reload current status before offering changes.
+Page history newest first in groups of ten with an exclusive receipt number.
+Appends must not shift older pages. Compare adjacent observations only
+within one job. Return neither mutation tokens nor input permission. Keep the previous observation separate
+from current status. Reject stale changes and invalid transitions. Repeating
+the last mutation on the same observation returns its receipt exactly once
+in the journal. Preserve the prior file on staging failure. Unknown journals,
+links, damaged GBA slots and pending recovery block goal operations. No action grants input.
+
+Hide egg contents on public goal reports, change lists and history.
+Keep the full observations in the local journal for verification.
+Allow observers to read the last published goal receipt during play. Return
+the recorded party and revision only. Keep current save checks under the
+writer lock. Bind the receipt to the session and validate the journal
+before exposing progress. Exclude tokens and save hashes.
+
+### AGENT-03 Bounded starter batches
+
+Require a current starter checkpoint and exact engine, save revision, game,
+method and search history for each approval. Tie preview tokens to the
+session, checkpoint, balance, requested attempts and target. Reject stale
+tokens, damaged balances, links, empty budgets and failed reservations
+before searching. Never credit an unused slot automatically. Count actual
+timings separately. Require explicit sharing for multiple workers. Clamp
+workers to remaining slots, count retries and report unused and unreported
+slots separately. Refuse a changed team or admission policy on confirmation.
+Read balances while a worker owns the lock without issuing authority.
+Distinguish missing balances from exhausted ones. Offer discovery by
+checkpoint ID in bounded pages of 16. Reject an invalid or missing cursor,
+an unstable page and an oversized directory. Read-only CLI, MCP and desktop views
+must agree. Desktop must identify the selected game again after each
+read, clear failed results and offer a refresh without authorizing work. Forbid game saves and extra replays during a shared batch. Ordinary
+searches remain outside this contract.
+
+On desktop, preview without charging after the approach. Default to
+cancellation. Require a new visible choice for each batch, neutral pad
+input before selection, and confirmation as the next worker command.
+Ignore gamepad choices while the review lacks focus. Losing focus must
+restore Cancel, and returning must require neutral input. No confirmation
+or cancellation press may enter the next manual game frame. Bind the
+parsed attempt history and open writer to the reviewed file before charging.
+Check the live checkpoint, session, ROM, engine, ledger, revision, owner
+and epoch before reserving. An interrupted reply has uncertain cost until
+the balance is read. Require a separate decision before replaying and
+saving the chosen result.
+
+Pause and takeover must invalidate pending choices. Ignore delayed task
+results after revocation and recheck manual controls after blocking work.
+Do not turn a stale Pause click into a resume after a save failure.
 
 ## Observation and tasks
 
@@ -144,6 +278,38 @@ Folders an agent names as `session` or `sessions` must resolve, after symlinks, 
 Automation must consume typed observations with game/session/branch identity, capture freshness, state revision, observation policy, and field evidence. Decode exact game rules locally. Unsupported, stale, conflicting, or uncertain values must remain unknown and prevent dependent actions.
 
 Evaluate memory-assisted and screen-only policies separately. Hidden stats inferred from visible values must retain valid ranges; a visual model's confidence is not proof. Test normal play, transitions, menus, battles, and rare-event fixtures. Optional OCR/vision must improve measured task-relevant results before adoption, without introducing a required Python runtime.
+
+A [world stream](world-stream.md) requires explicit opt-in. The first
+published view must be complete. Later deltas name the last published
+sequence. Scope each view to a worker, build, policy, frame, revision,
+owner and epoch. Clear invalid sections, reject missing bases and
+discard old state across worker restarts. Limit each record to 16 KiB.
+Never forward raw dialogue, private names, files or trainer IDs.
+For stream schema 2 retain stable facts independently within the same
+fresh samples. Never backfill an unstable value from older views. Expire
+the view after six seconds without a game record. A heartbeat must not
+refresh game evidence. Keep diagnostics out of MCP world progress.
+Report local time only with consistent game, clock and period evidence.
+Treat schedule, event availability and actual controller permission as
+three separate checks. Require a fresh reading after a restore.
+Exercise slow readers and compare final inputs, frames and saves to
+unobserved runs. In MCP require play access and a progress token. Reserve active request
+IDs and tokens through the final response flush. Bound string tokens to
+128 UTF-8 bytes. Refuse duplicate active IDs or tokens, discard queued
+output after cancellation and keep child deadlines independent of
+progress or heartbeat writes. A closed or stalled observer cannot
+prevent a proof, save or checkpoint from being published.
+
+### AI-02 Typed choice comparison
+
+Validate record order and any supplied menu before contacting an approved local endpoint. Constrain the generative Choice reply to one offered index. For a typed distribution require every offered option exactly once, finite weights in range summing to one within 0.00001, a matching state and agreement with the reported winner. Defer without a unique majority. Invalid output vetoes promotion. Neither protocol authorizes input.
+
+For Crystal episode advice build the offered menu from the exact current
+turn. Limit local service calls to explicitly approved providers with a
+deadline of at most two seconds. Recheck the cursor, budget and skill
+options after the reply. Treat a stale or unverifiable turn as unavailable.
+Never feed a display delta back into the controller. Verify that a
+suggestion, deferral or failure leaves the player's scripted route intact.
 
 ### AI-01 Bounded provider decisions
 
@@ -163,7 +329,7 @@ gain for the requested margin. Require at least three points and
 a reply limit of at most two seconds. Offline qualification opens
 no socket and must report blockers even for exploratory tables.
 
-### AI-02 Optional trainer battle search
+### AI-03 Optional trainer battle search
 
 For a fixed observation, plan and battle history, search must return the same choice or decline within a fixed work budget. It may rank only usable moves and actions allowed by the controller. Missing or unstable battle modifiers and exhausted budgets must discard the forecast. The existing policy may still act on its own verified inputs. An older schema 4 observation without modifiers must remain readable.
 
@@ -355,6 +521,15 @@ Require exact medicine recipient and stock changes between battles.
 Stop on a faint or a missing victory. Require the five consecutive
 victories and no Hall event in Lance's room before accepting C24.
 
+A new or checkpoint campaign may request 1 to 120 extra neutral frames
+before C23 or C24. Require the requested leg to be within the goal. Never
+send a wait after an already completed leg. Reject saved starts, zero,
+out-of-range counts and an inadequate budget. Require a fresh observation
+on the same tile with unchanged party, pockets, trainer and story and a
+supported starting scene. Count every frame once, including the initial
+observation equivalent on a continuous route. Compare against separately
+staged waits on copied checkpoints.
+
 Only C25 may continue that script. Confirm the Hall map, all five
 victories, first Hall entry and the cleared Red flag. When the CLI
 plays C25, require a newer save revision on the campaign copy. Reopen
@@ -453,8 +628,15 @@ attempt scenarios for Karen and Lance. Count repeated opponents.
 Allocate preferred uses first and never spend the same spare PP twice.
 Distinguish unscored foes from uncovered uses. Show the assumptions.
 
-Compare standard, mixed and coverage policies on requested Crystal checkpoint
-runs to C24 or C25. Keep the standard policy as default. Report the
+Compare standard, mixed and coverage policies on Crystal new-game and
+checkpoint runs to C24 or C25. Reject overrides on saved shrine runs.
+For explicit comparisons after C23, repeat the neutral observation used
+when starting from Indigo. Charge C24 and reject stale or unsupported
+observations before the first League action.
+For each new Hall publication require a cold boot of its exact revision,
+New Bark Town, the Hall flag, the original trainer and the matching team.
+Report verification frames separately. Never claim a new publication
+from an already completed checkpoint. Keep the standard policy as default. Report the
 trainer, outcome, fight frames and observed slot-one resources for each
 fight, including a faint. Return null for unread party data. Limit new
 choices to the first three trainers and re-evaluate at every command.
@@ -549,6 +731,6 @@ Release evidence must combine rules/parser fixtures, real runtime transitions, s
 
 Public renders must use generated pixels and fictional data even if a
 session frame exists. Reject unexpected pixels in reserved blank game
-areas before publication. Mark previews separately from gameplay results.
+areas before drawing an original pixel landscape for publication. Mark previews separately from gameplay results.
 The capability list must distinguish Crystal Episode 1 in the window
 from command-line routes and from Route 1 training in Kanto.

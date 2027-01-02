@@ -9,7 +9,7 @@ use super::observe::Snapshot;
 use crate::{
     Result,
     observation::{ItemCount, Story},
-    story::{FlagGroup, FlagSpec, Pockets, StoryFacts, Weekday, read_flag_table},
+    story::{FlagGroup, FlagSpec, Pockets, StoryFacts, read_flag_table},
 };
 
 pub const EVENT_FLAGS_BASE: u16 = 0xda72;
@@ -58,6 +58,7 @@ pub const KANTO_BADGE_EARTH: u8 = 1 << 7;
 pub const POKEGEAR_MAP_CARD: u8 = 1 << 0;
 pub const POKEGEAR_RADIO_CARD: u8 = 1 << 1;
 pub const POKEGEAR_PHONE_CARD: u8 = 1 << 2;
+pub(crate) const POKEGEAR_CLOCK: u8 = (1 << 7) | POKEGEAR_PHONE_CARD;
 pub const POKEGEAR_EXPN_CARD: u8 = 1 << 3;
 
 const fn ev(name: &'static str, id: u16, group: FlagGroup) -> FlagSpec {
@@ -149,7 +150,7 @@ pub fn read_story_facts_snapshot(memory: &Snapshot) -> StoryFacts {
         kanto_badges: Some(memory.byte(KANTO_BADGES_ADDR)),
         pokegear_flags: Some(memory.byte(POKEGEAR_FLAGS_ADDR)),
         indigo_fly_unlocked: Some((memory.byte(indigo_addr) & (1 << indigo_bit)) != 0),
-        weekday: Weekday::from_crystal_byte(memory.byte(CUR_DAY_ADDR)),
+        weekday: super::crystal_clock::weekday(memory),
     }
 }
 
@@ -173,7 +174,8 @@ pub fn read_story_facts(previous: &Snapshot, current: &Snapshot) -> StoryFacts {
         kanto_badges: agree(prev.kanto_badges, curr.kanto_badges),
         pokegear_flags: agree(prev.pokegear_flags, curr.pokegear_flags),
         indigo_fly_unlocked: agree(prev.indigo_fly_unlocked, curr.indigo_fly_unlocked),
-        weekday: agree(prev.weekday, curr.weekday),
+        weekday: agree(prev.weekday, curr.weekday)
+            .filter(|_| previous.byte(CUR_DAY_ADDR) == current.byte(CUR_DAY_ADDR)),
     }
 }
 
@@ -293,6 +295,7 @@ pub fn read_pockets(previous: &Snapshot, current: &Snapshot) -> Pockets {
 mod tests {
     use super::*;
     use crate::game::observe::{SNAPSHOT_BYTES, WRAM_START};
+    use crate::story::Weekday;
     use std::collections::BTreeSet;
 
     fn snapshot(edit: impl Fn(&mut dyn FnMut(u16, &[u8]))) -> Snapshot {

@@ -512,6 +512,11 @@ impl<'a, D: SearchDriver> Run<'a, D> {
 }
 
 impl Run<'_, WorkerDriver<'_>> {
+    /// The last paired observation, if no request has intervened.
+    pub fn current_turn(&mut self) -> Option<crate::world_state::Cursor> {
+        self.recorder.inner().client.current_turn()
+    }
+
     /// Publish the save memory as it is. Plays no frame, so there is nothing
     /// to record.
     pub fn flush(&mut self) -> Result<u64> {

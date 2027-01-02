@@ -1,31 +1,129 @@
 # Brutémon roadmap
 
-Updated 2026-12-31.
+Updated 2027-01-01.
 
 ## Delivery waves
 
-This is the execution order for the [68 open issues](https://github.com/pueo-labs/brutemon/issues?q=is%3Aissue%20is%3Aopen) reviewed on 2026-12-31. The later numbered foundations describe the original build order. Use the [matrix](docs/capabilities.md) for what works and the [qualification plan](docs/coverage-plan.md) for proof requirements. A wave can start collecting independent evidence while an earlier wave runs. Never promote one build on another's results.
+This is the execution order for the [73 open issues](https://github.com/pueo-labs/brutemon/issues?q=is%3Aissue%20is%3Aopen) reviewed on 2027-01-01. The later numbered foundations describe the original build order. Use the [matrix](docs/capabilities.md) for what works and the [qualification plan](docs/coverage-plan.md) for proof requirements. A wave can start collecting independent evidence while an earlier wave runs. Never promote one build on another's results.
 
-**First work session.** Check all twelve build identities and refusal paths. Reopen the existing Crystal Indigo starts, inspect the new team PP allocations, then replay a known Hall control. Keep those results separate from the level 50 trials. Run Red, Blue and Yellow starter controls and both GBA wild loops while preparing trainer checkpoints. End with a failure review and rerender the public gallery. If any control regresses, fix that before expanding its route.
+See [twenty delivery waves and fifty acceptance checks](docs/next-waves.md) for the current work order, failure tests and release checks.
+
+**Game time and fresh observations (#160, #169, #318, #329).** [Read the local clock](docs/game-time.md) in Crystal and plan weekday visits without assuming availability. [World records](docs/world-stream.md) now separate stable map and party facts from movement and HP and expire during silence. Verify timed flags, cold continuity and player approval before automating a visit. See the [eleven-game player guides](docs/research.md#what-players-know-that-a-route-needs).
+
+**Desktop controls (#318, #329).** [Check recorded hunt budgets](docs/development.md#check-a-hunt-budget-on-desktop), read achievement conditions in Japanese or English, and take control from a hunt or watch session with a pad. Exercise real hardware and desktop approvals separately.
+
+**Observations and advice (#169, #171, #318, #329).** [Watch a worker](docs/world-stream.md) through the CLI or MCP. Keep slow changes to the trainer and roster separate from the scene, movement and battle updates. On Crystal, compare a scripted next step to optional local advice at episode milestones. Require intervention and held-out evaluation before considering provider control.
+
+**Crystal practice (#143, #166).** [Expose the chosen neutral waits](docs/quick-start.md#try-a-different-league-timing) before Victory Road and the League. Compare saved bytes and total frames across continuous and staged play. Keep fixed first attempts separate from practice-selected timings.
+
+**Review fixes (#110, #318, #329).** Normal-speed observation keeps its base across deliberate gaps. Cancelled progress writers leave the queue even with stdout blocked. If a wild worker cannot publish a find and only writers and resting workers remain, the scheduler ends measurement and lets the remaining workers play. Continue failure checks on all three desktop hosts.
+
+**Storage evidence (#320, #321, #322).** [Record checks](docs/coverage-plan.md#reading-the-two-new-game-saves) found a valid Gold and Silver backup under a damaged primary and a complete previous slot during all four GBA overwrites. Gold and Silver lost 71 clock seconds after a fresh start. Verify clock recovery, occupied parties and PC boxes before admitting any build.
+
+**Waves 2 to 4 (#318, #329).** The CLI and local agent can [check progress
+during play](docs/development.md#check-progress-during-play) without taking
+the controller. A player can find earlier reservations even after losing a
+checkpoint ID. The goal view reports the last recorded team. A new desktop batch can reserve from the same checkpoint balance.
+Live steering and recovery under interruption still need separate validation.
+
+**Build the shared core first.** Waves 1 through 10 apply to every game and take precedence over title-specific lists below. Use existing game fixtures to test shared behavior. Fix regressions immediately. Defer new routes, revision admissions and title-specific optimizations until the core passes. A provider that fails evaluation stays off. It cannot block CPU play.
+
+**Wave 3 progress (#318, #329).** [Saved party goals](docs/development.md#saved-party-goals) share one journal across library, CLI and MCP. Users can start, retarget, check, pause, resume and cancel against published saves. The job has zero input authority. The library refreshes the game card on handback and drops controls for a mismatched revision. A synthetic roster change exercises stale refusal. Library, CLI and MCP browse earlier handoffs. Returning from desktop history reloads status. CLI and MCP can preview each change without a receipt. The Unix power-cut model tests all six goal updates and duplicate retries. Private tests cover a Yellow battle and abrupt worker exit between commands on Yellow and LeafGreen. Live steering, team identity, budgets, physical power-loss recovery and skill execution remain open.
+
+**Steering and interruption (#318).** Desktop tasks discard revoked choices and late observations. The [starter allowance](docs/development.md#starter-search-allowances) bounds future CLI, MCP and explicitly shared desktop batches at one checkpoint. [Desktop review](docs/development.md#reserve-a-batch-on-desktop) uses one immediately following confirmation while the worker holds the session. Parallel jobs share one reservation. Desktop reviews reset on lost focus and bind the parsed history to the preview. Test physical handback at every reservation boundary and resumption of earlier checkpoints from the launcher.
+
+**Wave 8 progress (#169, #171, #329).** [Local provider comparison](docs/development.md#local-decision-providers) supports schema-constrained Ollama choices and an opt-in NanoJev Choice adapter. Keep the offline ranker as a separate baseline. Protocol tests cover deferral and veto. A trained checkpoint, held-out calibration, reordered choices and performance under load still require independent qualification. No live promotion.
+
+**Agent accessibility (#318, #329).** Use the [research and playtests](docs/agent-accessibility.md) in waves 1 through 10. Vary observation aids, time and permission independently. Test a simple rules bot before model comparisons. A2A remains a design option.
+
+**Companion selection and language.** The [crew](docs/gallery.md#meet-the-crew)
+has six illustrated portraits, bilingual dialogue, a preview cursor and
+custom naming. Compare both languages across the library, settings,
+achievements and starter review. Next verify physical pads, mixed input,
+all remaining diagnostics and unrecognized game data separately.
+
+**Appearance.** [Three interface styles and nested color families](docs/gallery.md#appearance) share settings across the launcher and game. Test each family on hardware, including text entry on handhelds and color changes during system theme switches.
+
+**Controller and visual pass.** The title, library, controls, achievements, hunt and replay use the [pixel interface](docs/gallery.md). Seven controller choices cover automatic detection and six overrides. Import browsing works with directional actions. Next qualify the [device matrix](docs/compatibility.md#controller-layouts) on hardware, including reconnect, suspend, mixed input, remapped devices and the remaining pointer-only actions.
+
+**Desktop progress.** The [launcher](docs/gallery.md) separates Play, Let's Play, Achievements, Utilities and Settings. A remembered import folder, per-game activity snapshot and hunt counters are available. Filtered achievements, spectator controls and estimates to the batch limit are in place. [Streaming history](docs/development.md#large-trial-histories) reduces memory in the long synthetic ledger test. Next test physical controllers, verify small windows across platforms and connect live job history to the selected save. Keep the saved publication count separate from hunt attempts.
+
+**Handoff progress.** A private Yellow test pauses a goal, plays one bounded battle through MCP, rejects the old token and resumes from the CLI. A second test follows first saves in Red, Blue, Yellow, Crystal and LeafGreen, then checks bounded training from the new Red and Blue saves. Check actual worker interruption, Emerald gameplay and desktop handback next. The [catalog comparison](docs/development.md#catalog-comparison) separates command support from eligibility.
+
+**Crystal campaign check.** The [full route test](docs/development.md#crystal-campaign-checkpoints) covers a new Cyndaquil game, a separate Fly detour and a repeat from Indigo with two cold boots. [Chikorita and Totodile](docs/development.md#three-starters-at-the-hall-of-fame) also finished in single calls from new games with practiced timings. Both matched their separate Indigo repeats. Next measure new starts with no timing selection, preserve a failed catch, recognize a return to Blackthorn and recover from spent moves. Keep credits, Kanto and Red open.
+
+**Core evidence (waves 1, 4, 8 and 9).** The [power-cut model](docs/save-safety.md#interrupted-goals-and-searches) now exercises a second cut during a reservation retry. [Local measurements](docs/measurements.md#19-local-advice-and-search-checks-on-2027-01-01) cover small parallel batches and an exploratory chooser. Keep existing admission defaults and scripted play. Extend the fault model to desktop receipt handback and repeat the benchmarks under controlled load.
+
+**Next deliverable.** Run the same bounded goal through CLI and MCP on a protected copy. Pause it, take over, change the party or location, then resume after a worker restart. The supervisor must reject the old choice, explain the changed facts, rebuild legal options and produce one receipt. Repeat through desktop. Exercise both a GB and a GBA adapter with an existing skill each. The core owns the job, authority and proof. Adapters supply the facts and legal skills.
+
+**Eleven games in battle (#319, #320, #321, #322).** The [build-by-build tests](docs/coverage-plan.md#playing-past-the-first-save) cover a [new game through Brock](docs/players-kanto.md#take-a-new-kanto-team-to-brock) on three Kanto games with a fresh Continue after each save. Fresh English Gold and Silver reach a Route 29 wild win, both Hoenn 1.2 builds finish the rescue, and the two remakes at 1.1 cover all starters through Route 1. Test the next badge, occupied boxes, recovery and import independently. The [read-only revision list](docs/editions.md#which-revision-do-i-have) adds 24 file comparisons and six name-only records.
+
+**Additional builds.** Gold, Silver, FireRed 1.1, LeafGreen 1.1, Ruby 1.2 and Sapphire 1.2 have [identity, checkpoint replay, two saves and cold recovery checks](docs/development.md#checking-planned-builds). Keep them outside session preparation until each build passes its own gates. The English and Japanese guide lists the storage, observation, campaign and postgame work separately.
+
+**All editions and languages.** The eleven-title sequence is the first milestone. Use the [edition plan](docs/editions.md) throughout waves 1 to 10. Track every official region, revision and rerelease, including Japanese Green. Build English and Japanese UI, codecs and prompt tests independently of cartridge identity. Catalog lookups now include twelve Japanese edition families. The guide and saved party tracker have Japanese summaries. Japanese gameplay remains unverified. Qualify each build and each modern engine separately in later waves.
+
+### Where the rest of the roadmap fits
+
+| Roadmap work | Delivery waves |
+| --- | --- |
+| Project identity, first run, guardrails, inputs and distribution | 1, 2, 5, 10, 20 |
+| Native desktop, replay, recording, companion and the Let's Play experience | 3, 5, 6, 9, 11 |
+| Runtime, observation and provider decisions, hardware and performance research | 1, 7 to 10, 20 |
+| Campaign priorities, League experiments 1 through 20, Crystal revisions and team preparation | 11 to 13 |
+| Individual titles, battle diversity, collections, trades, rules and alternative views | 10, 13 to 19 |
+| Historical milestones 0 to 4 | 1 to 9 |
+| Historical milestones 5 to 9 | 6, 9 to 20. ROM hacks, standalone games and visual extraction stay behind the final scope decision. |
+
+Retain each milestone's original acceptance tests. Historical dates and
+release notes describe their recorded builds. Use the current waves for
+ordering and the matrix for claims about playable builds.
+
+### Performance work inside the core
+
+Start with the [paired search baseline](docs/development.md#paired-starter-search-baseline).
+Keep the current engine and worker admission defaults during evaluation.
+Measure time to a verified result alongside controller return latency.
+Run one experiment at a time and retain negative findings.
+
+| Gate | Experiment | Reject the change if |
+| --- | --- | --- |
+| 0 and 4, #343 | Compare per-delay claims with bounded worker ranges. Vary worker count, then range size. Charge setup, restored checkpoints and discarded work. | Cancellation loses an unplayed tail, repeats a credit, changes the winner or delays handback. |
+| 0 and 4, #345 | Sample memory as budgets grow. Compare streamed batches with the complete journal and final ordering. Interrupt publication and fill the disk. | An attempt, failed read, rare candidate, replay lineage or recovery point disappears. |
+| 3, #344 | Separate emulation, paired memory reads, buffer allocation, IPC and verification. Compare compact observations against full observations by game phase. | A stale or unknown layout authorizes play. Always use full checks for candidates, handback and evidence. |
+| 2, #346 | Compare exact complete-state reuse against exhaustive small battles and held-out native play with equal budgets. Include build, policy, rules, depth and epoch in the key. | A legal choice, score, tie order or replay differs. Record the smallest counterexample. |
+| 5, #342 | Compare pinned mGBA, a measured bridge improvement and a separate clean-room GB research prototype on synthetic programs. Qualify GBA separately. | Timing, input, display, audio, replay or takeover diverges. Keep the eleven titles ahead of a new engine or DS work. |
+
+### Shared core
+
+| Wave | Build once | Evidence needed to advance |
+| --- | --- | --- |
+| 1 / Protect progress | Exercise the existing session, worker, controller, save and checkpoint boundaries. Profile before optimizing. Assess crash simulation costs (#118, #110). | Kill a worker during publication. Reopen the prior valid revision, preserve source bytes, reject a second writer and prove no duplicate publication. Record CPU, memory, elapsed time and total worker frames. |
+| 2 to 4 / Native Brute harness | Implement the [Pi-style loop](docs/architecture.md#native-brute-harness) in Rust. Persist a versioned job, rules, branch, budgets, owner, event journal and receipt. Support steering, follow-ups, cancellation, handback and recovery (#267, #318, #329, #140, #141, #148, #150). | Pass the next deliverable above. Replay new, imported, cancelled and duplicate requests. No stale input, no refused offers in the 15-run check and no lost rare finds. Detect ten staged failures and recover at least eight. |
+| 8 / Decisions and evidence | Keep CPU logic as the default. Compare search, a local Jev-style typed ranker and optional general local LLM plans through one validator. Keep knowledge hints inert. Record all failures, deferrals, latency and cost (#168, #169, #170, #171, #288, #326, #329, #333). | Prove model-off isolation and fallback on reordered, contradictory, stale, malformed or late replies. Split runs by ancestor before branching. Measure coverage, calibration, regret and throughput with 1 to 12 workers. A documented rejection is a valid outcome. See [promotion tests](#local-chooser-qualification). |
+| 7 / Shared gameplay skills | Define adapter contracts for story facts, navigation, prompts, battle, supplies, training, encounters, storage, trades and challenges. Separate requested goals, eligibility, legal choices, effects and verified outcomes (#83, #149, #160, #161, #162, #164, #165, #266, #271, #282, #323, #324, #325). | Run the same contract suite across different generations. Missing evidence blocks action. Check cap overshoot, roster drift, unread boxes, lost partners, forbidden actions and partial writes. Keep every unsupported operation disabled. |
+| 4 and 9 / Search and proof | Share branching, diversity checks, fixed budgets, protected results, replay and the benchmark ledger across tasks (#143, #145, #146, #326). | Interrupt each publication, replay one lineage, detect a changed input and charge discarded branches. Compare fixed runs with a retained tree. Repeated waits alone cannot establish independent trials. |
+| 5, 6 and 10 / Player control and release checks | Use one job in desktop, CLI and MCP. Show story, starter search, decisions, branch choices and spectator layouts. Test keyboard, controller, scaling, focus, suspend, capture and flash limits (#151, #154, #155, #156, #157, #158, #159, #125, #242, #330). | Watch one existing episode. Take over 20/20 times at the displayed frame. Verify no further automated input, a safe return, matching receipts and a model-free cold start. Record hardware gaps separately. Review synthetic screenshots and docs before expansion. |
+
+**Core exit review.** Record each shared check, platform, build and unresolved limitation. Block expansion on unsafe saves, stale authority, unrecoverable jobs or inconsistent receipts. Keep optional models, hardware and specific game skills disabled wherever evidence is missing. The gates do not require every platform or a winning model.
+
+### Game qualification after the core
+
+Existing footage-free fixtures and replay controls can run throughout core work. The following waves add new game behavior. Keep the original acceptance criteria on each linked issue.
 
 | Wave | Player outcome and work | Evidence needed to advance |
 | --- | --- | --- |
-| 0. Protect progress | Reproduce failures on copies. Compare recovery after interrupted writes, lost workers and stale handoffs. Decide whether the crash harness proposal fits local constraints. Profile before attempting speedups (#118, #110). | Originals unchanged, previous good revision reopens, no double publication. Record bottleneck, wall time, worker frames and memory before and after. |
-| 1. Resume a goal | Give a goal one versioned identity, build, parent, rules, remaining budget, owner and receipt across CLI, desktop and MCP. Reobserve after detours. Bind legal actions to the current epoch. Preserve rare encounters and stop on ambiguity (#267, #318, #140, #141, #148, #150, #326). | Replay new, imported, cancelled, duplicated and interrupted jobs. Zero stale input, zero refused offers in the 15-run check, ten staged failures detected and at least eight recovered. A missing history leaves challenge eligibility unknown. |
-| 2. Reach Indigo reliably | Complete Crystal facts, prompts, routes, puzzles, purchases and fixed encounters. Compare Bugsy policies, gym counters and Victory Road PP from matched starts. Train the selected reserve, then multiple members under individual caps. Compare existing Water coverage, training alone and approved Ice coverage (#160, #161, #162, #164, #165, #149, #282, #284, #286, #325). | Verify all badge transitions and reopen C23. Require 20/20 Ice Path crossings. Check named roster, XP, move slots, evolution limits and costs after each trip. Test trap, lethal entry, depleted PP, loss and denied teaching. No automatic switch from a forecast. |
-| 3. Finish Crystal | Connect C1 through C25, credits and cold boot. Test whether different waits produce different battles before comparing fixed runs with retained branches. Recover after interruption at every publication. Continue through Kanto and Red on the winning lineage (#143, #145, #146, #166, #167). | Freeze one level 50 Indigo start and 100 timings. Require 20 verified Hall wins, counting failures. Separately replay power-on through credits, reject an altered input and reopen the ordered team. Verify 16 badges and test Red at level 75 with 20 Hyper Potions, targeting 10/100. |
-| 4. Extend existing games | Give Red, Blue and Yellow independent rival, healing, first badge, blackout and League routes. Retest Yellow's follower. Build trainer, menu, healing and badge loops separately on LeafGreen 1.0 and Emerald (#319, #172, #173, #174). | Per game, cold boot after badge one, resume midgame and replay to credits. Check LeafGreen across 10,000 samples, 200 doors and 50 battles with zero false reads, then 500 battles without a wrong menu choice or stall. Require 16/20 Emerald seventh-badge to Seafloor Cavern arrivals. |
-| 5. Admit six revisions | Guide identification is now available. Follow with Gold and Silver RTC and backup recovery, FireRed 1.1 and LeafGreen 1.1 flash and party parity, then Ruby and Sapphire 1.2 clock, save sections and distinct villain events (#320, #321, #322). | Per revision require blank boot, in-game save, independent import, damaged latest slot, party and PC agreement, verified menus, battle and takeover before enabling automation. Repeat wave 4 progression. No shared offsets by assumption. |
-| 6. Keep a collection | Complete played hunts, gifts and eggs. Map each Crystal species through access, capture, storage, breeding, evolution, nickname and source-specific stat constraints. Qualify local Red and Blue trades before other pairs (#83, #266, #324, #323, #333). | Distinguish seen, owned and held on one save. Replay legal inputs for claimed targets. Require two backups, explicit offers, disconnect recovery, both cold boots and a verified trade-back. Keep blocked sources visible. |
-| 7. Watch and take over | Validate the opening layout, starter show, live story, branch choice, audience grid, replay handback, System appearance and flash limits. Carry keyboard and controller tests through native desktops and handheld and TV layouts (#151, #154, #155, #156, #157, #158, #159, #125, #242, #330). | Watch an entire episode. Start 20/20 takeovers on the displayed frame. Test suspend, scaling, focus loss, disconnected controllers and worker failure. Verify the flash limit and publish only reviewed fictional renders. Qualify hardware separately. |
-| 8. Make better decisions | Start with the offline CPU script. Compare a sealed decision table, search, reviewed hints and optional typed local plans. Reject malformed, stale and late proposals (#168, #169, #170, #171, #288, #329). | Split by ancestor before branching. Repeat scoring, compare eight plans per arm, measure five runs beside twelve workers improve average regret by at least three points and earn more badges without blackout in 400 paired segments. Require zero illegal choices and 95% of replies within two seconds. Record every timeout and verify fallback without a model. |
-| 9. Test special rules | Persist challenge history. Exercise solo Magikarp, permanent losses, no shops or nurses, fixed moves, indirect damage, pre-badge collection and Yellow surfing (#271, #272, #273, #274, #275, #276, #277, #281). | Inject a forbidden action and a missing prerequisite for each ruleset. Stop before violating a rule, log the reason and replay each claimed finish under its original rules. Verify surf access separately from score. |
-| Later | Keep alternative renderers and recompilation on hold (#187, #188, #189, #190, #191, #192). Keep glitch categories research-only (#327). Start DS qualification after all eleven classics (#332). | Require independent runtime, rights, input, clock, display and save decisions. No inherited compatibility or automatic new dependencies. |
+| 11 and 12 / Reach Indigo reliably | Complete Crystal facts, prompts, routes, puzzles, purchases and fixed encounters. Compare Bugsy policies, gym counters and Victory Road PP from matched starts. Train the selected reserve, then multiple members under individual caps. Compare existing Water coverage, training alone and approved Ice coverage (#160, #161, #162, #164, #165, #149, #282, #284, #286, #325). | Verify all badge transitions and reopen C23. Require 20/20 Ice Path crossings. Check named roster, XP, move slots, evolution limits and costs after each trip. Test trap, lethal entry, depleted PP, loss and denied teaching. No automatic switch from a forecast. |
+| 12 and 13 / Finish Crystal | Connect C1 through C25, credits and cold boot. Test whether different waits produce different battles before comparing fixed runs with retained branches. Recover after interruption at every publication. Continue through Kanto and Red on the winning lineage (#143, #145, #146, #166, #167). | Freeze one level 50 Indigo start and 100 timings. Require 20 verified Hall wins, counting failures. Separately replay power-on through credits, reject an altered input and reopen the ordered team. Verify 16 badges and test Red at level 75 with 20 Hyper Potions, targeting 10/100. |
+| 14, 16 and 17 / Extend existing games | Give Red, Blue and Yellow independent rival, healing, first badge, blackout and League routes. Retest Yellow's follower. Build trainer, menu, healing and badge loops separately on LeafGreen 1.0 and Emerald (#319, #172, #173, #174). | Per game, cold boot after badge one, resume midgame and replay to credits. Check LeafGreen across 10,000 samples, 200 doors and 50 battles with zero false reads, then 500 battles without a wrong menu choice or stall. Require 16/20 Emerald seventh-badge to Seafloor Cavern arrivals. |
+| 15 to 17 / Admit six revisions | Guide identification and private button-driven two-save checks are available. One interrupted overwrite per build recovered the original room in a fresh core. Follow with Gold and Silver RTC and backup recovery, FireRed 1.1 and LeafGreen 1.1 flash and party parity, then Ruby and Sapphire 1.2 clock, save sections and distinct villain events (#320, #321, #322). | Per revision require blank boot, in-game save, independent import, damaged latest slot, party and PC agreement, verified menus, battle and takeover before enabling automation. Repeat wave 8 progression. No shared offsets by assumption. |
+| 13 and 18 / Keep a collection | Complete played hunts, gifts and eggs. Map each Crystal species through access, capture, storage, breeding, evolution, nickname and source-specific stat constraints. Qualify local Red and Blue trades before other pairs (#83, #266, #324, #323, #333). | Distinguish seen, owned and held on one save. Replay legal inputs for claimed targets. Require two backups, explicit offers, disconnect recovery, both cold boots and a verified trade-back. Keep blocked sources visible. |
+| 19 / Test special rules | Persist challenge history. Exercise solo Magikarp, permanent losses, no shops or nurses, fixed moves, indirect damage, pre-badge collection and Yellow surfing (#271, #272, #273, #274, #275, #276, #277, #281). | Inject a forbidden action and a missing prerequisite for each ruleset. Stop before violating a rule, log the reason and replay each claimed finish under its original rules. Verify surf access separately from score. |
+| 19 and 20 | Qualify optional presentations and modern recompilations separately after the core (#187, #188, #189, #190, #191, #192). Keep glitch categories research-only (#327). Start DS qualification after all eleven classics (#332). | Require independent runtime, rights, input, clock, display and save decisions. No inherited compatibility or automatic new dependencies. |
 
 ### Review and repair cadence
 
 - **Every change** starts with a reproducible player problem and a control. Save the failing case privately, add the smallest public synthetic regression, repair the cause and rerun both. Count unsuccessful branches, resets, interventions, game time and elapsed time. Separate battle quality from full-run progress as in the [PokéAgent challenge](https://arxiv.org/abs/2603.15563).
-- **After waves 1, 3, 5 and 7**, pause feature expansion for a bug hunt. Interrupt workers and writes, replay stale commands, restore a damaged latest revision and check resource bounds. Retest every affected build and fix regressions before continuing. Repeat immediately for any save or control change.
+- **After every even wave**, pause feature expansion for a bug hunt. Interrupt workers and writes, replay stale commands, restore a damaged latest revision and check resource bounds. Retest every affected build and fix regressions before continuing. Repeat immediately for any save or control change.
 - **Before each merge**, follow [independent review](CONTRIBUTING.md#independent-review-before-merge) on the final commit. Check dependency graph, native lifetimes, path handling, IPC, controller epochs, privacy and offline behavior. Report security findings privately. Fix and re-review. Require owner review for material risk.
 - **At each wave exit**, reconcile issue acceptance checks with CI and private evidence. Update the README, matrix, development notes and changed contracts. Run the [public render process](docs/development.md#public-desktop-images) on visible changes. Inspect every changed image for paths, real names, game frames and metadata. Omit game pixels at source, including blurred or pixelated footage. Reuse identical images. Close only issues whose full criteria passed.
 
@@ -39,11 +137,11 @@ Implemented in source: shared achievements derived from save history, a co-playe
 
 ## Play priorities
 
-**Phase 1 covers the eleven GB, GBC and GBA classics.** The
+The campaign order below starts after the [shared core](#shared-core). **Phase 1 covers the eleven GB, GBC and GBA classics.** The
 [qualification plan](docs/coverage-plan.md) lists twelve target builds,
 including two LeafGreen revisions. Six builds have adapters. Crystal has
 reopened Hall saves from checkpoints. No title has a continuous verified run
-from a fresh start through credits. Keep Gen1Recomp #187 through #192 on hold.
+from a fresh start through credits. Plan Gen1Recomp #187 through #192 as a separate optional integration.
 
 | Campaign order | Work still required |
 | --- | --- |
@@ -58,6 +156,14 @@ need separate native runtime, touch, dual-screen, clock and save qualification.
 No DS build is supported today.
 
 Aim for virtual couch co-op. Start with a status check on the player's current save. Offer achievable goals, from finding a teammate or training for a gym to finishing a campaign. Let the player pass the controller, watch, take over and hand it back after a detour. Recheck the game before resuming, explain what changed and respect the player's rules. Test these skills in [challenge runs](#challenge-runs). For example, after a missed attack, should the team spend its last Potion, change leads or take a different route?
+
+The [finish planner](docs/finish-practice.md) now checks a closed session
+from the CLI and MCP. It offers ordered checks in English or Japanese on
+the CLI. Checkpoint branches require a published in-game save. Next,
+verify the start in the live game, compare routes on
+disposable copies and record costs and losses against the same finish.
+Keep [category experiments](https://github.com/pueo-labs/brutemon/issues/327)
+separate from an ordinary practice request.
 
 Speedrunning is welcome. Faster routing, fewer unnecessary battles, better resource use and smarter move choices all help ordinary play. Compare time and frames under the same rules. Report resets, scouting and work on discarded branches separately. A fast replay of a selected branch only measures that branch.
 
@@ -213,7 +319,7 @@ map. Live entry and scoring remain open.
 
 ### Next twenty experiments
 
-These are ordered follow-ups. Keep paired starts, record failed attempts and
+These are ordered follow-ups for the Crystal waves after core qualification. Keep paired starts, record failed attempts and
 inspect changed game state before another action. Advance a default policy
 only after the corresponding comparison.
 
@@ -339,7 +445,7 @@ The product must deliver three modes: watching an agent play your game with cont
 
 mGBA 0.11.0, embedded through the pinned native bridge in isolated worker processes, is the production runtime for original ROMs. It already boots, plays, checkpoints, observes, and saves Yellow with deterministic replay.
 
-[Gen1Recomp](docs/gen1recomp.md) is an optional presentation and separate game project. Its random number generator differs from the cartridge's, and its GPLv3 Section 7 terms and launcher require a separate distribution decision. Keep mGBA for original games, hunts and replay proof. The owner placed [#187](https://github.com/pueo-labs/brutemon/issues/187) through [#192](https://github.com/pueo-labs/brutemon/issues/192) on hold. The [v0.4.21 upstream release](https://github.com/bryanthaboi/gen1recomp/releases/tag/v0.4.21) and its [import list](https://github.com/bryanthaboi/gen1recomp/blob/v0.4.21/README.md) now enumerate all eleven classic titles, including five in GBA beta. This is a research target, not a Brutémon adapter, completion claim or permission to ship linked software; the [separate-engine qualification](docs/capabilities.md#recreation-and-later-runtime-targets) remains required.
+[Gen1Recomp](docs/gen1recomp.md) is an optional presentation and separate game project. Its random number generator differs from the cartridge's, and its GPLv3 Section 7 terms and launcher require a separate distribution decision. Keep mGBA for original games, hunts and replay proof. Resume compatibility planning for #187 through #192. The [v0.4.34 importer](https://github.com/bryanthaboi/gen1recomp/blob/v0.4.34/README.md) lists specific English releases. Before adding dependencies or shipping any integration, the [separate-engine qualification](docs/capabilities.md#recreation-and-later-runtime-targets) remains required.
 
 ### Observation policy
 
@@ -381,7 +487,7 @@ The [Let's Play plan](docs/lets-play.md) holds the design, the tests that could 
 | A local model that plans | [168 to 171](https://github.com/pueo-labs/brutemon/issues/168) | A model's plans beat random ones in play, or the model is dropped |
 | LeafGreen and Emerald | [172 to 174](https://github.com/pueo-labs/brutemon/issues/172) | One verified recording to the credits in each |
 
-It draws on milestones 3, 5, 7, and 8 below, whose rules and acceptance checks still hold. Where the order differs, the plan's order counts for this goal.
+It draws on milestones 3, 5, 7, and 8 below, whose rules and acceptance checks still hold. Use the [delivery waves](#delivery-waves) for scheduling and the original plan for acceptance details.
 
 ### Battle diversity by game
 
@@ -405,7 +511,11 @@ only 0.37 points on the four sealed decisions in the Hive Badge pilot.
 Collect the full sample with independent source runs, a common goal
 and a fixed frame budget. Keep scripted play available throughout.
 
+Before any model takes control, compare eight plans per arm, measure five runs beside twelve workers, improve average regret by at least three points and earn more badges without blackout in 400 paired segments. Require zero illegal choices and 95% of replies within two seconds. The [offline ranker](docs/development.md#offline-skill-ranker) fell behind the script on the small pilot. Keep it offline.
+
 ## What's next and why
+
+Start with the [shared core](#shared-core). The following campaign backlog applies after the shared checks pass. Use wave order for scheduling.
 
 1. **Preserve a [chosen team on one save](docs/crystal-team.md).** The [two named catches](docs/crystal-team.md#catch-a-named-teammate) matched the Day Care save and reimported saves through C23. Both names also survived one Hall export and reimport. Extend the comparison through credits and Kanto. [Conserve resources before the Victory Road rival](https://github.com/pueo-labs/brutemon/issues/284) and handle a full party or unread storage safely. [Team care](https://github.com/pueo-labs/brutemon/issues/164) still needs party rotation, PC storage checks and separate evidence for level, DVs and stat experience. Level 100 alone cannot prove maximum stats. The roster report cannot perform these actions.
 2. **Continue the [Crystal story](https://github.com/pueo-labs/brutemon/issues/166).** Measure League reliability from one level 50 checkpoint. Issue 166 requires 20 wins in 100 copies and one verified power-on to credits replay. [Issue 165](https://github.com/pueo-labs/brutemon/issues/165) requires 20 live crossings and ten successes for each puzzle. Continue through Kanto to [Red](https://github.com/pueo-labs/brutemon/issues/167) separately. Reopen a published game save in a fresh worker and compare the party to the request. Keep failed attempts in frame and intervention totals. Turn stalls and losses into repeatable checkpoint tests.
@@ -420,6 +530,8 @@ Advance in independently testable waves against the latest passing main, with on
 Independent checks include a full 65,536-attempt `--short-wait` CLI run, 100-copy League and Red comparisons, and the [SameBoy backend assessment](docs/backend-continuity.md). Any binary archive would first need the applicable third-party notices.
 
 ## Priority and dependencies
+
+Historical milestones below explain dependencies. The [delivery waves](#delivery-waves) define current priorities.
 
 | Order | Milestone | Requires | Observable result |
 | --- | --- | --- | --- |
@@ -443,7 +555,7 @@ Requirements: [PLAT-01](docs/specification.md#plat-01-native-desktop-application
 **Current evidence:**
 - The Windows Rust build identifies the exact Yellow ROM, creates isolated sessions and boots mGBA in a child process.
 - Native bridge ABI 7 provides input schedules (including GBA L and R buttons), side-effect-free memory reads, raw state checkpoints, and audio capture. It maps only explicit mGBA defaults, so a user's installed mGBA configuration cannot change emulation. <!-- current:abi -->
-- Worker protocol 8 carries schedules (10-bit button masks matching mGBA bit order), checkpoints, and memory and audio payloads. <!-- current:protocol -->
+- Worker protocol 9 carries one-use starter approvals, schedules (10-bit button masks matching mGBA bit order), checkpoints, and memory and audio payloads. <!-- current:protocol -->
 - Real frames reach Slint, stale and paused actions are rejected, and exported SRAM passes checksum and party checks.
 - The dependency graph is recorded, and CI enforces cargo-deny.
 - The runtime is decided (see [runtime decision](#runtime-decision)).

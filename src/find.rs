@@ -25,12 +25,20 @@ pub struct Bridge {
 }
 
 impl Bridge {
+    pub(crate) fn digest(path: &Path) -> Result<String> {
+        Ok(game::sha256(&game::read_bounded(
+            path,
+            MAX_BRIDGE,
+            "native bridge",
+        )?))
+    }
+
     pub fn read(path: &Path) -> Result<Self> {
         let info = runtime::describe(path)?;
         Ok(Self {
             engine: info.engine,
             abi: info.abi,
-            sha256: game::sha256(&game::read_bounded(path, MAX_BRIDGE, "native bridge")?),
+            sha256: Self::digest(path)?,
         })
     }
 

@@ -37,12 +37,13 @@ fn goals_follow_adapter_and_build_limits() {
         assert_eq!(report["game_id"], game.id());
         assert!(report["evidence"].is_null());
         let goals = report["goals"].as_array().unwrap();
-        assert_eq!(goals.len(), 10);
+        assert_eq!(goals.len(), 13);
         for goal in goals {
             let expected = match goal["name"].as_str().unwrap() {
                 "play" => cfg!(feature = "desktop"),
                 "starter-search" => game != Game::Emerald,
-                "export" => true,
+                "export" | "party-goal" => true,
+                "grind" | "travel" => matches!(game, Game::Red | Game::Blue | Game::Yellow),
                 "route-checks" => matches!(game, Game::Red | Game::Blue | Game::Crystal),
                 "hunt" | "odd-egg" | "habitat" | "campaign" | "rotate-lead" | "train-reserve" => {
                     game == Game::Crystal
@@ -58,7 +59,7 @@ fn goals_follow_adapter_and_build_limits() {
 #[test]
 fn wrong_edition_cannot_supply_an_event_or_imply_eligibility() {
     for (id, reason) in [
-        ("crystal-en-1.0", "unknown_build"),
+        ("crystal-en-1.0", "unsupported_revision"),
         ("gold-en", "unknown_build"),
         ("yellow-en-canonical", "unsupported_goal"),
     ] {
@@ -277,6 +278,14 @@ fn route_checks_keep_claims_on_the_reviewed_build_and_never_grant_input() {
         assert!(text.contains("eligibility unknown"));
         assert!(!text.contains("nominal"));
         if game == Game::Crystal {
+            let week = &packet["week"];
+            assert_eq!(week["eligible_now"], Value::Null);
+            assert_eq!(week["authorizes_input"], false);
+            assert_eq!(week["calendar"].as_array().unwrap().len(), 7);
+            let friday = &week["calendar"][5];
+            assert_eq!(friday["weekday"], "friday");
+            assert_eq!(friday["days_until"]["union_cave_lapras"], 0);
+            assert_eq!(friday["days_until"]["bug_catching_contest"], 1);
             assert_eq!(checks[0]["map"], "ROUTE_29");
             assert_eq!(
                 checks[0]["requires"],
@@ -362,6 +371,75 @@ fn planned_classics_never_offer_goals_or_adapter_ids() {
 }
 
 #[test]
+fn planned_build_checks_are_bilingual_and_keep_save_access_blocked() {
+    for (id, issue, storage, observation, postgame) in [
+        ("gold-en", 320, "rtc_day_rollover", "breeding", "kanto"),
+        ("silver-en", 320, "backup_recovery", "breeding", "red"),
+        (
+            "firered-en-1.1",
+            321,
+            "section_checksums",
+            "starter_ivs",
+            "sevii_islands",
+        ),
+        (
+            "leafgreen-en-1.1",
+            321,
+            "flash_slot_recovery",
+            "starter_personality",
+            "sevii_islands",
+        ),
+        (
+            "ruby-en-1.2",
+            322,
+            "rtc_continuity",
+            "double_battles",
+            "battle_tower",
+        ),
+        (
+            "sapphire-en-1.2",
+            322,
+            "flash_slot_recovery",
+            "team_events",
+            "battle_tower",
+        ),
+    ] {
+        let english = query(&["--game", id, "--goal", "play"], false);
+        let mut japanese = query(&["--game", id, "--goal", "play", "--language", "ja"], false);
+        let planned = &english["planned_build"];
+        let checks = &planned["qualification"];
+        assert_eq!(checks["issue"], issue);
+        assert_eq!(checks["identity"], "catalog_only");
+        assert_eq!(checks["authorizes_input"], false);
+        assert_eq!(checks["save_access"], false);
+        assert_eq!(english["next_step"], planned["next_check"]);
+        assert!(planned.get("digest").is_none());
+        for (group, check) in [
+            ("storage", storage),
+            ("observation", observation),
+            ("campaign", "independent_replay"),
+            ("postgame", postgame),
+        ] {
+            assert!(
+                checks["pending"][group]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!(check))
+            );
+        }
+        let summary = japanese
+            .as_object_mut()
+            .unwrap()
+            .remove("summary_ja")
+            .unwrap();
+        let hint = planned["next_check_ja"].as_str().unwrap();
+        assert!(!hint.is_ascii());
+        assert!(summary.as_str().unwrap().contains(hint));
+        assert_eq!(english, japanese);
+    }
+}
+
+#[test]
 #[ignore = "Requires POKEBRUTE_PLANNED_ROMS containing six private ROMs named by catalog ID"]
 fn planned_roms_match_only_exact_images_and_cannot_be_prepared() {
     let dir = PathBuf::from(std::env::var_os("POKEBRUTE_PLANNED_ROMS").unwrap());
@@ -393,6 +471,15 @@ fn planned_roms_match_only_exact_images_and_cannot_be_prepared() {
             assert_eq!(report["source"], "rom");
             assert!(report["game_id"].is_null());
             assert_eq!(report["planned_build"]["id"].as_str(), exact.then_some(id));
+            if exact {
+                let mut planned = query(&["--game", id], false)["planned_build"].take();
+                planned["qualification"]["identity"] = json!("exact_rom_match");
+                assert_eq!(report["planned_build"], planned);
+                assert_eq!(report["goals"], json!([]));
+                assert!(report["evidence"].is_null());
+            } else {
+                assert!(report.get("planned_build").is_none());
+            }
             let result = Command::new(env!("CARGO_BIN_EXE_brutemon"))
                 .args(["prepare", "--rom"])
                 .arg(&scratch)
@@ -405,4 +492,115 @@ fn planned_roms_match_only_exact_images_and_cannot_be_prepared() {
             assert!(!sessions.exists() || fs::read_dir(&sessions).unwrap().next().is_none());
         }
     }
+}
+
+#[test]
+fn guide_language_never_changes_admission_or_evidence() {
+    for (id, ok) in [
+        ("crystal-en-1.1", true),
+        ("green-ja", false),
+        ("gold-en", false),
+        ("unknown", false),
+    ] {
+        let english = query(&["--game", id], ok);
+        let mut japanese = query(&["--game", id, "--language", "ja"], ok);
+        let summary = japanese
+            .as_object_mut()
+            .unwrap()
+            .remove("summary_ja")
+            .unwrap();
+        assert!(summary.as_str().unwrap().contains("セーブ"));
+        assert_eq!(english, japanese);
+    }
+}
+
+#[test]
+fn discovery_distinguishes_a_family_a_revision_and_an_actual_file() {
+    let family = query(&["--game", "green-ja"], false);
+    assert_eq!(
+        family["reference_ids"],
+        json!(["green-ja-1.0", "green-ja-1.1"])
+    );
+    assert!(family.get("reference_build").is_none());
+    for (id, lang, market, key, trust) in [
+        (
+            "green-ja-1.0",
+            "ja",
+            "Japan",
+            "DMG-APBJ-0",
+            "unverified_reference",
+        ),
+        (
+            "green-ja-1.1",
+            "ja",
+            "Japan",
+            "DMG-APBJ-1",
+            "upstream_verified_sha256",
+        ),
+        (
+            "crystal-en-au-1.0",
+            "en",
+            "Australia",
+            "CGB-BYTU-0",
+            "upstream_verified_sha256",
+        ),
+        (
+            "ruby-en-1.1",
+            "en",
+            "USA, Europe",
+            "AGB-AXVE-1",
+            "upstream_verified_sha256",
+        ),
+    ] {
+        let r = query(&["--game", id, "--language", "ja", "--goal", "play"], false);
+        let b = &r["reference_build"];
+        assert_eq!(r["reason"], "unsupported_revision");
+        assert_eq!(b["identity"], "catalog_only");
+        assert_eq!(b["id"], id);
+        assert_eq!(b["game_language"], lang);
+        assert_eq!(b["market"], market);
+        assert_eq!(b["trust"], trust);
+        assert_eq!(b["source_key"], key);
+        assert!(
+            b["source"]
+                .as_str()
+                .unwrap()
+                .ends_with("/config/games.json")
+        );
+        assert_eq!(b["authorizes_input"], false);
+        assert_eq!(b["save_access"], false);
+        assert!(b.get("digest").is_none());
+        assert!(r["game_id"].is_null() && r["evidence"].is_null());
+        assert_eq!(r["goals"], json!([]));
+        assert!(
+            r["summary_ja"].as_str().unwrap().contains("未確認")
+                || r["summary_ja"]
+                    .as_str()
+                    .unwrap()
+                    .contains("照合していません")
+        );
+    }
+    // A plausible name, header and size confer no identity.
+    let dir = Scratch::new();
+    let file = dir.0.join("crystal-ja-1.0.gbc");
+    let mut bytes = vec![0u8; 2 * 1024 * 1024];
+    bytes[0x13f..0x143].copy_from_slice(b"BXTJ");
+    fs::write(&file, bytes).unwrap();
+    let unknown = query(&["--rom", file.to_str().unwrap()], false);
+    assert_eq!(unknown["reason"], "unknown_build");
+    assert!(unknown.get("reference_build").is_none());
+}
+
+#[test]
+#[ignore = "Requires a private cartridge copy for one verified reference revision"]
+fn reference_file_remains_unsupported() {
+    let path = std::env::var("POKEBRUTE_REFERENCE_ROM").unwrap();
+    let id = std::env::var("POKEBRUTE_REFERENCE_ID").unwrap();
+    let r = query(&["--rom", &path, "--goal", "play"], false);
+    let b = &r["reference_build"];
+    assert_eq!(b["id"], id);
+    assert_eq!(b["identity"], "exact_rom_match");
+    assert!(r["game_id"].is_null() && r["evidence"].is_null());
+    assert_eq!(r["goals"], json!([]));
+    assert!(!r.to_string().contains(&path));
 }

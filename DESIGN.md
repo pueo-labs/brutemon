@@ -4,6 +4,117 @@ Updated 2026-12-29. The experimental Rust, Slint and mGBA application recognizes
 
 The goal is virtual couch co-op. You both play the same adventure, one controller at a time. Open a save, see the team and current situation, choose a reachable goal and watch your co-player make progress. Take over for a tricky battle or a detour. The next handoff should reassess the world and explain any missing prerequisite before resuming. Starter selection and shiny hunting use the same session, viewing, control, and save system.
 
+## A first badge from a new game
+
+For English Red, Blue and Yellow, [the Brock route](docs/players-kanto.md#take-a-new-kanto-team-to-brock) starts a fresh session. Explain the cost before launch. Red and Blue can lose battles and money, Yellow buys balls and changes the lead. Show progress between cold starts, let the player interrupt, and give them a playable save at the last completed stage. This route never adopts a player's existing team. The separate finish planner can discuss a player's actual save.
+
+## From the couch
+
+Start with an invitation to play, watch, check milestones, use a utility or configure the app. The library owns game-specific actions and activity. Setup may suggest a goal. The player still chooses a game and hands over explicitly. Show hunt progress where the action happens, with attempts, readable results and time beside the preview. Keep the source folder for imports separate from the managed library.
+
+### The screen and the controller
+
+Use the same visual language from the opening landscape through the library and battle panels. The gold pointer identifies a menu choice. Focus, selection, availability and press feedback must remain visible. Use pixel lettering for game controls and larger headings, with readable descriptions below. Keep the play area free of decorative overlays during clean capture. The input tester shows logical buttons so players can verify a controller before making a choice that affects a save.
+
+### A companion with a personality
+
+The title screen introduces the selected co-player. In the
+[character picker](docs/gallery.md#meet-the-crew), a portrait, a line of
+dialogue and one animated reaction give a first impression. The D-pad
+previews a character without changing the saved choice. A deliberate
+selection updates the preview. A player may rename, hide or reset the
+companion. Roles are flavor only. Control authority, task selection and
+model use remain independent.
+
+## Shared agent priorities
+
+Give the host three choices at launch. Offline advice sees only supplied
+arguments. Observation adds confined snapshots. Play exposes the full
+bounded tools and still needs permission for the requested task.
+Discovery and dispatch must use the same policy. A cached menu cannot
+grant access. Keep the CLI usable without a long-running client.
+
+Build the [native Brute harness](docs/architecture.md#native-brute-harness) before expanding game campaigns. The player should be able to start, interrupt and resume one goal across clients. A local ranker can defer and an optional local LLM can propose plans. The controller stays with the player until a valid handoff. Evaluate every provider against offline CPU play. Keep rejected experiments available only for study.
+
+## Language and build identity
+
+A player can request a Japanese support summary for an English game. Selecting a language cannot change a session or grant another edition's capabilities. Keep edition families, exact builds and runtime identities distinct. Follow the [edition plan](docs/editions.md) for full interface parity.
+
+Keep a family separate from its individual revision references. A family
+lists related IDs for discovery. An exact match for a reference is
+diagnostic only. A known, unsupported revision should help the player
+understand what they have without falling through to a sibling adapter.
+
+## Local decisions
+
+Keep the player's language, the adapter and the optional decision provider independent. A local language model can suggest a checked option. A typed ranking provider can return a distribution or defer. Both are evaluated offline before any controller integration. A script remains available without either service.
+
+### Whose turn is it?
+
+Let a spectator remember the party between steps, follow a battle as
+HP falls and notice the next badge. Separate updates by what changed.
+Keep an unknown pocket distinct from an empty one. Hide player names
+and hidden opponent stats. After losing contact show that the view
+is stale until a new snapshot arrives. Expire the display after six
+seconds without game data. Keep independently verified facts only within
+a fresh pair. A process heartbeat does not renew them.
+
+Use the [game clock](docs/game-time.md) for an encounter window and a
+monotonic host timer for observation freshness. Let the player decide
+whether to wait or take a detour. A time window cannot authorize an
+action or establish that an encounter remains available.
+
+When a player asks for advice, use the [fresh turn](docs/world-stream.md#ask-for-coaching)
+at the stop. Offer the same options to a quick ranker and a slower
+language model. Both can pass. A delayed answer cannot steer playback.
+The player may finish the trip without ever opening a model connection.
+
+## Interruptions and budgets
+
+Pause must survive late results and stray controls. Wait for the worker to
+acknowledge a controller change. Keep revision and ownership facts needed
+for handback, then discard stale task actions. Already dispatched commands
+may finish. A request to search again expires on takeover.
+
+For starter searches, let the player bound future batches from a named
+checkpoint. Separate the slots reserved for a batch from verified outcomes.
+Charge before starting work so an interruption cannot silently restore a
+spent allowance. Bind the worker count and admission policy to the preview.
+Charge every dispatch, including retries, against one shared ceiling. A
+read-only balance never grants permission to act. Keep the ordinary search available independently.
+
+In the desktop starter search, make the walk to a new checkpoint explicit.
+Show how many attempts will be left before asking for a reservation.
+Start on Cancel. Return there when focus changes and wait for released
+controls on handback. Every batch deserves its own decision.
+Display completed attempts without starting extra replays. Receiving the
+chosen starter in the original game is a separate, deliberate choice.
+
+While a friend holds the controller, let observers find charged checkpoints
+and the last party goal receipt without closing the game. Show the save
+revision that the receipt describes. Reading it never refreshes a goal,
+reveals a change token or claims to know the live party.
+
+## Saved party progress
+
+Let players and agents compare games without importing a file. Return the
+same capability rows in both languages. Preserve the distinction between
+a command existing, a save being eligible and a player authorizing play.
+Use positions for change reports. Do not infer identity from a species.
+
+The first shared job follows a target across openings of the same session.
+The player can pause, play by hand and check again from any client.
+Changing the target preserves the job and its paused or active state.
+Keep earlier targets and team snapshots visible in receipt history. A
+history page explains what changed and carries no authority to act.
+Discard the previous action token when browsing history. Read status again
+on return. Let an agent compare proposed changes against the same saved
+party before asking the player to choose one.
+Show current saved levels beside the last recorded goal state. A completed
+goal describes its recorded save even if the current team later changes.
+No worker stays alive between checks. A level target never grants permission
+to play, train, replace a team member or spend an item.
+
 ## Read-only planning
 
 The guide separates a known target revision from a playable adapter. It can explain why the player cannot start a session without offering game actions. At Indigo, show how the whole team could spend limited super-effective PP alongside individual move estimates. A forecast leaves the controller idle. During authorized training, a missed wild greeting can be retried once while fresh observations confirm the same opponent and text.
@@ -11,6 +122,8 @@ The guide separates a known target revision from a playable adapter. It can expl
 ## Native library and audience
 
 The desktop uses Brutémon and command examples use `brutemon`. Players can keep existing launchers and their current libraries. The [upgrade guide](docs/upgrade.md) lists the stable identifiers.
+
+Appearance has independent choices for interface, color and the co-player. Pair any palette with any interface. Keep the game framebuffer unstyled. The editor starts with the active colors and replaces only the chosen slot on Apply. Save appearance makes the preview durable.
 
 The library connects play, file checks, read-only cartridge backup and Achievements. The B mark pairs a directional pad with the acute accent in Brutémon. Brute is the default co-player. You can change the local name and portrait or hide both. The controller indicator always describes who has authority independently of that name. Its level reflects the current library and has no effect on decisions, odds or authority. The gear opens Library, Play, Appearance and Reactions. The first empty library shows its folder before import. Switching libraries leaves the old folder intact. System follows the platform until a manual override. Selecting System again restores the last observed preference for this window. Appearance can be saved per user. Library and play choices last for this launch.
 
@@ -31,6 +144,17 @@ or evolution options.
 ## The hunting principle
 
 Every hunt, in every game, is the player's own loop run faster: save before the moment that decides the result, play it, read what the game produced, and go back and repeat until the target appears. Brutémon never edits save data to create a result, never injects values into memory to change an outcome, and never steers the random number generator. Reading memory to check a result is allowed; writing it to make one is not. A kept result is replayed through ordinary input and saved through the in-game menu, so the save holds what the game itself made. When a game cannot produce a target through play, the hunt says so. For a new game, the work is finding the save-and-retry point and the check, not a shortcut around them.
+
+## Getting back into an old game
+
+The [finish planner](docs/finish-practice.md) gives a player returning to
+a save a short, ordered list of checks. It holds an existing shared lock
+or reads a pristine import, validates the cartridge identity and latest
+published revision, and reports saved evidence. Require an in-game save
+before planning from any checkpoint branch. No lock or revision is
+created. Missing or inconsistent progress remains unknown. A plan does
+not carry an input token or a completion time. The initial goal is the
+first Hall of Fame. Rule-specific timed attempts need their own history.
 
 ## Playing under a challenge
 
@@ -127,6 +251,14 @@ You can start by playing manually. An agent task asks for an objective and appli
 
 The initial watch experience is a local live game view with audio. Public broadcasting, chat integration, and a generated narrator are not prerequisites. Later highlights or narration must follow recorded game events. Never present generated commentary as the model's private reasoning.
 
+### Repeating a timing choice
+
+On a practice run the player can pause for a few frames before a hard
+stretch. [Record that choice](docs/development.md#three-starters-at-the-hall-of-fame)
+with the milestone. The same wait on a checkpoint and on a continuous
+route should cost the same after accounting for the observation at restart.
+Preserve a loss alongside a success. Never pick a lucky wait silently.
+
 ## Session and save flow
 
 1. Select a game and, optionally, a save. Identify the exact build and show the available capabilities.
@@ -205,6 +337,11 @@ party before suggesting a catch. Keep the original session intact and
 leave live travel, spending and moveset changes to a separate decision.
 
 ## Approaching Indigo
+
+A new Crystal campaign may choose its League move policy before play.
+It has no effect until the League. After publishing a Hall save, stop
+the worker and verify the exact new revision on a fresh copy. Preserve
+the result if verification fails. Record boot cost separately from play.
 
 The C23 and C25 CLI routes may boot a completed shrine save on a revision branch.
 A saved C25 run keeps one input log across both legs. Its checkpoints

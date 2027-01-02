@@ -10,12 +10,15 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub mod allowance;
 pub mod checkpoint;
 #[cfg(all(test, unix))]
 mod crash_tests;
 pub mod durable;
 pub mod evidence;
 pub mod finds;
+mod finish;
+pub mod goals;
 pub mod hunts;
 pub mod keep;
 pub mod library;
@@ -24,6 +27,7 @@ pub mod starter_result;
 mod store;
 
 pub use durable::write_new;
+pub use finish::fastest_finish;
 pub use store::Skipped;
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -221,6 +225,29 @@ impl Drop for Unfinished<'_> {
 pub fn prepare(rom_path: &Path, save_path: Option<&Path>, root: &Path) -> Result<PathBuf> {
     let rom = game::read_bounded(rom_path, game::MAX_ROM_SIZE, "ROM")?;
     let game = Game::identify(&rom)?;
+    prepare_identified(game, &rom, save_path, root)
+}
+
+/// Start a blank copy from the parent's verified cartridge. Do not open
+/// the parent's save, initialize its storage or take its writer lock.
+pub fn prepare_blank_copy(parent: &Path, expected: Game, root: &Path) -> Result<PathBuf> {
+    let manifest = observation_manifest(parent)?;
+    let path = parent.join("game.gb");
+    no_link(&path)?;
+    no_link(root)?;
+    let rom = game::read_bounded(&path, game::MAX_ROM_SIZE, "ROM")?;
+    if manifest.game_id != expected.id() || Game::identify(&rom)? != expected {
+        return Err("Parent session and ROM must match the requested game".into());
+    }
+    prepare_identified(expected, &rom, None, root)
+}
+
+fn prepare_identified(
+    game: Game,
+    rom: &[u8],
+    save_path: Option<&Path>,
+    root: &Path,
+) -> Result<PathBuf> {
     // The source keeps the exact imported file, including any clock footer;
     // the working save is the cartridge SRAM alone.
     let (source, save, summary) = match save_path {
@@ -239,7 +266,7 @@ pub fn prepare(rom_path: &Path, save_path: Option<&Path>, root: &Path) -> Result
     let directory = root.join(&id);
     durable::create_dir(&directory)?;
     let _made = Unfinished(&directory);
-    write_new(&directory.join("game.gb"), &rom)?;
+    write_new(&directory.join("game.gb"), rom)?;
     if let Some(source) = &source {
         write_new(&directory.join("source.sav"), source)?;
     }
@@ -402,6 +429,20 @@ pub fn newest_revision(directory: &Path) -> Result<u64> {
     Ok(revisions.last().map_or(0, |(sequence, _)| *sequence))
 }
 
+fn validate_schema(manifest: &Manifest) -> Result<()> {
+    // Schema 1 predates new-game sessions and always recorded an import.
+    if !(1..=SCHEMA_VERSION).contains(&manifest.schema_version)
+        || (manifest.schema_version == 1 && manifest.source_save.is_none())
+        || (manifest.schema_version < 3 && manifest.parent.is_some())
+        || (manifest.schema_version < 4
+            && manifest.parent.is_some()
+            && manifest.source_save.is_some())
+    {
+        return Err("Unsupported session schema".into());
+    }
+    Ok(())
+}
+
 /// A session's manifest, read without its lock.
 fn read_manifest(directory: &Path) -> Result<Manifest> {
     let manifest: Manifest = serde_json::from_slice(&game::read_bounded(
@@ -411,6 +452,24 @@ fn read_manifest(directory: &Path) -> Result<Manifest> {
     )?)?;
     if !(1..=SCHEMA_VERSION).contains(&manifest.schema_version) {
         return Err("Unsupported session schema".into());
+    }
+    Ok(manifest)
+}
+
+/// Validate the session identity used to label published receipts. This
+/// does not inspect the active save or give the reader a writer lease.
+fn observation_manifest(directory: &Path) -> Result<Manifest> {
+    no_link(&directory.join("session.json"))?;
+    let manifest = manifest_at(directory)?;
+    validate_schema(&manifest)?;
+    manifest_game(&manifest)?;
+    if !(1..=128).contains(&manifest.session_id.len())
+        || !manifest
+            .session_id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+    {
+        return Err("Invalid session identifier for published receipts".into());
     }
     Ok(manifest)
 }
@@ -867,16 +926,7 @@ impl Session {
     pub fn open(directory: &Path) -> Result<Self> {
         let directory = require_session(directory)?;
         let manifest = manifest_at(&directory)?;
-        // Schema 1 predates new-game sessions and always recorded an import.
-        if !(1..=SCHEMA_VERSION).contains(&manifest.schema_version)
-            || (manifest.schema_version == 1 && manifest.source_save.is_none())
-            || (manifest.schema_version < 3 && manifest.parent.is_some())
-            || (manifest.schema_version < 4
-                && manifest.parent.is_some()
-                && manifest.source_save.is_some())
-        {
-            return Err("Unsupported session schema".into());
-        }
+        validate_schema(&manifest)?;
         let game = manifest_game(&manifest)?;
         no_links(&directory)?;
         // The manifest is valid. Only then take the writer lock.

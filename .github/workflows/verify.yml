@@ -106,7 +106,8 @@ jobs:
       matrix:
         os: [windows-2025, ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    # A cold macOS desktop build reached Clippy after 22 minutes in run 53226760819.
+    timeout-minutes: ${{ matrix.os == 'macos-latest' && 45 || 25 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

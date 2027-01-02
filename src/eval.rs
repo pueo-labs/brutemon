@@ -6,6 +6,8 @@
 //! deterministic random baseline, and any local-model or external choice table
 //! offline with zero network calls, zero save writes, and zero raw buttons.
 
+pub mod ranker;
+
 use crate::{
     Result,
     game::{read_json, write_no_follow},
@@ -461,6 +463,7 @@ pub struct ChoiceReply {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FallbackReason {
+    Deferred,
     MissingReply,
     StaleDecision,
     LateReply,
@@ -590,7 +593,7 @@ fn score_resolved(
             fallbacks += 1;
         }
         match resolved.fallback_reason {
-            Some(FallbackReason::MissingReply) => missing += 1,
+            Some(FallbackReason::MissingReply | FallbackReason::Deferred) => missing += 1,
             Some(FallbackReason::StaleDecision) => stale += 1,
             Some(FallbackReason::LateReply) => late += 1,
             Some(FallbackReason::IllegalChoice) => illegal += 1,
@@ -1111,6 +1114,101 @@ mod tests {
             })
             .collect();
         table
+    }
+
+    #[test]
+    fn ranking_is_blind_to_sealed_outcomes_and_option_order() {
+        let mut table = qualification_fixture();
+        let score = |table: &DecisionTable| ranker::evaluate(table, 7).unwrap();
+        let report = score(&table);
+        assert_eq!((report.picks, report.deferrals), (200, 0));
+        assert_eq!(report.mean_regret_points, 0.0);
+        assert_eq!(report.script_regret_points, 18.0);
+        assert!((report.brier_score.unwrap() - 0.1).abs() < 1e-10);
+        let row = &mut table.decisions[100];
+        row.options.swap(0, 2);
+        row.options[0].option_index = 0;
+        row.options[2].option_index = 2;
+        assert_eq!(score(&table).forecasts[0].resolved_index, 0);
+        let row = &mut table.decisions[100];
+        let original = row.options[0].skill.clone();
+        row.options[0] = row.options[1].clone();
+        row.options[0].option_index = 0;
+        row.options[0].skill = original;
+        let changed = score(&table);
+        assert_eq!(
+            changed.forecasts[0].clean_win_bps,
+            [Some(9000), Some(0), Some(7000)]
+        );
+        assert_eq!(changed.forecasts[0].resolved_index, 0);
+        assert!(changed.mean_regret_points > 0.0);
+    }
+
+    #[test]
+    fn ranking_defers_on_ties_or_unseen_skills_and_refuses_leakage() {
+        let mut table = qualification_fixture();
+        table.decisions[100].options[1].skill = Skill::Heal;
+        table.decisions[101].options[1].skill = Skill::Save;
+        let report = ranker::evaluate(&table, 7).unwrap();
+        assert_eq!(report.deferrals, 2);
+        assert_eq!(report.forecasts[0].resolved_index, 0);
+        assert_eq!(report.forecasts[1].resolved_index, 0);
+        table.decisions[100].run_id = " run-0 ".into();
+        assert!(ranker::evaluate(&table, 7).is_err());
+        let mut table = qualification_fixture();
+        table.decisions[0].options[0].score_bps = 1;
+        assert!(ranker::evaluate(&table, 7).is_err());
+    }
+
+    #[test]
+    fn ranker_scorecard_separates_picks_from_deferred_script_cost() {
+        let mut table = qualification_fixture();
+        table.decisions.truncate(103);
+        table.decisions[100].options[1].skill = Skill::Heal;
+        table.decisions[101].options[1].skill = Skill::Save;
+        table.decisions[101].script_option = 2;
+        table.decisions[102].options.truncate(2);
+        let report = ranker::evaluate(&table, 7).unwrap();
+        let card = report.scorecard;
+        assert_eq!(card.order.eligible_rows, 3);
+        assert_eq!(card.order.comparisons, 5);
+        assert_eq!(card.order.changed_decisions, 0);
+        assert_eq!(card.order.changed_forecasts, 0);
+        assert_eq!((card.tied_leaders, card.unseen_skill), (1, 1));
+        assert_eq!(card.pick_regret_points, Some(0.0));
+        assert_eq!(card.deferred_script_regret_points, Some(9.0));
+        assert_eq!(report.mean_regret_points, 6.0);
+
+        // The unknown skill has no probability. The known but mistaken
+        // 90% prediction on the tied menu contributes 90 of 700 trials.
+        assert_eq!(report.scored_trials, 700);
+        let calibration = card.calibration.unwrap();
+        assert_eq!(calibration.bins.len(), 3);
+        let top = &calibration.bins[2];
+        assert_eq!((top.lower_bps, top.trials), (9000, 300));
+        assert_eq!((top.predicted_pct, top.observed_pct), (90.0, 60.0));
+        assert!((calibration.expected_error_points - 90.0 / 7.0).abs() < 1e-10);
+    }
+
+    #[test]
+    fn ranker_scorecard_has_no_estimate_for_unseen_only_or_empty_groups() {
+        let mut table = qualification_fixture();
+        table.decisions.truncate(101);
+        table.decisions[100].options.truncate(1);
+        table.decisions[100].options[0].skill = Skill::Save;
+        let report = ranker::evaluate(&table, 7).unwrap();
+        assert!(report.scorecard.calibration.is_none());
+        assert_eq!(report.scorecard.order.comparisons, 0);
+        assert!(report.scorecard.pick_regret_points.is_none());
+        assert_eq!(report.scorecard.deferred_script_regret_points, Some(0.0));
+
+        table.decisions[100].options[0].skill = Skill::Heal;
+        let report = ranker::evaluate(&table, 7).unwrap();
+        assert!(report.scorecard.deferred_script_regret_points.is_none());
+        assert_eq!(
+            report.scorecard.calibration.unwrap().expected_error_points,
+            20.0
+        );
     }
 
     #[test]

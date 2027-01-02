@@ -40,10 +40,10 @@ const SB2_TRAINER_ID_OFFSET: u32 = 0x0a;
 const SB2_ENCRYPTION_KEY_OFFSET: u32 = 0xf20;
 
 // SaveBlock1 offsets.
-const SB1_POS_X: u32 = 0x00;
-const SB1_POS_Y: u32 = 0x02;
-const SB1_MAP_GROUP: u32 = 0x04;
-const SB1_MAP_NUM: u32 = 0x05;
+pub(super) const SB1_POS_X: u32 = 0x00;
+pub(super) const SB1_POS_Y: u32 = 0x02;
+pub(super) const SB1_MAP_GROUP: u32 = 0x04;
+pub(super) const SB1_MAP_NUM: u32 = 0x05;
 const SB1_MONEY: u32 = 0x290;
 const SB1_COINS: u32 = 0x294;
 const SB1_ITEMS: u32 = 0x310;
@@ -51,9 +51,9 @@ const SB1_KEY_ITEMS: u32 = 0x3b8;
 const SB1_POKE_BALLS: u32 = 0x430;
 const SB1_TM_HMS: u32 = 0x464;
 const SB1_BERRIES: u32 = 0x54c;
-const SB1_EVENT_FLAGS: u32 = 0xee0;
-const SB1_BADGES_BYTE: u32 = 0xfe4; // flags 0x820..=0x827
-const FLAG_GAME_CLEARED: u16 = 0x82c;
+pub(super) const SB1_EVENT_FLAGS: u32 = 0xee0;
+pub(super) const SB1_BADGES_BYTE: u32 = 0xfe4; // flags 0x820..=0x827
+pub(super) const FLAG_GAME_CLEARED: u16 = 0x82c;
 
 const BAG_ITEMS_SLOTS: usize = 42;
 const BAG_KEY_ITEMS_SLOTS: usize = 30;
@@ -66,7 +66,7 @@ const PARTY_COUNT: u32 = 0x0202_4029;
 const FOE_PARTY: u32 = 0x0202_402c;
 const PARTY: u32 = 0x0202_4284;
 const BATTLE_TYPE_FLAGS: u32 = 0x0202_2b4c;
-const BATTLE_MONS: u32 = 0x0202_3be4;
+pub(crate) const BATTLE_MONS: u32 = 0x0202_3be4;
 const BATTLE_MON_SIZE: u32 = 0x58;
 const BATTLE_OUTCOME: u32 = 0x0202_3e8a;
 const ACTION_CURSOR: u32 = 0x0202_3ff8;
@@ -286,6 +286,15 @@ pub(crate) fn decode_foe_party_at(snapshot: &[u8], base: u32) -> Option<Vec<Gen3
 
 fn decode_foe_party(snapshot: &[u8]) -> Option<Vec<Gen3PartyDetail>> {
     decode_foe_party_at(snapshot, FOE_PARTY)
+}
+
+// The strict decision reader has no egg field. Before showing either
+// active slot check the BattlePokemon isEgg bit in both layouts
+// (pret/pokefirered and pret/pokeemerald, include/pokemon.h).
+pub(crate) fn display_slots_valid(snapshot: &[u8], base: u32) -> bool {
+    [base, base + BATTLE_MON_SIZE]
+        .into_iter()
+        .all(|addr| read_u8(snapshot, addr + 0x17).is_some_and(|value| value & 0x40 == 0))
 }
 
 pub(crate) fn decode_battle_mon(snapshot: &[u8], addr: u32) -> Option<BattleMon> {
@@ -779,6 +788,7 @@ impl LeafGreenSnapshot {
             time_of_day: None,
             repel_steps: None,
             encounter_kind: None,
+            game_clock: None,
             bug_contest: None,
             area: None,
             towns_visited: None,

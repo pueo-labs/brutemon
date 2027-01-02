@@ -1,10 +1,13 @@
 mod acting;
 mod audio;
+mod browser;
 mod companion;
 mod effects;
 mod fanout_view;
 mod gamepad;
+mod hunt_view;
 mod library;
+mod menu_pad;
 mod notify;
 mod preferences;
 pub(crate) mod replay;
@@ -129,6 +132,7 @@ struct HuntRequest {
     /// The Red and Blue choice, from the same picker (fire, water, grass).
     kanto: search::KantoStarter,
     attempts: u32,
+    shared_limit: Option<u32>,
     workers: usize,
     nickname: String,
     generation: u64,
@@ -179,18 +183,25 @@ struct State {
     /// Emulated frames per displayed frame: 1, 2, or 4.
     speed: u32,
     gamepads: usize,
+    pad_layout: i32,
+    shortcuts_enabled: bool,
+    menu_pad: menu_pad::MenuPad,
     audio: String,
     /// The user asked the co-player to grind (tagged with the intent generation).
     task_requested: Option<u64>,
     /// Live Crystal Episode 1 watch was requested (#155).
     episode_requested: Option<u64>,
-    /// Live Crystal Episode 1 watch is active; game keys stay ignored until T or Stop episode.
+    /// Live Crystal Episode 1 watch is active; game keys stay ignored until explicit takeover.
     episode_running: bool,
     /// A starter search the user asked to start (tagged with the intent generation).
     hunt_requested: Option<HuntRequest>,
+    budget: Option<tasks::budget::Review>,
+    charge: Option<String>,
     /// Monotonic counter incremented on user ownership/pause/close changes so an
     /// in-flight task startup cannot overwrite a newer user action.
     intent_generation: u64,
+    /// Keep the slot occupied from dequeue through the worker's control reply.
+    starting: Option<u64>,
     /// The co-player holds the controller.
     task_running: bool,
     /// Panel to show next; the window also switches panels on its own.
@@ -206,7 +217,7 @@ struct State {
     reviewing: bool,
     /// A starter search is active (live hunt, hit replay, or keep card).
     /// Game keys and gamepad buttons must not stop the hunt accidentally;
-    /// only the explicit Stop button or pressing T takes control back.
+    /// the dedicated pad shortcut, Stop or T takes control back.
     hunting: bool,
     /// Live starter-hunt show state (dot map, wall, replay caption, keep card).
     show: Option<show::ShowState>,
@@ -268,11 +279,14 @@ struct State {
 const PLAYING: &str =
     "Use the keyboard or a gamepad. Hand over when you want the co-player to take a turn.";
 
+const MANUAL_ONLY: &str =
+    "Use the keyboard (Q is L, E is R) or a gamepad. The co-player cannot play this game yet.";
+
 /// What the window says while the player has the controller. It promises no
 /// co-player for a game whose memory is not read.
 fn playing(game: Option<Game>) -> Activity {
     let text = if game.is_some_and(Game::gen3) {
-        "Use the keyboard (Q is L, E is R) or a gamepad. The co-player cannot play this game yet."
+        MANUAL_ONLY
     } else {
         PLAYING
     };
@@ -298,12 +312,18 @@ impl State {
             frame_received: Instant::now(),
             speed: 1,
             gamepads: 0,
+            pad_layout: 0,
+            shortcuts_enabled: false,
+            menu_pad: menu_pad::MenuPad::default(),
             audio: String::new(),
             task_requested: None,
             episode_requested: None,
             episode_running: false,
             hunt_requested: None,
+            budget: None,
+            charge: None,
             intent_generation: 0,
+            starting: None,
             task_running: false,
             panel: None,
             activity: playing(None),
@@ -353,6 +373,51 @@ impl State {
     /// task startup from an older generation.
     fn bump_intent(&mut self) {
         self.intent_generation = self.intent_generation.wrapping_add(1);
+        self.task_requested = None;
+        self.episode_requested = None;
+        self.hunt_requested = None;
+        self.keep_requested = None;
+    }
+
+    fn queued(&self) -> bool {
+        self.task_requested.is_some()
+            || self.episode_requested.is_some()
+            || self.hunt_requested.is_some()
+            || self.keep_requested.is_some()
+    }
+
+    /// The supervisor holds one lock across dequeue and marking the request
+    /// in flight. It drops that lock before any work or control IPC.
+    fn take_start<T>(&mut self, take: impl FnOnce(&mut Self) -> Option<T>) -> Option<T> {
+        let request = take(self)?;
+        self.starting = Some(self.intent_generation);
+        Some(request)
+    }
+
+    fn cancel_pending(&mut self) {
+        if !self.task_running && (self.queued() || self.starting == Some(self.intent_generation)) {
+            self.bump_intent();
+        }
+    }
+
+    /// An unexpected pause must surface its reason and revoke any request
+    /// queued while the worker was busy, including a click behind a modal.
+    fn pause_for_review(&mut self) {
+        self.bump_intent();
+        self.owner = Owner::Paused;
+        self.keys = 0;
+        self.reviewing = false;
+        self.export = false;
+        self.acknowledge_recovery = false;
+        self.clean_capture = false;
+        self.panel = Some("play");
+    }
+
+    fn request_close(&mut self) {
+        self.closed = true;
+        self.bump_intent();
+        self.keys = 0;
+        self.activity = Activity::idle("Closing", "Preserving saved progress before closing.");
     }
 
     /// Record an event for the timeline, keeping the most recent few.
@@ -529,8 +594,16 @@ fn thousands(value: u64) -> String {
     out
 }
 
-fn ago(since: Instant) -> String {
-    match since.elapsed().as_secs() {
+fn ago(since: Instant, japanese: bool) -> String {
+    let seconds = since.elapsed().as_secs();
+    if japanese {
+        return match seconds {
+            0..60 => "たった今".into(),
+            60..3600 => format!("{}分前", seconds / 60),
+            _ => format!("{}時間前", seconds / 3600),
+        };
+    }
+    match seconds {
         0..60 => "just now".into(),
         seconds @ 60..3600 => format!("{} min ago", seconds / 60),
         seconds => format!("{} h ago", seconds / 3600),
@@ -580,7 +653,11 @@ fn tasks(
                 "Tries many timings for Pikachu's hidden stats in background copies, then lets you keep the best.".to_owned(),
                 true,
             ),
-            Game::Crystal | Game::Blue | Game::Red | Game::LeafGreen | Game::Emerald => (
+            Game::Blue | Game::Red => (
+                "Tries different timings on background copies and lets you review the best starter stats.".to_owned(),
+                true,
+            ),
+            Game::Crystal | Game::LeafGreen | Game::Emerald => (
                 "Tries many timings for the starter's hidden stats or a shiny in background copies, then lets you keep it.".to_owned(),
                 true,
             ),
@@ -593,7 +670,7 @@ fn tasks(
     if game == Game::Crystal {
         list.push((
             "Watch Crystal Episode 1".into(),
-            "Plays through Poke Balls, Zephyr, Old Rod, Hive Badge, and Headbutt with live story view (4x seen walking, 1x events). Only T or Stop episode ends it.".into(),
+            "Plays through Poke Balls, Zephyr, Old Rod, Hive Badge, and Headbutt with live story view (4x seen walking, 1x events). Press T, the top face button or Stop episode to take control.".into(),
             true,
         ));
     }
@@ -630,18 +707,36 @@ pub fn run(
     backend: &Path,
     checkpoint: Option<&str>,
     profile: Option<&Path>,
+    world_stream: bool,
+    fullscreen: bool,
 ) -> Result<()> {
     pokebrute::session::require_session(session)?;
     select_renderer()?;
-    play(session, backend, checkpoint, &appearance(profile)?)
+    play(
+        session,
+        backend,
+        checkpoint,
+        &appearance(profile)?,
+        world_stream,
+        fullscreen,
+        false,
+    )
 }
 
 /// Open the Library start screen on the sessions in `root`, then the window
 /// of the session the player opens there.
-pub fn start(root: &Path, backend: &Path, profile: Option<&Path>) -> Result<()> {
+pub fn start(root: &Path, backend: &Path, profile: Option<&Path>, fullscreen: bool) -> Result<()> {
     select_renderer()?;
-    match start::choose(root, appearance(profile)?)? {
-        Some((session, prefs)) => play(&session, backend, None, &prefs),
+    match start::choose(root, appearance(profile)?, fullscreen)? {
+        Some(launch) => play(
+            &launch.directory,
+            backend,
+            None,
+            &launch.preferences,
+            false,
+            fullscreen,
+            launch.episode_menu,
+        ),
         None => Ok(()),
     }
 }
@@ -711,18 +806,26 @@ fn play(
     backend: &Path,
     checkpoint: Option<&str>,
     prefs: &preferences::Preferences,
+    world_stream: bool,
+    fullscreen: bool,
+    episode_menu: bool,
 ) -> Result<()> {
     // The worker and the supervisor keep the path as it was given. Only the
     // library compares it with the folders it lists, so only that gets the
     // canonical form.
     let listed_as = &pokebrute::session::require_session(session)?;
     let app = App::new()?;
+    if fullscreen {
+        app.window().set_fullscreen(true);
+    }
     app.set_buddy_name(prefs.buddy_name.as_str().into());
     app.set_avatar(prefs.avatar);
     app.set_still_portraits(prefs.still_portraits);
     portraits(app.global::<view::Cast>(), prefs)?;
     app.set_guide_visible(prefs.show_brute);
+    app.set_japanese(prefs.japanese);
     let theme = start::saved_theme(prefs, app.get_system_dark());
+    app.set_art_style(prefs.style);
     theme::apply(&app, theme);
     // The game comes from the session manifest; the worker validates it again.
     let manifest: pokebrute::session::Manifest =
@@ -746,6 +849,12 @@ fn play(
         let mut state = state.lock().unwrap();
         state.game = Some(game);
         state.activity = playing(state.game);
+        // Presentation only. Episode selection requires a fresh action
+        // after opening this window and the supervisor checks state again.
+        if episode_menu && game == Game::Crystal {
+            state.panel = Some("tasks");
+            app.set_task_cursor(2);
+        }
         state.theme = theme;
         // Unread, the worker says why the session does not open.
         state.unsaved =
@@ -764,14 +873,23 @@ fn play(
             (None, None)
         }
     };
-    connect(&app, &state, game, listed_as);
+    connect(&app, &state, game, listed_as, prefs.palettes);
     let supervisor = {
         let state = Arc::clone(&state);
         let session = session.to_owned();
         let backend = backend.to_owned();
         let checkpoint = checkpoint.map(str::to_owned);
+        let profile = prefs.pad_profile;
         thread::spawn(move || {
-            if let Err(error) = supervise(&state, &session, &backend, sink, checkpoint.as_deref()) {
+            if let Err(error) = supervise(
+                &state,
+                &session,
+                &backend,
+                sink,
+                checkpoint.as_deref(),
+                profile,
+                world_stream,
+            ) {
                 let mut state = state.lock().unwrap();
                 state.owner = Owner::Paused;
                 state.failed = true;
@@ -798,11 +916,23 @@ fn play(
             if state.finished {
                 drop(state);
                 if let Err(error) = slint::quit_event_loop() {
-                    eprintln!("Could not close window: {error}");
+                    crate::monitor::note(format_args!("Could not close window: {error}"));
                 }
                 return;
             }
             render(&app, &mut state, game, &mut shown);
+            let surface = menu_pad::Surface::current(&app, &state);
+            let generation = state.intent_generation;
+            state.menu_pad.present(surface, generation, &app);
+            if surface != menu_pad::Surface::Play {
+                state.keys = 0;
+            }
+            let step = state.menu_pad.next();
+            drop(state);
+            // Navigation may synchronously call another UI callback.
+            if let Some(step) = step {
+                app.invoke_panel_step(step);
+            }
         });
     }
     app.invoke_focus_game();
@@ -958,29 +1088,131 @@ fn handle_open_set_aside(state: &mut State) {
     }
 }
 
+fn handle_pause_button(state: &mut State, resume: bool) {
+    // A save failure can pause the worker after the window drew "Pause".
+    // Never interpret that stale click as permission to resume.
+    if state.failed
+        || state.closed
+        || state.recovering
+        || state.close_failed
+        || resume != (state.owner == Owner::Paused)
+    {
+        return;
+    }
+    state.owner = if resume { Owner::Manual } else { Owner::Paused };
+    state.bump_intent();
+    state.keys = 0;
+}
+
+fn resume_recovered(state: &mut State) {
+    if state.recovering
+        && state.owner == Owner::Paused
+        && state.panel.is_none()
+        && !state.failed
+        && !state.closed
+        && !state.close_failed
+        && !state.acknowledge_recovery
+    {
+        // Stay paused until the worker confirms this specific acknowledgement.
+        state.bump_intent();
+        state.acknowledge_recovery = true;
+    }
+}
+
+/// Only a pause initiated by the pad can be resumed from the pad. A
+/// recovery, error or later keyboard action needs its own explicit review.
+fn pad_pause(state: &mut State, generation: u64, paused: &mut Option<u64>) {
+    if !state.shortcuts_enabled
+        || state.closed
+        || state.failed
+        || state.recovering
+        || state.close_failed
+        || state.task_running
+        || state.choosing
+        || state.reviewing
+        || state.intent_generation != generation
+    {
+        return;
+    }
+    match state.owner {
+        Owner::Manual => {
+            handle_pause_button(state, false);
+            *paused = Some(state.intent_generation);
+        }
+        Owner::Paused if *paused == Some(generation) => {
+            handle_pause_button(state, true);
+            *paused = None;
+        }
+        _ => (),
+    }
+}
+
 fn handle_takeover_key(state: &mut State) {
+    if state.failed || state.closed || state.owner == Owner::Paused {
+        return;
+    }
+    // Even before a task has taken control this invalidates its startup.
     state.bump_intent();
     if state.task_running || state.hunting || state.episode_running {
         state.owner = Owner::Manual;
     }
 }
 
+/// Spectator directions affect presentation only. Replay, result choices
+/// and interrupted tasks never receive these shortcuts.
+fn hunt_direction(state: &mut State, key: u16) {
+    use gamepad::{DOWN, LEFT, RIGHT, UP};
+    if !state.hunting
+        || state.choosing
+        || state.closed
+        || state.failed
+        || state.owner != Owner::Agent
+    {
+        return;
+    }
+    let Some(show) = state
+        .show
+        .as_mut()
+        .filter(|s| s.active && s.phase == show::ShowPhase::Hunting)
+    else {
+        return;
+    };
+    match key {
+        LEFT => show.set_view(show::ShowView::DotMap),
+        RIGHT => show.set_view(show::ShowView::Wall),
+        UP | DOWN if show.view == show::ShowView::Wall => {
+            let offset = if key == UP { 2 } else { 1 };
+            show.set_wall_size(show::WallSize::from_index(
+                (show.wall.size().index() + offset) % 3,
+            ));
+        }
+        _ => (),
+    }
+}
+
 fn handle_key_input(state: &mut State, keys: i32, down: bool) {
     // During the starter hunt show, Episode 1 watch, or result choice, stray
-    // game keys must never stop the show or dismiss a find. Only the explicit
-    // Stop button or pressing T takes control back.
-    if state.choosing || state.hunting || state.episode_running {
+    // game keys must never stop the show or dismiss a find. Takeover uses
+    // a dedicated pad shortcut, Stop or T.
+    if down && state.hunting {
+        hunt_direction(state, keys as u16);
+        return;
+    }
+    if state.choosing
+        || state.reviewing
+        || state.hunting
+        || state.episode_running
+        || state.failed
+        || state.closed
+        || state.owner == Owner::Paused
+    {
         return;
     }
     state.input_seen = true;
     if down {
-        state.bump_intent();
+        handle_takeover_key(state);
     }
-    if down && state.task_running {
-        // Any key takes the controller back immediately.
-        state.owner = Owner::Manual;
-    }
-    if state.failed || state.closed || state.owner != Owner::Manual {
+    if state.owner != Owner::Manual {
         return;
     }
     if down {
@@ -990,7 +1222,13 @@ fn handle_key_input(state: &mut State, keys: i32, down: bool) {
     }
 }
 
-fn connect(app: &App, state: &Arc<Mutex<State>>, game: Game, session: &Path) {
+fn connect(
+    app: &App,
+    state: &Arc<Mutex<State>>,
+    game: Game,
+    session: &Path,
+    palettes: [theme::Swatches; 3],
+) {
     let shared = |f: fn(&mut State)| {
         let state = Arc::clone(state);
         move || f(&mut state.lock().unwrap())
@@ -1002,24 +1240,19 @@ fn connect(app: &App, state: &Arc<Mutex<State>>, game: Game, session: &Path) {
             _ => 1,
         };
     }));
-    app.on_toggle_pause(shared(|state| {
-        if state.recovering {
-            state.acknowledge_recovery = true;
-        }
-        state.owner = if state.owner == Owner::Paused {
-            Owner::Manual
-        } else {
-            Owner::Paused
-        };
-        state.bump_intent();
-        state.keys = 0;
-    }));
-    app.on_take_control(shared(|state| {
-        state.bump_intent();
-        if state.task_running {
-            state.owner = Owner::Manual;
-        }
-    }));
+    {
+        let weak = app.as_weak();
+        let state = Arc::clone(state);
+        app.on_toggle_pause(move || {
+            if let Some(app) = weak.upgrade() {
+                let resume = app.get_owner_kind() == 2;
+                handle_pause_button(&mut state.lock().unwrap(), resume);
+            }
+        });
+    }
+    app.on_cancel_pending(shared(State::cancel_pending));
+    app.on_resume_recovered(shared(resume_recovered));
+    app.on_take_control(shared(handle_takeover_key));
     app.on_takeover_key(shared(handle_takeover_key));
     app.on_toggle_flash_limiter(shared(|state| {
         let next = !state.flash_limiter.enabled();
@@ -1145,15 +1378,39 @@ fn connect(app: &App, state: &Arc<Mutex<State>>, game: Game, session: &Path) {
             try_keep_result(&mut state, &raw);
         });
     }
+    {
+        let state = Arc::clone(state);
+        app.on_budget_input(move |id, key| {
+            tasks::budget::input(&mut state.lock().unwrap(), id, key)
+        });
+    }
     app.on_search_more(shared(|state| answer(state, Choice::More)));
     app.on_later_result(shared(|state| answer(state, Choice::Later)));
-    app.on_force_close(shared(|state| {
-        state.force_close = true;
-        state.closed = true;
-        state.bump_intent();
+    app.on_retry_close(shared(|state| {
+        if state.close_failed && !state.closed && !state.failed {
+            state.request_close();
+        }
     }));
-    app.on_release_keys(shared(|state| state.keys = 0));
-    app.on_export_save(shared(|state| state.export = true));
+    app.on_force_close(shared(|state| {
+        if state.close_failed && !state.closed && !state.failed {
+            state.force_close = true;
+            state.closed = true;
+            state.bump_intent();
+        }
+    }));
+    app.on_release_keys(shared(|state| {
+        state.keys = 0;
+        state.shortcuts_enabled = false;
+        state.menu_pad.clear();
+        if let Some(review) = &mut state.budget {
+            review.focus_lost();
+        }
+    }));
+    app.on_export_save(shared(|state| {
+        if !state.failed && !state.closed && !state.recovering {
+            state.export = true;
+        }
+    }));
     app.set_library_cartridge(ModelRc::new(VecModel::from(
         library::CARTRIDGE
             .iter()
@@ -1183,6 +1440,7 @@ fn connect(app: &App, state: &Arc<Mutex<State>>, game: Game, session: &Path) {
             let Some(theme) = ThemeKind::from_index(index, app.get_system_dark()) else {
                 return;
             };
+            let theme = theme.personalized(&palettes);
             {
                 let mut state = state.lock().unwrap();
                 state.theme = theme;
@@ -1205,7 +1463,10 @@ fn connect(app: &App, state: &Arc<Mutex<State>>, game: Game, session: &Path) {
                 .ok()
                 .and_then(|index| options.get(index))
                 .is_some_and(|option| option.2);
-            if !available || state.task_running || state.failed || state.recovering {
+            if !available
+                || !menu_pad::available(&state)
+                || weak.upgrade().is_none_or(|app| app.get_panel() != "tasks")
+            {
                 return;
             }
             let Some(title) = usize::try_from(index)
@@ -1299,28 +1560,39 @@ fn connect(app: &App, state: &Arc<Mutex<State>>, game: Game, session: &Path) {
                 .ok()
                 .and_then(|index| BUDGETS.get(index).copied())
                 .unwrap_or(BUDGETS[1]);
+            let attempts = if app.get_hunt_budget() == 4 {
+                app.get_batch_size().clamp(1, search::MAX_ATTEMPTS as i32) as u32
+            } else {
+                attempts
+            };
+            let shared_limit = (app.get_hunt_mode() == 1)
+                .then(|| app.get_hunt_limit().clamp(1, search::MAX_ATTEMPTS as i32) as u32);
             let workers = usize::try_from(app.get_hunt_workers().clamp(1, 16)).unwrap_or(1);
             let nickname = app.get_hunt_nickname().trim().to_owned();
+            let mut state = state.lock().unwrap();
+            if !menu_pad::available(&state)
+                || app.get_panel() != "search-setup"
+                || game.gen3()
+                || state.team.as_ref().is_some_and(|team| !team.is_empty())
+            {
+                return;
+            }
             if let Err(error) = show::sanitize_nickname(&nickname) {
-                let mut state = state.lock().unwrap();
                 state.activity = Activity::idle("Check the nickname", &error.to_string());
                 state.panel = Some("search-setup");
                 return;
             }
-            let mut state = state.lock().unwrap();
-            if !state.task_running && !state.failed && !state.recovering && !state.closed {
-                let generation = state.intent_generation;
-                state.hunt_nickname = nickname.clone();
-                state.hunt_requested = Some(HuntRequest {
-                    target,
-                    starter,
-                    kanto,
-                    attempts,
-                    workers,
-                    nickname,
-                    generation,
-                });
-            }
+            state.hunt_nickname = nickname.clone();
+            state.hunt_requested = Some(HuntRequest {
+                target,
+                starter,
+                kanto,
+                attempts,
+                shared_limit,
+                workers,
+                nickname,
+                generation: state.intent_generation,
+            });
         });
     }
     {
@@ -1330,9 +1602,7 @@ fn connect(app: &App, state: &Arc<Mutex<State>>, game: Game, session: &Path) {
             if state.failed {
                 return CloseRequestResponse::HideWindow;
             }
-            state.closed = true;
-            state.keys = 0;
-            state.activity = Activity::idle("Closing", "Preserving saved progress before closing.");
+            state.request_close();
             CloseRequestResponse::KeepWindowShown
         });
     }
@@ -1367,11 +1637,28 @@ fn party_cue(previous: &[Member], current: &[Member]) -> Option<i32> {
 /// Models last pushed to the window, so they are rebuilt only on change.
 #[derive(Default)]
 struct Shown {
+    japanese: bool,
     reaction_until: Option<Instant>,
+    hunt_sample: Option<(Instant, u32, Duration)>,
+    hunt_reading: Option<(Instant, hunt_view::Reading)>,
     team: Option<Vec<Member>>,
     activity: Option<Activity>,
     events: Vec<String>,
     tasks: Vec<(String, String, bool)>,
+}
+
+impl Shown {
+    // Only the completion counter is evidence of another finished try.
+    // A quiet period can be legitimate. It never cancels a worker.
+    fn since_finish(&mut self, started: Instant, elapsed: Duration, finished: u32) -> Duration {
+        let at = match self.hunt_sample {
+            Some((batch, count, at)) if started == batch && finished == count => at,
+            _ if finished == 0 => Duration::ZERO,
+            _ => elapsed,
+        };
+        self.hunt_sample = Some((started, finished, at));
+        elapsed.saturating_sub(at)
+    }
 }
 
 fn strings(items: &[String]) -> ModelRc<SharedString> {
@@ -1380,29 +1667,86 @@ fn strings(items: &[String]) -> ModelRc<SharedString> {
     ))
 }
 
-/// The panel's view of a running search.
-fn search_activity(hunt: &HuntView, title: &str) -> Activity {
-    let batch_finished = hunt.progress.finished.load(Ordering::Relaxed);
-    let total_finished = hunt.prior_finished + batch_finished;
-    let readable_batch = hunt.progress.readable.load(Ordering::Relaxed);
-    let total_readable = hunt.prior_readable + readable_batch;
-    let unreadable_batch =
-        if readable_batch == 0 && batch_finished > 0 && hunt.progress.best().is_none() {
-            batch_finished
+/// Estimate only the time to consume this batch's remaining attempts.
+fn hunt_pace(
+    finished: u32,
+    budget: u32,
+    elapsed: Duration,
+    workers: u32,
+    batch: u32,
+    japanese: bool,
+) -> String {
+    let remaining = budget.saturating_sub(finished);
+    if remaining == 0 {
+        if japanese {
+            return format!("第{batch}回 完了   /   結果を確認中");
+        }
+        return format!("Batch {batch} complete   /   Checking results");
+    }
+    if finished == 0 {
+        if japanese {
+            let status = if workers == 0 {
+                "コピーを準備中"
+            } else {
+                "最初の結果を待っています"
+            };
+            return format!("第{batch}回   /   {status}");
+        }
+        return if workers == 0 {
+            format!("Batch {batch}   /   Starting background copies")
         } else {
-            hunt.progress.unreadable.load(Ordering::Relaxed)
+            format!("Batch {batch}   /   Waiting for the first result")
         };
-    let total_unreadable = hunt.prior_unreadable + unreadable_batch;
-    let distinct = hunt.progress.distinct_outcomes();
+    }
+    let percent = u64::from(finished) * 100 / u64::from(budget);
+    let left = thousands(u64::from(remaining));
+    let status = if japanese {
+        format!("第{batch}回   /   {percent}%   /   残り{left}回")
+    } else {
+        format!("Batch {batch}   /   {percent}%   /   {left} attempts left")
+    };
+    if elapsed.as_secs() < 3 || finished < 10 || workers == 0 {
+        return status;
+    }
+    let estimate =
+        (elapsed.as_secs_f64() * f64::from(remaining) / f64::from(finished)).ceil() as u64;
+    let estimate = show::format_duration(Duration::from_secs(estimate));
+    if japanese {
+        format!("{status}   /   上限まで約 {estimate}")
+    } else {
+        format!("{status}   /   About {estimate} to limit")
+    }
+}
+
+/// The panel's view of a running search.
+fn search_activity(
+    hunt: &HuntView,
+    title: &str,
+    reading: hunt_view::Reading,
+    game: Game,
+    japanese: bool,
+) -> Activity {
+    let batch_finished = reading.finished;
+    let total_finished = hunt.prior_finished.saturating_add(batch_finished);
+    let total_readable = hunt.prior_readable.saturating_add(reading.readable);
+    let total_unreadable = hunt.prior_unreadable.saturating_add(reading.unreadable);
+    let distinct = reading.distinct;
 
     let time = hunt.prior_time + hunt.started.elapsed();
     let rate = f64::from(total_finished) / time.as_secs_f64().max(0.001);
-    let mut facts = vec![format!(
-        "{rate:.1} attempts per second with {} background copies (up to {}).",
-        hunt.progress.workers.load(Ordering::Relaxed),
-        hunt.workers
-    )];
-    if hunt.shiny {
+    let workers = reading.workers;
+    let mut facts = vec![if japanese {
+        format!(
+            "毎秒{rate:.1}回   /   稼働中のコピー {workers}（上限{}）",
+            hunt.workers
+        )
+    } else {
+        format!(
+            "{rate:.1} attempts per second with {workers} background copies (up to {}).",
+            hunt.workers
+        )
+    }];
+    if hunt.shiny && game == Game::Crystal {
         let target = if hunt.perfect_shiny {
             Some(search::Target::perfect(Game::Crystal))
         } else {
@@ -1418,10 +1762,24 @@ fn search_activity(hunt: &HuntView, title: &str) -> Activity {
             let label = thousands(odds);
             if total_readable > 0 {
                 let chance = show::cumulative_odds(u64::from(total_readable), odds);
-                facts.push(format!(
+                if japanese {
+                    let what = if hunt.perfect_shiny {
+                        "攻撃15の色違い"
+                    } else {
+                        "色違い"
+                    };
+                    facts.push(format!("理論値は各試行で{label}分の1。各回が独立で一様なら、{}回の読取で{what}が出る確率は約{:.0}%です。実際の試行は独立とは限りません。",
+                        thousands(u64::from(total_readable)), 100.0 * chance));
+                } else {
+                    facts.push(format!(
                     "Game-rule baseline: 1 in {label} per attempt. Assuming independent uniform trials, {} readable attempts would find {what} in {:.0}% of searches; timings may not be independent.",
                     thousands(u64::from(total_readable)),
                     100.0 * chance
+                ));
+                }
+            } else if japanese {
+                facts.push(format!(
+                    "理論値は各試行で{label}分の1。読み取れなかった候補は色違いかどうか不明です。"
                 ));
             } else {
                 facts.push(format!(
@@ -1430,7 +1788,14 @@ fn search_activity(hunt: &HuntView, title: &str) -> Activity {
             }
         }
     }
-    if total_unreadable > 0 {
+    if japanese && total_finished > 0 {
+        facts.push(format!(
+            "読取成功 {}回（個体値 {}種類） / 読取不可 {}回",
+            thousands(u64::from(total_readable)),
+            thousands(distinct as u64),
+            thousands(u64::from(total_unreadable))
+        ));
+    } else if total_unreadable > 0 {
         facts.push(format!(
             "Observed: {} readable ({} distinct DV outcomes), {} unreadable.",
             thousands(u64::from(total_readable)),
@@ -1444,7 +1809,15 @@ fn search_activity(hunt: &HuntView, title: &str) -> Activity {
             thousands(distinct as u64),
         ));
     }
-    if hunt.batch > 1 {
+    if hunt.batch > 1 && japanese {
+        facts.push(format!(
+            "第{}回   {} / {}回   全体で{}回完了",
+            hunt.batch,
+            thousands(u64::from(batch_finished)),
+            thousands(u64::from(hunt.attempts)),
+            thousands(u64::from(total_finished))
+        ));
+    } else if hunt.batch > 1 {
         facts.push(format!(
             "Batch {}: {} of {} attempts this batch; {} total finished across batches.",
             hunt.batch,
@@ -1453,13 +1826,13 @@ fn search_activity(hunt: &HuntView, title: &str) -> Activity {
             thousands(u64::from(total_finished)),
         ));
     }
-    let (stats, stats_title) = match hunt.progress.best() {
+    let (stats, stats_title) = match reading.seen.map(|seen| seen.best) {
         Some((delay, dvs)) => (
             tasks::stat_bars(&dvs),
             format!(
-                "BEST SO FAR, ATTEMPT {}{}",
+                "BEST SO FAR, DELAY {}{}",
                 thousands(u64::from(delay)),
-                if pokebrute::game::gen2_shiny(&dvs) && hunt.shiny {
+                if pokebrute::game::gen2_shiny(&dvs) && game == Game::Crystal {
                     ", SHINY"
                 } else {
                     ""
@@ -1470,7 +1843,16 @@ fn search_activity(hunt: &HuntView, title: &str) -> Activity {
     };
     // A batch can end early, when it meets the target.
     let total_budget = hunt.prior_finished.saturating_add(hunt.attempts);
-    let (progress_fraction, progress_label) = if hunt.batch > 1 {
+    let (progress_fraction, progress_label) = if japanese {
+        (
+            total_finished as f32 / total_budget.max(1) as f32,
+            format!(
+                "{} / {}回 完了",
+                thousands(u64::from(total_finished)),
+                thousands(u64::from(total_budget))
+            ),
+        )
+    } else if hunt.batch > 1 {
         (
             total_finished as f32 / total_budget.max(1) as f32,
             format!(
@@ -1491,17 +1873,95 @@ fn search_activity(hunt: &HuntView, title: &str) -> Activity {
         )
     };
     Activity {
-        title: title.to_owned(),
-        text: "Background copies of your game are trying different timings. Press Stop search or T to end it; game keys do not stop the hunt.".into(),
+        title: if japanese { hunt_view::search_title(title) } else { title.to_owned() },
+        text: if japanese {
+            "停止は T または上のボタン。パッドが1つの場合は Start + Select を1秒間押し続けます。"
+        } else {
+            "To stop, press T or the top face button. With one pad, hold Start + Select for a second."
+        }.into(),
         progress: Some((progress_fraction, progress_label)),
         facts,
         stats,
         stats_title,
-        primary: "Stop search".into(),
+        primary: if japanese { "探索を停止" } else { "Stop search" }.into(),
     }
 }
 
+// Translate the status at the presentation boundary. Never rewrite paths,
+// recovery instructions from the worker, or error details.
+fn activity_copy(activity: &Activity, japanese: bool) -> (&str, &str) {
+    let original = (activity.title.as_str(), activity.text.as_str());
+    if !japanese {
+        return original;
+    }
+    let (_, detail) = original;
+    match original.0 {
+        "You're playing" if detail == PLAYING => (
+            "プレイ中",
+            "キーボードかコントローラーで遊べます。交代したいときは「相棒に任せる」を選びましょう。",
+        ),
+        "You're playing" if detail == MANUAL_ONLY => (
+            "プレイ中",
+            "キーボード（Q は L、E は R）かコントローラーで遊べます。このゲームは手動操作のみです。",
+        ),
+        "Paused" if detail == "The game is stopped. Save inside the game to keep new progress." => {
+            (
+                "一時停止中",
+                "続きから遊ぶには「再開」を選びます。進行状況はゲーム内でセーブしてください。",
+            )
+        }
+        "The game is paused" => (
+            "一時停止中",
+            "作業は開始していません。再開してからもう一度「相棒に任せる」を選んでください。",
+        ),
+        "Opened at a checkpoint" => (
+            "チェックポイントを開きました",
+            "記録した場面で一時停止中です。再開後はゲーム内でセーブしてください。",
+        ),
+        "Closing" => ("終了中", "セーブを保管してから終了します。"),
+        "Recovered progress needs your review" => ("復旧したセーブを確認してください", detail),
+        "Save preservation failed" => ("セーブを保管できませんでした", detail),
+        "Export failed" => ("書き出しに失敗しました", detail),
+        "Exported saved progress" => ("セーブを書き出しました", detail),
+        "The co-player could not start" => ("相棒に交代できませんでした", detail),
+        "You took control" => ("操作を取り戻しました", detail),
+        "Co-player: grinding a level" => (
+            "相棒がレベル上げ中",
+            if detail == "Starting. Press any key to take the controller." {
+                "準備中です。ゲームのキーを押すと操作を取り戻せます。"
+            } else {
+                detail
+            },
+        ),
+        _ => original,
+    }
+}
+
+fn event_line(text: &str, when: Instant, japanese: bool) -> String {
+    let time = ago(when, japanese);
+    if !japanese {
+        return format!("{text}, {time}");
+    }
+    let label = match text {
+        "Healed" => "回復しました",
+        "Saved in game" => "ゲーム内でセーブしました",
+        "Exported saved progress" => "セーブを書き出しました",
+        "You took control" => "操作を取り戻しました",
+        _ => {
+            if let Some(place) = text.strip_prefix("Saved in game at ") {
+                return format!("{place}でセーブしました（{time}）");
+            }
+            text
+        }
+    };
+    format!("{label}（{time}）")
+}
+
 fn render(app: &App, state: &mut State, game: Game, shown: &mut Shown) {
+    let japanese = app.get_japanese();
+    let language_changed = shown.japanese != japanese;
+    shown.japanese = japanese;
+    state.shortcuts_enabled = app.get_shortcuts_enabled();
     let ts_ms = state.render_clock.elapsed().as_millis() as u64;
     if let Some(mut pixels) = state.pixels.take() {
         let (width, height) = game.platform().screen();
@@ -1571,12 +2031,84 @@ fn render(app: &App, state: &mut State, game: Game, shown: &mut Shown) {
             state.fanout_last_effect_count = effect_count;
         }
     }
-    if let Some(hunt) = state.hunt.as_ref() {
+    let live = state.hunt.as_ref().map(|hunt| {
+        (
+            hunt,
+            hunt_view::Reading::capture(hunt, &mut shown.hunt_reading),
+        )
+    });
+    app.set_hunt_running(live.is_some());
+    if let Some((hunt, reading)) = live {
+        let (latest, best) = reading.rolls(game);
+        if app.get_hunt_latest() != latest {
+            app.set_hunt_latest(latest);
+        }
+        if app.get_hunt_best() != best {
+            app.set_hunt_best(best);
+        }
+        let elapsed = hunt.started.elapsed();
+        let finished = reading.finished;
+        let workers = reading.workers;
+        let quiet = shown.since_finish(hunt.started, elapsed, finished);
+        let waiting = quiet >= Duration::from_secs(15) && finished < hunt.attempts;
+        app.set_hunt_waiting(waiting);
+        let pace = if waiting && japanese {
+            format!(
+                "第{}回   /   {} 結果の更新なし   /   コピー{}個が稼働中",
+                hunt.batch,
+                show::format_duration(quiet),
+                workers
+            )
+        } else if waiting {
+            format!(
+                "Batch {}   /   No new result for {}   /   {} active copies",
+                hunt.batch,
+                show::format_duration(quiet),
+                workers
+            )
+        } else {
+            hunt_pace(
+                finished,
+                hunt.attempts,
+                elapsed,
+                workers,
+                hunt.batch,
+                japanese,
+            )
+        };
+        if app.get_hunt_pace().as_str() != pace {
+            app.set_hunt_pace(pace.into());
+        }
+        let elapsed = show::format_duration(hunt.prior_time + elapsed);
+        let read = thousands(u64::from(
+            hunt.prior_readable.saturating_add(reading.readable),
+        ));
+        let unreadable = hunt.prior_unreadable.saturating_add(reading.unreadable);
+        let missed = match (unreadable, japanese) {
+            (0, _) => String::new(),
+            (n, true) => format!("   /   不明 {}", thousands(u64::from(n))),
+            (n, false) => format!("   /   {} unreadable", thousands(u64::from(n))),
+        };
+        let clock = if japanese {
+            format!("読取 {read}{missed}   /   {elapsed}")
+        } else {
+            format!("{read} read{missed}   /   {elapsed}")
+        };
+        if app.get_hunt_clock().as_str() != clock {
+            app.set_hunt_clock(clock.into());
+        }
         let progress = Arc::clone(&hunt.progress);
         if let Some(show) = state.show.as_mut() {
             show.absorb_dots(&progress);
             show.absorb_wall();
         }
+    } else if shown.hunt_reading.take().is_some() {
+        shown.hunt_sample = None;
+        app.set_hunt_latest(Default::default());
+        app.set_hunt_best(Default::default());
+        app.set_hunt_clock(Default::default());
+        app.set_hunt_pace(Default::default());
+        app.set_hunt_waiting(false);
     }
     let total_tries = state
         .hunt
@@ -1613,6 +2145,7 @@ fn render(app: &App, state: &mut State, game: Game, shown: &mut Shown) {
     }
     if let Some(show) = state.show.as_mut() {
         app.set_show_active(show.active);
+        app.set_show_shared(show.shared);
         app.set_show_view(show.view.index());
         app.set_show_wall_size(show.wall.size().index());
         let phase_code = match show.phase {
@@ -1654,13 +2187,20 @@ fn render(app: &App, state: &mut State, game: Game, shown: &mut Shown) {
             .iter()
             .map(|miss| {
                 format!(
-                    "#{}: {}/{}/{}/{} - {}",
+                    "{} {}   {}/{}/{}/{}   {}",
+                    if japanese { "遅延" } else { "Delay" },
                     thousands(u64::from(miss.delay)),
                     miss.dvs.attack,
                     miss.dvs.defense,
                     miss.dvs.speed,
                     miss.dvs.special,
-                    miss.reason
+                    if !japanese {
+                        miss.reason.clone()
+                    } else if miss.shiny && game == Game::Crystal {
+                        "色違い".to_owned()
+                    } else {
+                        format!("個体値 {}/60", search::score(&miss.dvs).0)
+                    }
                 )
             })
             .collect();
@@ -1695,6 +2235,22 @@ fn render(app: &App, state: &mut State, game: Game, shown: &mut Shown) {
     }
     if let Some(panel) = state.panel.take() {
         app.set_panel(panel.into());
+    }
+    if let Some(review) = &mut state.budget {
+        review.present(
+            app.get_panel() == "budget"
+                && !app.get_help_open()
+                && !app.get_library_open()
+                && !app.get_story_open()
+                && !app.get_fanout_open()
+                && !app.get_clean_capture(),
+            app.get_review_focus(),
+        );
+        app.set_budget_id(review.id());
+        app.set_budget_yes(review.selected);
+    } else if app.get_budget_id() != 0 {
+        app.set_budget_id(0);
+        app.set_budget_yes(false);
     }
     if let Some(shown) = state.library.take() {
         app.set_library_dex(ModelRc::new(VecModel::from(
@@ -1739,13 +2295,31 @@ fn render(app: &App, state: &mut State, game: Game, shown: &mut Shown) {
             let stale = when.elapsed() > Duration::from_secs(15 * 60);
             let place = place
                 .as_ref()
-                .map(|place| format!(" at {place}"))
+                .map(|place| {
+                    if japanese {
+                        format!("（{place}）")
+                    } else {
+                        format!(" at {place}")
+                    }
+                })
                 .unwrap_or_default();
             (
-                format!("Saved in game {}{place}", ago(*when)),
+                if japanese {
+                    format!("ゲーム内セーブ：{}{place}", ago(*when, true))
+                } else {
+                    format!("Saved in game {}{place}", ago(*when, false))
+                },
                 stale && state.owner == Owner::Manual,
             )
         }
+        None if japanese && state.unsaved => (
+            "まだセーブしていません。ゲーム内でセーブしてください。".to_owned(),
+            false,
+        ),
+        None if japanese => (
+            "前回のセーブからプレイ中。進行状況はゲーム内でセーブしてください。".to_owned(),
+            false,
+        ),
         None if state.unsaved => (
             "This game has not been saved yet. Save inside the game to keep your progress."
                 .to_owned(),
@@ -1769,6 +2343,17 @@ fn render(app: &App, state: &mut State, game: Game, shown: &mut Shown) {
         }
     };
     app.set_owner_kind(kind);
+    app.set_pad_layout(state.pad_layout);
+    let owner = if japanese {
+        match kind {
+            0 => "あなた",
+            1 => "相棒",
+            2 => "一時停止中",
+            _ => "停止中",
+        }
+    } else {
+        owner
+    };
     app.set_owner_text(owner.into());
     app.set_speed_text(format!("{}x", state.speed).into());
     app.set_failed(state.failed);
@@ -1784,7 +2369,7 @@ fn render(app: &App, state: &mut State, game: Game, shown: &mut Shown) {
         app.set_team_reaction(-1);
         shown.reaction_until = None;
     }
-    if shown.team.as_ref() != state.team.as_ref() || shown.team.is_none() {
+    if language_changed || shown.team.as_ref() != state.team.as_ref() || shown.team.is_none() {
         if let (Some(previous), Some(current)) = (&shown.team, &state.team)
             && let Some(cue) = party_cue(previous, current)
         {
@@ -1800,12 +2385,20 @@ fn render(app: &App, state: &mut State, game: Game, shown: &mut Shown) {
                 level: i32::from(member.level),
                 hp: i32::from(member.hp),
                 max_hp: i32::from(member.max_hp),
-                note: if member.shiny { "Shiny" } else { "" }.into(),
+                note: match (member.shiny, japanese) {
+                    (false, _) => "",
+                    (true, false) => "Shiny",
+                    (true, true) => "色違い",
+                }
+                .into(),
             })
             .collect();
         app.set_team(ModelRc::new(VecModel::from(members)));
         app.set_team_note(
             match &state.team {
+                Some(_) if japanese => "手持ちはまだいません。",
+                None if japanese && game.gen3() => "プレイ中は手持ちを読み取りません。ライブラリでセーブごとの手持ちを確認できます。",
+                None if japanese => "ゲームで確認できると、ここに手持ちが表示されます。",
                 Some(_) => "No Pokémon yet.",
                 None if game.gen3() => "This game's team is not read during play. The Library shows the team in each save.",
                 None => "Your team appears once the game shows it.",
@@ -1815,17 +2408,31 @@ fn render(app: &App, state: &mut State, game: Game, shown: &mut Shown) {
         shown.team = Some(state.team.clone().unwrap_or_default());
     }
 
-    let activity = match &state.hunt {
-        Some(hunt) => search_activity(hunt, &state.activity.title),
+    let activity = match live {
+        Some((hunt, reading)) => {
+            let mut active = search_activity(hunt, &state.activity.title, reading, game, japanese);
+            if let Some(charge) = state.charge.as_ref() {
+                active.facts.insert(0, charge.clone());
+            }
+            active
+        }
         None if state.coplay => Activity {
             progress: state.level_progress.clone(),
             ..state.activity.clone()
         },
         None => state.activity.clone(),
     };
-    if shown.activity.as_ref() != Some(&activity) {
-        app.set_activity_title(activity.title.clone().into());
-        app.set_activity_text(activity.text.clone().into());
+    if language_changed || shown.activity.as_ref() != Some(&activity) {
+        let (title, detail) = if japanese
+            && app.get_panel() == "budget"
+            && let Some((title, text)) = state.budget.as_ref().and_then(|b| b.japanese.as_ref())
+        {
+            (title.as_str(), text.as_str())
+        } else {
+            activity_copy(&activity, japanese)
+        };
+        app.set_activity_title(title.into());
+        app.set_activity_text(detail.into());
         app.set_progress_visible(activity.progress.is_some());
         if let Some((fraction, caption)) = &activity.progress {
             app.set_progress(*fraction);
@@ -1846,7 +2453,13 @@ fn render(app: &App, state: &mut State, game: Game, shown: &mut Shown) {
         app.set_stats_title(activity.stats_title.clone().into());
         app.set_primary_text(
             if activity.primary.is_empty() {
-                "Take control"
+                if japanese {
+                    "操作を取り戻す"
+                } else {
+                    "Take control"
+                }
+            } else if japanese && activity.primary == "Take control" {
+                "操作を取り戻す"
             } else {
                 &activity.primary
             }
@@ -1858,25 +2471,59 @@ fn render(app: &App, state: &mut State, game: Game, shown: &mut Shown) {
     let events: Vec<String> = state
         .events
         .iter()
-        .map(|(when, text)| format!("{text}, {}", ago(*when)))
+        .map(|(when, text)| event_line(text, *when, japanese))
         .collect();
     if shown.events != events {
         app.set_events(strings(&events));
         shown.events = events;
     }
     let options = tasks(game, state.team.as_deref(), state.saved_starter.as_ref());
-    if shown.tasks != options {
+    if language_changed || shown.tasks != options {
         app.set_tasks(ModelRc::new(VecModel::from(
             options
                 .iter()
-                .map(|(title, detail, available)| TaskOption {
-                    title: title.clone().into(),
-                    detail: detail.clone().into(),
-                    available: *available,
+                .map(|(title, detail, available)| {
+                    let (title, detail) = match (japanese, title.as_str()) {
+                        (true, "Grind a level on Route 1") => ("１番道路でレベル上げ", if *available {
+                            "１番道路で技を選んで戦い、家で回復します。レベルが１つ上がったら終了します。"
+                        } else if game.gen1() {
+                            "先にポケモンを仲間にしてください。"
+                        } else {
+                            "１番道路のレベル上げは赤・青・ピカチュウで使えます。"
+                        }),
+                        (true, "Find a starter") => ("最初の１匹を探す", match game {
+                            Game::LeafGreen => "この画面では未対応です。新規ゲームでコマンド brutemon starter-search を使えます。",
+                            Game::Emerald => "エメラルドの最初の１匹探しにはまだ対応していません。",
+                            Game::Crystal if !*available => "すでに仲間がいます。最初の１匹を受け取る前のセーブを選んでください。",
+                            _ if !*available => "すでに仲間がいます。新規ゲームから始めてください。",
+                            Game::Crystal => "コピーでタイミングを変え、個体値や色違いを調べます。残すかどうかは結果を見て選べます。",
+                            Game::Yellow => "コピーでタイミングを変え、ピカチュウの個体値を調べます。結果を見て選べます。",
+                            Game::Red | Game::Blue => "コピーでタイミングを変え、最初の１匹の個体値を調べます。結果を見て選べます。",
+                        }),
+                        (true, "Review preserved starter") => ("保管した１匹を確認", "以前の探索で保管した候補の詳細を確認します。"),
+                        (true, "Watch Crystal Episode 1") => ("クリスタル 第１話を見る", "モンスターボール、ウイングバッジ、ボロのつりざお、インセクトバッジ、ずつきまで進みます。T、上のフェイスボタン、停止ボタンで交代できます。"),
+                        _ => (title.as_str(), detail.as_str()),
+                    };
+                    TaskOption { title: title.into(), detail: detail.into(), available: *available }
                 })
                 .collect::<Vec<_>>(),
         )));
         shown.tasks = options;
+    }
+    if japanese {
+        let revision = state
+            .revision
+            .map_or_else(|| "不明".to_owned(), |r| r.to_string());
+        let muted = if state.speed > 1 {
+            "（倍速時は消音）"
+        } else {
+            ""
+        };
+        app.set_details_text(format!(
+            "フレーム {}、セーブ履歴 {}、{} ms 前に更新。\n{}{muted}。接続中のコントローラー：{} 台。\n相棒はローカルで動作し、モデルや通信は使いません。",
+            state.frame, revision, state.frame_received.elapsed().as_millis(), state.audio, state.gamepads
+        ).into());
+        return;
     }
     let muted = if state.speed > 1 {
         " (muted while fast)"
@@ -2007,15 +2654,34 @@ fn poll_run_proof_badge(
     *last_sig = Some(sig);
 }
 
+/// Recheck ownership after audio, control or export IPC. Use live keyboard
+/// state so a release or loss of focus during a wait cannot replay a key.
+fn manual_frame_keys(state: &State, worker: Owner, generation: u64, pad: u16) -> Option<u16> {
+    (worker == Owner::Manual
+        && state.owner == Owner::Manual
+        && state.intent_generation == generation
+        && !state.task_running
+        && !state.reviewing
+        && !state.choosing
+        && !state.closed
+        && !state.failed
+        && !state.close_failed
+        && !state.recovering)
+        .then_some(state.keys | pad)
+}
+
 fn supervise(
     state: &Arc<Mutex<State>>,
     session: &Path,
     backend: &Path,
     audio: Option<(u32, audio::Sink)>,
     checkpoint: Option<&str>,
+    profile: i32,
+    world_stream: bool,
 ) -> Result<()> {
     let program = std::env::current_exe()?;
     let mut client = Client::spawn(&program, session, backend)?;
+    crate::attach_world(&mut client, world_stream)?;
     // The session ROM is immutable and verified when the worker opens it;
     // routines need it for the Crystal map view.
     let rom = pokebrute::game::read_bounded(
@@ -2025,6 +2691,7 @@ fn supervise(
     )
     .ok();
     let mut pads = gamepad::Pads::new();
+    pads.profile = profile;
     // Audio is captured only at normal speed; 0 disables it in the worker.
     let mut audio_rate = 0;
     if let Ok(Some(receipt)) = pokebrute::session::starter_result::load(session)
@@ -2042,9 +2709,8 @@ fn supervise(
     }
     if let Some(recovery) = initial.header.recovery {
         let mut state = state.lock().unwrap();
-        state.owner = Owner::Paused;
+        state.pause_for_review();
         state.recovering = true;
-        state.keys = 0;
         state.activity = Activity::idle("Recovered progress needs your review", &recovery);
         if checkpoint.is_some() {
             return Err("Review the recovered progress first, then open the checkpoint".into());
@@ -2067,13 +2733,13 @@ fn supervise(
         }
         state.frame = shown.header.frame;
         state.pixels = Some(shown.pixels);
-        state.owner = Owner::Paused;
-        state.keys = 0;
+        state.pause_for_review();
         state.activity = Activity::idle(
             "Opened at a checkpoint",
             "The game is paused at the moment that was kept. Play from here, and save in the game to keep what you do.",
         );
     }
+    let mut pad_paused = None;
     let mut owner = Owner::Paused;
     let mut epoch = 0;
     let mut tick: u64 = 0;
@@ -2091,23 +2757,13 @@ fn supervise(
             poll_run_proof_badge(&proof_path, &mut last_proof_sig, state);
         }
         let started = Instant::now();
-        let (pad_keys, connected) = pads.poll();
-        let (desired, mut keys, export, closed, force_close, acknowledge, speed) = {
-            let mut state = state.lock().unwrap();
-            state.gamepads = connected;
-            if pad_keys != 0 {
-                state.input_seen = true;
-            }
-            let keys = state.keys | pad_keys;
-            let export = std::mem::take(&mut state.export);
-            let acknowledge = std::mem::take(&mut state.acknowledge_recovery);
+        let (desired, generation, closed, force_close, speed) = {
+            let state = state.lock().unwrap();
             (
                 state.owner,
-                keys,
-                export,
+                state.intent_generation,
                 state.closed,
                 state.force_close,
-                acknowledge,
                 state.speed,
             )
         };
@@ -2136,18 +2792,21 @@ fn supervise(
                     let mut state = state.lock().unwrap();
                     state.closed = false;
                     state.close_failed = true;
-                    state.owner = Owner::Paused;
+                    state.pause_for_review();
                     state.activity = Activity::idle(
                         "Close blocked",
                         &format!(
-                            "{error}. Unsaved progress is still at risk; retry saving, or close using the last saved revision."
+                            "{error}. Unsaved progress is at risk. Retry saving and close, use More > Export saved progress to enable Resume, or close using the last saved revision."
                         ),
                     );
                     continue;
                 }
             }
         }
-        let hunt_request = state.lock().unwrap().hunt_requested.take();
+        let hunt_request = state
+            .lock()
+            .unwrap()
+            .take_start(|s| s.hunt_requested.take());
         if let Some(request) = hunt_request {
             (owner, epoch) = tasks::hunt(
                 &mut client,
@@ -2165,7 +2824,10 @@ fn supervise(
             )?;
             continue;
         }
-        let keep = state.lock().unwrap().keep_requested.take();
+        let keep = state
+            .lock()
+            .unwrap()
+            .take_start(|s| s.keep_requested.take());
         if let Some(generation) = keep {
             (owner, epoch) = tasks::keep_recorded(
                 &mut client,
@@ -2183,7 +2845,10 @@ fn supervise(
             )?;
             continue;
         }
-        let episode_request = state.lock().unwrap().episode_requested.take();
+        let episode_request = state
+            .lock()
+            .unwrap()
+            .take_start(|s| s.episode_requested.take());
         if let Some(generation) = episode_request {
             let prefs = lets_play_prefs();
             (owner, epoch) = tasks::watch_episode_one(
@@ -2205,7 +2870,10 @@ fn supervise(
             )?;
             continue;
         }
-        let requested = state.lock().unwrap().task_requested.take();
+        let requested = state
+            .lock()
+            .unwrap()
+            .take_start(|s| s.task_requested.take());
         if let Some(generation) = requested {
             (owner, epoch) = tasks::co_play(
                 &mut client,
@@ -2218,17 +2886,41 @@ fn supervise(
             )?;
             continue;
         }
+        // A queued task can consume the iteration. Leave these requests
+        // pending until the supervisor will actually service them.
+        let (acknowledge, export) = {
+            let mut state = state.lock().unwrap();
+            if state.closed || state.intent_generation != generation {
+                continue;
+            }
+            (
+                state.acknowledge_recovery,
+                std::mem::take(&mut state.export),
+            )
+        };
         if acknowledge {
             let reply = client.request(Command::AcknowledgeRecovery)?;
-            if let Some(error) = reply.header.error {
+            if let Some(error) = reply.header.error.or(reply.header.save_error) {
                 return Err(error.into());
             }
-            state.lock().unwrap().recovering = false;
+            if reply.header.recovery.is_some() || reply.header.owner != Owner::Paused {
+                return Err("The worker did not confirm the recovered save.".into());
+            }
+            let mut state = state.lock().unwrap();
+            state.acknowledge_recovery = false;
+            state.recovering = false;
+            if !state.closed && !state.close_failed && state.intent_generation == generation {
+                state.owner = Owner::Manual;
+            }
+            continue;
         }
         if desired != owner {
             let reply = client.request(Command::Control { owner: desired })?;
             if let Some(error) = reply.header.error {
                 return Err(error.into());
+            }
+            if reply.header.owner != desired || reply.header.epoch <= epoch {
+                return Err("The worker did not confirm the requested controller change.".into());
             }
             epoch = reply.header.epoch;
             // Leaving a co-player task keeps the task's own closing message.
@@ -2253,13 +2945,18 @@ fn supervise(
             let mut state = state.lock().unwrap();
             state.note_revision(reply.header.revision);
             if reply.header.save_error.is_some() {
-                state.owner = Owner::Paused;
+                // An earlier pad pause cannot authorize resuming past a save failure.
+                pad_paused = None;
+                state.pause_for_review();
             }
             match (
                 reply.header.export,
                 reply.header.error.or(reply.header.save_error),
             ) {
-                (Some(path), _) => {
+                (Some(path), None) => {
+                    // A successful export validates and preserves the current
+                    // save. Resume must still be an explicit action.
+                    state.close_failed = false;
                     state.event("Exported saved progress");
                     state.activity = Activity::idle("Exported saved progress", &path);
                 }
@@ -2268,7 +2965,39 @@ fn supervise(
                 }
             }
         }
-        if owner != Owner::Paused {
+        let (pad_keys, connected) = pads.poll();
+        let frame_keys = {
+            let mut state = state.lock().unwrap();
+            state.gamepads = connected;
+            state.pad_layout = pads.layout;
+            if gamepad::GamepadBackend::north_pressed(&pads) {
+                pad_pause(&mut state, generation, &mut pad_paused);
+            }
+            let current = state.intent_generation;
+            let keys = if current == generation
+                && state.owner == owner
+                && matches!(owner, Owner::Manual | Owner::Paused)
+                && !state.task_running
+                && !state.recovering
+                && !state.failed
+                && !state.closed
+            {
+                if gamepad::GamepadBackend::blocked(&pads) && !pads.menu_pressed() {
+                    state.menu_pad.suppress();
+                    0
+                } else {
+                    state
+                        .menu_pad
+                        .poll(generation, pad_keys, connected, pads.menu_pressed())
+                }
+            } else {
+                state.menu_pad.clear();
+                0
+            };
+            state.input_seen |= keys != 0;
+            manual_frame_keys(&state, owner, generation, keys)
+        };
+        if let Some(mut keys) = frame_keys {
             if keys & 48 == 48 {
                 keys &= !48;
             }
@@ -2314,7 +3043,7 @@ fn supervise(
                 state.note(observation);
             }
             if let Some(error) = reply.header.save_error {
-                state.owner = Owner::Paused;
+                state.pause_for_review();
                 state.activity = Activity::idle(
                     "Save preservation failed",
                     &format!("{error}. Previous revisions remain intact."),
@@ -2629,6 +3358,22 @@ mod tests {
                 }),
             ),
             (
+                "budget-crystal",
+                Game::Crystal,
+                Box::new(|state: &mut State| {
+                    state.owner = Owner::Agent;
+                    state.task_running = true;
+                    state.hunting = true;
+                    state.budget =
+                        Some(tasks::budget::Review::new(state.intent_generation).unwrap());
+                    state.panel = Some("budget");
+                    state.activity = Activity::idle(
+                        "Totodile / any shiny",
+                        "410 left of 500\nReserve 100 attempts across up to 4 copies.\n310 left after this batch.\n\nThe full batch counts even if you stop early. Keeping a result is a separate choice.\n\nCheckpoint before-starter",
+                    );
+                }),
+            ),
+            (
                 "search-crystal",
                 Game::Crystal,
                 Box::new(|state: &mut State| {
@@ -2757,6 +3502,8 @@ mod tests {
                 theme::apply(&app, theme_kind);
                 app.set_shiny_supported(game == Game::Crystal);
                 app.set_choose_starter(game == Game::Crystal);
+                app.set_hunt_mode(i32::from(name == "setup-crystal"));
+                app.set_hunt_budget(if name == "setup-crystal" { 4 } else { 3 });
                 render(&app, &mut state, game, &mut Shown::default());
                 app.set_library_open(name.starts_with("library"));
                 app.set_library_cartridge(ModelRc::new(VecModel::from(
@@ -2792,8 +3539,14 @@ mod tests {
                     ThemeKind::Night => "",
                     ThemeKind::Light => "-light",
                     ThemeKind::GreenScreen => "-greenscreen",
+                    ThemeKind::Nes => "-nes",
+                    ThemeKind::Snes => "-snes",
+                    ThemeKind::Personal(i, _) => ["-custom1", "-custom2", "-custom3"][i],
                 };
-                if name == "tasks-crystal" || name == "result-crystal" {
+                if matches!(
+                    name,
+                    "tasks-crystal" | "result-crystal" | "setup-crystal" | "budget-crystal"
+                ) {
                     // At 1120 by 700 the 160 by 144 viewport is scaled 3x.
                     for row in buffer.chunks_exact(width as usize).skip(152).take(432) {
                         assert!(
@@ -2806,6 +3559,27 @@ mod tests {
                 }
                 let path = staging.join(format!("{name}{theme_suffix}.ppm"));
                 std::fs::write(&path, ppm).unwrap();
+                if theme_suffix.is_empty() && matches!(name, "tasks-crystal" | "setup-crystal") {
+                    for (w, h, profile) in [(1280, 800, 4), (1280, 720, 3), (1920, 1080, 2)] {
+                        app.set_pad_layout(profile);
+                        app.set_task_cursor(2);
+                        window.window().set_size(slint::PhysicalSize::new(w, h));
+                        slint::platform::update_timers_and_animations();
+                        window.request_redraw();
+                        let mut buf = vec![PremultipliedRgbaColor::default(); (w * h) as usize];
+                        window.draw_if_needed(|renderer| {
+                            renderer.render(&mut buf, w as usize);
+                        });
+                        let mut ppm = format!("P6\n{w} {h}\n255\n").into_bytes();
+                        ppm.extend(buf.iter().flat_map(|p| [p.red, p.green, p.blue]));
+                        std::fs::write(staging.join(format!("{name}-{h}.ppm")), ppm).unwrap();
+                    }
+                    app.set_task_cursor(0);
+                    app.set_pad_layout(0);
+                    window
+                        .window()
+                        .set_size(slint::PhysicalSize::new(width, height));
+                }
             }
         }
 
@@ -2846,6 +3620,167 @@ mod tests {
         click(678.0, 115.0);
         assert!(!app.get_library_open(), "Close shuts the library");
         assert_eq!(asked.get(), 1);
+        verify_budget_focus(&app, &click);
+    }
+
+    fn verify_budget_focus(app: &App, click: &impl Fn(f32, f32)) {
+        use gamepad::{A, RIGHT};
+        use slint::platform::WindowEvent;
+        let state = Arc::new(Mutex::new(State::new()));
+        connect(
+            app,
+            &state,
+            Game::Crystal,
+            Path::new("."),
+            theme::defaults(),
+        );
+        let refresh = || {
+            render(
+                app,
+                &mut state.lock().unwrap(),
+                Game::Crystal,
+                &mut Shown::default(),
+            )
+        };
+        let open = || {
+            let mut s = state.lock().unwrap();
+            s.owner = Owner::Agent;
+            s.task_running = true;
+            s.hunting = true;
+            s.panel = Some("budget");
+            s.budget = Some(tasks::budget::Review::new(s.intent_generation).unwrap());
+            drop(s);
+            refresh();
+            slint::platform::update_timers_and_animations();
+        };
+        let pad = |keys: &[u16]| {
+            let mut s = state.lock().unwrap();
+            let review = s.budget.as_mut().unwrap();
+            for &key in keys {
+                review.pad(key, 1);
+            }
+            (review.selected, review.answer())
+        };
+        let active = |value| {
+            app.window()
+                .dispatch_event(WindowEvent::WindowActiveChanged(value))
+        };
+        active(true);
+        app.invoke_focus_game();
+        open();
+        assert!(app.get_review_focus());
+        assert_eq!(pad(&[0, RIGHT, 0]), (true, None));
+        active(false);
+        assert_eq!(
+            pad(&[A]),
+            (false, None),
+            "FocusOut must act before the next tick"
+        );
+        refresh();
+        assert!(!app.get_review_focus());
+        assert_eq!(pad(&[0, RIGHT, 0, A, 0]), (false, None));
+        active(true);
+        refresh();
+        assert_eq!(pad(&[RIGHT]), (false, None));
+        assert_eq!(pad(&[0, RIGHT, 0, A]), (true, Some(true)));
+
+        open();
+        app.window()
+            .dispatch_event(WindowEvent::KeyPressed { text: "z".into() });
+        assert_eq!(pad(&[]).1, Some(false));
+        {
+            let mut s = state.lock().unwrap();
+            s.hunting = false;
+            s.owner = Owner::Manual;
+            s.task_running = false;
+            s.panel = Some("play");
+            s.budget = None;
+        }
+        refresh();
+        app.window()
+            .dispatch_event(WindowEvent::KeyPressRepeated { text: "z".into() });
+        assert_eq!(state.lock().unwrap().keys, 0);
+        app.window()
+            .dispatch_event(WindowEvent::KeyReleased { text: "z".into() });
+        app.window()
+            .dispatch_event(WindowEvent::KeyPressed { text: "z".into() });
+        assert_eq!(state.lock().unwrap().keys, A);
+        app.window()
+            .dispatch_event(WindowEvent::KeyReleased { text: "z".into() });
+
+        app.set_tasks_supported(true);
+        app.set_choose_starter(true);
+        app.set_shiny_supported(true);
+        app.set_hunt_budget(3);
+        app.set_hunt_mode(0);
+        let press = |text: &str| {
+            app.window()
+                .dispatch_event(WindowEvent::KeyPressed { text: text.into() });
+            app.window()
+                .dispatch_event(WindowEvent::KeyReleased { text: text.into() });
+        };
+        press("h");
+        assert_eq!(app.get_panel(), "tasks");
+        assert_eq!(app.get_task_cursor(), 1);
+        app.invoke_panel_step(1);
+        assert_eq!(app.get_task_cursor(), 2);
+        assert_eq!(state.lock().unwrap().episode_requested, None);
+        app.invoke_panel_step(-1);
+        press("z");
+        assert_eq!(app.get_panel(), "search-setup");
+        assert_eq!(app.get_setup_row(), 0);
+        press("z");
+        assert_eq!(app.get_setup_row(), 1);
+        press("z");
+        app.invoke_panel_step(3);
+        assert_eq!(app.get_hunt_budget(), 4);
+        app.invoke_panel_step(1);
+        assert_eq!(app.get_setup_row(), 3);
+        app.set_batch_size(24);
+        press("e");
+        assert_eq!(app.get_batch_size(), 124);
+        press("q");
+        assert_eq!(app.get_batch_size(), 24);
+        app.invoke_panel_step(1);
+        app.invoke_panel_step(1);
+        assert_eq!(app.get_setup_row(), 6);
+        app.invoke_panel_step(1);
+        assert_eq!(app.get_setup_row(), 7);
+        assert!(state.lock().unwrap().hunt_requested.is_none());
+        state.lock().unwrap().owner = Owner::Paused;
+        app.invoke_panel_step(0);
+        assert!(state.lock().unwrap().hunt_requested.is_none());
+        state.lock().unwrap().owner = Owner::Manual;
+        press("x");
+        assert_eq!(app.get_panel(), "tasks");
+        press("x");
+        assert_eq!(app.get_panel(), "play");
+        assert_eq!(state.lock().unwrap().keys, 0);
+        assert!(state.lock().unwrap().hunt_requested.is_none());
+
+        press("h");
+        press("z");
+        app.set_hunt_nickname("".into());
+        app.invoke_start_hunt();
+        assert!(state.lock().unwrap().hunt_requested.is_some());
+        press("x");
+        assert!(!state.lock().unwrap().queued());
+        assert_eq!(app.get_panel(), "tasks");
+        press("z");
+        assert_eq!(app.get_panel(), "search-setup");
+        app.invoke_toggle_pause();
+        refresh();
+        press("x");
+        assert_eq!(app.get_panel(), "tasks");
+        press("x");
+        assert_eq!(app.get_panel(), "play");
+        assert_eq!(state.lock().unwrap().owner, Owner::Paused);
+        app.invoke_toggle_pause();
+        refresh();
+
+        open();
+        click(995., 650.);
+        assert_eq!(pad(&[]).1, Some(true), "explicit Reserve click");
     }
 
     /// Render the three starter-hunt show screens offscreen with synthetic
@@ -2853,6 +3788,7 @@ mod tests {
     #[test]
     #[ignore = "Writes offscreen show renders for visual inspection"]
     fn render_show_offscreen() {
+        use slint::Model as _;
         use slint::platform::{
             Platform, WindowAdapter,
             software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType},
@@ -2904,36 +3840,55 @@ mod tests {
         progress.offer(target, 12_044, parity_miss);
         progress.offer(target, 16_090, near);
         show.absorb_dots(&progress);
-        show.hover_text = "Try #16,090: Cyndaquil, DVs 14/10/10/10 (shiny)".into();
+        show.hover_text = "Delay 16,090   Cyndaquil, DVs 14/10/10/10 (shiny)".into();
 
-        // Fill 4 synthetic tiles for the wall view (pure geometric gradient).
-        let synth_tile = |seed: u8| -> Vec<u8> {
+        // Original pixel landscapes for the public tour. No game input.
+        let synth_tile = |seed: u8| {
             let mut px = Vec::with_capacity(160 * 144 * 4);
-            for y in 0..144u32 {
-                for x in 0..160u32 {
-                    let stripe = ((x / 16) + (y / 16)) % 2 == 0;
-                    let r = seed.wrapping_add((x / 2) as u8);
-                    let g = if stripe {
-                        90u8.wrapping_add((y / 3) as u8)
+            let sun = 7 + i32::from(seed) % 26;
+            let hue = seed % 70;
+            for row in 0..144 {
+                for col in 0..160 {
+                    let (x, y): (i32, i32) = (col / 4, row / 4);
+                    let ridge = (x - (38 - sun)).abs() / 2;
+                    let peak = (x - sun).abs() / 2;
+                    let rgb = if y >= 25 {
+                        if (x - sun).abs() < (y - 22) / 2 && (y + x / 4) % 3 != 0 {
+                            [250, 181, 117]
+                        } else {
+                            [44 + hue / 2, 87 + (y % 4) as u8 * 9, 147]
+                        }
+                    } else if y >= 17 + peak || y >= 21 + ridge / 2 {
+                        [39, 36, 71 + hue / 2]
+                    } else if y >= 11 + ridge {
+                        [89, 62 + hue / 2, 130]
+                    } else if (x - sun).pow(2) + (y - 10).pow(2) <= 17 {
+                        [255, 236, 160]
                     } else {
-                        54
+                        [
+                            113 + hue + (y / 4) as u8 * 12,
+                            79 + (y / 4) as u8 * 13,
+                            173 - hue / 2,
+                        ]
                     };
-                    let b = 80u8.wrapping_add(seed / 2);
-                    px.extend_from_slice(&[r, g, b, 255]);
+                    px.extend_from_slice(&rgb);
+                    px.push(255);
                 }
             }
             px
         };
-        show.wall
-            .put_tile(0, synth_tile(20), show::DotKind::Regular);
-        show.wall
-            .put_tile(1, synth_tile(60), show::DotKind::Regular);
-        show.wall
-            .put_tile(2, synth_tile(110), show::DotKind::NearMiss);
-        show.wall.put_tile(3, synth_tile(180), show::DotKind::Best);
+        for i in 0..24 {
+            let kind = match i {
+                2 => show::DotKind::NearMiss,
+                3 => show::DotKind::Best,
+                _ => show::DotKind::Regular,
+            };
+            assert!(show.wall.put_tile(i, synth_tile((i * 37) as u8), kind));
+        }
 
         let write_ppm = |name: &str, app: &App, window: &MinimalSoftwareWindow| {
             let _ = app;
+            let slint::PhysicalSize { width, height } = window.window().size();
             slint::platform::update_timers_and_animations();
             std::thread::sleep(Duration::from_millis(200));
             slint::platform::update_timers_and_animations();
@@ -2951,7 +3906,12 @@ mod tests {
         progress.finished.store(43_118, Ordering::Relaxed);
         progress.readable.store(43_118, Ordering::Relaxed);
         progress.workers.store(12, Ordering::Relaxed);
-        progress.offer(target, 16_090, near);
+        // A later result need not beat the earlier shiny.
+        progress.offer(
+            target,
+            43_117,
+            pokebrute::game::Dvs::from_packed([0xc7, 0xe9]),
+        );
         let mut state = State::new();
         state.theme = ThemeKind::Night;
         state.owner = Owner::Agent;
@@ -2980,10 +3940,55 @@ mod tests {
         app.set_shiny_supported(true);
         app.set_choose_starter(true);
         render(&app, &mut state, Game::Crystal, &mut Shown::default());
+        assert!(app.get_hunt_running());
+        assert_eq!(app.get_hunt_latest().delay, "43,117");
+        assert_eq!(app.get_hunt_best().delay, "16,090");
+        assert!(app.get_hunt_best().shiny);
         write_ppm("show-dot-map.ppm", &app, &window);
+        for (w, h, ja, name) in [
+            (1280, 800, false, "show-deck.ppm"),
+            (1280, 800, true, "show-deck-ja.ppm"),
+            (1920, 1080, false, "show-tv.ppm"),
+        ] {
+            window.window().set_size(slint::PhysicalSize::new(w, h));
+            app.set_japanese(ja);
+            render(&app, &mut state, Game::Crystal, &mut Shown::default());
+            write_ppm(name, &app, &window);
+            assert_eq!(app.get_hunt_best().total, 44);
+            assert_eq!(app.get_hunt_latest().total, 42);
+            assert_eq!(
+                app.get_primary_text().as_str(),
+                if ja { "探索を停止" } else { "Stop search" }
+            );
+        }
+        window
+            .window()
+            .set_size(slint::PhysicalSize::new(width, height));
+        app.set_help_open(true);
+        app.set_japanese(true);
+        write_ppm("controls-ja.ppm", &app, &window);
+        app.set_japanese(false);
+        app.set_help_open(false);
 
-        // 2. Wall view (24 tiles, labelled "4 of 43,118 tries").
-        state.show.as_mut().unwrap().set_view(show::ShowView::Wall);
+        let mut shown = Shown {
+            hunt_sample: Some((
+                state.hunt.as_ref().unwrap().started,
+                43_118,
+                Duration::from_secs(40),
+            )),
+            ..Shown::default()
+        };
+        render(&app, &mut state, Game::Crystal, &mut shown);
+        assert!(app.get_hunt_waiting());
+        assert!(!app.get_hunt_pace().contains("to limit"));
+        write_ppm("show-waiting.ppm", &app, &window);
+        assert_eq!(state.owner, Owner::Agent);
+
+        // 2. Wall view (24 sampled tiles).
+        handle_key_input(&mut state, i32::from(gamepad::RIGHT), true);
+        assert_eq!(state.show.as_ref().unwrap().view, show::ShowView::Wall);
+        assert_eq!(state.keys, 0);
+        assert_eq!(state.owner, Owner::Agent);
         state
             .show
             .as_mut()
@@ -2992,6 +3997,29 @@ mod tests {
             .resize(show::WallSize::S24);
         render(&app, &mut state, Game::Crystal, &mut Shown::default());
         write_ppm("show-wall-24.ppm", &app, &window);
+
+        // Deep facts must scroll independently of the Stop action at the
+        // smallest supported window. Hit-test the button with a real click.
+        use slint::platform::{PointerEventButton, WindowEvent};
+        let stopped = Rc::new(std::cell::Cell::new(false));
+        let received = Rc::clone(&stopped);
+        app.on_take_control(move || received.set(true));
+        app.set_facts(strings(&vec!["Long synthetic activity detail.".into(); 28]));
+        window.window().set_size(slint::PhysicalSize::new(900, 600));
+        write_ppm("show-compact.ppm", &app, &window);
+        let position = slint::LogicalPosition::new(710., 550.);
+        let button = PointerEventButton::Left;
+        for event in [
+            WindowEvent::PointerMoved { position },
+            WindowEvent::PointerPressed { position, button },
+            WindowEvent::PointerReleased { position, button },
+        ] {
+            window.window().dispatch_event(event);
+        }
+        assert!(stopped.get());
+        window
+            .window()
+            .set_size(slint::PhysicalSize::new(width, height));
 
         // 3. Hit celebration / Keep card with 1x replay badge and editable nickname.
         let perfect_shiny = pokebrute::game::Dvs::from_packed([0xfa, 0xaa]);
@@ -3032,6 +4060,76 @@ mod tests {
         app.set_hunt_nickname("Ember".into());
         render(&app, &mut state, Game::Crystal, &mut Shown::default());
         write_ppm("show-hit-keep.ppm", &app, &window);
+
+        // Change languages on a populated screen without publishing a new
+        // observation. Cached team and activity labels must change together.
+        let mut manual = State::new();
+        manual.panel = Some("play");
+        manual.team = Some(vec![Member {
+            name: "SAMPLE".into(),
+            level: 9,
+            hp: 14,
+            max_hp: 21,
+            shiny: true,
+        }]);
+        manual.pixels = Some(synth_tile(240));
+        manual.location = Some("Route 1".into());
+        manual.note_revision(1);
+        manual.note_revision(2);
+        let mut visible = Shown::default();
+        render(&app, &mut manual, Game::Yellow, &mut visible);
+        assert_eq!(app.get_team().row_data(0).unwrap().note.as_str(), "Shiny");
+        app.set_japanese(true);
+        render(&app, &mut manual, Game::Yellow, &mut visible);
+        assert_eq!(app.get_team().row_data(0).unwrap().note.as_str(), "色違い");
+        assert_eq!(app.get_activity_title().as_str(), "プレイ中");
+        assert_eq!(app.get_owner_text().as_str(), "あなた");
+        assert!(app.get_save_line().contains("Route 1"));
+        write_ppm("play-ja.ppm", &app, &window);
+        handle_pause_button(&mut manual, false);
+        manual.activity = Activity::idle(
+            "Paused",
+            "The game is stopped. Save inside the game to keep new progress.",
+        );
+        render(&app, &mut manual, Game::Yellow, &mut visible);
+        assert_eq!(app.get_owner_text().as_str(), "一時停止中");
+        assert_eq!(app.get_activity_title().as_str(), "一時停止中");
+        write_ppm("pause-ja.ppm", &app, &window);
+        app.set_japanese(false);
+        render(&app, &mut manual, Game::Yellow, &mut visible);
+        assert_eq!(app.get_activity_title().as_str(), "Paused");
+        assert_eq!(manual.owner, Owner::Paused);
+        assert_eq!(manual.intent_generation, 1);
+    }
+
+    #[test]
+    fn japanese_activity_keeps_paths_errors_and_unknown_status_verbatim() {
+        let manual = playing(Some(Game::Emerald));
+        assert_eq!(
+            activity_copy(&manual, false),
+            ("You're playing", MANUAL_ONLY)
+        );
+        assert!(activity_copy(&manual, true).1.contains("手動操作のみ"));
+        for title in [
+            "Recovered progress needs your review",
+            "Save preservation failed",
+            "Exported saved progress",
+        ] {
+            let raw = Activity::idle(title, "local/文書/セーブ.sav");
+            let (heading, detail) = activity_copy(&raw, true);
+            assert_ne!(heading, title);
+            assert_eq!(detail, raw.text);
+        }
+        let paused = Activity::idle("Paused", "Review recovery before resuming");
+        assert_eq!(activity_copy(&paused, true), activity_copy(&paused, false));
+        let custom = Activity::idle("Unknown activity", "Do not replace this");
+        assert_eq!(activity_copy(&custom, true), activity_copy(&custom, false));
+        let recent = Instant::now();
+        assert_eq!(
+            event_line("Saved in game at Route 1", recent, true),
+            "Route 1でセーブしました（たった今）"
+        );
+        assert_eq!(event_line("Healed", recent, false), "Healed, just now");
     }
 
     #[test]
@@ -3304,6 +4402,7 @@ mod tests {
             time_of_day: None,
             repel_steps: None,
             encounter_kind: None,
+            game_clock: None,
             bug_contest: None,
             area: None,
             travel: None,
@@ -3488,11 +4587,13 @@ mod tests {
         let view_src = include_str!("desktop/view.rs");
         for required in [
             "if event.text == Key.Escape && root.tools-open",
-            "accessible-label: \"Tools menu. Keyboard reachable with Tab and Enter.\"",
-            "accessible-label: \"Library. Read only.\"",
+            r#"accessible-label: root.label-for("Tools menu. Keyboard reachable with Tab and Enter.", "ツール。Tab と Enter で操作できます。")"#,
+            r#"accessible-label: root.label-for("Library. Read only.", "ライブラリ。閲覧専用です。")"#,
             "accessible-label: root.library-proof-badge + \". \" + root.library-proof-note;",
-            "accessible-label: \"Export saved progress: writes a cartridge save.sav with receipt, leaving imported clock data on the backup\"",
-            "if event.text == \"t\" || event.text == \"T\" { root.takeover-key(); return accept; }",
+            r#"accessible-label: root.label-for("Export saved progress: writes a cartridge save.sav with receipt, leaving imported clock data on the backup", "カートリッジ用の save.sav と記録を書き出します。取り込んだ時計データはバックアップに残ります。")"#,
+            "if event.text == \"t\" || event.text == \"T\" { if !event.repeat { root.takeover-key(); } return accept; }",
+            r#"if (event.text == "p" || event.text == "P") && root.shortcuts-enabled && !root.recovering"#,
+            "if !event.repeat { root.toggle-pause(); }",
         ] {
             assert!(
                 view_src.contains(required),
@@ -3581,9 +4682,9 @@ mod tests {
     fn library_and_overlay_accessible_labels_are_present() {
         let view_src = include_str!("desktop/view.rs");
         for required in [
-            "accessible-label: \"Library. Read only.\"",
-            "accessible-label: \"Export saved progress: writes a cartridge save.sav with receipt, leaving imported clock data on the backup\"",
-            "accessible-label: \"Close the library\"",
+            r#"accessible-label: root.label-for("Library. Read only.", "ライブラリ。閲覧専用です。")"#,
+            r#"accessible-label: root.label-for("Export saved progress: writes a cartridge save.sav with receipt, leaving imported clock data on the backup", "カートリッジ用の save.sav と記録を書き出します。取り込んだ時計データはバックアップに残ります。")"#,
+            r#"accessible-label: root.label-for("Close the library", "ライブラリを閉じる")"#,
             "accessible-role: list-item;",
             "accessible-label: rev.accessible-label;",
             "accessible-label: \"Crystal story view showing goal, team, legal options, chooser, pacing, and timeline markers.\"",
@@ -3716,6 +4817,154 @@ mod tests {
     }
 
     #[test]
+    fn north_resumes_only_its_own_uninterrupted_manual_pause() {
+        let mut state = State::new();
+        let mut paused = None;
+        pad_pause(&mut state, 0, &mut paused);
+        assert_eq!(state.owner, Owner::Manual);
+        state.shortcuts_enabled = true;
+        state.keys = 1;
+        pad_pause(&mut state, 0, &mut paused);
+        assert_eq!((state.owner, state.keys), (Owner::Paused, 0));
+        pad_pause(&mut state, 0, &mut paused);
+        assert_eq!(state.owner, Owner::Paused);
+        pad_pause(&mut state, 1, &mut paused);
+        assert_eq!(state.owner, Owner::Manual);
+        assert_eq!(paused, None);
+        state.owner = Owner::Paused;
+        pad_pause(&mut state, 2, &mut paused);
+        assert_eq!(state.owner, Owner::Paused);
+        state.recovering = true;
+        pad_pause(&mut state, 2, &mut Some(2));
+        assert!(!state.acknowledge_recovery);
+        assert_eq!(state.owner, Owner::Paused);
+    }
+
+    #[test]
+    fn paused_task_waits_for_resume_even_during_handback() {
+        let mut state = State::new();
+        state.owner = Owner::Agent;
+        state.task_running = true;
+        handle_pause_button(&mut state, false);
+        let paused = state.intent_generation;
+        handle_key_input(&mut state, 1, true);
+        handle_key_input(&mut state, 1, false);
+        handle_takeover_key(&mut state);
+        handle_pause_button(&mut state, false);
+        assert_eq!(state.owner, Owner::Paused);
+        assert_eq!(state.keys, 0);
+        assert_eq!(state.intent_generation, paused);
+        state.task_running = false;
+        handle_pause_button(&mut state, true);
+        assert_eq!(state.owner, Owner::Manual);
+        assert_eq!(manual_frame_keys(&state, Owner::Manual, paused, 1), None);
+        assert_eq!(
+            manual_frame_keys(&state, Owner::Manual, state.intent_generation, 0),
+            Some(0)
+        );
+    }
+
+    #[test]
+    fn close_and_failure_block_late_keyboard_and_takeover_events() {
+        for closed in [false, true] {
+            let mut state = State::new();
+            state.owner = Owner::Agent;
+            state.task_running = true;
+            state.closed = closed;
+            state.failed = !closed;
+            handle_key_input(&mut state, 1, true);
+            handle_takeover_key(&mut state);
+            assert_eq!(state.owner, Owner::Agent);
+            assert_eq!(state.keys, 0);
+            state.owner = Owner::Paused;
+            handle_pause_button(&mut state, true);
+            assert_eq!(state.owner, Owner::Paused);
+        }
+    }
+
+    #[test]
+    fn reviewing_an_earlier_find_blocks_keyboard_and_worker_keys() {
+        let mut state = State::new();
+        let generation = state.intent_generation;
+        state.reviewing = true;
+        handle_key_input(&mut state, 1, true);
+        assert_eq!((state.keys, state.intent_generation), (0, generation));
+        assert_eq!(
+            manual_frame_keys(&state, Owner::Manual, generation, 1),
+            None
+        );
+        answer(&mut state, Choice::Later);
+        assert!(state.keep_requested.is_none() && !state.reviewing);
+        assert_eq!(state.panel, Some("play"));
+    }
+
+    #[test]
+    fn a_worker_pause_reveals_review_and_revokes_stale_requests() {
+        for recovering in [true, false] {
+            let mut state = State::new();
+            state.panel = Some("tasks");
+            state.episode_requested = Some(state.intent_generation);
+            state.export = true;
+            state.keys = 1;
+            state.clean_capture = true;
+            state.recovering = recovering;
+            state.close_failed = !recovering;
+            state.pause_for_review();
+            assert_eq!(state.panel, Some("play"));
+            assert!(!state.clean_capture && !state.queued() && !state.export);
+            assert_eq!((state.keys, state.owner), (0, Owner::Paused));
+            handle_pause_button(&mut state, true);
+            resume_recovered(&mut state);
+            assert!(!state.acknowledge_recovery, "wait until review is rendered");
+            state.panel = None;
+            handle_pause_button(&mut state, true);
+            assert_eq!(state.owner, Owner::Paused);
+            assert!(!state.acknowledge_recovery);
+            resume_recovered(&mut state);
+            assert_eq!(state.acknowledge_recovery, recovering);
+            assert_eq!(state.owner, Owner::Paused);
+            if !recovering {
+                state.request_close();
+                assert!(state.closed && !state.force_close);
+            }
+        }
+    }
+
+    #[test]
+    fn late_manual_frames_recheck_ownership_and_key_release() {
+        let mut state = State::new();
+        handle_key_input(&mut state, 2, true);
+        let generation = state.intent_generation;
+        assert_eq!(
+            manual_frame_keys(&state, Owner::Manual, generation, 1),
+            Some(3)
+        );
+        handle_key_input(&mut state, 2, false);
+        assert_eq!(
+            manual_frame_keys(&state, Owner::Manual, generation, 1),
+            Some(1)
+        );
+        assert_eq!(manual_frame_keys(&state, Owner::Agent, generation, 1), None);
+        state.owner = Owner::Paused;
+        assert_eq!(
+            manual_frame_keys(&state, Owner::Manual, generation, 1),
+            None
+        );
+        state.recovering = true;
+        handle_pause_button(&mut state, false);
+        assert!(!state.acknowledge_recovery);
+        handle_pause_button(&mut state, true);
+        assert!(!state.acknowledge_recovery);
+        resume_recovered(&mut state);
+        assert!(state.acknowledge_recovery);
+        assert_eq!(state.owner, Owner::Paused);
+        assert_eq!(
+            manual_frame_keys(&state, Owner::Manual, state.intent_generation, 1),
+            None
+        );
+    }
+
+    #[test]
     fn key_input_does_not_cancel_hunt_while_takeover_key_does() {
         let mut state = State::new();
         state.owner = Owner::Agent;
@@ -3740,6 +4989,37 @@ mod tests {
         assert_eq!(state.owner, Owner::Manual);
     }
 
+    #[test]
+    fn hunt_quiet_clock_resets_on_a_completion_or_a_new_batch() {
+        let start = Instant::now();
+        let mut shown = Shown::default();
+        let seconds = Duration::from_secs;
+        assert_eq!(shown.since_finish(start, seconds(18), 0), seconds(18));
+        assert_eq!(shown.since_finish(start, seconds(20), 4), Duration::ZERO);
+        assert_eq!(shown.since_finish(start, seconds(36), 4), seconds(16));
+        assert_eq!(shown.since_finish(start, seconds(37), 5), Duration::ZERO);
+        assert_eq!(
+            shown.since_finish(start + seconds(40), seconds(51), 5),
+            Duration::ZERO
+        );
+    }
+
+    #[test]
+    fn hunt_pace_distinguishes_startup_and_budget_from_match_odds() {
+        let elapsed = Duration::from_secs(30);
+        let hunt_pace = |f, b, t, w, n| hunt_pace(f, b, t, w, n, false);
+        assert!(hunt_pace(0, 100, elapsed, 0, 1).contains("Starting"));
+        assert!(hunt_pace(0, 100, elapsed, 2, 1).contains("first result"));
+        assert!(!hunt_pace(1, 100, elapsed, 1, 2).contains("limit"));
+        assert!(!hunt_pace(90, 100, elapsed, 0, 2).contains("limit"));
+        assert_eq!(
+            hunt_pace(20, 100, elapsed, 2, 2),
+            "Batch 2   /   20%   /   80 attempts left   /   About 02:00 to limit"
+        );
+        assert!(hunt_pace(101, 100, elapsed, 2, 2).contains("complete"));
+        assert!(hunt_pace(0, 0, elapsed, 2, 2).contains("complete"));
+    }
+
     /// Attempts that produced no readable DVs still count as finished. With
     /// 8,192 finished and no readable result, the panel must not tell the
     /// player that a shiny would have appeared by now in 63% of searches.
@@ -3747,6 +5027,7 @@ mod tests {
     fn shiny_odds_are_not_built_from_unreadable_attempts() {
         let progress = Arc::new(search::Progress::default());
         progress.finished.store(8192, Ordering::Relaxed);
+        progress.unreadable.store(8192, Ordering::Relaxed);
         assert!(progress.best().is_none(), "no attempt produced DVs");
         let hunt = HuntView {
             progress,
@@ -3761,7 +5042,8 @@ mod tests {
             prior_unreadable: 0,
             batch: 1,
         };
-        let activity = search_activity(&hunt, "Searching");
+        let reading = hunt_view::Reading::capture(&hunt, &mut None);
+        let activity = search_activity(&hunt, "Searching", reading, Game::Crystal, false);
         assert!(
             !activity.facts.iter().any(|fact| fact.contains('%')),
             "cumulative chance shown for attempts with no readable result: {:?}",
@@ -3796,7 +5078,8 @@ mod tests {
             prior_unreadable: 0,
             batch: 1,
         };
-        let activity = search_activity(&hunt, "Searching");
+        let reading = hunt_view::Reading::capture(&hunt, &mut None);
+        let activity = search_activity(&hunt, "Searching", reading, Game::Crystal, false);
         assert!(
             activity
                 .facts
@@ -3839,7 +5122,8 @@ mod tests {
             prior_unreadable: 2,
             batch: 2,
         };
-        let activity = search_activity(&hunt, "Searching");
+        let reading = hunt_view::Reading::capture(&hunt, &mut None);
+        let activity = search_activity(&hunt, "Searching", reading, Game::Crystal, false);
         // Total readable: 8 + 2 = 10, Total unreadable: 2 + 3 = 5
         assert!(
             activity

@@ -1,19 +1,19 @@
 # How to qualify a game for autonomous play
 
-Planning review, 2026-12-30. Use the [capability matrix](capabilities.md) for current evidence and the [roadmap](../ROADMAP.md) for implementation order. This is a test plan. A passing boot, a playable save and a continuous credits run answer different questions.
+Qualification update, 2027-01-01. Use the [capability matrix](capabilities.md) for current evidence and the [roadmap](../ROADMAP.md) for implementation order. This is a test plan. A passing boot, a playable save and a continuous credits run answer different questions.
 
-The next milestone is to complete and replay Crystal on one traceable lineage. Build the recovery tests alongside that run. Use the same observations to explain why a specific save can continue, needs player help or has an unverified history. Record a new checkpoint only after verifying the expected transition. When blocked, retain the last good revision, the attempted decision and the observed discrepancy.
+First pass the [shared core checks](../ROADMAP.md#shared-core) with existing fixtures. The first new campaign milestone after that is to complete and replay Crystal on one traceable lineage. Build the recovery tests alongside that run. Use the same observations to explain why a specific save can continue, needs player help or has an unverified history. Record a new checkpoint only after verifying the expected transition. When blocked, retain the last good revision, the attempted decision and the observed discrepancy.
 
 ## Eleven core games, twelve build targets
 
 The six admitted English builds cover six titles. Five more titles plus a second LeafGreen revision bring the proposed matrix to twelve builds. Track each row by game, region, revision and engine. A build reference identifies a target. It grants no play, import or write privileges.
 
-Follow [#267](https://github.com/pueo-labs/brutemon/issues/267) in dependency order. Catalog unsupported builds now so the library can explain what is missing. Finish admitted campaigns before expanding active automation. Keep every new build disabled until it passes its own checks.
+Follow [#267](https://github.com/pueo-labs/brutemon/issues/267) in dependency order. Use the guide to check pending work for identified builds. Finish admitted campaigns before expanding active automation. Keep every new build disabled until it passes its own checks.
 
 | Order | Scope | Next evidence needed |
 | --- | --- | --- |
-| 1 | Crystal 1.1 | Reproduce one fresh start through credits, continue the resulting Hall save after a cold boot, then qualify Kanto and Red separately. Exercise takeover during travel and recovery after a battle loss. A linked Hall save alone cannot prove that run. |
-| 2 | Red, Blue, Yellow | Extend the opening routes through one complete badge, then repeat through the League per title. Include different starters, Yellow's follower, version exclusives and recovery after a blackout. Record postgame goals separately. |
+| 1 | Crystal 1.1 | After the [three starter checks](development.md#three-starters-at-the-hall-of-fame), reproduce one fresh start through credits, continue the resulting Hall save after a cold boot, then qualify Kanto and Red separately. Exercise takeover during travel and recovery after a battle loss. A linked Hall save alone cannot prove that run. |
+| 2 | Red, Blue, Yellow | Extend the first badge routes through Mt. Moon and then the League per title. Include different starters, Yellow's follower, version exclusives and recovery after a blackout. Record postgame goals separately. |
 | 3 | LeafGreen 1.0 and Emerald | Extend the wild battle loops to trainer decisions, healing, gym entry and verified badge events. Follow [#172](https://github.com/pueo-labs/brutemon/issues/172), [#173](https://github.com/pueo-labs/brutemon/issues/173) and [#174](https://github.com/pueo-labs/brutemon/issues/174) through separate credits replays. |
 | 4 | Gold and Silver | The [build list](https://github.com/pret/pokegold#readme) identifies both English releases. Test each [save and clock path](https://github.com/pret/pokegold/blob/master/engine/menus/save.asm), including day rollover, backup recovery and game-specific prompts. Derive locations and events separately from Crystal. |
 | 5 | LeafGreen 1.1 and FireRed 1.1 | The [revision list](https://github.com/pret/pokefirered#readme) separates original, Rev 1 and Switch builds. Compare LeafGreen 1.1 with 1.0 using equivalent play decisions. Recheck [flash slot selection](https://github.com/pret/pokefirered/blob/master/src/save.c), party, map, battle and starter observations independently for both new builds. |
@@ -29,6 +29,119 @@ Revision cross-checks on 2026-12-31 used the published SHA-1 listings for
 and [Sapphire Rev 2](https://github.com/pret/pokeruby/blob/5784633ce4ef7ade1a7f2d2d0c288e3d5e6cdd7f/sapphire_rev2.sha1).
 Names, headers and SHA-1 never grant access. Keep these entries outside
 the playable adapter list until the remaining checks pass.
+
+### Private save checks
+
+On 2027-01-01, all six identification-only builds passed the
+[private native tests](../tests/native_planned_boot.rs) on Linux.
+The tests use the trusted mGBA bridge directly on disposable copies with
+blank cartridge storage. They create no app sessions. See the
+[fixture setup and commands](development.md#checking-planned-builds).
+The separate [identification test](../tests/guide.rs) rejects modified and
+short images and confirms that even an exact match cannot start a session.
+
+| English builds tested separately | First location | Overwrite sampled after restart | Next storage check |
+| --- | --- | --- | --- |
+| `gold-en`, `silver-en` | Bedroom | Frame 1964 | Preserve clock state on restart, check day rollover and test occupied boxes. |
+| `firered-en-1.1`, `leafgreen-en-1.1` | Bedroom | Frame 2000 | Test further slot rotations and recovery with an occupied party and PC. |
+| `ruby-en-1.2`, `sapphire-en-1.2` | Moving truck | Frame 2000 | Check clock continuity after setting the clock and test further slot rotations. |
+
+1. Cold boot twice and compare all 600 idle frames. Restore the first
+   core's frame 300 checkpoint and cartridge bytes into the second and
+   replay the final 300 frames.
+2. Compare a button run with an idle run at frame 1900. Replay from the
+   introduction checkpoint. Both runs of the button sequence must produce
+   matching room, menu and confirmation screens and identical save bytes.
+3. Start a fresh core using only the in-game save. Continue must reproduce
+   the three screens. Cartridge bytes captured before confirming the save
+   must fail that comparison.
+4. Move left, save again and reopen two exports independently. The sample
+   taken during overwrite must restore the prior room and menu. The
+   completed save must restore the moved position and menu. The bridge
+   must reject a cartridge image shortened by one byte.
+
+One interruption per build leaves other cut points untested. These checks
+compare screens and bytes inside a test process. The app still needs a
+validated reader, worker and session round trip, takeover and campaign
+evidence. Physical cartridge recovery requires separate testing.
+
+### Playing past the first save
+
+Every one of the initial eleven titles has a private battle check. These
+checks have different starting points, success conditions and limits.
+The [capability matrix](capabilities.md) lists the available commands.
+
+| Exact English build | What happened in the private run | What survived reopening |
+| --- | --- | --- |
+| Red | A trainer defeat led to a blackout. After 31 training battles and four healing stops, the lead reached level 12 and learned Vine Whip in the gym. | Boulder Badge, party, trainer and location |
+| Blue | Poison after the first trainer led to a blackout. Ten training battles, two healing stops and Bubble got the team through Brock. | Boulder Badge, party, trainer and location |
+| Yellow | Buy eight balls, recruit a level 6 Nidoran on Route 2, lead with it, train for Double Kick, then heal between the gym trainer and Brock. | Boulder Badge and both party members after six separate restarts during the route |
+| Gold and Silver | Cyndaquil won a Route 29 wild battle in each game. | Party record and a movement check in each game. The original clock issue remains open. |
+| Crystal 1.1 | Each starter reached the [first Hall](development.md#three-starters-at-the-hall-of-fame). | Published team and successful Continue |
+| FireRed and LeafGreen 1.1 | Each starter in each build won the rival and wild battles. | Earlier lab record during a four-section overwrite, then the completed Route 1 record and one step south |
+| Ruby and Sapphire 1.2 | Torchic rescued Birch, lost four HP and healed in the lab in each game. | Party and position, followed by four steps |
+| LeafGreen 1.0 and Emerald | Separate tests from existing saves cover five wild battles per title. | Separate in-game save and checkpoint tests, without a first badge claim |
+
+The [new-game command](players-kanto.md#take-a-new-kanto-team-to-brock) plays to Brock.
+The [Kanto checks](../tests/native_kanto_route.rs) begin with a new
+temporary session each. Require the parcel to be absent, acquired, carried
+back to the lab and delivered before going north. Confirm both the loss
+and its cost in Red and Blue. Every cold check starts a separate worker
+and session from published in-game bytes alone. Compare trainer, position
+and team. The final transition must go from no badge to the Boulder Badge.
+A fixed route that spends money or accepts a loss is unsuitable for an
+unknown save or a challenge with different rules.
+
+The other six English builds remain outside normal session creation.
+Test code in [Johto](../tests/support/johto_progress.rs),
+[Kanto](../tests/support/kanto_progress.rs) and
+[Hoenn](../tests/support/hoenn_progress.rs) talks to the same local
+bridge on disposable images. One successful restart leaves occupied
+PC boxes, ambiguous storage, takeover, clocks and later routes open.
+Repeat each title independently.
+
+### Reading the two new-game saves
+
+The [private record checks](../tests/support/planned_records.rs) inspect
+cartridge bytes produced by controller input. They make no repairs. Both
+saves must keep the trainer, map and row, advance the play timer and show a
+move one tile left. These six initial traces stop before the starter. An
+empty party and empty PC give no evidence about an occupied record.
+
+**Gold and Silver.** Both completed saves must have matching primary and
+backup records, intact markers and two valid checksums. The test rebuilds
+the backup in memory from five discontiguous ranges. It checks the party,
+active box and all 14 stored box lists for zero counts and end markers.
+At the sampled interruption the primary checksum failed, but the backup
+still described the previous position. Continuing on a fresh core restored
+a valid primary checksum and the earlier trainer, position and party.
+See the [SRAM layout](https://github.com/pret/pokegold/blob/master/ram/sram.asm)
+and [save and restore routines](https://github.com/pret/pokegold/blob/master/engine/menus/save.asm).
+
+**Clock continuity is blocked.** On each build the saved clock advanced
+29 seconds between saves within one core. With a fresh core loaded from
+the first 32 KiB SRAM export, it went back 71 seconds, even as play time
+advanced. The [bridge](../native/bridge.c) starts a new fixed time origin
+and this export lacks a separate MBC3 clock record. The test reports the
+signed change across restart without requiring the regression to persist.
+Check [clock fields](https://github.com/pret/pokegold/blob/master/ram/wram.asm)
+and [RTC handling](https://github.com/pret/pokegold/blob/master/engine/rtc/rtc.asm)
+again across restart and day rollover before enabling timed activities.
+
+**FireRed, LeafGreen, Ruby and Sapphire.** The first slot written has
+counter 1 and remains byte-identical during and after the overwrite.
+The second has counter 2. For each complete save the test verifies all
+14 section IDs, signatures, rotated positions and checksums with the
+build family's block lengths. It checks the party count and all 420 PC
+slots. At frame 2000, FireRed and LeafGreen each had 4 of 14 new sections
+committed. Ruby and Sapphire each had 8 of 14.
+Those sections matched their completed counterparts. The test covers
+these two counter values only. General selection across damaged slots,
+counter wrap and other cut points remains open. See the
+[Ruby save routines](https://github.com/pret/pokeruby/blob/master/src/save.c)
+and [block layouts](https://github.com/pret/pokeruby/blob/master/include/global.h),
+and the [FireRed save routines](https://github.com/pret/pokefirered/blob/master/src/save.c)
+and [block layouts](https://github.com/pret/pokefirered/blob/master/include/global.h).
 
 ### Promotion checks for each additional build
 
@@ -61,7 +174,7 @@ Proposed work, in dependency order. The [PokéAgent benchmark](https://arxiv.org
 
 Research checked 2026-12-29. Keep the eleven original GB, GBC and GBA games first. Neither path below is implemented or required for classic play.
 
-**Recreations.** Keep #187 through #192 on hold pending an explicit owner decision on distribution and local control. [Gen1Recomp v0.4.21](https://github.com/bryanthaboi/gen1recomp/releases/tag/v0.4.21) remains the reference for [supported inputs](https://github.com/bryanthaboi/gen1recomp/blob/v0.4.21/README.md). If reopened, review [the terms](https://github.com/bryanthaboi/gen1recomp/blob/v0.4.21/LICENSE.MD) and launcher first. Try a read-only view of recorded movement on one exact build. Drop the view on divergence or disconnect and keep the original game in control. Independent play needs its own engine, mod and version identities. Verify randomness and timing independently for each engine. Require an original-ROM cold boot of a converted save before claiming interoperability. Keep hunt and replay proof tied to the engine that produced it.
+**Recreations.** Resume [compatibility planning](editions.md) for #187 through #192. Distribution and local control still require separate review. [Gen1Recomp v0.4.21](https://github.com/bryanthaboi/gen1recomp/releases/tag/v0.4.21) remains the reference for [supported inputs](https://github.com/bryanthaboi/gen1recomp/blob/v0.4.21/README.md). Before implementation, review [the terms](https://github.com/bryanthaboi/gen1recomp/blob/v0.4.21/LICENSE.MD) and launcher first. Try a read-only view of recorded movement on one exact build. Drop the view on divergence or disconnect and keep the original game in control. Independent play needs its own engine, mod and version identities. Verify randomness and timing independently for each engine. Require an original-ROM cold boot of a converted save before claiming interoperability. Keep hunt and replay proof tied to the engine that produced it.
 
 ### Phase 2 Nintendo DS
 

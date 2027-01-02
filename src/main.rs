@@ -14,21 +14,25 @@ macro_rules! println {
 #[macro_use]
 mod say;
 
+mod advice;
 mod campaign_recording;
 mod cart_plan;
 #[cfg(feature = "desktop")]
 pub(crate) mod desktop;
 mod doctor;
 mod find;
+mod finish_cli;
 mod guide;
 mod hostmem;
 mod interrupt;
 mod mcp;
 mod milestone_save;
+mod monitor;
 mod rotate_lead;
 pub(crate) mod runtime;
 #[cfg(unix)]
 mod serial;
+mod starter_watch;
 mod wild_hunt;
 mod worker;
 
@@ -93,9 +97,11 @@ fn main() {
         std::process::exit(2);
     }
     if let Err(error) = run(&command, args) {
-        eprintln!("Brutémon: {}", printable(&error.to_string()));
+        monitor::note(format_args!("Brutémon: {}", printable(&error.to_string())));
+        monitor::finish();
         std::process::exit(1);
     }
+    monitor::finish();
 }
 
 /// Write a line to standard output, and flush it.
@@ -109,10 +115,13 @@ fn write_out(text: std::fmt::Arguments) -> Result<()> {
 
 fn out(text: std::fmt::Arguments) {
     if let Err(error) = write_out(text) {
-        eprintln!("Brutémon: {error}");
+        monitor::note(format_args!("Brutémon: {error}"));
+        monitor::finish();
         std::process::exit(1);
     }
 }
+
+use monitor::attach as attach_world;
 
 fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
     let mut args = args.peekable();
@@ -125,6 +134,9 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
         println!("{}", command_help(command));
         return Ok(());
     }
+    if options.contains_key("--world-stream") || options.contains_key("--search-stream") {
+        monitor::open()?;
+    }
     let option = |key: &str| -> Result<&str> {
         options
             .get(key)
@@ -132,6 +144,70 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
             .ok_or_else(|| format!("Missing {key}").into())
     };
     match command {
+        "fastest-finish" => {
+            let language = options.get("--language").map_or("en", String::as_str);
+            if !guide::LANGUAGES.contains(&language) {
+                return Err("Use --language en or ja".into());
+            }
+            let plan = session::fastest_finish(Path::new(option("--session")?))?;
+            let text = if options.contains_key("--json") {
+                serde_json::to_string_pretty(&plan)?
+            } else {
+                finish_cli::summary(&plan, language)
+            };
+            return write_out(format_args!("{text}"));
+        }
+        "party-goal" => {
+            let language = options.get("--language").map_or("en", String::as_str);
+            if !guide::LANGUAGES.contains(&language) {
+                return Err("Use --language en or ja".into());
+            }
+            let action = option("--action")?;
+            let preview = options.contains_key("--preview");
+            if preview && matches!(action, "history" | "status") {
+                return Err("Only goal changes take --preview".into());
+            }
+            if action == "history" {
+                if options.contains_key("--level") || options.contains_key("--expect") {
+                    return Err("History takes neither level nor expect".into());
+                }
+                let page = session::goals::history(
+                    Path::new(option("--session")?),
+                    options.get("--before").map(|n| n.parse()).transpose()?,
+                )?;
+                let mut data = serde_json::to_value(&page)?;
+                if language == "ja" {
+                    data["summary_ja"] = guide::history_ja(&page).into();
+                }
+                out(format_args!("{}", serde_json::to_string(&data)?));
+                return Ok(());
+            }
+            if options.contains_key("--before") {
+                return Err("Only history takes --before".into());
+            }
+            let directory = Path::new(option("--session")?);
+            let request = session::goals::Request {
+                action: action.into(),
+                expect: options.get("--expect").cloned(),
+                level: options.get("--level").map(|v| v.parse()).transpose()?,
+            };
+            if preview {
+                let proposal = session::goals::preview(directory, request)?;
+                let mut data = serde_json::to_value(&proposal)?;
+                if language == "ja" {
+                    data["summary_ja"] = guide::preview_ja(&proposal).into();
+                }
+                out(format_args!("{}", serde_json::to_string(&data)?));
+                return Ok(());
+            }
+            let report = session::goals::run(directory, request)?;
+            let mut data = serde_json::to_value(&report)?;
+            data["progress"] = serde_json::to_value(report.progress())?;
+            if language == "ja" {
+                data["summary_ja"] = guide::party_summary_ja(&report).into();
+            }
+            out(format_args!("{}", serde_json::to_string(&data)?));
+        }
         "guide" => guide::run(&options)?,
         "rotate-lead" | "train-reserve" => rotate_lead::run(
             Path::new(option("--session")?),
@@ -279,6 +355,7 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
             Path::new(option("--rom")?),
             &backend(&options)?,
         )?,
+        "kanto-badge" => kanto_badge(&options)?,
         "grind" => grind(&options, &std::env::current_exe()?)?,
         "hunt" => hunt(&options)?,
         "reach" => reach(&options)?,
@@ -302,7 +379,12 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
                 &backend(&options)?,
                 options.get("--checkpoint").map(String::as_str),
                 options.get("--companion").map(Path::new),
+                options.contains_key("--world-stream"),
+                options.contains_key("--fullscreen"),
             )?,
+            (None, _) if options.contains_key("--world-stream") => {
+                return Err("Use --world-stream with one --session".into());
+            }
             (None, _) if options.contains_key("--checkpoint") => {
                 return Err("--checkpoint needs the --session it belongs to".into());
             }
@@ -319,10 +401,28 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
                     &root,
                     &backend(&options)?,
                     options.get("--companion").map(Path::new),
+                    options.contains_key("--fullscreen"),
                 )?;
             }
         },
         "library" => {
+            if ["--session", "--receipts", "--after", "--language"]
+                .iter()
+                .any(|key| options.contains_key(*key))
+            {
+                if options.contains_key("--sessions") || options.contains_key("--notebook") {
+                    return Err(
+                        "Use --session and --receipts without --sessions or --notebook".into(),
+                    );
+                }
+                let report = guide::receipts(
+                    Path::new(option("--session")?),
+                    option("--receipts")?,
+                    options.get("--after").map(String::as_str),
+                    options.get("--language").map_or("en", String::as_str),
+                )?;
+                return write_out(format_args!("{}", serde_json::to_string_pretty(&report)?));
+            }
             let root = options
                 .get("--sessions")
                 .map_or_else(doctor::session_root, PathBuf::from);
@@ -399,7 +499,11 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<()> {
                 }))?
             );
         }
-        "mcp" => mcp::serve(options.get("--backend").map(PathBuf::from))?,
+        "mcp" => mcp::serve(
+            options.get("--backend").map(PathBuf::from),
+            options.get("--access").map_or("play", String::as_str),
+            options.contains_key("--catalog"),
+        )?,
         "doctor" => {
             let code = doctor::run(&options)?;
             if code != 0 {
@@ -439,7 +543,10 @@ Play and autopilot:
   campaign        Continue Crystal on a copy through a selected milestone
   rotate-lead     Change the Crystal lead on a healed Indigo copy
   train-reserve   Train a Crystal reserve on a copy
+  kanto-badge     Start a new Red, Blue or Yellow session and challenge Brock
   grind           Train the lead on Route 1
+  party-goal      Track saved party levels without playing
+  fastest-finish  Check the next steps toward a first Hall of Fame finish
   travel          Walk between Route 1, Viridian City and its Center
 
 Hunt:
@@ -512,18 +619,22 @@ const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "guide",
         usage: "Usage: brutemon guide (--game ID | --rom FILE) [--goal NAME] [--json]
-  --game ID    Look up an adapter or planned build ID without opening files.
+  --game ID    Look up a build or edition. Use all to compare catalog support.
+  --language en|ja  Summary language. Does not change game compatibility.
+  Example: brutemon guide --game green-ja --language ja
   --rom FILE   Identify a local ROM by its exact hash. Never import it.
   --goal NAME  Check one goal. Default: show all goals for the game.
   --json       Print structured results, including unsupported goals.
 Goals: play, starter-search, hunt, odd-egg, habitat, campaign,
-       rotate-lead, train-reserve, route-checks, export.
+       rotate-lead, train-reserve, route-checks, party-goal,
+       grind, travel, export.
   --dex N      Habitat only. Required species number from 1 through 251.
   --map NAME   Habitat only. Optional exact Crystal map such as ROUTE_46.
 Example: brutemon guide --game crystal-en-1.1 --goal odd-egg --json
 Check command support only. Run doctor separately for this installation.",
         options: &[
             value("--game"),
+            value("--language"),
             value("--rom"),
             value("--goal"),
             value("--dex"),
@@ -637,17 +748,63 @@ this engine, which says nothing about the proof.",
         ],
     },
     CommandSpec {
+        name: "fastest-finish",
+        usage: "Usage: brutemon fastest-finish --session DIR [--json] [--language en|ja]
+  --session DIR     Closed session with a verified save. Required.
+  --json            Print the same structured plan in either language.
+  --language en|ja  Plain summary language. Default: en.
+Read the newest published save or the initial save before any revision.
+Rank recovery and progress checks. No inputs, writes or recovery.
+The checklist cannot predict a time or prove the fastest route.",
+        options: &[
+            value("--session"),
+            flag("--json"),
+            value("--language"),
+            flag("--help"),
+            flag("-h"),
+        ],
+    },
+    CommandSpec {
+        name: "party-goal",
+        usage: "Usage: brutemon party-goal --session DIR --action ACTION [options]
+  --language en|ja  Add a Japanese summary with ja. The token stays the same.
+  --action status  Show the newest saved party and token. Close play first.
+  --action history  Show up to ten receipts, newest first. No current token.
+  --before N       For older history, use the previous page’s next_before.
+  --action start   Set a target with --level 1..100 for all current non-eggs.
+  --action retarget  Change --level without resuming or scoring the goal.
+  --action check, pause, resume or cancel  Update this session's goal.
+  --preview        Evaluate a change with --expect without recording it.
+  --expect TOKEN   Required for changes. Read status after a new save.
+Only records progress. No automatic training, game inputs or save writes.",
+        options: &[
+            value("--session"),
+            value("--action"),
+            value("--language"),
+            value("--expect"),
+            value("--level"),
+            value("--before"),
+            flag("--preview"),
+            flag("--help"),
+            flag("-h"),
+        ],
+    },
+    CommandSpec {
         name: "model-eval",
         usage: "Usage: brutemon model-eval --table FILE --qualify-only [--seed N] [--margin P]
+       brutemon model-eval --table FILE --offline-ranker [--seed N]
        brutemon model-eval --table FILE --url URL --model NAME [options]
   --table FILE  DecisionTable JSON file to evaluate on its sealed split.
+  --offline-ranker  Estimate skill win rates on open rows and score sealed rows.
+                    No server, gameplay or promotion.
   --qualify-only  Print offline Crystal checks and maximum possible gain.
                   No server options. Read qualified and blockers in the JSON.
   --strict  Require qualification before contacting a local model.
             Requires margin >= 3 points and timeout <= 2000 ms.
   --url URL  Loopback-only http:// URL (127.0.0.1, [::1], or localhost).
   --model NAME  Model name sent to the local server.
-  --backend NAME  ollama or llama-cpp. Default: ollama.
+  --backend NAME  ollama (default), llama-cpp or nanojev.
+  NanoJev uses /api/evaluate. --model labels the server-loaded checkpoint.
   --chooser NAME  Label for the candidate chooser. Default: local-model.
   --seed N  Seed for the deterministic random baseline. Default: 7.
   --margin POINTS  Regret gain vs script to promote. Default: 3.0.
@@ -657,6 +814,7 @@ Without --strict, model scores are exploratory. Illegal outputs veto promotion."
         options: &[
             value("--table"),
             flag("--qualify-only"),
+            flag("--offline-ranker"),
             flag("--strict"),
             value("--url"),
             value("--model"),
@@ -683,10 +841,25 @@ Without --strict, model scores are exploratory. Illegal outputs veto promotion."
     },
     CommandSpec {
         name: "library",
-        usage: "Usage: brutemon library [--sessions DIRECTORY] [--notebook]\n  --notebook  Show shared levels and achievements from published saves instead.\n  --sessions DIRECTORY  Where the sessions are. Default: the app's sessions.\nList sessions, their saved revisions, and what each holds, as JSON.\nReads only: no session lock, no file written, no save edited.\nOnly an identified ROM is counted. An unread box leaves a count incomplete.",
+        usage: "Usage: brutemon library [--sessions DIRECTORY] [--notebook]
+       brutemon library --session DIR --receipts goal|allowances [options]
+  --notebook  Show shared levels and achievements from published saves instead.
+  --sessions DIRECTORY  Where the sessions are. Default: the app's sessions.
+  --session DIR  Read published receipts for one session, even during play.
+  --receipts goal  Show the last party goal record. No live status or token.
+  --receipts allowances  List up to 16 charged starter checkpoints.
+  --after ID  For another page of allowances, pass the previous next_after.
+  --language en|ja  Language for a receipt summary. Default: en.
+List sessions, their saved revisions, and what each holds, as JSON.
+Reads only: no session lock, no file written, no save edited.
+Only an identified ROM is counted. An unread box leaves a count incomplete.",
         options: &[
             flag("--notebook"),
             value("--sessions"),
+            value("--session"),
+            value("--receipts"),
+            value("--after"),
+            value("--language"),
             flag("--help"),
             flag("-h"),
         ],
@@ -781,8 +954,14 @@ a fresh boot and export the new revision there. Keep the original untouched.",
     },
     CommandSpec {
         name: "mcp",
-        usage: "Usage: brutemon mcp [--backend LIBRARY]\n  --backend LIBRARY  Native bridge for every tool. Default: as each command.\nServe the bounded commands to a local agent as Model Context Protocol\ntools, one JSON message a line on standard input and output.\nProtocol 2026-07-28, and the initialize handshake of 2025-11-25 and\n2025-06-18. No socket, no network call, no model, nothing collected.\nTools: doctor, library, session, inspect, prepare, reach, guide, name_preview,\nleague_readiness, campaign, train_reserve, hunt, finds, grind, travel,\nstarter_search, export. Played tools require explicit budgets.\nLeague readiness uses plan-prep on a temporary copy of a checkpoint.\nThere is no tool that edits a save, a DV, an item, or memory, no button\nstream, and no cartridge write. A tool call cannot choose the bridge.\nA cancelled or timed out tool stops its command and worker.",
-        options: &[value("--backend"), flag("--help"), flag("-h")],
+        usage: "Usage: brutemon mcp [--access MODE] [--catalog] [--backend LIBRARY]\n  --access MODE  offline offers guide and name_preview. observe adds library,\n                 session and fastest_finish. play offers every tool (default).\n                 Access is fixed at launch.\n  --catalog      Print this mode's tool schemas as JSON and exit.\n  --backend LIBRARY  Native bridge for every tool. Default: as each command.\nServe the bounded commands to a local agent as Model Context Protocol\ntools, one JSON message a line on standard input and output.\nProtocol 2026-07-28, and the initialize handshake of 2025-11-25 and\n2025-06-18. No socket, no network call, no model, nothing collected.\nTools: doctor, library, session, inspect, prepare, reach, guide, name_preview,\nleague_readiness, campaign, train_reserve, hunt, finds, grind, travel,\nstarter_search, party_goal, fastest_finish, export.\nPlayed tools require explicit budgets.\nLeague readiness uses plan-prep on a temporary copy of a checkpoint.\nThere is no tool that edits a save, a DV, an item, or memory, no button\nstream, and no cartridge write. A tool call cannot choose the bridge.\nA cancelled or timed out tool stops its command and worker.",
+        options: &[
+            value("--backend"),
+            value("--access"),
+            flag("--catalog"),
+            flag("--help"),
+            flag("-h"),
+        ],
     },
     CommandSpec {
         name: "prepare",
@@ -797,8 +976,10 @@ a fresh boot and export the new revision there. Keep the original untouched.",
     },
     CommandSpec {
         name: "play",
-        usage: "Usage: brutemon play [--session DIRECTORY | --sessions DIRECTORY]\n       [--checkpoint ID] [--backend LIBRARY] [--companion FILE]\n       brutemon play --check-companion FILE\n  --companion FILE  Preview a local co-player profile on launch.\n  --check-companion FILE  Validate a profile without opening a window.\n  --session DIRECTORY  Open this game. Default: choose one in the window.\n  --checkpoint ID  With --session, start paused at this\n                   checkpoint, such as a hunt's match.\n  --sessions DIRECTORY  Folder of games to choose from. Default: the app's\n                        sessions.\nRun the desktop window with live game view and controller handoff. Without\n--session it opens on your games, where you can add one from files or read\none from a cartridge in a GB Operator. The cartridge is only read.",
+        usage: "Usage: brutemon play [--session DIRECTORY | --sessions DIRECTORY]\n       [--checkpoint ID] [--backend LIBRARY] [--companion FILE] [--fullscreen]\n       brutemon play --check-companion FILE\n  --companion FILE  Preview a local co-player profile on launch.\n  --check-companion FILE  Validate a profile without opening a window.\n  --session DIRECTORY  Open this game. Default: choose one in the window.\n  --checkpoint ID  With --session, start paused at this\n                   checkpoint, such as a hunt's match.\n  --sessions DIRECTORY  Folder of games to choose from. Default: the app's\n                        sessions.\nRun the desktop window with live game view and controller handoff. Without\n--session it opens on your games, where you can add one from files or read\none from a cartridge in a GB Operator. The cartridge is only read.\n  --fullscreen  Open both the library and the game fullscreen.\n  --world-stream  Emit @world JSON on stderr. Requires --session.",
         options: &[
+            flag("--world-stream"),
+            flag("--fullscreen"),
             value("--companion"),
             value("--check-companion"),
             value("--session"),
@@ -826,11 +1007,16 @@ a fresh boot and export the new revision there. Keep the original untouched.",
     },
     CommandSpec {
         name: "starter-search",
-        usage: "Usage: brutemon starter-search --session DIRECTORY [options]\n  --session DIRECTORY  Session to search. Required.\n  --backend LIBRARY  Native bridge. Default: beside the program or build/native.\n  --attempts N  Attempts to run. Default: until the target is met, through\n                5000000 delays; 64 with --target best. Not with --delay.\n  --target SPEC  perfect, shiny, best, ATK,DEF,SPD,SPC (0-15 each), or\n                 shiny:ATK,DEF,SPD,SPC (at least these DVs and shiny).\n                 perfect is the game's best: Crystal 15/10/10/10 shiny,\n                 Red, Blue, and Yellow 15/15/15/15. best keeps the best in\n                 the budget. Default: perfect.\n                 LeafGreen: shiny, a nature, total:N (the least the six\n                 IVs add up to), several of them with commas\n                 (shiny,timid), or best. Default: shiny.\n  --starter NAME  Crystal: chikorita, cyndaquil, or totodile (default\n                  cyndaquil). Red, Blue, LeafGreen: charmander, squirtle,\n                  bulbasaur (default charmander).\n  --checkpoint ID  Checkpoint to replay. Default: walk to the starter first.\n  --from-delay N  First delay to try. Default: the first one no earlier\n                  run from the same start has played.\n  --another  Look for one more: go on after the delays already played, and\n             leave out the starter an earlier run found.\n  --fresh  Play from delay 0 again. Attempts already in the ledger are\n           counted as repeated.\n  --delay N  Replay one delay. Requires --checkpoint. Default: none.\n  --workers N  Parallel workers, 1 to 64. Default: 1.\n  --admission MODE  measured or fixed. Default: measured.\n  --short-wait  Crystal only: 256x256 arrival and wait split (<= 8.54 s).\n  --save VALUE  Only best writes the starter into the game. Default: off.\nSearch starter DVs, or LeafGreen's IVs, nature, and shininess, across\nparallel worker sessions. LeafGreen needs a new game, and --save best also\ncontinues the save from power-on to check it.\nEvery attempt is kept in the session's ledger directory, so running the\nsame command again goes on where it stopped, after Ctrl-C or a crash too.\nThe first Ctrl-C stops the search and prints its report.",
+        usage: "Usage: brutemon starter-search --session DIRECTORY [options]\n  --session DIRECTORY  Session to search. Required.\n  --backend LIBRARY  Native bridge. Default: beside the program or build/native.\n  --allowance N  Fixed total new timings for this checkpoint's budget.\n                 Needs --attempts and --checkpoint. No save.\n  --allowance-status  Read charges with --session and --checkpoint only.\n  --share-allowance  Divide one batch among --workers 2..64.\n  --preview     Show the next allowance charge and token without playing.\n  --expect ID   Reserve the previewed batch before play. No refunds.\n  --attempts N  Attempts to run. Default: until the target is met, through\n                5000000 delays; 64 with --target best. Not with --delay.\n  --target SPEC  perfect, shiny, best, ATK,DEF,SPD,SPC (0-15 each), or\n                 shiny:ATK,DEF,SPD,SPC (at least these DVs and shiny).\n                 perfect is the game's best: Crystal 15/10/10/10 shiny,\n                 Red, Blue, and Yellow 15/15/15/15. best keeps the best in\n                 the budget. Default: perfect.\n                 LeafGreen: shiny, a nature, total:N (the least the six\n                 IVs add up to), several of them with commas\n                 (shiny,timid), or best. Default: shiny.\n  --starter NAME  Crystal: chikorita, cyndaquil, or totodile (default\n                  cyndaquil). Red, Blue, LeafGreen: charmander, squirtle,\n                  bulbasaur (default charmander).\n  --checkpoint ID  Checkpoint to replay. Default: walk to the starter first.\n  --from-delay N  First delay to try. Default: the first one no earlier\n                  run from the same start has played.\n  --another  Look for one more: go on after the delays already played, and\n             leave out the starter an earlier run found.\n  --fresh  Play from delay 0 again. Attempts already in the ledger are\n           counted as repeated.\n  --delay N  Replay one delay. Requires --checkpoint. Default: none.\n  --workers N  Parallel workers, 1 to 64. Default: 1.\n  --admission MODE  measured or fixed. Default: measured.\n  --search-stream  Sample @starter JSON on stderr during ordinary searches.\n                   Counts include a possible replay before the new budget.\n                   Use the final report to check what was saved.\n                   Excludes preview, allowance status and short waits.\n  --short-wait  Crystal only: 256x256 arrival and wait split (<= 8.54 s).\n  --save VALUE  Only best writes the starter into the game. Default: off.\nSearch starter DVs, or LeafGreen's IVs, nature, and shininess, across\nparallel worker sessions. LeafGreen needs a new game, and --save best also\ncontinues the save from power-on to check it.\nEvery attempt is kept in the session's ledger directory, so running the\nsame command again goes on where it stopped, after Ctrl-C or a crash too.\nThe first Ctrl-C stops the search and prints its report.",
         options: &[
             value("--session"),
             value("--backend"),
             value("--attempts"),
+            value("--allowance"),
+            flag("--share-allowance"),
+            flag("--allowance-status"),
+            flag("--preview"),
+            value("--expect"),
             value("--target"),
             value("--starter"),
             value("--checkpoint"),
@@ -840,6 +1026,7 @@ a fresh boot and export the new revision there. Keep the original untouched.",
             value("--delay"),
             value("--workers"),
             value("--admission"),
+            flag("--search-stream"),
             flag("--short-wait"),
             value("--save"),
             flag("--help"),
@@ -881,10 +1068,18 @@ a fresh boot and export the new revision there. Keep the original untouched.",
   --session DIRECTORY  English Crystal 1.1 session. Required.
   --checkpoint ID  Resume an engine checkpoint in that session.
   --new  Start a blank cartridge with a copy of the session ROM.
+  --credits  With --new --until C25, follow the first credits to the title.
+             Use the same frame budget. Keep C25 as the final checkpoint.
+             World updates end at C25, before the Hall rating and credits.
+             Replay from power-on checks memory and SRAM, outside the play
+             budget. Keep the proof and starting save private.
   --saved  Continue a completed shrine save on a sibling. C23 or C25.
            C25 records and checks replay and a cold boot after play.
   --league-pp MODE  Compare standard, mixed or coverage attacks.
-      Checkpoint C24 or C25 only. Print lead and battle menu samples.
+      New game or checkpoint to C24 or C25. Print lead and menu samples.
+  --road-wait N  Add 1 to 120 neutral frames before starting C23.
+  --league-wait N  Add 1 to 120 neutral frames before starting C24.
+      New games and checkpoints only. Waits count against the frame budget.
   --rest-road  If hurt at the Route 26 gate, revisit the rest house once.
                C23 or --saved to C25. The return walk risks more battles.
   --conserve-road  Try RUN in Victory Road wild fights below full HP.
@@ -900,6 +1095,8 @@ a fresh boot and export the new revision there. Keep the original untouched.",
       or C25 Hall of Fame.
       C24 stops after beating Lance, before the Hall of Fame and its autosave.
       C25 continues into the Hall of Fame. The game saves on the campaign copy.
+      A newly published Hall save is cold-booted on a separate copy.
+      Verification frames are reported separately from the play budget.
       C6 onward includes Surf. C12 onward includes Chuck and skips optional Fly.
       C13 onward defeats the red Gyarados on the campaign copy.
   --budget N  Total frames, 1 to 10000000. Default: 1600000.
@@ -907,15 +1104,19 @@ a fresh boot and export the new revision there. Keep the original untouched.",
 Choose --new, --checkpoint or --saved. New games use campaign-branches.
 Resume at a supported checkpoint. Keep each verified milestone.
 Print JSON with the branch path, final engine checkpoint and run report.
-The parent save stays unchanged. If play fails, keep the branch for recovery.",
+The parent save stays unchanged. If play fails, keep the branch for recovery.\n  --world-stream  Send sampled world changes to stderr as @world JSON.",
         options: &[
+            flag("--world-stream"),
             value("--session"),
             value("--checkpoint"),
             flag("--new"),
+            flag("--credits"),
             flag("--saved"),
             flag("--conserve-road"),
             flag("--rest-road"),
             value("--league-pp"),
+            value("--road-wait"),
+            value("--league-wait"),
             value("--starter"),
             value("--until"),
             value("--budget"),
@@ -926,8 +1127,14 @@ The parent save stays unchanged. If play fails, keep the branch for recovery.",
     },
     CommandSpec {
         name: "episode",
-        usage: "Usage: brutemon episode --session DIRECTORY [options]\n  --session DIRECTORY  English Crystal 1.1 session. Required.\n  --backend LIBRARY  Native bridge. Default: beside the program or build/native.\n  --starter NAME  chikorita, cyndaquil, or totodile. Default: cyndaquil.\n  --until MILESTONE  poke-balls, zephyr, old-rod, hive, or headbutt.\n      Default: headbutt.\n  --budget N  Frame budget per milestone. Default: 1600000.\n  --fanout N  Fork N copies at Azalea Gym door (hive/headbutt, 1 to 64).\n  --workers W  Parallel workers for --fanout (1 to 64). Default: 1.\nPlay Crystal Episode 1 milestones from a blank or current save through\nthe typed skill layer and write run-proof.json (schema 3) plus\nfanout-plan.json atomically into the session directory. Badge milestones\nalso save a side-branch checkpoint inside session/episode-branches.",
+        usage: "Usage: brutemon episode --session DIRECTORY [options]\n  --session DIRECTORY  English Crystal 1.1 session. Required.\n  --backend LIBRARY  Native bridge. Default: beside the program or build/native.\n  --starter NAME  chikorita, cyndaquil, or totodile. Default: cyndaquil.\n  --until MILESTONE  poke-balls, zephyr, old-rod, hive, or headbutt.\n      Default: headbutt.\n  --budget N  Frame budget per milestone. Default: 1600000.\n  --fanout N  Fork N copies at Azalea Gym door (hive/headbutt, 1 to 64).\n  --workers W  Parallel workers for --fanout (1 to 64). Default: 1.\nPlay Crystal Episode 1 milestones from a blank or current save through\nthe typed skill layer and write run-proof.json (schema 3) plus\nfanout-plan.json atomically into the session directory. Badge milestones\nalso save a side-branch checkpoint inside session/episode-branches.\n  --world-stream  Send sampled world changes to stderr as @world JSON.\n  --advisor MODE  Show next-step advice only. The route stays scripted.\n      script (offline), ollama, llama-cpp or nanojev. Default: off.\n  --model NAME --url URL --allow-local-server  For local providers only.\n  --timeout-ms N  Local answer deadline, 1..2000 ms. Default: 2000.",
         options: &[
+            value("--advisor"),
+            value("--model"),
+            value("--url"),
+            flag("--allow-local-server"),
+            value("--timeout-ms"),
+            flag("--world-stream"),
             value("--session"),
             value("--backend"),
             value("--starter"),
@@ -941,8 +1148,9 @@ The parent save stays unchanged. If play fails, keep the branch for recovery.",
     },
     CommandSpec {
         name: "reach",
-        usage: "Usage: brutemon reach --session DIRECTORY [options]\n  --session DIRECTORY  English Crystal 1.1 session. Required.\n  --backend LIBRARY  Native bridge. Default: beside the program or build/native.\n  --starter NAME  chikorita, cyndaquil, or totodile. Default: cyndaquil.\n  --until STOP  grass, poke-balls, old-rod, headbutt, or day-care.\n      Default: grass.\n  --gym-level N  The lead challenges Falkner at this level, 1 to 30.\n      Default: 14.\n  --heal-below PERCENT  Go back to heal below this share of HP. Default: 50.\n      With less than 40, the lead also runs from wild battles later,\n      but not on the way to the grass and the Poke Balls.\n  --checkpoint ID  Go on from the recording an earlier reach ended with.\n      Keeps that run's starter, so not with --starter, and, unless\n      given, its settings.\n  --trace  Write scene, place, battle, and text changes to standard error.\nPlay from a new game, or the current save, to Route 29.\nStop on land once grass is visible, then save in the game.\nWith poke-balls, first carry the Mystery Egg from Route 30 to Elm,\nwhich is how the game hands over its first five Poke Balls.\nWith old-rod, play on from there: train on Route 31, win Falkner's badge,\ntake the egg from Elm's aide, cross Route 32, accept the Old Rod, put it\non SELECT, and stop on Route 32 facing water. It fights trainers and wild\nPokemon with the local move policy and heals at the Pokemon Centers.\nWith headbutt, play on again: Union Cave, Azalea Town, Kurt and the\nSlowpoke Well, Bugsy's badge, the rival, the Farfetch'd in Ilex Forest,\nHM01, and TM02. For Cut and then for Headbutt the lead forgets a move:\nits first with no power, or else its weakest. The game does not let\nCut be forgotten. The stop is in Ilex Forest facing a tree.\nWith day-care, play on north through the gate and up Route 34 into the\nDay Care, and stop facing the Day-Care Man without talking to him.\nThe report counts faints, lost battles, and blackouts, and names the\nrecording: every input from power-on to the save, kept in the session.\nThe recording is not replayed here. Without --checkpoint, a save that was\nplayed before counts losses only since this power-on.\nThis does not hunt and does not seal a result.",
+        usage: "Usage: brutemon reach --session DIRECTORY [options]\n  --session DIRECTORY  English Crystal 1.1 session. Required.\n  --backend LIBRARY  Native bridge. Default: beside the program or build/native.\n  --starter NAME  chikorita, cyndaquil, or totodile. Default: cyndaquil.\n  --until STOP  grass, poke-balls, old-rod, headbutt, or day-care.\n      Default: grass.\n  --gym-level N  The lead challenges Falkner at this level, 1 to 30.\n      Default: 14.\n  --heal-below PERCENT  Go back to heal below this share of HP. Default: 50.\n      With less than 40, the lead also runs from wild battles later,\n      but not on the way to the grass and the Poke Balls.\n  --checkpoint ID  Go on from the recording an earlier reach ended with.\n      Keeps that run's starter, so not with --starter, and, unless\n      given, its settings.\n  --trace  Write scene, place, battle, and text changes to standard error.\nPlay from a new game, or the current save, to Route 29.\nStop on land once grass is visible, then save in the game.\nWith poke-balls, first carry the Mystery Egg from Route 30 to Elm,\nwhich is how the game hands over its first five Poke Balls.\nWith old-rod, play on from there: train on Route 31, win Falkner's badge,\ntake the egg from Elm's aide, cross Route 32, accept the Old Rod, put it\non SELECT, and stop on Route 32 facing water. It fights trainers and wild\nPokemon with the local move policy and heals at the Pokemon Centers.\nWith headbutt, play on again: Union Cave, Azalea Town, Kurt and the\nSlowpoke Well, Bugsy's badge, the rival, the Farfetch'd in Ilex Forest,\nHM01, and TM02. For Cut and then for Headbutt the lead forgets a move:\nits first with no power, or else its weakest. The game does not let\nCut be forgotten. The stop is in Ilex Forest facing a tree.\nWith day-care, play on north through the gate and up Route 34 into the\nDay Care, and stop facing the Day-Care Man without talking to him.\nThe report counts faints, lost battles, and blackouts, and names the\nrecording: every input from power-on to the save, kept in the session.\nThe recording is not replayed here. Without --checkpoint, a save that was\nplayed before counts losses only since this power-on.\nThis does not hunt and does not seal a result.\n  --world-stream  Send sampled world changes to stderr as @world JSON.",
         options: &[
+            flag("--world-stream"),
             value("--session"),
             value("--backend"),
             value("--starter"),
@@ -956,9 +1164,32 @@ The parent save stays unchanged. If play fails, keep the branch for recovery.",
         ],
     },
     CommandSpec {
-        name: "grind",
-        usage: "Usage: brutemon grind --session DIRECTORY --target-level N [options]\n  --session DIRECTORY  Red, Blue, or Yellow session to continue. Required.\n  --backend LIBRARY  Native bridge. Default: beside the program or build/native.\n  --target-level N  Party-lead level to reach. Required.\n  --heal-below PERCENT  Heal below this HP percent. Default: 40.\n  --heal-at PLACE  auto, home, or center. Default: auto.\n  --wild POLICY  fight, flee, or catch. Default: fight.\n  --max-battles N  Stop after this many battles. Default: 100.\n  --save  Save in the game afterwards. Default: off. Also accepts true.\n    Nothing is saved when the controller comes back.\nLocal scripted co-player raising the party lead on Route 1.\nauto heals at the Viridian Pokemon Center once the save has been to\nViridian City, and with Mom until then.\nA battle or text that is open when the run is over is played to its\nend first, which can be one battle more than --max-battles.\nThe controller comes back when the lead faints, a move that does not\nfit is offered, a catch cannot be made, or what is open does not end.\n\"handback\" then says why.",
+        name: "kanto-badge",
+        usage: "Usage: brutemon kanto-badge --new-game --rom FILE --sessions DIRECTORY
+  --new-game      Required. One fresh session, no existing save or retry.
+  --rom FILE      Exact English Red, Blue or Yellow. Local copy only.
+  --sessions DIR  Library for the new playable session. Saved stages remain
+                  on a stop. Leave the new session closed until the run ends.
+  --frames N      Total limit including saves and restarts. 1 to 240000.
+                  Default 240000. Small limits can stop before the first save.
+  --backend FILE  Trusted native bridge. Default: the usual local bridge.
+  --world-stream  Send sampled @world JSON to stderr. Each boot starts fresh.
+  --json          Print a JSON report on success. Progress goes to stderr.
+Fixed routes use normal buttons and in-game saves. Red takes Bulbasaur and
+Blue takes Squirtle. Both play through a forest blackout and lose money.
+Yellow takes Pikachu, spends 1600 in-game on balls and trains a Nidoran.
+All three can stop short. Success requires a cold Continue with the badge.",
         options: &[
+            flag("--new-game"), value("--rom"), value("--sessions"),
+            value("--frames"),value("--backend"),flag("--world-stream"),
+            flag("--json"),flag("--help"),flag("-h"),
+        ],
+    },
+    CommandSpec {
+        name: "grind",
+        usage: "Usage: brutemon grind --session DIRECTORY --target-level N [options]\n  --session DIRECTORY  Red, Blue, or Yellow session to continue. Required.\n  --backend LIBRARY  Native bridge. Default: beside the program or build/native.\n  --target-level N  Party-lead level to reach. Required.\n  --heal-below PERCENT  Heal below this HP percent. Default: 40.\n  --heal-at PLACE  auto, home, or center. Default: auto.\n  --wild POLICY  fight, flee, or catch. Default: fight.\n  --max-battles N  Stop after this many battles. Default: 100.\n  --save  Save in the game afterwards. Default: off. Also accepts true.\n    Nothing is saved when the controller comes back.\nLocal scripted co-player raising the party lead on Route 1.\nauto heals at the Viridian Pokemon Center once the save has been to\nViridian City, and with Mom until then.\nA battle or text that is open when the run is over is played to its\nend first, which can be one battle more than --max-battles.\nThe controller comes back when the lead faints, a move that does not\nfit is offered, a catch cannot be made, or what is open does not end.\n\"handback\" then says why.\n  --world-stream  Send sampled world changes to stderr as @world JSON.",
+        options: &[
+            flag("--world-stream"),
             value("--session"),
             value("--backend"),
             value("--target-level"),
@@ -973,8 +1204,9 @@ The parent save stays unchanged. If play fails, keep the branch for recovery.",
     },
     CommandSpec {
         name: "travel",
-        usage: "Usage: brutemon travel --session DIRECTORY --to PLACE [options]\n  --session DIRECTORY  Red, Blue, or Yellow session to continue. Required.\n  --backend LIBRARY  Native bridge. Default: beside the program or build/native.\n  --to PLACE  viridian-city, center, or route-1. Required.\n  --wild POLICY  fight, flee, or catch. Default: flee.\n  --save  Save in the game afterwards. Default: off.\n  --trace  Write scene, place, battle, and text changes to standard error.\nLocal scripted co-player walking one segment of Red, Blue, or Yellow.\nStart on Route 1, in Viridian City, or in its Pokemon Center.\ncenter heals at the Viridian Pokemon Center and stops at its door.\nroute-1 stops on the nearest Route 1 grass.\nThe controller comes back when the lead faints or a move is offered.",
+        usage: "Usage: brutemon travel --session DIRECTORY --to PLACE [options]\n  --session DIRECTORY  Red, Blue, or Yellow session to continue. Required.\n  --backend LIBRARY  Native bridge. Default: beside the program or build/native.\n  --to PLACE  viridian-city, center, or route-1. Required.\n  --wild POLICY  fight, flee, or catch. Default: flee.\n  --save  Save in the game afterwards. Default: off.\n  --trace  Write scene, place, battle, and text changes to standard error.\nLocal scripted co-player walking one segment of Red, Blue, or Yellow.\nStart on Route 1, in Viridian City, or in its Pokemon Center.\ncenter heals at the Viridian Pokemon Center and stops at its door.\nroute-1 stops on the nearest Route 1 grass.\nThe controller comes back when the lead faints or a move is offered.\n  --world-stream  Send sampled world changes to stderr as @world JSON.",
         options: &[
+            flag("--world-stream"),
             value("--session"),
             value("--backend"),
             value("--to"),
@@ -1897,7 +2129,53 @@ fn starter_search(options: &BTreeMap<String, String>) -> Result<()> {
         search::{self, KantoStarter, Roll, SearchDriver, leafgreen},
     };
     let get = |key: &str| options.get(key).map(String::as_str);
+    if options.contains_key("--search-stream")
+        && ["--allowance-status", "--preview", "--short-wait"]
+            .iter()
+            .any(|k| options.contains_key(*k))
+    {
+        return Err("--search-stream requires a regular search without --allowance-status, --preview or --short-wait".into());
+    }
+    if options.contains_key("--allowance-status") {
+        if options.len() != 3 {
+            return Err("Allowance status takes only --session and --checkpoint".into());
+        }
+        let status = session::allowance::status(
+            Path::new(get("--session").ok_or("Missing session")?),
+            get("--checkpoint").ok_or("Missing checkpoint")?,
+        )?;
+        println!("{}", serde_json::to_string_pretty(&status)?);
+        return Ok(());
+    }
+    if get("--allowance").is_some() {
+        if get("--checkpoint").is_none()
+            || get("--attempts").is_none()
+            || options.contains_key("--preview") == get("--expect").is_some()
+            || [
+                "--save",
+                "--short-wait",
+                "--delay",
+                "--from-delay",
+                "--fresh",
+                "--another",
+            ]
+            .iter()
+            .any(|flag| options.contains_key(*flag))
+            || (get("--workers").map_or(Ok(1), str::parse::<usize>)? > 1)
+                != options.contains_key("--share-allowance")
+        {
+            return Err("An allowance requires --checkpoint, --attempts and either --preview or --expect. Use --share-allowance with multiple workers, new delays only and no save".into());
+        }
+    } else if options.contains_key("--preview")
+        || get("--expect").is_some()
+        || options.contains_key("--share-allowance")
+    {
+        return Err("Starter preview and expect require --allowance".into());
+    }
     let game = session_game(Path::new(get("--session").ok_or("Missing --session")?))?;
+    if get("--allowance").is_some() && game != Game::LeafGreen && get("--starter").is_some() {
+        return Err("The selected checkpoint already fixes the starter".into());
+    }
     if game == Game::Emerald {
         return Err(game::unread(game));
     }
@@ -2207,6 +2485,8 @@ fn episode(options: &BTreeMap<String, String>) -> Result<()> {
     use std::time::Instant;
 
     let get = |key: &str| options.get(key).map(String::as_str);
+    let advisor = advice::Advisor::parse(options)?;
+    let mut advice = Vec::new();
     let directory = Path::new(get("--session").ok_or("Missing --session")?);
     let backend_path = backend(options)?;
     let bridge = find::Bridge::read(&backend_path)?;
@@ -2274,6 +2554,10 @@ fn episode(options: &BTreeMap<String, String>) -> Result<()> {
     let started = Instant::now();
     let executable = std::env::current_exe()?;
     let mut client = Client::spawn_headless(&executable, directory, &backend_path)?;
+    attach_world(&mut client, options.contains_key("--world-stream"))?;
+    if advisor.is_some() {
+        client.track_turns()?;
+    }
     let mut driver = WorkerDriver::start(&mut client)?;
     let mut run = Run::new(&mut driver);
     let mut recorder = EpisodeRecorder::new();
@@ -2299,6 +2583,22 @@ fn episode(options: &BTreeMap<String, String>) -> Result<()> {
             return Err(format!("Milestone '{name}' failed: {:?}", report.outcome).into());
         }
         let obs = run.run(&[Segment { keys: 0, frames: 2 }])?;
+        if let Some(advisor) = &advisor {
+            let goal = match milestone {
+                Milestone::PokeBalls => Milestone::ZephyrBadge,
+                Milestone::ZephyrBadge => Milestone::OldRodReady,
+                Milestone::OldRodReady => Milestone::HiveBadge,
+                Milestone::HiveBadge => Milestone::TmHeadbutt,
+                Milestone::TmHeadbutt => Milestone::DayCare,
+                _ => return Err("Unrecognized coaching milestone".into()),
+            };
+            let mut review = advisor.review(|| run.current_turn(), &obs, &ctx, goal, budget);
+            review["after"] = (*name).into();
+            if options.contains_key("--world-stream") {
+                monitor::note(format_args!("@advice {review}"));
+            }
+            advice.push(review);
+        }
         let frame = run.frames();
         let mem = run.sampled().to_vec();
         if mem.is_empty() {
@@ -2604,7 +2904,7 @@ fn episode(options: &BTreeMap<String, String>) -> Result<()> {
         serde_json::Value::Null
     };
 
-    let summary = serde_json::json!({
+    let mut summary = serde_json::json!({
         "game": Game::Crystal.id(),
         "starter": starter_name,
         "until": until,
@@ -2624,6 +2924,9 @@ fn episode(options: &BTreeMap<String, String>) -> Result<()> {
         "fanout_plan_path": fanout_plan_path.display().to_string(),
         "fanout": fanout_summary,
     });
+    if advisor.is_some() {
+        summary["advice"] = serde_json::Value::Array(advice);
+    }
     out(format_args!("{}", serde_json::to_string_pretty(&summary)?));
     Ok(())
 }
@@ -2917,10 +3220,12 @@ fn parse_model_eval_config(
     let backend = match get("--backend").unwrap_or("ollama") {
         "ollama" => LocalBackend::OllamaGenerate,
         "llama-cpp" => LocalBackend::LlamaCppCompletion,
+        "nanojev" => LocalBackend::NanoJev,
         other => {
-            return Err(
-                format!("Unknown --backend '{other}' (expected ollama or llama-cpp)").into(),
-            );
+            return Err(format!(
+                "Unknown --backend '{other}' (expected ollama, llama-cpp or nanojev)"
+            )
+            .into());
         }
     };
     let chooser = get("--chooser").unwrap_or("local-model").to_owned();
@@ -2952,6 +3257,19 @@ fn model_eval_report(options: &BTreeMap<String, String>) -> Result<serde_json::V
         local_model::{ModelPermission, evaluate_decision_table_loopback},
     };
     let table_path = Path::new(options.get("--table").ok_or("Missing --table")?);
+    if options.contains_key("--offline-ranker") {
+        if options
+            .keys()
+            .any(|k| !matches!(k.as_str(), "--table" | "--offline-ranker" | "--seed"))
+        {
+            return Err("--offline-ranker accepts only --table and --seed".into());
+        }
+        let (seed, _) = model_eval_baseline(options)?;
+        return Ok(serde_json::to_value(pokebrute::eval::ranker::evaluate(
+            &read_table(table_path)?,
+            seed,
+        )?)?);
+    }
     if options.contains_key("--qualify-only") {
         if options.keys().any(|key| {
             !matches!(
@@ -3074,7 +3392,55 @@ fn search_starters<V: pokebrute::search::Roll>(
     let executable = std::env::current_exe()?;
     let bridge = find::Bridge::read(backend)?;
     // What the console is switched on with, read before the worker locks it.
-    let power_on = session::Session::open(directory)?.save.clone();
+    let session = session::Session::open(directory)?;
+    let allowance = if let Some(limit) = get("--allowance") {
+        let checkpoint = get("--checkpoint").ok_or("Missing --checkpoint")?;
+        let base = session.load_checkpoint(checkpoint, &bridge.engine)?.receipt;
+        let key = bridge.key(
+            game,
+            base.save_sha256,
+            Some(base.state_sha256),
+            ledger_method.clone(),
+        );
+        let quote = session::allowance::review(
+            &session,
+            session::allowance::Request {
+                checkpoint,
+                key: &key,
+                limit: limit.parse()?,
+                workers,
+                admission,
+                attempts: budget.ok_or("Missing --attempts")?,
+                target: get("--target").unwrap_or(if game == game::Game::LeafGreen {
+                    "shiny"
+                } else {
+                    "perfect"
+                }),
+                expect: get("--expect"),
+            },
+        )?;
+        if quote.preview {
+            println!("{}", serde_json::to_string_pretty(&quote)?);
+            return Ok(());
+        }
+        Some(quote)
+    } else {
+        None
+    };
+    let workers = allowance
+        .as_ref()
+        .map_or(workers, |quote| quote.worker_limit);
+    let budget = allowance.as_ref().map(|quote| quote.batch).or(budget);
+    let mut stream = options.contains_key("--search-stream").then(|| {
+        starter_watch::Watch::prepare(
+            game,
+            get("--checkpoint").is_some(),
+            delay.map(|_| 1).or(budget),
+            allowance.as_ref(),
+        )
+    });
+    let power_on = session.save.clone();
+    drop(session);
     let mut client = Client::spawn_headless(&executable, directory, backend)?;
     let mut worker = WorkerDriver::start(&mut client)?;
     let mut driver = Recorder::new(&mut worker);
@@ -3114,15 +3480,20 @@ fn search_starters<V: pokebrute::search::Roll>(
     // Delays count from the base, so its exact state names the ledger.
     let start = find::receipt(directory, &base)?;
     let model = start.model;
-    let ledger: Ledger<V> = Ledger::open(
-        directory,
-        &bridge.key(
-            game,
-            start.save_sha256,
-            Some(start.state_sha256),
-            ledger_method,
-        ),
-    )?;
+    let key = bridge.key(
+        game,
+        start.save_sha256,
+        Some(start.state_sha256),
+        ledger_method,
+    );
+    if let Some(quote) = &allowance
+        && (quote.session_id != start.session_id
+            || quote.ledger != key.id()?
+            || quote.history_sha256 != pokebrute::ledger::snapshot(directory, &key)?)
+    {
+        return Err("Checkpoint or search history changed after allowance reservation".into());
+    }
+    let ledger: Ledger<V> = Ledger::open(directory, &key)?;
     let resume = !fresh && from_delay.is_none() && delay.is_none();
     // An earlier run may already have met this target on the way to another,
     // or hold a better starter than this run finds. It is played again, not
@@ -3130,8 +3501,12 @@ fn search_starters<V: pokebrute::search::Roll>(
     let known = ledger
         .best(target)
         .filter(|known| target.is_none_or(|target| known.dvs.met(&target)))
-        .filter(|_| resume && !another);
-    let mut progress = search::Progress::<V>::default();
+        .filter(|_| resume && !another && allowance.is_none());
+    let mut progress = allowance
+        .as_ref()
+        .map_or_else(search::Progress::<V>::default, |quote| {
+            search::Progress::reserved(quote.batch)
+        });
     if resume {
         progress.skip = ledger.played();
         progress.trainers = std::sync::Mutex::new(ledger.trainers());
@@ -3152,12 +3527,16 @@ fn search_starters<V: pokebrute::search::Roll>(
             .workers
             .store(1, std::sync::atomic::Ordering::Relaxed);
     }
+    if let Some(stream) = &mut stream {
+        stream.begin(progress, attempts, known.is_some());
+    }
     let done = &std::sync::atomic::AtomicBool::new(false);
     let searched = std::thread::scope(|scope| {
         let watch = interrupt::watch();
         // The frames each worker plays before its first attempt.
         let wait = delay.unwrap_or(first_delay) % V::GAME_DELAYS;
-        scope.spawn(move || report_progress(progress, done, attempts, wait));
+        let stream = stream.as_mut();
+        scope.spawn(move || report_progress(progress, done, attempts, wait, stream));
         let mut played = || -> Result<search::Report<V>> {
             let again = known
                 .map(|known| {
@@ -3209,6 +3588,12 @@ fn search_starters<V: pokebrute::search::Roll>(
         drop(watch);
         searched
     });
+    if let Some(stream) = &mut stream {
+        stream.ended(
+            progress,
+            searched.as_ref().ok().map(|r| r.stop_reason.as_str()),
+        );
+    }
     let reason = match &searched {
         Ok(report) => report.stop_reason.clone(),
         Err(error) => error.to_string(),
@@ -3297,6 +3682,24 @@ fn search_starters<V: pokebrute::search::Roll>(
     if let Some(error) = &stop_error {
         output["stop_error"] = serde_json::json!(error);
     }
+    if let Some(quote) = &allowance {
+        let started = progress
+            .started_slots()
+            .ok_or("Missing allowance accounting")?;
+        let reported = u32::try_from(report.attempts.len())?;
+        let mut charge = serde_json::to_value(quote)?;
+        charge["started"] = started.into();
+        charge["unreported"] = started
+            .checked_sub(reported)
+            .ok_or("Attempt count exceeds dispatches")?
+            .into();
+        charge["unused"] = quote
+            .batch
+            .checked_sub(started)
+            .ok_or("Dispatches exceeded the allowance")?
+            .into();
+        output["allowance"] = charge;
+    }
     if progress.repeated_games() > 0 {
         output["repeated_games"] = serde_json::json!(progress.repeated_games());
     }
@@ -3339,8 +3742,13 @@ fn search_starters<V: pokebrute::search::Roll>(
                 // With --another, the starter an earlier run found is still
                 // the best from this start.
                 let met = target.is_some_and(|target| best.dvs.met(&target));
+                let next = match &allowance {
+                    Some(q) if q.remaining_after == 0 => "The allowance is exhausted.",
+                    Some(_) => "Request a new --preview before another batch.",
+                    None => "To go on after the delays already played, run the same command again.",
+                };
                 format!(
-                    "{} in {attempts} attempts ({all} different ones from this start in all), so nothing was saved. The best was {} at delay {}. To keep it: {}. To go on after the delays already played, run the same command again.",
+                    "{} in {attempts} attempts ({all} different ones from this start in all), so nothing was saved. The best was {} at delay {}. To keep it: {}. {next}",
                     if met {
                         "The target was not met again"
                     } else {
@@ -3507,19 +3915,28 @@ fn unix_word(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }
 
-/// Print a progress line to stderr every five seconds until `done` is set.
+/// Print diagnostics every five seconds, or a bounded public sample each second.
 fn report_progress<V: pokebrute::search::Roll>(
     progress: &pokebrute::search::Progress<V>,
     done: &std::sync::atomic::AtomicBool,
     attempts: u32,
     wait: u32,
+    mut stream: Option<&mut starter_watch::Watch>,
 ) {
     use std::sync::atomic::Ordering;
     let started = std::time::Instant::now();
     let mut printed = started;
     while !done.load(Ordering::Acquire) {
         std::thread::sleep(std::time::Duration::from_millis(100));
-        if interrupt::requested() && !progress.cancel.swap(true, Ordering::AcqRel) {
+        let stopping = interrupt::requested() && !progress.cancel.swap(true, Ordering::AcqRel);
+        if let Some(stream) = stream.as_deref_mut() {
+            if stopping || printed.elapsed() >= std::time::Duration::from_secs(1) {
+                printed = std::time::Instant::now();
+                stream.update(progress);
+            }
+            continue;
+        }
+        if stopping {
             eprintln!(
                 "Stopping after the attempts now running, then printing the report. Press Ctrl-C again to quit at once."
             );
@@ -3653,12 +4070,45 @@ fn report_road_stop(
     completed: Option<&pokebrute::road_evidence::RoadEvidence>,
 ) {
     if let Some(diagnostic) = road_stop_diagnostic(error, completed) {
-        eprintln!("{diagnostic}");
+        monitor::note(format_args!("{diagnostic}"));
     }
 }
 
+// Only for the checkpoint just returned by the live C25 worker. Use its
+// verified save without reopening or replacing that worker during play.
+fn c25_save(branch: &Path, id: &str, frame: u64, published: u64) -> Result<Vec<u8>> {
+    let view = session::library::session(branch);
+    let latest = view.revisions.last().ok_or("Missing published Hall save")?;
+    if view.problem.is_some()
+        || !view.recovery.is_empty()
+        || view.unfinished != 0
+        || view.game_id.as_deref() != Some(game::Game::Crystal.id())
+        || latest.sequence != published
+        || published == 0
+    {
+        return Err("No current Crystal Hall publication".into());
+    }
+    let (receipt, save) = session::checkpoint::verified_save(
+        &branch.join("checkpoints"),
+        id,
+        view.session_id
+            .as_deref()
+            .ok_or("Missing campaign session identity")?,
+        game::Game::Crystal.rom_sha256(),
+    )?;
+    if receipt.frame != frame
+        || receipt.label != "campaign-C25"
+        || receipt.origin.is_some()
+        || receipt.save_revision != published
+        || latest.save_sha256.as_ref() != Some(&receipt.save_sha256)
+    {
+        return Err("C25 checkpoint does not match the live Hall publication".into());
+    }
+    Ok(save)
+}
+
 fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> Result<()> {
-    use pokebrute::{client::Client, preparation::Planner, routine::WorkerDriver, runner};
+    use pokebrute::{client::Client, credits, preparation::Planner, routine::WorkerDriver, runner};
 
     if !runner::CRYSTAL_GOALS.contains(&until) {
         return Err("--until must be C1 through C25".into());
@@ -3668,12 +4118,23 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
     let saved = options.contains_key("--saved");
     let conserve = options.contains_key("--conserve-road");
     let rest_road = options.contains_key("--rest-road");
+    let waits = runner::CampaignWaits {
+        road: options.get("--road-wait").map(|s| s.parse()).transpose()?,
+        league: options
+            .get("--league-wait")
+            .map(|s| s.parse())
+            .transpose()?,
+    };
+    if saved && (waits.road.is_some() || waits.league.is_some()) {
+        return Err("Use waits only with --new or --checkpoint".into());
+    }
+    waits.validate(until, budget)?;
     let pp = options
         .get("--league-pp")
         .map(|value| value.parse::<runner::LeaguePp>())
         .transpose()?;
-    if pp.is_some() && (start.is_none() || !matches!(until, "C24" | "C25")) {
-        return Err("Use --league-pp only with --checkpoint and --until C24 or C25".into());
+    if pp.is_some() && (saved || !matches!(until, "C24" | "C25")) {
+        return Err("Use --league-pp with --new or --checkpoint and --until C24 or C25".into());
     }
     if [options.contains_key("--new"), start.is_some(), saved]
         .into_iter()
@@ -3683,6 +4144,17 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
     {
         return Err("Choose either --new, --saved or --checkpoint, one only".into());
     }
+    let follow_credits = options.contains_key("--credits");
+    if follow_credits {
+        if !options.contains_key("--new") || until != "C25" {
+            return Err("Use --credits only with --new --until C25".into());
+        }
+        // Even without counting the route, the initial observation, requested
+        // waits and the credits evidence must fit the shared frame budget.
+        if budget < 2 + waits.road.unwrap_or(0) + waits.league.unwrap_or(0) + credits::MIN_FRAMES {
+            return Err("--budget cannot cover the required --credits observations".into());
+        }
+    }
     if (saved || conserve || rest_road) && until != "C23" && !(saved && until == "C25") {
         return Err("Use --until C23 or --saved --until C25 for this route".into());
     }
@@ -3690,7 +4162,7 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
         return Err("A save already has its starter, leave out --starter".into());
     }
     let starter = reach_starter(options)?;
-    if session_game(parent)? != game::Game::Crystal {
+    if !follow_credits && session_game(parent)? != game::Game::Crystal {
         return Err("campaign requires an English Crystal 1.1 session".into());
     }
     let backend = backend(options)?;
@@ -3712,85 +4184,64 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
         let branch = session::branch_revision(&source, &session::branch_name(source.game)?, rev)?;
         (branch, None, Some(rev))
     } else {
-        (
-            session::prepare(&parent.join("game.gb"), None, &root)?,
-            None,
-            None,
-        )
+        let branch = if follow_credits {
+            session::prepare_blank_copy(&parent, game::Game::Crystal, &root)?
+        } else {
+            session::prepare(&parent.join("game.gb"), None, &root)?
+        };
+        (branch, None, None)
     };
-    eprintln!(
+    monitor::note(format_args!(
         "Campaign branch {}",
         printable(&branch.display().to_string())
-    );
+    ));
     let mut checkpoints = BTreeMap::new();
     let result = (|| -> Result<()> {
         if let Some(revision) = revision
             && until == "C25"
         {
-            let output =
-                campaign_recording::run(&branch, &backend, revision, budget, conserve, rest_road)?;
+            let output = campaign_recording::run(
+                &branch,
+                &backend,
+                revision,
+                budget,
+                conserve,
+                rest_road,
+                options.contains_key("--world-stream"),
+            )?;
             return write_out(format_args!("{output}"));
         }
         let rom = game::read_bounded(&branch.join("game.gb"), game::MAX_ROM_SIZE, "ROM")?;
         let planner = Planner::from_rom(&rom)?;
-        let mut client = Client::spawn_headless(&executable, &branch, &backend)?;
+        let mut client = if follow_credits {
+            Client::spawn(&executable, &branch, &backend)?
+        } else {
+            Client::spawn_headless(&executable, &branch, &backend)?
+        };
+        attach_world(&mut client, options.contains_key("--world-stream"))?;
         let mut driver = WorkerDriver::start(&mut client)?;
         if let Some(copy) = &copy {
             checkpoints.insert("start".to_owned(), copy.clone());
             driver.restore(copy)?;
         }
-        let play = (|| -> Result<_> {
-            if conserve {
-                driver.conserve_victory_road()?;
-            }
-            let opening_frames = if copy.is_some() {
-                0
-            } else if saved {
-                let frames = runner::continue_shrine(&mut driver, budget)?;
-                checkpoints.insert("start".to_owned(), driver.checkpoint("campaign-shrine")?);
-                frames
-            } else {
-                let frames = runner::enter_day_care(&mut driver, starter, budget)?;
-                checkpoints.insert(
-                    "day-care".to_owned(),
-                    driver.checkpoint("campaign-day-care")?,
-                );
-                frames
-            };
-            let mut initial_revision = if until == "C25" {
-                Some(driver.flush()?)
-            } else {
-                None
-            };
-            let (endpoint, report) = runner::run_campaign_with_policy(
-                &mut driver,
-                &planner,
-                until,
-                budget - opening_frames,
-                runner::CampaignPolicy {
-                    league_pp: pp,
-                    rest_road,
-                },
-                |driver, step| {
-                    if step == "C24" && until == "C25" {
-                        initial_revision = Some(driver.flush()?);
-                    }
-                    if step == "C25" {
-                        let before = initial_revision.ok_or("Missing initial save revision")?;
-                        if driver.flush()? <= before {
-                            return Err("Hall of Fame reached without a new save revision".into());
-                        }
-                    }
-                    checkpoints.insert(
-                        step.to_owned(),
-                        driver.checkpoint(&format!("campaign-{step}"))?,
-                    );
-                    Ok(())
-                },
-            )?;
-            Ok((opening_frames, report, endpoint))
-        })();
-        let (opening_frames, report, endpoint) = play.map_err(|error| {
+        if conserve {
+            driver.conserve_victory_road()?;
+        }
+        let play = campaign_recording::Journey {
+            planner: &planner,
+            goal: until,
+            budget,
+            starter,
+            restored: copy.is_some(),
+            saved,
+            policy: runner::CampaignPolicy {
+                league_pp: pp,
+                rest_road,
+                waits,
+            },
+        }
+        .run(&mut driver, &mut checkpoints, follow_credits);
+        let reached = play.map_err(|error| {
             report_road_stop(error.as_ref(), None);
             // A diagnostic snapshot is never proof of a completed goal.
             match driver.checkpoint("campaign-stopped") {
@@ -3801,26 +4252,86 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
                 Err(reason) => format!("{error}. Could not record the stop ({reason})").into(),
             }
         })?;
+        let opening_frames = reached.opening_frames;
+        let endpoint = &reached.endpoint;
+        let report = &reached.report;
+        let hall_publication = reached.hall_publication;
         let checkpoint = match checkpoints.get(until) {
             Some(id) => id.clone(),
             None if until == "C25" => copy.clone().ok_or("Missing Hall checkpoint")?,
             None => driver.checkpoint(&format!("campaign-{until}"))?,
         };
+        let through_hall = opening_frames + report.frames;
+        let mut captured = None;
+        // Even a credits timeout must stop the worker and check C25. Do
+        // not checkpoint the title, issue a save or continue from there.
+        let followed = (|| -> Result<Option<credits::Report>> {
+            if !follow_credits {
+                return Ok(None);
+            }
+            let (_, published) = hall_publication.ok_or("Missing fresh Hall publication")?;
+            let save = c25_save(&branch, &checkpoint, endpoint.frame, published)?;
+            runner::verify_hall_save(endpoint, &save)?;
+            if driver.frames != through_hall || through_hall > budget {
+                return Err("Campaign frame accounting mismatch at C25".into());
+            }
+            let save = captured.insert(save);
+            credits::play(
+                &mut driver,
+                endpoint.frame,
+                published,
+                save,
+                budget - through_hall,
+            )
+            .map(Some)
+        })();
+        let acknowledged = driver.frames;
         client.stop()?;
+        let mut hall_verification = None;
         if until == "C25" {
             let saved = session::Session::open(&branch)?;
-            runner::verify_hall_save(&endpoint, saved.newest_save())?;
+            if captured
+                .as_deref()
+                .is_some_and(|bytes| bytes != saved.newest_save())
+            {
+                return Err("Hall save changed after C25".into());
+            }
+            if let Some((before, published)) = hall_publication {
+                let mut check = runner::HallVerification::default();
+                check.verify(&saved, before, published, endpoint, &executable, &backend)?;
+                hall_verification = Some(serde_json::json!({
+                    "published_revision": published, "booted":check.booted,
+                    "roster_matches":check.roster, "frames":check.frames,
+                }));
+            } else {
+                // A restored, completed checkpoint did not publish a fresh save.
+                runner::verify_hall_save(endpoint, saved.newest_save())?;
+            }
         }
-        let output = serde_json::json!({
+        let credits = followed.map_err(|error| {
+            format!("Credits stopped. The worker acknowledged {acknowledged} campaign frames before the error. {error}")
+        })?;
+        let total = through_hall + credits.as_ref().map_or(0, |r| r.frames);
+        let mut output = serde_json::json!({
+            "hall_verification": hall_verification,
             "branch": branch.to_str().ok_or("The branch path is not UTF-8")?,
             "checkpoint": checkpoint,
             "checkpoints":checkpoints,
-            "total_frames":opening_frames+report.frames,
+            "total_frames": total,
             "source_revision":revision,
             "conserve_road":conserve,"rest_road":rest_road,
             "league_pp":pp,
             "report": serde_json::to_value(report)?,
         });
+        if let Some(credits) = credits {
+            let frames = reached.verify_ending(&branch, &backend, &rom, &credits)?;
+            output["recording"] = serde_json::to_value(branch.join("recording"))?;
+            output["replayed"] = true.into();
+            output["replay_frames"] = frames.into();
+            output["credits"] = serde_json::to_value(credits)?;
+            output["opening_frames"] = opening_frames.into();
+            output["budget"] = budget.into();
+        }
         write_out(format_args!("{output}"))
     })();
     result.map_err(|error| {
@@ -4052,6 +4563,56 @@ fn backend(options: &BTreeMap<String, String>) -> Result<PathBuf> {
     )
 }
 
+fn kanto_badge(options: &BTreeMap<String, String>) -> Result<()> {
+    use pokebrute::kanto_badge::{self, MAX_FRAMES, Request};
+    if !options.contains_key("--new-game") {
+        return Err("Kanto badge requires --new-game. Existing sessions cannot be used.".into());
+    }
+    let rom = Path::new(options.get("--rom").ok_or("Missing --rom")?);
+    let sessions = Path::new(options.get("--sessions").ok_or("Missing --sessions")?);
+    let frames = options
+        .get("--frames")
+        .map(|v| v.parse::<u64>())
+        .transpose()
+        .map_err(|_| "Use --frames 1 to 240000")?
+        .unwrap_or(MAX_FRAMES);
+    if !(1..=MAX_FRAMES).contains(&frames) {
+        return Err("Use --frames 1 to 240000".into());
+    }
+    let _watch = interrupt::watch();
+    let request = Request {
+        rom,
+        sessions,
+        frames,
+        backend: &backend(options)?,
+        program: &std::env::current_exe()?,
+        cancelled: interrupt::requested,
+        world: if options.contains_key("--world-stream") {
+            Some(monitor::packet)
+        } else {
+            None
+        },
+    };
+    monitor::note(format_args!(
+        "New game only. Red and Blue lose money in a blackout. Yellow spends 1600 in-game on balls. Published saves stay in the new session."
+    ));
+    let report = kanto_badge::new_game(request, |p| {
+        let level = p.level.map(|n| format!("  Lv {n}")).unwrap_or_default();
+        monitor::note(format_args!(
+            "Kanto {:?}  {}  {}/{frames} frames{level}",
+            p.stage, p.event, p.frames
+        ));
+    })?;
+    if options.contains_key("--json") {
+        return write_out(format_args!("{}", serde_json::to_string_pretty(&report)?));
+    }
+    write_out(format_args!(
+        "Boulder Badge verified on cold Continue in {} frames.\nPlay session {}",
+        report.frames,
+        printable(&sessions.join(&report.session_id).to_string_lossy())
+    ))
+}
+
 /// Local scripted co-play: continue the saved game and raise the party lead
 /// to a target level on Route 1, healing with Mom or at the Viridian Pokemon
 /// Center. Supports saves in Pallet
@@ -4088,6 +4649,7 @@ fn grind(options: &BTreeMap<String, String>, program: &Path) -> Result<()> {
     }
     let save = options.contains_key("--save");
     let mut client = Client::spawn_headless(program, directory, &backend)?;
+    attach_world(&mut client, options.contains_key("--world-stream"))?;
     let mut driver = WorkerDriver::start(&mut client)?;
     let before = driver.client.revision();
     routine::continue_saved_game(&mut driver, 6000)?;
@@ -4100,7 +4662,7 @@ fn grind(options: &BTreeMap<String, String>, program: &Path) -> Result<()> {
         3_000_000,
         |report| {
             if let Some(event) = report.events.last() {
-                eprintln!("{}: {}", event.kind, event.detail);
+                monitor::note(format_args!("{}: {}", event.kind, event.detail));
             }
             last = Some(report.clone());
         },
@@ -4230,6 +4792,7 @@ fn travel(options: &BTreeMap<String, String>, program: &Path) -> Result<()> {
     let save = options.contains_key("--save");
     let backend = backend(options)?;
     let mut client = Client::spawn_headless(program, directory, &backend)?;
+    attach_world(&mut client, options.contains_key("--world-stream"))?;
     let mut driver = WorkerDriver::start(&mut client)?;
     let before = driver.client.revision();
     fn go(driver: &mut impl routine::Driver, to: &str, wild: Wild) -> Result<Walked> {
@@ -4241,7 +4804,11 @@ fn travel(options: &BTreeMap<String, String>, program: &Path) -> Result<()> {
         }
     }
     let walked = if options.contains_key("--trace") {
-        go(&mut Traced::new(&mut driver), to, wild)
+        go(
+            &mut Traced::with_output(&mut driver, monitor::note),
+            to,
+            wild,
+        )
     } else {
         go(&mut driver, to, wild)
     };
@@ -4469,6 +5036,7 @@ fn reach(options: &BTreeMap<String, String>) -> Result<()> {
         Ok(session::Session::open(directory)?.save.clone())
     })?;
     let mut client = Client::spawn_headless(&std::env::current_exe()?, directory, &backend)?;
+    attach_world(&mut client, options.contains_key("--world-stream"))?;
     let mut worker = WorkerDriver::start(&mut client)?;
     if worker.game != game::Game::Crystal {
         return Err(format!(
@@ -4479,7 +5047,8 @@ fn reach(options: &BTreeMap<String, String>) -> Result<()> {
     }
     let mut driver = Run::new(&mut worker);
     let trace = options.contains_key("--trace");
-    let (standing, memory) = opening.play(&mut driver, starter, until, trace)?;
+    let (standing, memory) =
+        opening.play_with_output(&mut driver, starter, until, trace.then_some(monitor::note))?;
     reach::arrived(until, &standing)?;
     let before = driver.flush()?;
     let saved = search::save_in_game(&mut driver)?;
@@ -5842,6 +6411,39 @@ mod tests {
     }
 
     #[test]
+    fn credits_require_a_new_campaign_to_c25_and_a_viable_budget() {
+        let refuse = |tail: &[&str]| {
+            let args = ["--session", "missing-directory", "--credits"]
+                .into_iter()
+                .chain(tail.iter().copied())
+                .map(String::from);
+            run("campaign", args).unwrap_err().to_string()
+        };
+        for args in [
+            &["--saved", "--until", "C25"][..],
+            &["--checkpoint", "example", "--until", "C25"],
+            &["--new", "--until", "C24"],
+            &["--new", "--until", "C1"],
+        ] {
+            assert!(refuse(args).contains("--new --until C25"));
+        }
+        assert!(refuse(&["--new", "--until", "C25", "--budget", "1"]).contains("--budget"));
+        let near = (pokebrute::credits::MIN_FRAMES + 2).to_string();
+        assert!(
+            refuse(&[
+                "--new",
+                "--until",
+                "C25",
+                "--budget",
+                &near,
+                "--road-wait",
+                "1"
+            ])
+            .contains("--budget")
+        );
+    }
+
+    #[test]
     fn campaign_validates_goals_and_frame_limits_before_opening_a_session() {
         assert!(top_help().contains("  campaign "));
         assert!(command_help("campaign").contains("campaign-branches"));
@@ -5861,7 +6463,29 @@ mod tests {
             run("campaign", args).unwrap_err().to_string()
         };
         assert_eq!(error(&[]), "Missing --until");
+        assert!(error(&["--until", "C22", "--road-wait", "1"]).contains("C23"));
+        assert!(error(&["--until", "C23", "--league-wait", "1"]).contains("C24"));
+        assert!(error(&["--until", "C24", "--league-wait", "121"]).contains("120"));
+        assert!(error(&["--until", "C25", "--road-wait", "0"]).contains("120"));
+        assert!(error(&["--until", "C25", "--road-wait", "4", "--budget", "4"]).contains("budget"));
         assert!(error(&["--until", "C23", "--league-pp", "mixed"]).contains("C24"));
+        for (mode, goal) in [("--saved", "C25"), ("--new", "C23")] {
+            let args = [
+                "--session",
+                "missing-directory",
+                mode,
+                "--until",
+                goal,
+                "--league-pp",
+                "coverage",
+            ];
+            assert!(
+                run("campaign", args.into_iter().map(String::from))
+                    .unwrap_err()
+                    .to_string()
+                    .contains("--league-pp")
+            );
+        }
         assert!(error(&["--until", "C25", "--league-pp", "unknown"]).contains("standard"));
         assert!(error(&["--until", "C2", "--new"]).contains("either"));
         assert!(error(&["--until", "C23", "--saved"]).contains("either"));
@@ -5935,6 +6559,24 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn starter_stream_is_only_for_regular_searches() {
+        for flag in ["--preview", "--allowance-status", "--short-wait"] {
+            let options = parse_options(
+                "starter-search",
+                ["--search-stream", flag].into_iter().map(String::from),
+            )
+            .unwrap();
+            assert!(
+                starter_search(&options)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("--search-stream")
+            );
+        }
+        assert!(parse_options("hunt", ["--search-stream"].into_iter().map(String::from)).is_err());
     }
 
     #[test]

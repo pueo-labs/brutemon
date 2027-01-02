@@ -1,5 +1,5 @@
 //! GBA L and R shoulder buttons on the real LeafGreen 1.0 and Emerald 1.0
-//! ROMs against this worktree's ABI-7 native bridge and protocol-8 worker.
+//! ROMs against this worktree's ABI-7 native bridge and versioned worker.
 
 use pokebrute::{
     client::Client,

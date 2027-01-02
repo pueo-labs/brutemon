@@ -336,9 +336,20 @@ pub struct AttemptDot<V = Dvs> {
     pub shiny: bool,
 }
 
+/// Two readable results in worker publication order. Neither is proof that
+/// a candidate was preserved or a save succeeded.
+#[derive(Debug, Clone, Copy)]
+pub struct Observed<V> {
+    pub latest: (u32, V),
+    pub best: (u32, V),
+}
+
 /// Live state of a search, shared by its workers and whoever displays it.
 #[derive(Debug)]
 pub struct Progress<V: Roll = Dvs> {
+    // A reserved slot is spent before seeking, even on a retry, early
+    // return or repeated trainer. Ordinary searches keep the old policy.
+    dispatch: Option<(u32, AtomicU32)>,
     /// Attempts finished, with or without DVs.
     pub finished: AtomicU32,
     /// Attempts where observation produced valid DVs.
@@ -356,7 +367,7 @@ pub struct Progress<V: Roll = Dvs> {
     /// Delays returned at any time. One that ends a second worker is a failed
     /// attempt, so it cannot end them all.
     ever_returned: Mutex<BTreeSet<u32>>,
-    best: Mutex<Option<(u32, V)>>,
+    observed: Mutex<Option<Observed<V>>>,
     distinct: Mutex<BTreeSet<V>>,
     /// Optional buffer of every readable attempt for live visualization.
     /// `None` keeps headless searches free of allocation and lock overhead.
@@ -375,6 +386,7 @@ pub struct Progress<V: Roll = Dvs> {
 impl<V: Roll> Default for Progress<V> {
     fn default() -> Self {
         Self {
+            dispatch: None,
             finished: AtomicU32::default(),
             readable: AtomicU32::default(),
             unreadable: AtomicU32::default(),
@@ -383,7 +395,7 @@ impl<V: Roll> Default for Progress<V> {
             target_met: AtomicBool::default(),
             returned: Mutex::default(),
             ever_returned: Mutex::default(),
-            best: Mutex::default(),
+            observed: Mutex::default(),
             distinct: Mutex::default(),
             dots: None,
             journal: None,
@@ -401,6 +413,31 @@ fn game_of<V: Roll>(delay: u32) -> (u32, u32) {
 }
 
 impl<V: Roll> Progress<V> {
+    /// One counter for the entire team. Resting or replacing a worker
+    /// never replenishes this batch.
+    pub fn reserved(slots: u32) -> Self {
+        Self {
+            dispatch: Some((slots, AtomicU32::new(0))),
+            ..Self::default()
+        }
+    }
+
+    fn take_slot(&self) -> bool {
+        self.dispatch.as_ref().is_none_or(|(limit, started)| {
+            started
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+                    (n < *limit).then(|| n + 1)
+                })
+                .is_ok()
+        })
+    }
+
+    pub fn started_slots(&self) -> Option<u32> {
+        self.dispatch
+            .as_ref()
+            .map(|(_, started)| started.load(Ordering::Relaxed))
+    }
+
     /// Whether `game` is the one that holds this trainer's ids. A game that
     /// repeats another is noted, and its delays are passed over.
     fn claim(&self, trainer: u32, game: u32) -> bool {
@@ -426,7 +463,12 @@ impl<V: Roll> Progress<V> {
 
     /// Best outcome so far and the delay that produced it.
     pub fn best(&self) -> Option<(u32, V)> {
-        *self.best.lock().unwrap_or_else(PoisonError::into_inner)
+        self.observed().map(|seen| seen.best)
+    }
+
+    /// A bounded preview without enabling a queue of every attempt.
+    pub fn observed(&self) -> Option<Observed<V>> {
+        *lock(&self.observed)
     }
 
     /// Number of distinct outcomes observed so far.
@@ -464,13 +506,17 @@ impl<V: Roll> Progress<V> {
                 .insert(dvs);
         }
         {
-            let mut best = self.best.lock().unwrap_or_else(PoisonError::into_inner);
-            let better = best.is_none_or(|(known, current)| {
-                (dvs.rank(target), std::cmp::Reverse(delay))
-                    > (current.rank(target), std::cmp::Reverse(known))
+            let mut observed = lock(&self.observed);
+            let seen = observed.get_or_insert(Observed {
+                latest: (delay, dvs),
+                best: (delay, dvs),
             });
-            if better {
-                *best = Some((delay, dvs));
+            seen.latest = (delay, dvs);
+            let (known, current) = seen.best;
+            if (dvs.rank(target), std::cmp::Reverse(delay))
+                > (current.rank(target), std::cmp::Reverse(known))
+            {
+                seen.best = (delay, dvs);
             }
         }
         if let Some(dots) = &self.dots {
@@ -2070,6 +2116,9 @@ fn run_attempts<V: Roll>(
         let Some(delay) = delays.next() else {
             break;
         };
+        if !progress.take_slot() {
+            break;
+        }
         let mut attempt = Attempt {
             index: delay,
             delay,
@@ -2443,6 +2492,11 @@ impl<V: Roll> admission::Crew for Team<'_, '_, V> {
 
     fn over(&self) -> bool {
         self.progress.stopped()
+            || self
+                .progress
+                .dispatch
+                .as_ref()
+                .is_some_and(|(limit, started)| started.load(Ordering::Relaxed) >= *limit)
             || self.share.over()
             || self.handles.iter().all(|handle| handle.is_finished())
     }
@@ -2854,6 +2908,7 @@ mod tests {
             time_of_day: None,
             repel_steps: None,
             encounter_kind: None,
+            game_clock: None,
             bug_contest: None,
             area: None,
             bag: None,
@@ -3155,6 +3210,58 @@ mod tests {
         };
         let error = approach_roll(&mut emulator).unwrap_err().to_string();
         assert!(error.contains("waiting changes the starter"), "{error}");
+    }
+
+    #[test]
+    fn shared_reservations_bound_retries_and_concurrent_dispatch() {
+        let progress = Progress::reserved(5);
+        let mut dying = Emulator {
+            fail_from: Some(3),
+            dies: true,
+            ..Emulator::default()
+        };
+        let first = run_attempts(
+            &mut dying,
+            BASE,
+            0..10,
+            None,
+            &progress,
+            &Slot::default(),
+            None,
+        );
+        assert_eq!(first.attempts.len(), 3);
+        assert!(first.failure.is_some());
+        assert_eq!(progress.started_slots(), Some(4));
+        let share = Share::new(&progress, 4, 6);
+        let retry = run_attempts(
+            &mut Emulator::default(),
+            BASE,
+            share.delays(),
+            None,
+            &progress,
+            &Slot::default(),
+            None,
+        );
+        assert_eq!(retry.attempts.len(), 1);
+        assert_eq!(retry.attempts[0].delay, 3);
+        assert_eq!(progress.started_slots(), Some(5));
+        let many = Progress::<Dvs>::reserved(107);
+        let slots = thread::scope(|s| {
+            let handles: Vec<_> = (0..12)
+                .map(|_| {
+                    s.spawn(|| {
+                        let mut total = 0;
+                        while many.take_slot() {
+                            total += 1;
+                        }
+                        total
+                    })
+                })
+                .collect();
+            handles.into_iter().map(|h| h.join().unwrap()).sum::<u32>()
+        });
+        assert_eq!(slots, 107);
+        assert_eq!(many.started_slots(), Some(107));
     }
 
     #[test]
@@ -3682,6 +3789,7 @@ mod tests {
                 time_of_day: None,
                 repel_steps: None,
                 encounter_kind: None,
+                game_clock: None,
                 bug_contest: None,
                 area: None,
                 bag: None,

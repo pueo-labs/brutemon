@@ -1,5 +1,31 @@
 # Research and decisions
 
+## What players know that a route needs
+
+| Player question | Research and resulting design |
+| --- | --- |
+| Could my Magikarp finish alone? | [Red, Blue and Yellow](players-kanto.md) distinguish what counts as help, battle exceptions, rival choices, trades and different Japanese encounters. Agree on the rules before training. |
+| Can we visit before the day ends? | [Gold, Silver and Crystal](players-johto.md) separate a badge from the surrounding conversations, weekly encounters and one-time choices. Recheck the [local game clock](game-time.md) and event flags before spending a trip. |
+| How do we make the search less tedious? | [Ruby, Sapphire, Emerald, FireRed and LeafGreen](players-gba.md) distinguish a fishing position from the tile fished, a viable doubles team from one strong lead, and a possible goal from an impossible stat combination. |
+| What should a spectator see? | [Observation cadence](world-stream.md#what-changes-together) follows fresh samples. During an HP change, compare roster identity separately. A countdown uses game minutes. A stale-view warning uses real elapsed time. |
+
+The guides include proposed regression checks, hints and decisions for
+players. They do not grant command support. Review the [capability matrix](capabilities.md)
+before offering a handoff.
+
+## Delivery research, 2027-01-01
+
+These references inform the [wave tests](next-waves.md).
+
+| Question | Reference and decision | Test to run |
+| --- | --- | --- |
+| Can advice turn into play? | [MCP tool discovery](https://modelcontextprotocol.io/specification/2026-07-28/server/tools) allows authorization to shape the visible list. Use one launch policy for discovery and calls. | Wave 2 caches a full list, starts each restricted server and tries every hidden tool directly. |
+| Can recovery fail again? | [SQLite crash testing](https://www.sqlite.org/testing.html) describes fault simulation and failures during recovery. Apply that method to existing session files. | Waves 1 and 4 cut writes, fail the next recovery operation and retry. Require the previous valid result and one durable charge. |
+| Will players notice a stop? | [W3C status guidance](https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html) motivates announcing changes while retaining focus. Use this as a native usability test. | Waves 5 and 6 check focus, audio-off cues and assistive technology for start, stall, pause and result. Avoid announcing each frame. |
+| Does a strong battler make a dependable companion? | [PokeAgent Challenge](https://arxiv.org/abs/2603.15563) studies battle decisions and long-context progression. Score these separately. | Waves 8 and 12 compare held-out turns and complete routes under equal information and budgets. Count failed and deferred trials. |
+
+## Historical research
+
 Reviewed: 2026-09-24 (see [findings from 2026-09-24](#findings-from-2026-09-24)); earlier sections reviewed 2026-09-20. This records public documentation, source inspection, and local environment observations. Subsequent Windows implementation evidence is maintained in [development](development.md). Model-performance and cartridge-transfer benchmarks remain unperformed.
 
 ## Findings that shape the design
@@ -180,3 +206,27 @@ A hacked game and its save must match the destination runtime. Epilogue separate
 8. Verify a physical cartridge round trip using the exact intended destination.
 
 The original research copied no upstream implementation code or model weights. The subsequent native build fetches a pinned mGBA source tree into an ignored build/source cache and Cargo downloads its resolved dependencies. Preserve their notices and complete the distribution audit; see [third-party notices](../THIRD_PARTY_NOTICES.md). Model weights have not been downloaded for this application.
+
+## Local coaching update for 2027-01-01
+
+For a 24 GB device, the [Ollama Qwen 4 catalog](https://registry.ollama.com/library/qwen4)
+lists a 37 GB 35B package. Smaller community files include Unsloth's
+[23 GB IQ1_M](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/tree/main/UD-IQ1_M)
+and [23.9 GB IQ2_XXS](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/tree/main/UD-IQ2_XXS).
+Measure working memory with a real context and the game running. File
+size alone cannot qualify a device. Evaluate any weight conversion with
+the same held-out choices and response schema. No Qwen 4 weights are
+included. The [local Qwen 3.6 trial](measurements.md#20-world-observation-and-local-coaching)
+exercises the existing service and deadline.
+
+[NanoJev](https://github.com/TianyuCodings/NanoJev/blob/main/README.en.md)
+scores choices on a supplied state. [JevHarness](https://github.com/TianyuCodings/JevHarness)
+describes separating task features and decisions from execution.
+[System1-Arena](https://arxiv.org/abs/2610.21244) motivates testing the
+kind of judgment a small model can handle. For this app, native code
+calculates damage, eligibility, timing and budget. A local model may
+rank the verified menu or defer. Compare the same held-out menu across
+scripts, language models and typed rankers. Preserve task failures and
+count option-order sensitivity, including when every option is poor.
+Treat an upstream demonstration as a design reference. Its timings
+do not establish performance on this machine.

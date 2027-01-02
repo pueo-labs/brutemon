@@ -39,12 +39,23 @@ Read-only system inspection on 2026-09-20 reported Windows, a Ryzen 7 7840U with
 
 ## Official games
 
+See the [eleven-title matrix](capabilities.md#completion-coverage-by-classic-title)
+for playable revisions. The cartridge column describes the intended
+destination and any recorded hardware results. A successful emulator
+test alone never qualifies a hardware write.
+
+The [private save checks](coverage-plan.md#private-save-checks) exercised
+English Gold, Silver, FireRed 1.1, LeafGreen 1.1, Ruby 1.2 and Sapphire 1.2
+on Linux. All six remain identification-only in the app. Only English
+LeafGreen **1.0** opens a LeafGreen session. The [Japanese edition
+catalog](editions.md#try-it-now) provides support information only.
+
 | Family | Initial scope | Runtime candidate | Cartridge route |
 | --- | --- | --- | --- |
 | Red / Blue / Yellow | English Yellow is identified and exercised on Windows: sessions, saves, checkpoints, observation, starter search, Route 1 co-play, and the desktop window. English Red and Blue (2026-12-23) are read through the Yellow reader, with starter searches for all three Kanto starters, Route 1 co-play, and export. Original games have no native shiny presentation; hunts target DVs that are shiny once traded to Gen 2 | mGBA through the Rust worker bridge (selected); Gen1Recomp deferred | Matching cartridge/save workflow; dumps of the owner's Red, Blue, and Yellow cartridges were read by `cart-dump`; a write to a Gen 1 cartridge is untested |
 | Gold / Silver / Crystal | Crystal 1.1 is the second official rules family. On Windows, sessions, saves, checkpoints, observation, navigation, starter search, and a shiny starter hunt in Elm's lab are verified. Grass, fishing, headbutt, and Odd Egg hunts were each played and sealed on the commercial ROM. Gold and Silver have no adapter | mGBA through the Rust worker bridge, with the MBC3 clock pinned in workers | Matching GB/GBC cartridge and checked 32,768-byte save (clock footer stripped) |
 | Ruby / Sapphire / Emerald | English Emerald (2026-12-23) has sessions, save validation, checkpoints, and export, checked headless on Linux. [Live observation and five wild battles](../tests/native_emerald_play.rs) in a private test. No hunt or qualified campaign. Ruby and Sapphire have no adapter | mGBA-backed integration | Matching GBA cartridge and checked save |
-| FireRed / LeafGreen | English LeafGreen 1.0 (2026-12-23) has sessions, save validation, checkpoints, export, and a command line starter search with a cold-booted save, checked headless on Linux. [Live observation and five wild battles](../tests/native_leafgreen_play.rs) in a private test. No wild hunt or qualified campaign. FireRed and LeafGreen 1.1 have no adapter | mGBA-backed integration | Matching GBA cartridge and checked save |
+| FireRed / LeafGreen | English LeafGreen 1.0 (2026-12-23) has sessions, save validation, checkpoints, export, and a command line starter search with a cold-booted save, checked headless on Linux. Current source also offers [MCP starter search](development.md#starter-search-allowances). [Live observation and five wild battles](../tests/native_leafgreen_play.rs) in a private test. No wild hunt or qualified campaign. FireRed and LeafGreen 1.1 have no adapter | mGBA-backed integration | Matching GBA cartridge and checked save |
 | Nintendo DS | [Phase 2](coverage-plan.md#phase-2-nintendo-ds) after the eleven classics. No admitted builds | Undecided | No qualified trade, transfer or hardware path |
 | Later console families | Deferred to separate integrations | Emulator/runtime to be researched per family | Separate hardware/save tooling required |
 
@@ -124,14 +135,61 @@ RTC metadata, flash/save hardware, ROM capacity, and real-hardware behavior requ
 
 Use the [qualification order](coverage-plan.md#eleven-core-games-twelve-build-targets).
 First extend Crystal, Red, Blue, Yellow, LeafGreen 1.0 and Emerald.
-Then qualify Gold and Silver, FireRed and another LeafGreen revision,
-Ruby and Sapphire. Each needs its own identity, save checks, live
+Then qualify Gold and Silver, FireRed 1.1, LeafGreen 1.1, Ruby 1.2 and
+Sapphire 1.2. Each identified build still needs save validation, live
 observations and played methods. An identical Emerald boot seed alone
 does not provide another independent search trial.
 
-Nintendo DS follows in phase 2. Keep Gen1Recomp on hold. Fan games
+Nintendo DS follows in phase 2. [Gen1Recomp compatibility planning](editions.md#modern-recompilations-and-recreations) is active. Implementation remains on hold. Fan games
 require a played hunt on the underlying retail title and separate
 build-specific rules. See the [original queue](https://github.com/pueo-labs/brutemon/issues/87)
 for historical context.
 
 For each new target, confirm the desired capability first. A watchable bounded task can be useful before a full-story agent or exact starter optimizer is available.
+
+## Controller layouts
+
+Automatic selection reads the device vendor and name exposed by the existing
+gamepad backend. A manual preset applies to all connected pads. Save it in
+**Settings > Controls** to use it on the next launch. The same face mapping
+applies in the launcher and in live play. Unrecognized pads start with the
+Nintendo layout. Use the tester to check the logical buttons before playing.
+
+| Preset | Confirm / in-game A | Back / in-game B |
+| --- | --- | --- |
+| NES / SNES | East | South |
+| Xbox | South (A) | East (B) |
+| PS5 | South (Cross) | East (Circle) |
+| Steam Deck | South (A) | East (B) |
+| Steam Controller | South (A) | East (B) |
+| USB two-button | South | West |
+
+The D-pad and left stick move. Shoulders or triggers provide L and R.
+In a hunt or Crystal watch session, press the top face button on its
+own to take control. In manual play it pauses and can resume its own
+uninterrupted pause. A pad without that button can stop a running hunt or
+watch session by holding Start and Select together for one second after
+a neutral sample. Use a single connected controller. Reconnects require
+a fresh release. Manual Start and Select stay available to the game.
+Synthetic button checks cannot establish adapter or hardware support.
+
+The controller's Start and Select equivalents depend on its OS mapping.
+For a Steam Deck or Steam Controller choose a gamepad template in
+[Steam Input](https://partner.steamgames.com/doc/features/steam_controller/legacy_mode).
+On a Steam Controller assign the left pad to D-pad directions. A virtual
+Xbox device uses the same face positions. Avoid binding the same press
+to both a keyboard command and a gamepad button.
+
+Use Up / Down for settings tabs. In Controls, Left / Right switches presets,
+confirm enters the tester, Back exits it and Start saves settings outside
+the tester. In the library, Select opens the import controls. Up / Down
+picks the game file, save file or confirmation step. In the file list
+Left opens the parent, Right opens Downloads and confirm opens the selected
+item. Back cancels browsing. A checked file still needs a separate add action.
+
+These presets target gamepads recognized by the OS. Some USB adapters expose
+different buttons or only a keyboard. The two-button preset covers one
+alternate layout. Text entry, detailed settings, replay and some task controls
+can still require a keyboard or pointer. Steam-specific trackpad gestures,
+gyro and rear buttons have no dedicated bindings here. Physical pad and
+SteamOS qualification remain open.

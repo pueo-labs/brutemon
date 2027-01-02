@@ -335,3 +335,88 @@ Recorded on Linux (`--release`, `--no-default-features` for ROM runs, ABI `7`, p
 - **Wave 8A live Crystal 1.1 Episode 5 (#251 / #161, #162, #164, #165, #166, `f259456`):** `src/mahogany.rs` and `tests/native_episode5.rs` from blank Crystal 1.1 cartridge through `C1..C15` (**7 badges**):
   - `mahogany_gym_ice_solver_finds_route_from_rom`: `0.01 s`, `10` inputs (`[North, North, North, West, North, East, South, West, North, East]`).
   - `plays_episode5_from_lake_of_rage_through_glacier_badge`: `171.21 s` author / `180.52 s` independent review, `1,093,062` frames, `C1..C15=Done`; `C13` Red Gyarados (`Defeated attempts=1 frames=3,896`) + `lance_agreed_to_help=true` (`c13_lance_lake_of_rage_help`); `C14` `rocket_password_1=true`, `rocket_password_2=true`, `rocket_b3f_office_open=true`, `rocket_murkrow_password=true`, `rocket_b2f_door_open=true`, `cleared_rocket_hideout=true`, `got_hm06_whirlpool=true`, all 5 `c14_prompt_rules` fired; `C15` `ice_slides=11`, `pryce_attempts=1`, `glacier_badge=true`, `lead_level=Some(44)`, `final_map=Some("MAHOGANY_GYM")`.
+
+## 19. Local advice and search checks on 2027-01-01
+
+Linux, revision `fe2043480966`. These checks ran under variable build load.
+Keep the operating policy unchanged pending paired repeats. See the
+[search procedure](development.md#paired-starter-search-baseline) and
+[local evaluators](development.md#local-decision-providers).
+
+### Can a small panel of decisions change the default?
+
+No. The private Crystal pilot has two open and four sealed decisions,
+six lineages and eight waits. Its maximum possible improvement over the
+script is 0.3725 points. The qualification margin is three points.
+
+With the installed Ollama `qwen3.6:27b` model, all four cold requests
+missed 15 seconds. Once loaded, all four still missed the two-second
+limit. A separate warm pass with a 15-second limit received four legal
+replies. Median latency was 10,432 ms. Mean score was 86.185 against
+86.205 for the script. That difference on four decisions does not establish
+a ranking. No model controlled play. No model downloads were needed.
+
+### Does a small batch need twelve workers?
+
+One run per configuration, fixed admission, best result without a game
+save. The table uses elapsed search time in milliseconds. Each GB or GBC
+run used 64 attempts and returned 64 distinct rolls. Every parallel
+schedule reproduced the serial delays, outcomes and winner.
+
+| Game | 1 worker | 2 | 4 | 8 | 12 |
+| --- | --- | --- | --- | --- | --- |
+| Yellow | 339 | 304 | 246 | 297 | 299 |
+| Red | 328 | 279 | 245 | 307 | 276 |
+| Blue | 333 | 335 | 313 | 265 | 273 |
+| Crystal | 142 | 228 | 210 | 215 | 312 |
+
+At this scale, startup and coordination can outweigh extra workers.
+For Crystal, total command time including the route was 3,305 ms at one
+worker and 3,662 ms at twelve. These numbers cannot establish a preferred
+worker count for long jobs. Compare repeated starts, load, memory across
+all processes and manual input latency before changing admission.
+
+LeafGreen used twelve attempts per search. The parallel runs split trainer
+ranges. The profiler replayed each range serially and matched its outcomes.
+Do not compare these as the same twelve delays across worker counts.
+One profiling process stopped during the final replay. The twelve-worker
+case and serial control were rerun together. At twelve workers the search
+took 16,342 ms and the coordinator alone reached a sampled 268,492 KiB.
+That excludes the separate worker processes and the replay cost.
+
+## 20. World observation and local coaching
+
+On 2027-01-01, a Linux headless debug build played a blank English
+Crystal 1.1 copy through the first five balls. The comparison used the
+same starter and endpoint with no advisor, the CPU script and the local
+Ollama `qwen3.6:35b` service. Every control reached Route 29 in 76,493
+frames with the same recorded inputs, milestone memory and SRAM checks.
+The script took 37 ms on this run. Its advice was to train. The episode
+stopped where requested.
+
+Four attempts with the installed model missed the two-second decision
+deadline. Observed time until fallback was 2,053, 2,066, 2,148 and
+2,128 ms, including host scheduling. The server was shared and load
+varied. A separate warm-up request took 159.7 s, including 158.3 s
+loading the model. Residency throughout the trials was unconfirmed.
+These are observations of the fallback path under contention. They
+cannot establish uncontended model latency or decision quality. Keep
+the script as the default. No NanoJev weights were evaluated here.
+
+The first model run delivered 37 snapshots, 384 deltas and a closing
+record. The script run delivered 14 snapshots, 201 deltas and a closing
+record. The game frames agree because sampling follows elapsed time
+and workers can advance at different speeds. Never use the message
+count as a gameplay budget. Repeat using the [live observation test
+recipes](development.md#follow-the-live-world) and report active runtime,
+cold load, host pressure, deferrals, advice quality and manual input
+latency separately.
+
+## 21. Crystal practice and fresh starts
+
+On 2027-01-01 new Chikorita and Totodile games finished in one campaign
+command apiece with settings selected in prior practice. Both repeated
+their League battles and matched their published save bytes on a second
+attempt from Indigo. See the [inputs, frame counts and build limits](development.md#replaying-the-practiced-choices-from-new-games).
+Keep these two cases separate from both the earlier failures and the
+60-attempt policy comparison. They use prior knowledge of the outcome.

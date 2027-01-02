@@ -57,6 +57,8 @@ const UNSUPPORTED_VERSION: i64 = -32022;
 
 /// Command tools that may run at once. A further call is refused.
 const MAX_RUNNING: usize = 4;
+/// A string token is echoed in every notification. Limit decoded UTF-8 bytes.
+const MAX_PROGRESS_TOKEN_BYTES: usize = 128;
 /// A tool that names no time budget gets this one, in seconds.
 const DEFAULT_SECONDS: u64 = 3600;
 const MAX_SECONDS: u64 = 86_400;
@@ -68,7 +70,7 @@ const OUTPUT_LIMIT: u64 = 8 * 1024 * 1024;
 const LINE_LIMIT: usize = 4 * 1024 * 1024;
 const RECORD_LIMIT: usize = 65_536;
 
-const INSTRUCTIONS: &str = "Brutémon plays the user's own Pokemon Red, Blue, Yellow, or Crystal 1.1 ROM in a local emulator, and searches LeafGreen 1.0's starter. Check guide with an exact game ID for offline goal support. Check supported before planning. Use name_preview offline for story nicknames across all six builds. For play start with doctor, then library to see the sessions. A played tool (reach, hunt, grind, travel, starter_search) needs an explicit budget, takes the session's writer lock, and is refused while a window or another worker owns the session. Campaign and train_reserve require an engine checkpoint and explicit frame and time budgets. Both play and lock a new copy, leaving the parent untouched. Every result is the JSON the command of the same name prints. Read its stop reason before the next call: a stop is a handback, not a failure to retry blindly. A find of a hunt is the user's to decide: ask before catching it or setting it aside. There is no tool that edits a save, a DV, an item, or memory, no savestate frame search, no button stream, and no cartridge upload. A kept Pokemon is a record of what was preserved, not a claim that it is legitimate or tournament legal. An unread value is unknown, never a negative.";
+const INSTRUCTIONS: &str = "Brutémon plays the user's own Pokemon Red, Blue, Yellow, or Crystal 1.1 ROM in a local emulator, and searches LeafGreen 1.0's starter. Check guide with an exact game ID for offline goal support. Check supported before planning. Use name_preview offline for story nicknames across all six builds. Use fastest_finish for practice suggestions from a stable save. Suggestions never authorize an action. For play start with doctor, then library to see the sessions. A played tool (reach, hunt, grind, travel, starter_search) needs an explicit budget, takes the session's writer lock, and is refused while a window or another worker owns the session. Campaign and train_reserve require an engine checkpoint and explicit frame and time budgets. Both play and lock a new copy, leaving the parent untouched. Every result is the JSON the command of the same name prints. Read its stop reason before the next call: a stop is a handback, not a failure to retry blindly. A find of a hunt is the user's to decide: ask before catching it or setting it aside. There is no tool that edits a save, a DV, an item, or memory, no savestate frame search, no button stream, and no cartridge upload. A kept Pokemon is a record of what was preserved, not a claim that it is legitimate or tournament legal. An unread value is unknown, never a negative.";
 
 type Output = Arc<Mutex<Box<dyn Write + Send>>>;
 
@@ -84,32 +86,136 @@ struct Progress {
     sent: Mutex<u64>,
 }
 
+/// A cancelled call must not leave readers or heartbeats queued behind
+/// another client's blocked write. Only the writer itself can be in I/O.
+fn while_open<T>(lock: &Mutex<T>, open: impl Fn() -> bool) -> Option<std::sync::MutexGuard<'_, T>> {
+    while open() {
+        match lock.try_lock() {
+            Ok(guard) => return Some(guard),
+            Err(std::sync::TryLockError::WouldBlock) => thread::sleep(Duration::from_millis(10)),
+            Err(std::sync::TryLockError::Poisoned(_)) => break,
+        }
+    }
+    None
+}
+
 impl Progress {
     fn note(&self, message: &str) {
-        let mut sent = self.sent.lock().unwrap();
-        // Nothing more is sent for a request the client cancelled.
-        if self.running.cancelled.load(Ordering::SeqCst) {
+        let received = Instant::now();
+        let preview = message.starts_with(crate::starter_watch::PREFIX);
+        let fresh = || {
+            self.running.can_report()
+                && (!preview || received.elapsed() < crate::starter_watch::MAX_AGE)
+        };
+        let Some(mut sent) = while_open(&self.sent, fresh) else {
             return;
-        }
+        };
         *sent += 1;
         let note = json!({
             "jsonrpc": "2.0",
             "method": "notifications/progress",
             "params": { "progressToken": self.token, "progress": *sent, "message": message },
         });
-        let mut out = self.out.lock().unwrap();
+        let Some(mut out) = while_open(&self.out, fresh) else {
+            return;
+        };
+        // Serialization with the final reply happens here. A slow output
+        // pipe can leave a reader waiting past cancellation or completion.
+        if !fresh() {
+            return;
+        }
         let _ = writeln!(out, "{note}");
         let _ = out.flush();
     }
 }
 
 /// One running `tools/call`, by its request id.
-#[derive(Default)]
 struct Running {
     cancelled: AtomicBool,
+    progress_closed: AtomicBool,
+    token: Option<Value>,
+    deadline: Instant,
+}
+
+impl Running {
+    fn new(seconds: u64, token: Option<Value>) -> Self {
+        Self {
+            token,
+            cancelled: AtomicBool::new(false),
+            progress_closed: AtomicBool::new(false),
+            deadline: Instant::now() + Duration::from_secs(seconds),
+        }
+    }
+
+    fn owns_token(&self, token: &Value) -> bool {
+        self.token.as_ref().is_some_and(|held| {
+            // Numeric spellings like 1 and 1.0 also collide in JSON clients.
+            held == token || (held.is_number() && held.as_f64() == token.as_f64())
+        })
+    }
+
+    fn stopped(&self) -> Option<Stopped> {
+        if self.cancelled.load(Ordering::SeqCst) {
+            Some(Stopped::Cancelled)
+        } else if Instant::now() >= self.deadline {
+            Some(Stopped::TimeBudget)
+        } else {
+            None
+        }
+    }
+
+    fn can_report(&self) -> bool {
+        !self.progress_closed.load(Ordering::SeqCst) && self.stopped().is_none()
+    }
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Access {
+    Offline,
+    Observe,
+    #[default]
+    Play,
+}
+
+impl Access {
+    fn parse(name: &str) -> Result<Self> {
+        match name {
+            "offline" => Ok(Self::Offline),
+            "observe" => Ok(Self::Observe),
+            "play" => Ok(Self::Play),
+            _ => Err("Access must be offline, observe or play".into()),
+        }
+    }
+    fn instructions(self) -> &'static str {
+        match self {
+            Self::Offline => {
+                "Offline advice only. Use guide or name_preview with inline data. No session access or play. オフライン専用です。セッションの参照や操作はできません。"
+            }
+            Self::Observe => {
+                "Read-only. Use guide or name_preview offline, library or session for saved progress, fastest_finish for a practice plan from a closed session. A snapshot never grants control. 読み取り専用です。保存済みの進行状況を確認できます。操作はできません。"
+            }
+            Self::Play => INSTRUCTIONS,
+        }
+    }
+    fn tools(self) -> Vec<Value> {
+        tools()
+            .into_iter()
+            .filter(|tool| {
+                let name = tool["name"].as_str().unwrap_or_default();
+                self == Self::Play
+                    || matches!(name, "guide" | "name_preview")
+                    || (self == Self::Observe
+                        && matches!(name, "library" | "session" | "fastest_finish"))
+            })
+            .collect()
+    }
+    fn ttl(self) -> u32 {
+        if self == Self::Play { 3_600_000 } else { 0 }
+    }
 }
 
 pub struct Server {
+    access: Access,
     /// The program to run for a command tool: this executable.
     program: PathBuf,
     /// The native bridge named when the server started, if any. A tool
@@ -324,6 +430,92 @@ const REACH_STOPS: [&str; crate::game::CRYSTAL_STOPS.len()] = {
     names
 };
 
+enum Feed {
+    Diagnostics,
+    World,
+    Starter(crate::starter_watch::Relay),
+}
+
+/// Read a physical line at a time. Never treat a fragment of an oversized
+/// record as a second update, or as an ordinary error for the final report.
+fn read_progress(
+    source: impl Read,
+    mut feed: Feed,
+    diagnostics: &Mutex<VecDeque<String>>,
+    mut emit: impl FnMut(&str),
+) {
+    use pokebrute::world_state::{Cache, INVALIDATED};
+    const LIMIT: usize = 65_536;
+    let mut world = Cache::default();
+    let mut last: Option<Instant> = None;
+    let mut reader = BufReader::new(source);
+    let mut bytes = Vec::new();
+    loop {
+        bytes.clear();
+        match (&mut reader)
+            .take(LIMIT as u64)
+            .read_until(b'\n', &mut bytes)
+        {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
+        let oversized = bytes.len() == LIMIT && !bytes.ends_with(b"\n");
+        let line = bytes.strip_suffix(b"\n").unwrap_or(&bytes);
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        if line.starts_with(b"@starter") {
+            // A sample can arrive immediately before a short search ends.
+            // Never throttle it as text or put rejected frames in diagnostics.
+            if let Feed::Starter(relay) = &mut feed
+                && let Some(message) = relay.accept(line)
+            {
+                emit(&message);
+            }
+        } else if line.starts_with(b"@world") && matches!(feed, Feed::World) {
+            // Validate the original length and UTF-8, including any padding.
+            // Only the physical line ending is framing.
+            if !oversized && let Ok(text) = std::str::from_utf8(line) {
+                emit(&world_note(&mut world, text));
+            } else {
+                world.invalidate();
+                emit(INVALIDATED);
+            }
+        } else if !oversized && !line.starts_with(b"@world") {
+            let text = String::from_utf8_lossy(line);
+            let text = text.trim_end();
+            if matches!(feed, Feed::Diagnostics)
+                && last.is_none_or(|at| at.elapsed() >= Duration::from_millis(200))
+            {
+                last = Some(Instant::now());
+                emit(text);
+            }
+            let mut tail = diagnostics.lock().unwrap();
+            if tail.len() == 20 {
+                tail.pop_front();
+            }
+            tail.push_back(text.to_owned());
+        }
+        if oversized && reader.skip_until(b'\n').is_err() {
+            break;
+        }
+    }
+}
+
+fn world_note(cache: &mut pokebrute::world_state::Cache, line: &str) -> String {
+    use pokebrute::world_state::{INVALIDATED, PREFIX};
+    if let Some(bytes) = line.strip_prefix(PREFIX)
+        && let Ok(packet) = cache.accept(bytes.as_bytes())
+        && let Ok(json) = serde_json::to_string(&packet)
+    {
+        return format!("{PREFIX}{json}");
+    }
+    cache.invalidate();
+    INVALIDATED.into()
+}
+
+fn offers_world(name: &str) -> bool {
+    matches!(name, "campaign" | "grind" | "travel" | "reach")
+}
+
 fn tool(
     name: &str,
     title: &str,
@@ -334,6 +526,13 @@ fn tool(
 ) -> Value {
     let mut properties = Map::new();
     fill(&mut properties);
+    if offers_world(name) {
+        boolean(
+            &mut properties,
+            "world_stream",
+            "Send sampled @world JSON and heartbeats instead of diagnostic progress. Requires _meta.progressToken. No extra play or controller authority.",
+        );
+    }
     json!({
         "name": name,
         "title": title,
@@ -379,12 +578,75 @@ pub fn tools() -> Vec<Value> {
             },
         ),
         tool(
-            "session",
-            "Read one session",
-            "Read one session: its game, saved revisions, capabilities, counts, keep records, and export receipts. Reads only and takes no lock. A keep record says what was preserved; it does not say the Pokemon is legitimate.",
+            "fastest_finish",
+            "Plan a practice finish from a saved game",
+            "Rank checks for a first Hall of Fame from the most recent verified save in a closed session. Includes team, evidence and unknowns. Gives no target time, leaderboard qualification or control. No game is started. 保存済みの状況から殿堂入りまでの確認事項を提案します。",
             true,
             &["session"],
             |p| string(p, "session", SESSION),
+        ),
+        tool(
+            "session",
+            "Read one session",
+            "Read one session's capabilities, saved revisions, counts, keeps and exports. A keep records preservation only. During play use receipts for published party progress or starter charges, or allowance_checkpoint for one balance. These reads take no lock and issue no action token.",
+            true,
+            &["session"],
+            |p| {
+                string(p, "session", SESSION);
+                string(
+                    p,
+                    "allowance_checkpoint",
+                    "Read charges for this checkpoint ID only.",
+                );
+                choices(
+                    p,
+                    "receipts",
+                    "Last recorded goal or up to 16 charged starter checkpoints. No live party check.",
+                    crate::guide::RECEIPTS,
+                );
+                string(
+                    p,
+                    "after",
+                    "For allowances only, the previous page's next_after.",
+                );
+                choices(
+                    p,
+                    "language",
+                    "Receipt summary language",
+                    crate::guide::LANGUAGES,
+                );
+            },
+        ),
+        tool(
+            "party_goal",
+            "Track saved party levels",
+            "Use status first. Review the saved party before sending its token back as expect. Start and retarget take level. History reads ten receipts at a time. Only history takes before. Tracks the current non-egg party without playing. Close play first.",
+            false,
+            &["session", "action"],
+            |p| {
+                string(p, "session", SESSION);
+                choices(
+                    p,
+                    "action",
+                    "Goal operation",
+                    crate::session::goals::ACTIONS,
+                );
+                choices(p, "language", "Summary language", crate::guide::LANGUAGES);
+                boolean(
+                    p,
+                    "preview",
+                    "Evaluate a new change with expect without recording it.",
+                );
+                integer(p, "level", "Target for start or retarget", 1, 100);
+                integer(
+                    p,
+                    "before",
+                    "Exclusive next_before event for older history",
+                    2,
+                    crate::session::goals::MAX_BEFORE as u64,
+                );
+                string(p, "expect", "Current status token for a change");
+            },
         ),
         tool(
             "inspect",
@@ -434,11 +696,22 @@ pub fn tools() -> Vec<Value> {
         tool(
             "guide",
             "Check game support",
-            "Offline catalog only. Supply an exact game ID and optionally a goal. Check supported. No local files, gameplay or eligibility check. Omit goal to list all commands for the game.",
+            "Offline catalog only. Supply a build or edition ID and optionally a goal and summary language. Check supported. Use game all to compare rows by supported_goals. No local files, gameplay or eligibility check. Omit goal to list all commands for the game.",
             true,
             &["game"],
             |p| {
-                choices(p, "game", "Exact game ID", &crate::guide::catalog_ids());
+                choices(
+                    p,
+                    "game",
+                    "Build ID, edition ID or all",
+                    &[crate::guide::catalog_ids(), vec!["all"]].concat(),
+                );
+                choices(
+                    p,
+                    "language",
+                    "Guide summary language, independent of game language",
+                    crate::guide::LANGUAGES,
+                );
                 choices(p, "goal", "Command or event", &crate::guide::GOALS);
             },
         ),
@@ -549,6 +822,20 @@ pub fn tools() -> Vec<Value> {
                     "maxLength": MAX_CHECKPOINT_LENGTH,
                 }));
                 choices(p, "until", "Goal to verify on the copy.", CRYSTAL_GOALS);
+                integer(
+                    p,
+                    "road_wait",
+                    "Extra neutral frames before C23. Counts toward frames.",
+                    1,
+                    pokebrute::runner::MAX_WAIT_FRAMES,
+                );
+                integer(
+                    p,
+                    "league_wait",
+                    "Extra neutral frames before C24. Counts toward frames.",
+                    1,
+                    pokebrute::runner::MAX_WAIT_FRAMES,
+                );
                 boolean(
                     p,
                     "rest_road",
@@ -741,7 +1028,7 @@ pub fn tools() -> Vec<Value> {
         ),
         tool(
             "grind",
-            "Raise the Yellow party lead",
+            "Train the lead on Route 1",
             "Red, Blue, and Yellow. The local scripted co-player battles on Route 1 until the lead reaches the target level, healing with Mom or at the Viridian Pokemon Center. The controller comes back, with the game left as it is, when the lead faints, a move that does not fit is offered, the battle budget is hit, or a catch cannot be made.",
             false,
             &["session", "target_level", "max_battles"],
@@ -780,7 +1067,7 @@ pub fn tools() -> Vec<Value> {
         ),
         tool(
             "travel",
-            "Walk one segment of Yellow",
+            "Walk one segment near Viridian City",
             "Red, Blue, and Yellow. Walk between Route 1, Viridian City, and its Pokemon Center. center heals there and stops at the door. The controller comes back when the lead faints or a move is offered.",
             false,
             &["session", "to", "max_seconds"],
@@ -813,9 +1100,42 @@ pub fn tools() -> Vec<Value> {
                 integer(
                     p,
                     "attempts",
-                    "Attempts to run. This is the budget. Every attempt is listed in the result.",
+                    "Per-call attempt budget. An allowance can reduce this batch.",
                     1,
                     20_000,
+                );
+                integer(
+                    p,
+                    "allowance",
+                    "Total attempt slots for this checkpoint. Requires preview or expect. New delays only, no save.",
+                    1,
+                    5_000_000,
+                );
+                string(
+                    p,
+                    "checkpoint",
+                    "Starter checkpoint ID for allowance mode only.",
+                );
+                boolean(
+                    p,
+                    "share_allowance",
+                    "Split one reservation across 2 to 64 requested workers.",
+                );
+                choices(
+                    p,
+                    "admission",
+                    "Shared batches only. Default measured.",
+                    &ADMISSION,
+                );
+                boolean(
+                    p,
+                    "preview",
+                    "Show the batch and remaining allowance without playing.",
+                );
+                string(
+                    p,
+                    "expect",
+                    "Reserve the exact batch using its preview token. Unused slots expire.",
                 );
                 string(
                     p,
@@ -838,6 +1158,11 @@ pub fn tools() -> Vec<Value> {
                     p,
                     "another",
                     "Look for one more: go on after the timings already played and leave out the starter an earlier call found. Default: false. Not with fresh.",
+                );
+                boolean(
+                    p,
+                    "search_stream",
+                    "Sample @starter JSON and heartbeats on _meta.progressToken during play. Counts include a possible historical replay. Read the final result for preservation and saves.",
                 );
                 boolean(
                     p,
@@ -1045,7 +1370,14 @@ fn confine(tool: &str, given: &Map<String, Value>, root: &Path) -> std::result::
         // These commands create siblings. The root itself has no confined sibling.
         if key == "session"
             && resolved == root
-            && (tool == "train_reserve" || given.contains_key("nickname"))
+            && (tool == "train_reserve"
+                || given.contains_key("nickname")
+                || matches!(tool, "starter_search" | "hunt")
+                    && given
+                        .get("workers")
+                        .and_then(Value::as_u64)
+                        .is_some_and(|n| n > 1)
+                || tool == "hunt" && given.contains_key("from_revision"))
         {
             return Err("A sibling copy needs a session below the sessions directory".into());
         }
@@ -1095,9 +1427,44 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
             .map(Plan::Read)
             .map_err(|error| error.to_string());
         }
-        "session" => {
+        "fastest_finish" => {
             arguments.only(&["session"])?;
             let directory = Path::new(arguments.required("session")?);
+            let route = pokebrute::session::fastest_finish(directory)
+                .map_err(|_| "A verified save in an idle, intact session is required".to_owned())?;
+            return serde_json::to_value(route)
+                .map(Plan::Read)
+                .map_err(|_| "The practice plan could not be encoded".to_owned());
+        }
+        "session" => {
+            arguments.only(&[
+                "session",
+                "allowance_checkpoint",
+                "receipts",
+                "after",
+                "language",
+            ])?;
+            let directory = Path::new(arguments.required("session")?);
+            if let Some(kind) = arguments.choice("receipts", crate::guide::RECEIPTS)? {
+                arguments.only(&["session", "receipts", "after", "language"])?;
+                return crate::guide::receipts(
+                    directory,
+                    kind,
+                    arguments.text("after")?,
+                    arguments
+                        .choice("language", crate::guide::LANGUAGES)?
+                        .unwrap_or("en"),
+                )
+                .map(Plan::Read)
+                .map_err(|e| e.to_string());
+            }
+            arguments.only(&["session", "allowance_checkpoint"])?;
+            if let Some(id) = arguments.text("allowance_checkpoint")? {
+                check_checkpoint(id)?;
+                return crate::session::allowance::status(directory, id)
+                    .map(Plan::Read)
+                    .map_err(|e| e.to_string());
+            }
             if !directory.join("session.json").is_file() {
                 return Err(format!(
                     "Not a Brutémon session directory: {}",
@@ -1109,6 +1476,56 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
                 "keeps": records(&directory.join("keeps"), "keep.json", keep_record),
                 "exports": records(&directory.join("exports"), "receipt.json", export_record),
             })));
+        }
+        "party_goal" => {
+            arguments.only(&[
+                "session", "action", "expect", "level", "language", "before", "preview",
+            ])?;
+            let preview = arguments.flag("preview")?;
+            let action = arguments
+                .choice("action", crate::session::goals::ACTIONS)?
+                .ok_or("Missing action")?;
+            let expect = arguments.text("expect")?;
+            let level = arguments.number("level", 1, 100)?;
+            let before = arguments.number("before", 2, crate::session::goals::MAX_BEFORE as u64)?;
+            if matches!(action, "start" | "retarget") != level.is_some()
+                || matches!(action, "history" | "status") == expect.is_some()
+                || (before.is_some() && action != "history")
+            {
+                return Err(
+                    "Start and retarget need level. Changes need expect. Only history takes before"
+                        .into(),
+                );
+            }
+            push(&[
+                "party-goal",
+                "--session",
+                arguments.required("session")?,
+                "--action",
+                action,
+            ]);
+            if preview {
+                if matches!(action, "status" | "history") {
+                    return Err("Only changes take preview".into());
+                }
+                push(&["--preview"]);
+            }
+            if let Some(cursor) = before {
+                push(&["--before", &cursor.to_string()]);
+            }
+            if let Some(lang) = arguments.choice("language", crate::guide::LANGUAGES)? {
+                push(&["--language", lang]);
+            }
+            if let Some(token) = expect {
+                if token.len() != 64 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    return Err("Invalid goal token".into());
+                }
+                push(&["--expect", token]);
+            }
+            if let Some(n) = level {
+                push(&["--level", &n.to_string()]);
+            }
+            (120, None)
         }
         "inspect" => {
             arguments.only(&["rom", "save"])?;
@@ -1131,7 +1548,7 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
             (120, Some("session"))
         }
         "reach" => {
-            arguments.only(&["session", "starter", "until", "max_seconds"])?;
+            arguments.only(&["session", "starter", "until", "max_seconds", "world_stream"])?;
             push(&["reach", "--session", arguments.required("session")?]);
             if let Some(starter) = arguments.choice("starter", &STARTERS)? {
                 push(&["--starter", starter]);
@@ -1142,10 +1559,19 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
             (arguments.budget("max_seconds", 1, MAX_SECONDS)?, None)
         }
         "guide" => {
-            arguments.only(&["game", "goal"])?;
+            arguments.only(&["game", "goal", "language"])?;
+            let language = arguments
+                .choice("language", crate::guide::LANGUAGES)?
+                .unwrap_or("en");
             let game = arguments.required("game")?;
             let requested = arguments.choice("goal", &crate::guide::GOALS)?;
-            let report = crate::guide::catalog(game, requested).map_err(|e| e.to_string())?;
+            if game == "all" {
+                return serde_json::to_value(crate::guide::compare(requested, language))
+                    .map(Plan::Read)
+                    .map_err(|e| e.to_string());
+            }
+            let report =
+                crate::guide::catalog(game, requested, language).map_err(|e| e.to_string())?;
             return serde_json::to_value(report)
                 .map(Plan::Read)
                 .map_err(|e| e.to_string());
@@ -1206,6 +1632,9 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
                 "frames",
                 "max_seconds",
                 "league_pp",
+                "road_wait",
+                "league_wait",
+                "world_stream",
                 "rest_road",
                 "conserve_road",
             ])?;
@@ -1216,6 +1645,11 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
                 .choice("until", CRYSTAL_GOALS)?
                 .ok_or("'until' is required")?;
             let frames = arguments.budget("frames", 1, MAX_CAMPAIGN_FRAMES)?;
+            let waits = pokebrute::runner::CampaignWaits {
+                road: arguments.number("road_wait", 1, pokebrute::runner::MAX_WAIT_FRAMES)?,
+                league: arguments.number("league_wait", 1, pokebrute::runner::MAX_WAIT_FRAMES)?,
+            };
+            waits.validate(until, frames).map_err(|e| e.to_string())?;
             push(&[
                 "campaign",
                 "--session",
@@ -1227,6 +1661,12 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
                 "--budget",
                 &frames.to_string(),
             ]);
+            if let Some(n) = waits.road {
+                push(&["--road-wait", &n.to_string()]);
+            }
+            if let Some(n) = waits.league {
+                push(&["--league-wait", &n.to_string()]);
+            }
             for (key, option) in [
                 ("rest_road", "--rest-road"),
                 ("conserve_road", "--conserve-road"),
@@ -1420,6 +1860,7 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
         "grind" => {
             arguments.only(&[
                 "session",
+                "world_stream",
                 "target_level",
                 "max_battles",
                 "heal_below",
@@ -1451,7 +1892,14 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
             (seconds(&arguments)?, None)
         }
         "travel" => {
-            arguments.only(&["session", "to", "wild", "save", "max_seconds"])?;
+            arguments.only(&[
+                "session",
+                "to",
+                "wild",
+                "save",
+                "max_seconds",
+                "world_stream",
+            ])?;
             push(&["travel", "--session", arguments.required("session")?]);
             let to = arguments
                 .choice("to", &["viridian-city", "center", "route-1"])?
@@ -1469,11 +1917,18 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
             arguments.only(&[
                 "session",
                 "attempts",
+                "allowance",
+                "share_allowance",
+                "admission",
+                "checkpoint",
+                "preview",
+                "expect",
                 "target",
                 "starter",
                 "workers",
                 "fresh",
                 "another",
+                "search_stream",
                 "keep_best",
                 "max_seconds",
             ])?;
@@ -1484,6 +1939,57 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
             ]);
             let attempts = arguments.budget("attempts", 1, 20_000)?.to_string();
             push(&["--attempts", &attempts]);
+            if let Some(limit) = arguments.number("allowance", 1, 5_000_000)? {
+                let checkpoint = arguments.required("checkpoint")?;
+                check_checkpoint(checkpoint)?;
+                let preview = arguments.flag("preview")?;
+                let expect = arguments.text("expect")?;
+                let shared = arguments.flag("share_allowance")?;
+                let policy = arguments.choice("admission", &ADMISSION)?;
+                if preview == expect.is_some()
+                    || arguments.flag("fresh")?
+                    || arguments.flag("another")?
+                    || arguments.flag("keep_best")?
+                    || shared != arguments.number("workers", 1, 64)?.is_some_and(|n| n > 1)
+                    || (!shared && policy.is_some())
+                {
+                    return Err(
+                        "Use preview or expect, share_allowance for multiple workers, no replay or save".into(),
+                    );
+                }
+                if shared {
+                    push(&[
+                        "--share-allowance",
+                        "--admission",
+                        policy.unwrap_or("measured"),
+                    ]);
+                }
+                push(&[
+                    "--checkpoint",
+                    checkpoint,
+                    "--allowance",
+                    &limit.to_string(),
+                ]);
+                if let Some(token) = expect {
+                    if token.len() != 64 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
+                        return Err("Invalid starter allowance token".into());
+                    }
+                    push(&["--expect", token]);
+                } else {
+                    push(&["--preview"]);
+                }
+            } else if [
+                "preview",
+                "expect",
+                "checkpoint",
+                "share_allowance",
+                "admission",
+            ]
+            .iter()
+            .any(|k| given.contains_key(*k))
+            {
+                return Err("Starter preview, expect and checkpoint require allowance".into());
+            }
             if let Some(wanted) = arguments.text("target")? {
                 push(&["--target", target(wanted)?]);
             }
@@ -1498,6 +2004,12 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
             }
             if arguments.flag("another")? {
                 push(&["--another"]);
+            }
+            if arguments.flag("search_stream")? {
+                if arguments.flag("preview")? {
+                    return Err("search_stream needs a played starter search".into());
+                }
+                push(&["--search-stream"]);
             }
             if arguments.flag("keep_best")? {
                 push(&["--save", "best"]);
@@ -1514,6 +2026,9 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
         }
         _ => unreachable!("the caller checks the tool name"),
     };
+    if offers_world(name) && arguments.flag("world_stream")? {
+        command.push("--world-stream".into());
+    }
     Ok(Plan::Command {
         arguments: command,
         seconds,
@@ -1523,7 +2038,7 @@ fn plan(name: &str, given: &Map<String, Value>) -> std::result::Result<Plan, Str
 
 /// Commands that load the native bridge take the server's `--backend`.
 fn takes_backend(command: &str) -> bool {
-    !matches!(command, "inspect" | "prepare" | "export")
+    !matches!(command, "party-goal" | "inspect" | "prepare" | "export")
 }
 
 enum Stopped {
@@ -1546,6 +2061,7 @@ struct Finished {
 impl Server {
     pub fn new(program: PathBuf, backend: Option<PathBuf>, out: Box<dyn Write + Send>) -> Self {
         Self {
+            access: Access::default(),
             program,
             backend,
             out: Arc::new(Mutex::new(out)),
@@ -1646,6 +2162,17 @@ impl Server {
             }
             return;
         };
+        // Inline replies must also be distinguishable from an outstanding
+        // command, including while its final response is being flushed.
+        if self.calls.lock().unwrap().contains_key(&id.to_string()) {
+            self.send(&error(
+                id,
+                INVALID_REQUEST,
+                "This request id belongs to a call that is still running",
+                None,
+            ));
+            return;
+        }
         if method == "initialize" {
             self.send(&self.initialize(id, &params));
             return;
@@ -1660,15 +2187,15 @@ impl Server {
                 json!({
                     "supportedVersions": Self::supported(),
                     "capabilities": { "tools": {} },
-                    "instructions": INSTRUCTIONS,
-                    "ttlMs": 3_600_000,
+                    "instructions": self.access.instructions(),
+                    "ttlMs": self.access.ttl(),
                     "cacheScope": "public",
                 }),
             )),
             "ping" => self.send(&complete(id, json!({}))),
             "tools/list" => self.send(&complete(
                 id,
-                json!({ "tools": tools(), "ttlMs": 3_600_000, "cacheScope": "public" }),
+                json!({ "tools": self.access.tools(), "ttlMs": self.access.ttl(), "cacheScope": "public" }),
             )),
             "tools/call" => self.call(id, params),
             _ => self.send(&error(
@@ -1697,14 +2224,44 @@ impl Server {
                 "protocolVersion": version,
                 "capabilities": { "tools": {} },
                 "serverInfo": server_info(),
-                "instructions": INSTRUCTIONS,
+                "instructions": self.access.instructions(),
             },
         })
     }
 
     fn call(self: &Arc<Self>, id: Value, params: Value) {
+        let token = params
+            .get("_meta")
+            .and_then(|meta| meta.get("progressToken"));
+        if let Some(token) = token {
+            if !token.is_number()
+                && token
+                    .as_str()
+                    .is_none_or(|s| s.len() > MAX_PROGRESS_TOKEN_BYTES)
+            {
+                self.send(&error(id, INVALID_PARAMS, &format!("progressToken must be a number or a string of at most {MAX_PROGRESS_TOKEN_BYTES} UTF-8 bytes"), None));
+                return;
+            }
+            if self
+                .calls
+                .lock()
+                .unwrap()
+                .values()
+                .any(|call| call.owns_token(token))
+            {
+                self.send(&error(
+                    id,
+                    INVALID_PARAMS,
+                    "This progressToken is still in use",
+                    None,
+                ));
+                return;
+            }
+        }
         let name = params.get("name").and_then(Value::as_str).unwrap_or("");
-        let known = tools()
+        let known = self
+            .access
+            .tools()
             .iter()
             .any(|tool| tool.get("name").and_then(Value::as_str) == Some(name));
         if !known {
@@ -1737,7 +2294,7 @@ impl Server {
         let checked = if matches!(name, "name_preview" | "guide") {
             // Inline data only, even before the first session exists.
             plan(name, given)
-        } else if matches!(name, "library" | "session") {
+        } else if matches!(name, "library" | "session" | "fastest_finish") {
             confine(name, given, &root).and_then(|()| plan(name, given))
         } else {
             plan(name, given).and_then(|planned| confine(name, given, &root).map(|()| planned))
@@ -1747,17 +2304,30 @@ impl Server {
                 let text = serde_json::to_string_pretty(&value).unwrap_or_default();
                 self.send(&complete(id, text_result(text, Some(value), false)));
             }
+            Ok(Plan::Command { .. }) if self.access != Access::Play => self.send(&complete(
+                id,
+                refusal("This access mode cannot run commands"),
+            )),
             Ok(Plan::Command {
                 arguments,
                 seconds,
                 line_as,
             }) => {
-                let token = params
-                    .get("_meta")
-                    .and_then(|meta| meta.get("progressToken"))
-                    .filter(|token| token.is_string() || token.is_number())
-                    .cloned();
-                self.start(id, arguments, seconds, line_as, token);
+                if arguments.iter().any(|arg| arg == "--world-stream") && token.is_none() {
+                    self.send(&complete(
+                        id,
+                        refusal("world_stream needs _meta.progressToken"),
+                    ));
+                    return;
+                }
+                if arguments.iter().any(|arg| arg == "--search-stream") && token.is_none() {
+                    self.send(&complete(
+                        id,
+                        refusal("search_stream needs _meta.progressToken"),
+                    ));
+                    return;
+                }
+                self.start(id, arguments, seconds, line_as, token.cloned());
             }
             // A wrong argument is the caller's to fix, so it is a tool
             // result the model can read, not a protocol error.
@@ -1775,7 +2345,7 @@ impl Server {
         line_as: Option<&'static str>,
         token: Option<Value>,
     ) {
-        let running = Arc::new(Running::default());
+        let running = Arc::new(Running::new(seconds, token.clone()));
         {
             let mut calls = self.calls.lock().unwrap();
             // A second call under a running call's id could not be told
@@ -1786,6 +2356,20 @@ impl Server {
                     id,
                     INVALID_REQUEST,
                     "This request id belongs to a call that is still running",
+                    None,
+                ));
+                return;
+            }
+            // Check again under the same lock as insertion.
+            if token
+                .as_ref()
+                .is_some_and(|t| calls.values().any(|call| call.owns_token(t)))
+            {
+                drop(calls);
+                self.send(&error(
+                    id,
+                    INVALID_PARAMS,
+                    "This progressToken is still in use",
                     None,
                 ));
                 return;
@@ -1809,8 +2393,7 @@ impl Server {
         };
         thread::spawn(move || {
             let finished = slot.server.run(&arguments, seconds, &running, token);
-            let server = Arc::clone(&slot.server);
-            drop(slot);
+            running.progress_closed.store(true, Ordering::SeqCst);
             let result = match finished {
                 // No further message is sent for a cancelled request.
                 Ok(Finished {
@@ -1827,7 +2410,7 @@ impl Server {
                 Ok(finished) => outcome(finished, seconds, line_as),
                 Err(problem) => refusal(format!("The command could not be run: {problem}")),
             };
-            server.send(&complete(id, result));
+            slot.respond(&running, &complete(id, result));
         });
     }
 
@@ -1840,6 +2423,23 @@ impl Server {
         running: &Arc<Running>,
         token: Option<Value>,
     ) -> Result<Finished> {
+        if let Some(stopped) = running.stopped() {
+            return Ok(Finished {
+                success: false,
+                stdout: String::new(),
+                truncated: false,
+                stderr: Vec::new(),
+                stopped: Some(stopped),
+                left_running: false,
+            });
+        }
+        let feed = if arguments.iter().any(|arg| arg == "--search-stream") {
+            Feed::Starter(crate::starter_watch::Relay::new(arguments, seconds)?)
+        } else if arguments.iter().any(|arg| arg == "--world-stream") {
+            Feed::World
+        } else {
+            Feed::Diagnostics
+        };
         let mut command = Command::new(&self.program);
         command.args(arguments);
         if let Some(backend) = &self.backend
@@ -1874,79 +2474,70 @@ impl Server {
             })
         });
         let notes = progress.clone();
+        // Keep already-read diagnostics available even if a descendant
+        // retains stderr until the request runs out of time.
+        let tail = Arc::new(Mutex::new(VecDeque::new()));
+        let diagnostics = Arc::clone(&tail);
         let lines = thread::spawn(move || {
-            let mut tail: VecDeque<String> = VecDeque::new();
-            let mut last: Option<Instant> = None;
-            let mut stderr = BufReader::new(stderr);
-            let mut bytes = Vec::new();
-            loop {
-                bytes.clear();
-                // Bytes, so a line that is not UTF-8 does not end the read.
-                match (&mut stderr).take(65536).read_until(b'\n', &mut bytes) {
-                    Ok(0) | Err(_) => break,
-                    Ok(_) => {}
+            read_progress(stderr, feed, &diagnostics, |line| {
+                if let Some(notes) = &notes {
+                    notes.note(line);
                 }
-                let line = String::from_utf8_lossy(&bytes).trim_end().to_owned();
-                // Progress is the command's own standard error, at most
-                // five lines a second.
-                if let Some(notes) = &notes
-                    && last.is_none_or(|last| last.elapsed() >= Duration::from_millis(200))
-                {
-                    last = Some(Instant::now());
-                    notes.note(&line);
-                }
-                if tail.len() == 20 {
-                    tail.pop_front();
-                }
-                tail.push_back(line);
-            }
-            Vec::from(tail)
+            });
         });
         let started = Instant::now();
-        let deadline = started + Duration::from_secs(seconds);
         let mut heartbeat = started + HEARTBEAT;
-        let mut stopped = None;
+        let mut sending: Option<thread::JoinHandle<()>> = None;
         let status = loop {
-            if let Some(status) = child.try_wait()? {
-                break Some(status);
-            }
-            // A quiet command still says it is alive.
-            if let Some(progress) = &progress
-                && Instant::now() >= heartbeat
-            {
-                heartbeat += HEARTBEAT;
-                progress.note(&format!(
-                    "Running for {} seconds of at most {seconds}.",
-                    started.elapsed().as_secs()
-                ));
-            }
-            if running.cancelled.load(Ordering::SeqCst) {
-                stopped = Some(Stopped::Cancelled);
-            } else if Instant::now() >= deadline {
-                stopped = Some(Stopped::TimeBudget);
-            }
-            if stopped.is_some() {
-                // The game worker reads its commands from this child. When
-                // the child goes, the worker's input closes and it exits.
+            if running.stopped().is_some() {
+                // Closing the command closes its game worker's input.
                 let _ = child.kill();
                 let _ = child.wait();
                 break None;
             }
-            thread::sleep(Duration::from_millis(25));
+            match child.try_wait() {
+                Ok(Some(status)) => break Some(status),
+                Ok(None) => {}
+                Err(problem) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(problem.into());
+                }
+            }
+            // A blocked heartbeat must never delay the child watchdog.
+            // At most one heartbeat can be waiting on a slow output.
+            if let Some(progress) = &progress
+                && Instant::now() >= heartbeat
+                && sending.as_ref().is_none_or(thread::JoinHandle::is_finished)
+            {
+                heartbeat = Instant::now() + HEARTBEAT;
+                let progress = Arc::clone(progress);
+                sending = Some(thread::spawn(move || {
+                    progress.note(&format!(
+                        "Running for {} seconds of at most {seconds}.",
+                        started.elapsed().as_secs()
+                    ));
+                }));
+            }
+            thread::sleep(
+                Duration::from_millis(25)
+                    .min(running.deadline.saturating_duration_since(Instant::now())),
+            );
         };
-        // The pipes close when the last process holding them exits, and a
-        // worker holds the command's standard error. A worker that does
-        // not exit must not hold this call, and its slot, for good.
-        let output = join_within(reader, PIPE_WAIT);
-        let messages = join_within(lines, PIPE_WAIT);
+        // Both readers share one cleanup allowance inside the job deadline.
+        // A detached reader may still drain a pipe. It cannot publish late.
+        let until = running.deadline.min(Instant::now() + PIPE_WAIT);
+        let output = join_until(reader, until, running);
+        let messages = join_until(lines, until, running);
         let left_running = output.is_none() || messages.is_none();
         let (stdout, truncated) = output.unwrap_or_default();
+        let stderr = std::mem::take(&mut *tail.lock().unwrap()).into();
         Ok(Finished {
             success: status.is_some_and(|status| status.success()),
             stdout,
             truncated,
-            stderr: messages.unwrap_or_default(),
-            stopped,
+            stderr,
+            stopped: running.stopped(),
             left_running,
         })
     }
@@ -1972,6 +2563,23 @@ struct Slot {
     key: String,
 }
 
+impl Slot {
+    // Keep the id reserved through the final flush. Never hold the calls
+    // mutex while waiting for output. Cancellation can win after child exit
+    // or while a different response is using the output stream.
+    fn respond(self, running: &Running, message: &Value) {
+        let Some(mut out) = while_open(&self.server.out, || {
+            !running.cancelled.load(Ordering::SeqCst)
+        }) else {
+            return;
+        };
+        if !running.cancelled.load(Ordering::SeqCst) {
+            let _ = writeln!(out, "{message}");
+            let _ = out.flush();
+        }
+    }
+}
+
 impl Drop for Slot {
     fn drop(&mut self) {
         let mut calls = self
@@ -1979,19 +2587,21 @@ impl Drop for Slot {
             .calls
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        calls.remove(&self.key);
+        if let Some(call) = calls.remove(&self.key) {
+            call.progress_closed.store(true, Ordering::SeqCst);
+        }
     }
 }
 
-/// The thread's result, or None when it has not ended within `limit`. The
-/// thread is then left to end on its own.
-fn join_within<T>(handle: thread::JoinHandle<T>, limit: Duration) -> Option<T> {
-    let deadline = Instant::now() + limit;
+/// A late reader is left to end on its own.
+fn join_until<T>(handle: thread::JoinHandle<T>, deadline: Instant, running: &Running) -> Option<T> {
     while !handle.is_finished() {
-        if Instant::now() >= deadline {
+        if running.cancelled.load(Ordering::SeqCst) || Instant::now() >= deadline {
             return None;
         }
-        thread::sleep(Duration::from_millis(10));
+        thread::sleep(
+            Duration::from_millis(10).min(deadline.saturating_duration_since(Instant::now())),
+        );
     }
     handle.join().ok()
 }
@@ -2023,7 +2633,7 @@ fn training_outcome(mut finished: Finished, seconds: u64) -> Value {
 /// Turn a finished command into a tool result.
 fn outcome(finished: Finished, seconds: u64, line_as: Option<&'static str>) -> Value {
     let worker = if finished.left_running {
-        " A process it started did not exit within 5 seconds and may still hold the session."
+        " A pipe did not close in time. A worker may still hold the session."
     } else {
         ""
     };
@@ -2033,7 +2643,7 @@ fn outcome(finished: Finished, seconds: u64, line_as: Option<&'static str>) -> V
         .find(|line| line.starts_with("Named hunt branch "));
     if let Some(Stopped::TimeBudget) = finished.stopped {
         let mut text = format!(
-            "Stopped at the time budget of {seconds} seconds. The command was stopped before it printed a result.{worker} A step that was saving or sealing may be incomplete, so a catch can be saved without a keep record. Read the session before the next step."
+            "Stopped at the time budget of {seconds} seconds. The command or its output exceeded the deadline.{worker} A step that was saving or sealing may be incomplete, so a catch can be saved without a keep record. Read the session before the next step."
         );
         if branch.is_some() {
             text.push_str(
@@ -2089,12 +2699,25 @@ fn outcome(finished: Finished, seconds: u64, line_as: Option<&'static str>) -> V
 
 /// Serve until the input closes. Nothing but protocol messages is written
 /// to standard output.
-pub fn serve(backend: Option<PathBuf>) -> Result<()> {
-    let server = Arc::new(Server::new(
+pub fn serve(backend: Option<PathBuf>, mode: &str, catalog: bool) -> Result<()> {
+    let access = Access::parse(mode)?;
+    if backend.is_some() && (catalog || access != Access::Play) {
+        return Err("Only a play server accepts --backend".into());
+    }
+    if catalog {
+        println!(
+            "{}",
+            json!({"schema_version":1,"access":mode,"instructions":access.instructions(),"tools":access.tools()})
+        );
+        return Ok(());
+    }
+    let mut server = Server::new(
         std::env::current_exe()?,
         backend,
         Box::new(std::io::stdout()),
-    ));
+    );
+    server.access = access;
+    let server = Arc::new(server);
     let stdin = std::io::stdin();
     let mut input = stdin.lock();
     let mut line = Vec::new();
@@ -2358,7 +2981,9 @@ mod tests {
             [
                 "doctor",
                 "library",
+                "fastest_finish",
                 "session",
+                "party_goal",
                 "inspect",
                 "prepare",
                 "reach",
@@ -2445,6 +3070,21 @@ mod tests {
         assert!(confine("library", &given("sessions", &root), &root).is_ok());
         assert!(confine("train_reserve", &given("session", &root), &root).is_err());
         assert!(confine("train_reserve", &given("session", &inside), &root).is_ok());
+        for (name, options) in [
+            ("starter_search", json!({"workers":3})),
+            (
+                "starter_search",
+                json!({"workers":3,"share_allowance":true}),
+            ),
+            ("hunt", json!({"workers":2})),
+            ("hunt", json!({"from_revision":1})),
+        ] {
+            let mut args = options.as_object().unwrap().clone();
+            args.insert("session".into(), json!(root));
+            assert!(confine(name, &args, &root).is_err());
+            args.insert("session".into(), json!(inside));
+            assert!(confine(name, &args, &root).is_ok());
+        }
         let mut named = given("session", &root);
         named.insert("nickname".into(), json!("FALKNER JR"));
         assert!(confine("hunt", &named, &root).is_err());
@@ -2542,6 +3182,68 @@ mod tests {
             Plan::Command { arguments, .. } => Ok(arguments),
             Plan::Read(_) => Err("read".into()),
         }
+    }
+
+    #[test]
+    fn starter_stream_does_not_imply_play_budget_or_save() {
+        let call = |args| planned("starter_search", args);
+        let base = json!({"session":"s","attempts":3});
+        let mut watch = base.clone();
+        watch["search_stream"] = true.into();
+        let mut expected = call(base).unwrap();
+        expected.push("--search-stream".into());
+        assert_eq!(call(watch.clone()).unwrap(), expected);
+        watch["search_stream"] = "true".into();
+        assert!(call(watch).is_err());
+        assert!(call(json!({"session":"s","search_stream":true})).is_err());
+        assert!(call(json!({"session":"s","attempts":1,"world_stream":true})).is_err());
+    }
+
+    #[test]
+    fn starter_allowance_cannot_fall_back_to_unbounded_play() {
+        let args = json!({"session":"s","attempts":4,"allowance":7,"checkpoint":"checkpoint-1-2-0","preview":true});
+        let call = |args| planned("starter_search", args);
+        assert!(call(args.clone()).unwrap().contains(&"--preview".into()));
+        for (field, value) in [
+            ("preview", json!(false)),
+            ("search_stream", json!(true)),
+            ("checkpoint", json!("../other")),
+            ("expect", json!("a".repeat(64))),
+            ("fresh", json!(true)),
+            ("another", json!(true)),
+            ("workers", json!(2)),
+            ("keep_best", json!(true)),
+            ("allowance", json!(0)),
+            ("attempts", json!(0)),
+        ] {
+            let mut bad = args.clone();
+            bad[field] = value;
+            assert!(call(bad).is_err(), "{field}");
+        }
+        let mut team = args.clone();
+        team["share_allowance"] = true.into();
+        assert!(call(team.clone()).is_err());
+        team["workers"] = 3.into();
+        assert!(
+            call(team.clone())
+                .unwrap()
+                .contains(&"--share-allowance".into())
+        );
+        team["admission"] = "auto".into();
+        assert!(call(team).is_err());
+        assert!(
+            planned(
+                "starter_search",
+                json!({"session":"s","workers":2,"share_allowance":true})
+            )
+            .is_err()
+        );
+        let mut spend = args;
+        spend.as_object_mut().unwrap().remove("preview");
+        spend["expect"] = json!("a".repeat(64));
+        assert!(call(spend.clone()).unwrap().contains(&"--expect".into()));
+        spend.as_object_mut().unwrap().remove("allowance");
+        assert!(call(spend).is_err());
     }
 
     #[test]
@@ -2699,6 +3401,33 @@ mod tests {
                 .get("structuredContent")
                 .is_none()
         );
+    }
+
+    #[test]
+    fn neutral_campaign_timing_is_opt_in_and_shares_the_frame_budget() {
+        let mut request = json!({
+            "session":"s","checkpoint":"checkpoint-1","until":"C25",
+            "frames":200_000,"max_seconds":60,"road_wait":4,"league_wait":30
+        });
+        let args = planned("campaign", request.clone()).unwrap();
+        assert!(args.ends_with(&[
+            "--road-wait".into(),
+            "4".into(),
+            "--league-wait".into(),
+            "30".into()
+        ]));
+        for key in ["road_wait", "league_wait"] {
+            for value in [json!(0), json!(121), json!(true), json!("4"), json!(-1)] {
+                let mut invalid = request.clone();
+                invalid[key] = value;
+                assert!(planned("campaign", invalid).is_err());
+            }
+        }
+        request["frames"] = json!(35);
+        assert!(planned("campaign", request.clone()).is_err());
+        request["frames"] = json!(10_000);
+        request["until"] = json!("C23");
+        assert!(planned("campaign", request).is_err());
     }
 
     #[test]
@@ -3232,6 +3961,306 @@ mod tests {
         }
     }
 
+    #[test]
+    fn cancellation_after_child_exit_suppresses_the_queued_result() {
+        let sink = Sink::default();
+        let server = Arc::new(Server::new(
+            std::env::current_exe().unwrap(),
+            None,
+            Box::new(sink.clone()),
+        ));
+        let blocked = server.out.lock().unwrap();
+        // The test harness exits immediately without executing any tests.
+        server.start(
+            json!(41),
+            vec!["--exact".into(), "no-such-test".into()],
+            60,
+            None,
+            None,
+        );
+        let running = Arc::clone(&server.calls.lock().unwrap()["41"]);
+        until("child exit and reader cleanup", || {
+            running.progress_closed.load(Ordering::SeqCst)
+        });
+        assert!(!server.idle(), "request id released before final output");
+        server.handle(
+            &json!({"jsonrpc":"2.0","method":"notifications/cancelled",
+            "params":{"requestId":41}})
+            .to_string(),
+        );
+        assert!(running.cancelled.load(Ordering::SeqCst));
+        until("cancelled call to release its slot", || server.idle());
+        drop(blocked);
+        assert!(replies(&sink).is_empty());
+    }
+
+    #[test]
+    fn starter_reader_forwards_only_bounded_public_frames_and_ignores_other_feeds() {
+        use crate::starter_watch::{INVALIDATED, PREFIX, Relay};
+        let args = planned(
+            "starter_search",
+            json!({"session":"s","attempts":4,"search_stream":true}),
+        )
+        .unwrap();
+        let sample = |sequence| {
+            format!(
+                "{PREFIX}{}",
+                json!({
+                    "schema_version":1,"sequence":sequence,"source":"starter_search",
+                    "game_id":game::Game::Yellow.id(),"authorizes_input":false,
+                    "phase":"searching","elapsed_ms":24,"attempt_budget":4,
+                    "history_recheck_planned":false,"workers":1,"finished":0,"readable":0,"unreadable":0
+                })
+            )
+        };
+        let mut bytes = format!(
+            "{}\r\n@world private\n{}{}\n",
+            sample(2),
+            sample(3),
+            " ".repeat(2048)
+        )
+        .into_bytes();
+        bytes.extend_from_slice(b"@starter \xff\n@starter ");
+        bytes.extend(std::iter::repeat_n(b'x', 131_072));
+        bytes.extend_from_slice(b"private-fragment\nordinary error\n");
+        bytes.extend_from_slice(sample(5).as_bytes());
+        let diagnostics = Mutex::new(VecDeque::new());
+        let mut sent = Vec::new();
+        read_progress(
+            &bytes[..],
+            Feed::Starter(Relay::new(&args, 60).unwrap()),
+            &diagnostics,
+            |line| sent.push(line.to_owned()),
+        );
+        assert_eq!(sent.len(), 3);
+        assert_eq!(sent[1], INVALIDATED);
+        for (index, sequence) in [(0, 2), (2, 5)] {
+            let frame: Value =
+                serde_json::from_str(sent[index].strip_prefix(PREFIX).unwrap()).unwrap();
+            assert_eq!(frame["sequence"], sequence);
+            assert_eq!(frame["authorizes_input"], false);
+            assert!(!sent[index].contains("private"));
+        }
+        assert_eq!(diagnostics.into_inner().unwrap(), ["ordinary error"]);
+        for feed in [Feed::Diagnostics, Feed::World] {
+            let diagnostics = Mutex::new(VecDeque::new());
+            read_progress(sample(2).as_bytes(), feed, &diagnostics, |_| {
+                panic!("unrequested frame")
+            });
+            assert!(diagnostics.into_inner().unwrap().is_empty());
+        }
+    }
+
+    #[test]
+    fn stream_reader_validates_framing_and_never_relabels_fragments() {
+        use pokebrute::world_state::{
+            Cursor, INVALIDATED, Kind, MAX_BYTES, PREFIX, Packet, SCHEMA_VERSION,
+        };
+        let reset = |sequence| {
+            let packet = Packet {
+                schema_version: SCHEMA_VERSION,
+                kind: Kind::Reset,
+                cursor: Cursor {
+                    stream_id: "watch".into(),
+                    game_id: game::Game::Crystal.id().into(),
+                    sequence,
+                    owner: pokebrute::control::Owner::Agent,
+                    frame: sequence,
+                    epoch: 1,
+                    revision: 0,
+                    policy: pokebrute::observation::Policy::MemoryAssisted,
+                },
+                base_sequence: None,
+                sections: Default::default(),
+                authorizes_input: false,
+            };
+            format!("{PREFIX}{}", serde_json::to_string(&packet).unwrap())
+        };
+        let mut bytes = format!(
+            "{}\r\n@world \n@world\r\n{}{}\n",
+            reset(1),
+            reset(2),
+            " ".repeat(MAX_BYTES)
+        )
+        .into_bytes();
+        bytes.extend_from_slice(b"@world \xff\n@world ");
+        bytes.extend(std::iter::repeat_n(b'x', 131_072));
+        bytes.extend_from_slice(b"private-fragment\nordinary error\n");
+        bytes.extend_from_slice(reset(3).as_bytes());
+        let diagnostics = Mutex::new(VecDeque::new());
+        let mut sent = Vec::new();
+        read_progress(&bytes[..], Feed::World, &diagnostics, |line| {
+            sent.push(line.to_owned())
+        });
+        assert_eq!(sent.len(), 7);
+        assert_eq!(sent[0], reset(1));
+        assert!(sent[1..6].iter().all(|note| note == INVALIDATED));
+        assert_eq!(sent[6], reset(3));
+        assert_eq!(diagnostics.into_inner().unwrap(), ["ordinary error"]);
+    }
+
+    #[test]
+    fn world_relay_drops_raw_text_and_marks_a_gap() {
+        use pokebrute::world_state::{Cache, INVALIDATED};
+        let mut cache = Cache::default();
+        for bad in [
+            "session private-sentinel",
+            "@world private-sentinel",
+            "@world {\"secret\":\"private-sentinel\"}",
+        ] {
+            assert_eq!(world_note(&mut cache, bad), INVALIDATED);
+            assert!(cache.latest().is_none());
+        }
+    }
+
+    #[test]
+    fn progress_token_size_is_measured_in_decoded_utf8_bytes() {
+        let (server, sink) = server();
+        let limit = "é".repeat(MAX_PROGRESS_TOKEN_BYTES / 2);
+        for (token, valid) in [
+            (json!(limit), true),
+            (json!(format!("{limit}a")), false),
+            (Value::Null, false),
+            (json!({}), false),
+        ] {
+            let mut metadata = meta();
+            metadata["progressToken"] = token;
+            let reply = ask(
+                &server,
+                &sink,
+                json!({
+                    "jsonrpc":"2.0","id":1,"method":"tools/call","params":{"_meta":metadata,"name":"guide"}
+                }),
+            );
+            if valid {
+                assert!(reply.get("result").is_some());
+            } else {
+                assert_eq!(reply["error"]["code"], INVALID_PARAMS);
+            }
+            assert!(server.idle());
+        }
+    }
+
+    #[test]
+    fn duplicate_ids_and_tokens_are_refused_before_inline_handlers() {
+        let (server, sink) = server();
+        let running = Arc::new(Running::new(60, Some(json!(1))));
+        server
+            .calls
+            .lock()
+            .unwrap()
+            .insert("7".into(), Arc::clone(&running));
+        for method in ["initialize", "ping", "tools/list", "tools/call"] {
+            let reply = ask(
+                &server,
+                &sink,
+                json!({
+                    "jsonrpc":"2.0","id":7,"method":method,"params":{"_meta": meta(), "name":"library"}
+                }),
+            );
+            assert_eq!(reply["error"]["code"], INVALID_REQUEST);
+        }
+        assert!(!server.handshake.load(Ordering::SeqCst));
+        for token in [json!(1), json!(1.0)] {
+            let mut metadata = meta();
+            metadata["progressToken"] = token;
+            let reply = ask(
+                &server,
+                &sink,
+                json!({
+                    "jsonrpc":"2.0","id":8,"method":"tools/call","params":{"_meta":metadata,"name":"library"}
+                }),
+            );
+            assert_eq!(reply["error"]["code"], INVALID_PARAMS);
+        }
+        assert!(!running.owns_token(&json!("1")));
+        assert!(!running.cancelled.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn request_id_and_token_stay_reserved_during_the_final_write() {
+        let sink = Sink::default();
+        let server = Arc::new(Server::new(
+            std::env::current_exe().unwrap(),
+            None,
+            Box::new(sink.clone()),
+        ));
+        let blocked = sink.0.lock().unwrap();
+        server.start(
+            json!(42),
+            vec!["--exact".into(), "no-such-test".into()],
+            60,
+            None,
+            Some(json!("active")),
+        );
+        until("final write to start", || server.out.try_lock().is_err());
+        assert!(server.calls.lock().unwrap()["42"].owns_token(&json!("active")));
+        drop(blocked);
+        until("final flush", || server.idle());
+        let all = replies(&sink);
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0]["id"], 42);
+        server.start(
+            json!(43),
+            vec!["--exact".into(), "no-such-test".into()],
+            60,
+            None,
+            Some(json!("active")),
+        );
+        until("token reuse", || server.idle());
+        assert!(replies(&sink)[1].get("result").is_some());
+    }
+
+    #[test]
+    fn delayed_progress_cannot_outlive_cancellation_or_the_final_reply() {
+        for cancel in [false, true] {
+            let (server, sink) = server();
+            let running = Arc::new(Running::new(60, None));
+            let progress = Progress {
+                out: Arc::clone(&server.out),
+                token: json!("late"),
+                running: Arc::clone(&running),
+                sent: Mutex::new(0),
+            };
+            let blocked = server.out.lock().unwrap();
+            thread::scope(|scope| {
+                let writer = scope.spawn(|| progress.note("waiting for output"));
+                until("notification to queue", || {
+                    progress.sent.try_lock().is_err()
+                });
+                let pending = scope.spawn(|| progress.note("waiting for notification order"));
+                if cancel {
+                    running.cancelled.store(true, Ordering::SeqCst);
+                } else {
+                    running.progress_closed.store(true, Ordering::SeqCst);
+                }
+                until(
+                    "cancelled notifications to exit before stdout resumes",
+                    || writer.is_finished() && pending.is_finished(),
+                );
+                drop(blocked);
+            });
+            progress.note("after closure");
+            assert!(replies(&sink).is_empty());
+        }
+    }
+
+    #[test]
+    fn blocked_readers_share_the_request_deadline_and_observe_cancellation() {
+        for cancel in [false, true] {
+            let running = Running::new(if cancel { 60 } else { 0 }, None);
+            running.cancelled.store(cancel, Ordering::SeqCst);
+            let deadline = running.deadline.min(Instant::now() + PIPE_WAIT);
+            for _ in 0..2 {
+                let (release, held) = std::sync::mpsc::channel::<()>();
+                let reader = thread::spawn(move || held.recv_timeout(Duration::from_secs(2)));
+                // No cleanup grace period after expiry or cancellation.
+                assert!(join_until(reader, deadline, &running).is_none());
+                release.send(()).unwrap();
+            }
+        }
+    }
+
     /// A real child process, started the way a tool call starts one, is
     /// stopped by the client's cancellation and by its time budget.
     #[test]
@@ -3263,6 +4292,13 @@ mod tests {
         server.start(json!(7), child(), 300, None, Some(json!("p1")));
         // Its standard error arrives as progress while it runs.
         until("two progress notes", || progress(&sink).len() >= 2);
+        // A different id cannot redirect progress from the active call.
+        server.start(json!(9), child(), 300, None, Some(json!("p1")));
+        assert!(
+            replies(&sink)
+                .iter()
+                .any(|r| r["id"] == 9 && r["error"]["code"] == INVALID_PARAMS)
+        );
         // The id of a running call cannot start a second one.
         server.start(json!(7), child(), 300, None, None);
         until("the refusal", || {
@@ -3320,7 +4356,7 @@ mod tests {
         let started = Instant::now();
         server.start(json!(8), child(), 2, None, None);
         until("the late result", || {
-            replies(&sink).iter().any(|reply| reply["id"] == 8)
+            server.idle() && replies(&sink).iter().any(|reply| reply["id"] == 8)
         });
         assert!(started.elapsed() < Duration::from_secs(60));
         assert!(server.idle());
@@ -3342,7 +4378,7 @@ mod tests {
                 .calls
                 .lock()
                 .unwrap()
-                .insert(id.to_string(), Arc::new(Running::default()));
+                .insert(id.to_string(), Arc::new(Running::new(5, None)));
         }
         server.start(json!("next"), vec!["doctor".into()], 5, None, None);
         let all = replies(&sink);
@@ -3356,9 +4392,23 @@ mod tests {
     fn a_thread_that_does_not_end_is_not_waited_for() {
         let slow = thread::spawn(|| thread::sleep(Duration::from_secs(3)));
         let started = Instant::now();
-        assert!(join_within(slow, Duration::from_millis(100)).is_none());
+        assert!(
+            join_until(
+                slow,
+                Instant::now() + Duration::from_millis(100),
+                &Running::new(5, None)
+            )
+            .is_none()
+        );
         assert!(started.elapsed() < Duration::from_secs(2));
         let quick = thread::spawn(|| 5);
-        assert_eq!(join_within(quick, Duration::from_secs(5)), Some(5));
+        assert_eq!(
+            join_until(
+                quick,
+                Instant::now() + Duration::from_secs(5),
+                &Running::new(5, None)
+            ),
+            Some(5)
+        );
     }
 }

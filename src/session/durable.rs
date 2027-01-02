@@ -68,6 +68,8 @@ pub fn create_dir_all(path: &Path) -> Result<()> {
 /// Write a whole file beside `target`, then rename it into place: after a
 /// power cut `target` is absent or the earlier file, or it is this one.
 pub(super) fn replace(target: &Path, bytes: &[u8]) -> Result<()> {
+    #[cfg(all(test, unix))]
+    record::refused(target)?;
     let name = target
         .file_name()
         .and_then(|name| name.to_str())

@@ -1,4 +1,9 @@
-//! Read-only availability and evidence. No session, worker or input authority.
+//! Read-only availability and evidence. No worker or input authority.
+mod editions;
+pub(crate) use editions::{LANGUAGES, history_ja, party_summary_ja, preview_ja};
+mod receipts;
+pub(crate) use receipts::{RECEIPTS, receipts};
+mod revisions;
 mod targets;
 use pokebrute::{
     Result,
@@ -12,16 +17,103 @@ use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::Path};
 
 pub(crate) fn catalog_ids() -> Vec<&'static str> {
+    comparison_ids().chain(revisions::ids()).collect()
+}
+
+fn comparison_ids() -> impl Iterator<Item = &'static str> {
     Game::ALL
         .map(Game::id)
         .into_iter()
         .chain(targets::TARGETS.map(|t| t.id))
-        .collect()
+        .chain(editions::EDITIONS.map(|e| e.id))
+}
+
+/// Compact, offline capability comparison. A row lists command support only.
+/// No need to open a file or construct per-event evidence to compare editions.
+#[derive(Serialize)]
+pub(crate) struct Comparison {
+    schema_version: u8,
+    source: &'static str,
+    goal: Option<String>,
+    authorizes_input: bool,
+    rows: Vec<ComparisonRow>,
+}
+
+#[derive(Serialize)]
+struct ComparisonRow {
+    id: &'static str,
+    kind: &'static str,
+    reference_ids: Vec<&'static str>,
+    supported_goals: Vec<&'static str>,
+    summary: String,
+}
+
+pub(crate) fn compare(requested: Option<&str>, language: &str) -> Comparison {
+    let rows = comparison_ids()
+        .map(|id| {
+            let game = Game::from_id(id);
+            let supported_goals: Vec<_> = game
+                .into_iter()
+                .flat_map(|g| {
+                    GOALS
+                        .into_iter()
+                        .filter(move |n| requested.is_none_or(|r| r == *n) && goal(g, n).supported)
+                })
+                .collect();
+            let (kind, en, ja) = if game.is_some() {
+                ("adapter", "adapter", "対応版")
+            } else if targets::by_id(id).is_some() {
+                ("identified_only", "identification only", "識別のみ")
+            } else {
+                ("unverified_edition", "unverified edition", "未検証の版")
+            };
+            let summary = if language == "ja" {
+                let names = supported_goals
+                    .iter()
+                    .map(|n| editions::goal_label(n))
+                    .collect::<Vec<_>>();
+                format!(
+                    "{ja} / {}",
+                    if names.is_empty() {
+                        "該当なし".into()
+                    } else {
+                        names.join("、")
+                    }
+                )
+            } else {
+                format!(
+                    "{en} / {}",
+                    if supported_goals.is_empty() {
+                        "none".into()
+                    } else {
+                        supported_goals.join(", ")
+                    }
+                )
+            };
+            ComparisonRow {
+                id,
+                kind,
+                reference_ids: revisions::grouped(id),
+                supported_goals,
+                summary,
+            }
+        })
+        .collect();
+    Comparison {
+        schema_version: 1,
+        source: "catalog_comparison",
+        goal: requested.map(String::from),
+        authorizes_input: false,
+        rows,
+    }
 }
 
 const MATRIX: &str = "https://github.com/pueo-labs/brutemon/blob/main/docs/capabilities.md";
-pub(crate) const GOALS: [&str; 10] = [
+pub(crate) const GOALS: [&str; 13] = [
     "play",
+    "party-goal",
+    "grind",
+    "travel",
     "starter-search",
     "hunt",
     "odd-egg",
@@ -61,6 +153,20 @@ fn goal(game: Game, name: &'static str) -> Goal {
             });
             (c.available, c.note, name)
         }
+        "party-goal" => (
+            true,
+            "Track the whole saved party. Close play and read status first. This never starts training.",
+            "party-goal",
+        ),
+        "grind" | "travel" => (
+            matches!(game, Game::Red | Game::Blue | Game::Yellow),
+            if name == "grind" {
+                "Route 1 training for the lead only. Check the starting position and set a battle limit."
+            } else {
+                "One segment between Route 1, Viridian City and its Center. Check the starting position and set a time limit."
+            },
+            name,
+        ),
         "hunt" => (
             hunt::admit(game, hunt::Method::WildGrass { map: "ROUTE_29" }).is_ok(),
             "Crystal grass, fishing, Headbutt or Odd Egg. Check each method's requirements.",
@@ -240,7 +346,8 @@ fn route_checks(game: Game, rom: Option<&[u8]>) -> Result<Value> {
         "edition":edition,
         "engine":"Original cartridge data only. No engine run or recompiled game coverage.",
         "source":source,
-        "reviewed_on":"2026-12-29",
+        "reviewed_on":if game == Game::Crystal { "2027-01-01" } else { "2026-12-29" },
+        "week":(game == Game::Crystal).then(pokebrute::world_state::calendar::crystal_week),
         "checks":checks,
         "eligible_now":null,
         "authorizes_input":false,
@@ -255,7 +362,15 @@ const UNKNOWN: &str = "Unknown build. Check the exact edition before preparing a
 pub(crate) struct Report<'a> {
     schema_version: u8,
     #[serde(skip_serializing_if = "Option::is_none")]
+    reference_build: Option<revisions::Reference>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    reference_ids: Vec<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     planned_build: Option<targets::Target>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    edition: Option<editions::Edition>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    summary_ja: Option<String>,
     campaign_next_check: Option<&'static str>,
     game_id: Option<&'static str>,
     source: &'static str,
@@ -270,13 +385,21 @@ pub(crate) struct Report<'a> {
     next_step: Option<&'static str>,
 }
 
-pub(crate) fn catalog<'a>(id: &str, requested: Option<&'a str>) -> Result<Report<'a>> {
+pub(crate) fn catalog<'a>(
+    id: &str,
+    requested: Option<&'a str>,
+    language: &str,
+) -> Result<Report<'a>> {
     let game = Game::from_id(id);
     let target = targets::by_id(id);
-    if game.is_none() && target.is_none() {
+    let edition = editions::lookup(id);
+    let reference = revisions::by_id(id);
+    if game.is_none() && target.is_none() && edition.is_none() && reference.is_none() {
         return Err("Unknown game ID".into());
     }
-    report(game, requested, None, target)
+    let mut r = report(game, requested, None, target)?;
+    r.describe(edition, reference, language);
+    Ok(r)
 }
 
 fn report<'a>(
@@ -303,6 +426,10 @@ fn report<'a>(
     Ok(Report {
         schema_version: 1,
         planned_build,
+        reference_build: None,
+        reference_ids: vec![],
+        edition: None,
+        summary_ja: None,
         campaign_next_check: game.map(|g| match g {
             Game::Crystal => {
                 "Qualify the level 50 League benchmark and replay a fresh start through credits."
@@ -339,9 +466,46 @@ fn report<'a>(
 
 pub(crate) fn run(options: &BTreeMap<String, String>) -> Result<()> {
     let get = |k: &str| options.get(k).map(String::as_str);
+    let language = get("--language").unwrap_or("en");
+    if !LANGUAGES.contains(&language) {
+        return Err("Use --language en or ja".into());
+    }
     let requested = get("--goal");
     if requested.is_some_and(|g| !GOALS.contains(&g)) {
         return Err("Unknown goal. Run brutemon help guide for the goal list.".into());
+    }
+    if get("--game") == Some("all") {
+        if ["--rom", "--map", "--dex"]
+            .iter()
+            .any(|key| get(key).is_some())
+        {
+            return Err("A catalog comparison takes no ROM, map or species.".into());
+        }
+        let comparison = compare(requested, language);
+        if options.contains_key("--json") {
+            println!("{}", serde_json::to_string(&comparison)?);
+        } else {
+            println!(
+                "{}",
+                if language == "ja" {
+                    "一覧の対応状況です。現在のセーブデータは確認していません。"
+                } else {
+                    "Catalog support only. Save eligibility unchecked."
+                }
+            );
+            for row in comparison.rows {
+                println!("{:<26} {}", row.id, row.summary);
+                if !row.reference_ids.is_empty() {
+                    let label = if language == "ja" {
+                        "未対応の版"
+                    } else {
+                        "Unsupported revisions"
+                    };
+                    println!("  {label}: {}", row.reference_ids.join(", "));
+                }
+            }
+        }
+        return Ok(());
     }
     let map = get("--map");
     let dex = if requested == Some("habitat") {
@@ -372,15 +536,23 @@ pub(crate) fn run(options: &BTreeMap<String, String>) -> Result<()> {
             );
         }
     };
-    let planned = if game.is_none() {
-        match &rom {
-            Some(bytes) => targets::by_rom(bytes),
-            None => get("--game").and_then(targets::by_id),
-        }
+    let (planned, reference) = if game.is_some() {
+        (None, None)
+    } else if let Some(bytes) = &rom {
+        let digest = game::sha256(bytes);
+        (targets::by_digest(&digest), revisions::by_digest(&digest))
     } else {
-        None
+        (
+            get("--game").and_then(targets::by_id),
+            get("--game").and_then(revisions::by_id),
+        )
     };
     let mut report = report(game, requested, rom.as_deref(), planned)?;
+    report.describe(
+        get("--game").and_then(editions::lookup),
+        reference,
+        language,
+    );
     let supported = report.supported;
     let mut encounters = None;
     if let (Some(g), Some(n)) = (game.filter(|_| supported), dex) {
@@ -408,6 +580,12 @@ pub(crate) fn run(options: &BTreeMap<String, String>) -> Result<()> {
     }
     if options.contains_key("--json") {
         println!("{}", serde_json::to_string(&report)?);
+    } else if let Some(summary) = &report.summary_ja {
+        println!("{summary}");
+        println!("{MATRIX}");
+        if !report.evidence.is_null() {
+            println!("{}", serde_json::to_string_pretty(&report.evidence)?);
+        }
     } else {
         if let Some(g) = game {
             println!(
@@ -477,6 +655,10 @@ pub(crate) fn run(options: &BTreeMap<String, String>) -> Result<()> {
                     "Gift availability unknown. Retries may be correlated. See --json for sources."
                 );
             }
+        } else if let Some(reference) = report.reference_build {
+            println!("{}", reference.summary(false));
+        } else if let Some(edition) = report.edition {
+            println!("{} - {}", edition.id, report.next_step.unwrap_or(UNKNOWN));
         } else if let Some(target) = planned {
             let source = if rom.is_some() {
                 "exact ROM match"
@@ -491,6 +673,9 @@ pub(crate) fn run(options: &BTreeMap<String, String>) -> Result<()> {
         } else {
             println!("{UNKNOWN}");
             println!("Known IDs: {}", report.known_ids.join(", "));
+        }
+        if !report.reference_ids.is_empty() {
+            println!("Unsupported revisions: {}", report.reference_ids.join(", "));
         }
         if !supported {
             println!("{MATRIX}")

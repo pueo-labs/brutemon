@@ -1,8 +1,8 @@
 # Save preservation and recovery
 
-Updated: 2026-12-23. This describes the implemented SRAM store and the
-remaining protection work. A cartridge save records the last in-game save;
-it does not preserve the current battle or every frame of unsaved play.
+Updated 2027-01-01. A cartridge save records the last in-game save.
+To resume an exact moment in a battle, keep a compatible runtime checkpoint.
+Preserve the session folder and its related branches together.
 
 ## Current session layout
 
@@ -17,7 +17,10 @@ it does not preserve the current battle or every frame of unsaved play.
 | `keeps/keep-N/` | Sealed keep: `keep.json` names the save before an encounter, the published revision N after the in-game save, and the four DVs. Published once and never rewritten |
 | `exports/GAME-UNIQUE/` | Separate cartridge SRAM and receipt, named for the game (`red`, `blue`, `yellow`, `crystal`, `leafgreen`, or `emerald`) and a unique suffix; use its `save.sav` for the intended transfer workflow |
 | `checkpoints/checkpoint-ID/` | Immutable runtime checkpoint: raw engine `state.bin`, the SRAM captured with it, and a receipt binding session, ROM, engine build, model, frame, and hashes (schema 2 adds the origin of a branched copy). Never exported as a cartridge save |
-| `ledger/KEY.jsonl` | What hunts from one start have played: delays or frames with the DVs met. Append-only, and not a save: losing it costs only replays (see [the hunt ledger](development.md#the-hunt-ledger)) |
+| `ledger/KEY.jsonl` | Append-only hunt history. It records timings and observed DVs or Gen 3 starter rolls. It also binds an allowance preview to the exact history bytes. |
+| `starter-allowance-CHECKPOINT.json` | Last published balance for one session, checkpoint and search method. Replacing or deleting this file loses the charge history. |
+| `starter-result.json` | Desktop starter candidate receipt with delay, DVs, checkpoint, branch and whether the starter was kept. Preserve the search copy pending a decision. |
+| `party-goals.json` | Saved-party goal receipts and observations. These track progress without writing a cartridge save. |
 | `proofs/proof-ID/` | Immutable proof of a find: every input from power-on and the starting save, which can hold the player's name (see [proofs of a find](development.md#proofs-of-a-find)). A branch that holds one is not removed |
 | `hunts/hunt-ID/plan.json` | What a wild hunt plays, with one worker or several: the save, the session's folder, and each worker's wait, budget, and branch folder. Written before anything is pressed, so that the same hunt can be played again |
 | `hunts/hunt-ID/settled.json` | Which of the hunt's workers are accounted for, whether it was cut short, and the waits after which an encounter was read and never written. A missing or unreadable one counts as nothing settled |
@@ -46,7 +49,7 @@ locks, revisions, and exports.
 A hunt worker's branch starts from a published revision instead of a
 checkpoint: its manifest names `revision-N`, and the worker plays from power-on.
 
-A search worker's mark (protocol 5) is engine state and SRAM held only in that
+A search worker's mark (protocol 9) <!-- current:protocol --> is engine state and SRAM held only in that
 worker's memory so attempts can resume from their last delay. It is never
 written to the session, cannot be exported, and ends with the worker. A
 candidate worth keeping is published as a checkpoint before the next attempt.
@@ -81,9 +84,49 @@ autosaves; it is not proof of complete game-level consistency. Explicit export
 and graceful close validate and persist current SRAM immediately. If SRAM holds
 no checksum-valid save (a new game before its first save, or a save still being
 written), close and flush publish nothing, succeed, and leave earlier revisions
-intact; export refuses it. Save inside the game first. A failed persistence operation revokes controller authority and
-pauses the worker. A failed close keeps the window open; the user can retry or
+intact; export refuses it. Save inside the game first. A failed autosave or export pauses the worker.
+A failed checkpoint write can leave the worker in agent control. The desktop
+task stops and asks the supervisor to pause that worker. A failed close keeps the window open; the user can retry or
 explicitly close using the last saved revision, losing unpreserved runtime progress.
+
+## Interrupted goals and searches
+
+For a [party goal](development.md#saved-party-goals), close play before
+checking status. The journal is replaced atomically under the session lock.
+The last request can be retried with the same token on the same observation.
+After a new save or another change, review the latest status first. A preview
+does not reserve capacity. Older clients can refuse to read a goal journal
+after its first target change. The save remains available separately.
+
+A [starter allowance](development.md#starter-search-allowances) reserves the
+whole batch before launching workers. If a reply is lost, read the balance
+with `--allowance-status` and preview again before dispatching anything.
+This lookup takes no writer lock and grants no authority to play. The
+balance can change immediately after it is read. Quitting, early success,
+retries and worker failures never refund the reservation.
+
+In a [shared desktop hunt](development.md#reserve-a-batch-on-desktop),
+the worker accepts a preview ticket once and only as the next command.
+Losing the reply can leave a committed debit. Refresh the library view
+before trying again. A different checkpoint ID has its own budget even
+if it was made from the same save.
+
+The Unix power-cut test records the real file operations for a three-slot
+reservation and a final two-slot reservation. It reopens each modeled disk
+image and retries the original token, including a second simulated cut
+during that retry. The balance must converge to a single debit, the save
+must stay unchanged and a spent token must never launch the same job again.
+This exercise covers publication. It does not run an emulator or cut power
+to a physical drive.
+
+The [ledger](development.md#large-trial-histories) has a 256 MiB file limit.
+Preview and reservation each budget space for the full batch, allowing one
+line per outcome, a replacement header, a torn-line separator and a stop
+record. Smaller batches can fit when a large request is refused. This
+check cannot guarantee free disk space. A failed append can leave a torn
+record. Preserve the file and the search copies. A later run may replay
+an unreadable timing. Never infer how many slots were charged by counting
+ledger lines.
 
 ## Finds of a hunt
 
@@ -243,7 +286,12 @@ POSIX allows after a power cut between any two of them. In all of them:
 - anything not yet acknowledged is absent, marked unfinished, or valid;
 - every visible session opens, and can save again once any notice is accepted.
 
-Removing a needed flush makes the test fail.
+A separate Unix scenario exercises party goal start, pause, target change,
+resume, check and cancel. On each modeled disk image it reopens the journal,
+retries the same request twice and checks the resulting receipt. Omitting
+either the staged file flush or the directory flush allows a different
+outcome. This scenario does not simulate interruption of an allowance debit
+or of an append to the hunt ledger.
 
 This is a model, not a pulled plug. It does not prove anything about:
 
@@ -271,38 +319,32 @@ The Windows GUI was exercised for pause, resume, export, and graceful close. The
 native smoke verifies byte-identical export/session reopen. Those checks do not
 prove all party, box, event, or progress fields in gameplay or physical hardware.
 
-Before autonomous hunting, implement and test:
+### Remaining discovery and recovery checks
 
-1. Runtime checkpoints with engine/build identity and SRAM captured together
-   are implemented and replay deterministically in a new worker. Checkpoint
-   lineage and automatic capture at discovery time remain to be added.
-2. A durable discovery guard that blocks reset, flee, destructive actions, and
-   pruning until protection succeeds. Restore the guard after restart.
-3. Acquisition, in-game saving, export/reload verification, and an explicit
-   distinction between a protected opportunity and an owned shiny.
-4. Independently verifiable backup/restore and power-loss tests on every advertised
-   filesystem/platform. The model above covers the store's own write order; no real
-   filesystem has been cut off. Multiple local revisions do not replace external backups.
-5. A kept discovery records the revision before the encounter, the revision after
-   the in-game save, and the observed DVs. A cartridge is written only by
-   `cart-write` (below). An export receipt names the byte length and whether a clock footer
-   was left on the source backup.
+The [hunt recovery flow](#finds-of-a-hunt) already protects supported
+matches. A checkpoint records the opportunity. A keep names the saved
+revisions before and after a verified catch. A branch checkpoint also
+records its origin. These checks do not establish that every autonomous
+route can detect and protect every rare encounter.
 
-Gen 1 has no shiny presentation; Red, Blue, and Yellow hunts target DVs that
-are shiny once traded to Gen 2. Starter hunts and Crystal encounter hunts are
-enabled: a match is saved in the game through its own menu, and a caught wild
-match is sealed as a keep over two revisions. That is not yet the durable
-discovery guard in item 2.
+- Test protection before a reset, flee, knockout or branch removal across
+  each new route. Verify the same protection after restart.
+- Prove acquisition through the in-game save and an independent reload of the
+  export. A checkpoint alone cannot establish ownership.
+- Test backup and restoration on each advertised filesystem and platform.
+  The model covers the store's own write order. It does not exercise real
+  power loss.
 
 ## Never losing a save
 
-Every write path backs up, checks, writes, and reads back, and refuses rather
-than guesses. Details and the review that drove them are in the
-[development guide](development.md#never-losing-a-save). In short:
+The [development guide](development.md#never-losing-a-save) records the
+shutdown and handoff checks. The last published revision is the recovery
+point after an abrupt worker death.
 
-- A worker that loses its controller publishes its last save before it exits,
-  and waits up to 60 seconds to do so. "Saved" is reported only after the
-  revision is published and read back.
+- Closing the input pipe asks the worker to preserve valid in-game progress
+  and exit. If its connection fails, the worker attempts to preserve SRAM
+  only when it matches a prior sample. The client waits up to 60 seconds
+  on drop. A killed worker cannot perform a final save.
 - `grind` and `travel` never save after they hand the controller back in a
   battle or a prompt. What follows, a blackout for example, is the player's to
   decide. The report then has `saved` false and `not_saved` says why. A run that
@@ -310,8 +352,8 @@ than guesses. Details and the review that drove them are in the
   or text that is open when `grind` is done is played to its end first. A save
   that could not be confirmed is still reported as saved when the worker
   published it as it stopped.
-- A slow disk does not cut a save short: the worker says it is publishing, and
-  then has 60 seconds.
+- When the worker announces an autosave publication, its watchdog allows
+  up to 60 seconds. Unresponsive storage can still cause a timeout.
 - Restoring or rewinding to a checkpoint is refused when it would roll back a
   newer save, or discard an in-game save that is not published yet. Branch a
   new session from the checkpoint instead.

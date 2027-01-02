@@ -1,5 +1,7 @@
 #include <mgba/core/core.h>
 #include <mgba/core/log.h>
+#include <mgba/internal/gb/serialize.h>
+#include <stddef.h>
 #include <mgba-util/audio-buffer.h>
 #include <mgba-util/audio-resampler.h>
 #include <mgba-util/vfs.h>
@@ -56,7 +58,25 @@ static const struct pb_platform platforms[2] = {
       PB_EWRAM_BYTES + PB_IWRAM_BYTES },
 };
 
+/* An optional extension to ABI 7. Never reuse a pointer between cores. */
+struct pb_clock {
+    struct mRTCSource source;
+    struct mCore* core;
+    uint32_t origin;
+    int failed;
+};
+
+static uint64_t clock_seconds(uint64_t frame) {
+    return PB_RTC_EPOCH_MS / 1000 + frame * 140448ULL / 8388608ULL;
+}
+
+static time_t clock_time(struct mRTCSource* source) {
+    struct pb_clock* clock = (struct pb_clock*)source;
+    return (time_t)clock_seconds((uint64_t)clock->origin + clock->core->frameCounter(clock->core));
+}
+
 struct pb_runtime {
+    struct pb_clock clock;
     struct mCore* core;
     const struct pb_platform* platform;
     int headless;
@@ -70,6 +90,12 @@ struct pb_runtime {
     int16_t audio[PB_AUDIO_FRAMES * 2];
     mColor pixels[PB_MAX_PIXELS];
 };
+
+/* A failed rollback leaves no trustworthy frame, SRAM or clock. The
+ * handle may still be destroyed, but never sampled, saved or run. */
+static int usable(const struct pb_runtime* r) {
+    return r && !r->clock.failed;
+}
 
 /* stdout belongs exclusively to the framed worker protocol. */
 static void quiet_log(struct mLogger* logger, int category, enum mLogLevel level,
@@ -201,7 +227,10 @@ PB_API struct pb_runtime* pb_create(const unsigned char* rom, size_t rom_size,
  * identical either way. */
 PB_API int pb_run(struct pb_runtime* runtime, const uint16_t* keys, unsigned frames,
                   unsigned char* rgba, size_t length) {
-    if (!runtime || !keys || frames == 0 || frames > PB_MAX_FRAMES) return 0;
+    if (!usable(runtime) || !keys || frames == 0 || frames > PB_MAX_FRAMES) return 0;
+    if (runtime->clock.core &&
+        (uint64_t)runtime->clock.origin + runtime->core->frameCounter(runtime->core) + frames > UINT32_MAX)
+        return 0;
     const size_t pixels = (size_t)runtime->platform->width * runtime->platform->height;
     if (rgba && (runtime->headless || length != pixels * 4)) return 0;
     for (unsigned frame = 0; frame < frames; ++frame) {
@@ -230,7 +259,7 @@ PB_API int pb_run(struct pb_runtime* runtime, const uint16_t* keys, unsigned fra
 
 /* 0 disables audio capture; otherwise the core's output is resampled to this rate. */
 PB_API int pb_audio_configure(struct pb_runtime* runtime, unsigned rate) {
-    if (!runtime || (rate != 0 && (rate < 8000 || rate > 192000))) return 0;
+    if (!usable(runtime) || (rate != 0 && (rate < 8000 || rate > 192000))) return 0;
     if (rate) {
         runtime->audio_source = runtime->core->audioSampleRate(runtime->core);
         mAudioResamplerSetSource(&runtime->resampler, runtime->core->getAudioBuffer(runtime->core),
@@ -245,7 +274,7 @@ PB_API int pb_audio_configure(struct pb_runtime* runtime, unsigned rate) {
 /* Move up to max_frames of the oldest buffered interleaved stereo samples;
  * returns frames written. */
 PB_API size_t pb_audio_read(struct pb_runtime* runtime, int16_t* samples, size_t max_frames) {
-    if (!runtime || !samples || !runtime->audio_enabled) return 0;
+    if (!usable(runtime) || !samples || !runtime->audio_enabled) return 0;
     size_t count = runtime->audio_frames < max_frames ? runtime->audio_frames : max_frames;
     memcpy(samples, runtime->audio, count * 2 * sizeof(int16_t));
     memmove(runtime->audio, runtime->audio + count * 2,
@@ -260,7 +289,7 @@ PB_API size_t pb_audio_read(struct pb_runtime* runtime, int16_t* samples, size_t
  * switches WRAMX banks still yields the same, symbol-addressed layout.
  * On a Game Boy Advance: EWRAM (02000000) then IWRAM (03000000), whole. */
 PB_API int pb_read_memory(struct pb_runtime* runtime, unsigned char* out, size_t length) {
-    if (!runtime || !out || length != runtime->platform->memory_size) return 0;
+    if (!usable(runtime) || !out || length != runtime->platform->memory_size) return 0;
     if (runtime->platform->id == mPLATFORM_GBA) {
         size_t ewram = 0, iwram = 0;
         const void* wide = runtime->core->getMemoryBlock(runtime->core, PB_EWRAM_REGION, &ewram);
@@ -283,15 +312,15 @@ PB_API int pb_read_memory(struct pb_runtime* runtime, unsigned char* out, size_t
 
 /* A ROM byte, by offset from the start of the cartridge's address space. */
 PB_API unsigned pb_read8(struct pb_runtime* runtime, unsigned address) {
-    if (runtime && runtime->platform->id == mPLATFORM_GBA) {
+    if (usable(runtime) && runtime->platform->id == mPLATFORM_GBA) {
         return address < runtime->platform->rom_max
                    ? runtime->core->rawRead8(runtime->core, 0x08000000u + address, -1) : 0;
     }
-    return runtime && address <= 0x7FFF ? runtime->core->rawRead8(runtime->core, address, -1) : 0;
+    return usable(runtime) && address <= 0x7FFF ? runtime->core->rawRead8(runtime->core, address, -1) : 0;
 }
 
 PB_API int pb_save(struct pb_runtime* runtime, unsigned char* buffer, size_t length) {
-    if (!runtime || !buffer || length != runtime->platform->save_size) return 0;
+    if (!usable(runtime) || !buffer || length != runtime->platform->save_size) return 0;
     void* cloned = NULL;
     size_t size = runtime->core->savedataClone(runtime->core, &cloned);
     /* MBC3 saves may carry a 48-byte clock footer after the cartridge SRAM;
@@ -308,8 +337,8 @@ PB_API size_t pb_state_size(unsigned flags) {
 
 /* Raw core state only. SRAM is a separate artifact; the Named state API is
  * avoided because loading its embedded SRAM silently masks live save data. */
-PB_API int pb_state_save(struct pb_runtime* runtime, unsigned char* state, size_t length) {
-    if (!runtime || !state || length != runtime->platform->state_size) return 0;
+static int state_save(struct pb_runtime* runtime, unsigned char* state, size_t length) {
+    if (!usable(runtime) || !state || length != runtime->platform->state_size) return 0;
     return runtime->core->saveState(runtime->core, state) ? 1 : 0;
 }
 
@@ -318,17 +347,16 @@ static uint32_t read_le32(const unsigned char* bytes) {
            ((uint32_t)bytes[3] << 24);
 }
 
-/* Restore core state and SRAM together. Requires the exact state format; on
- * any failure the previous state and SRAM are reinstated. */
-PB_API int pb_state_load(struct pb_runtime* runtime, const unsigned char* state, size_t length,
+/* ABI 7 legacy restore. Clocked handles have a separate transaction below. */
+static int state_load(struct pb_runtime* runtime, const unsigned char* state, size_t length,
                          const unsigned char* save, size_t save_length) {
-    if (!runtime || !state || length != runtime->platform->state_size || !save ||
+    if (!usable(runtime) || !state || length != runtime->platform->state_size || !save ||
         save_length != runtime->platform->save_size ||
         read_le32(state) != runtime->platform->state_magic) return 0;
     unsigned char* previous_state = malloc(length);
     unsigned char* previous_save = malloc(save_length);
     int ok = previous_state && previous_save &&
-             pb_state_save(runtime, previous_state, length) &&
+             state_save(runtime, previous_state, length) &&
              pb_save(runtime, previous_save, save_length);
     if (ok) {
         /* The save must also read back: a state can name another save chip,
@@ -346,6 +374,148 @@ PB_API int pb_state_load(struct pb_runtime* runtime, const unsigned char* state,
     }
     free(previous_state);
     free(previous_save);
+    return ok;
+}
+
+/* Unversioned state calls never discard an active origin. */
+PB_API int pb_state_save(struct pb_runtime* r, unsigned char* state, size_t length) {
+    return r && !r->clock.core && state_save(r, state, length);
+}
+
+PB_API int pb_state_load(struct pb_runtime* r, const unsigned char* state, size_t length,
+                         const unsigned char* save, size_t size) {
+    return r && !r->clock.core && state_load(r, state, length, save, size);
+}
+
+/* RTC1: magic, cumulative frame and core frame (LE32), latch seconds
+ * (LE64), five registers. Caller binds this record to the trusted engine,
+ * ROM, SRAM and state. Only normal, running MBC3 clocks qualify. */
+#define CLOCK_BYTES 25
+#define GB_STATE_OFFSET(field) offsetof(struct GBSerializedState, field)
+_Static_assert(sizeof(struct GBSerializedState) == 0x11800, "GB state format changed");
+
+static int valid_clock(const unsigned char* meta, size_t size, const unsigned char* state) {
+    if (!meta || size != CLOCK_BYTES || memcmp(meta, "RTC1", 4)) return 0;
+    uint32_t total = read_le32(meta + 4);
+    uint32_t frame = read_le32(meta + 8);
+    uint64_t latch = read_le32(meta + 12) | ((uint64_t)read_le32(meta + 16) << 32);
+    if (frame > total || latch < clock_seconds(0) || latch > clock_seconds(total) ||
+        meta[20] >= 60 || meta[21] >= 60 || meta[22] >= 24 || (meta[24] & ~1)) return 0;
+    return !state || (!memcmp(meta + 8, state + GB_STATE_OFFSET(video.frameCounter), 4) &&
+                      !memcmp(meta + 12, state + GB_STATE_OFFSET(memory.rtc.lastLatch), 8) &&
+                      !memcmp(meta + 20, state + GB_STATE_OFFSET(memory.rtcRegs), 5));
+}
+
+PB_API int pb_clock_capture_v1(struct pb_runtime* r, unsigned char* state, size_t length,
+                              unsigned char* meta, size_t size) {
+    if (!usable(r) || !r->clock.core || !meta || size != CLOCK_BYTES || !state_save(r, state, length))
+        return 0;
+    uint32_t frame = r->core->frameCounter(r->core);
+    if (frame > UINT32_MAX - r->clock.origin) return 0;
+    uint32_t total = r->clock.origin + frame;
+    memcpy(meta, "RTC1", 4);
+    for (unsigned i = 0; i < 4; ++i) {
+        meta[4 + i] = (unsigned char)(total >> (8 * i));
+        meta[8 + i] = (unsigned char)(frame >> (8 * i));
+    }
+    memcpy(meta + 12, state + GB_STATE_OFFSET(memory.rtc.lastLatch), 8);
+    memcpy(meta + 20, state + GB_STATE_OFFSET(memory.rtcRegs), 5);
+    return valid_clock(meta, size, state);
+}
+
+PB_API struct pb_runtime* pb_clock_open_v1(const unsigned char* rom, size_t rom_size,
+                                           const unsigned char* save, size_t save_size,
+                                           unsigned flags, const unsigned char* meta, size_t size,
+                                           uint32_t expected_total) {
+    if (!rom || rom_size != 0x200000 || rom[0x147] != 0x10 || rom[0x149] != 3 ||
+        (flags & ~PB_HEADLESS) || (meta ? (!valid_clock(meta, size, NULL) ||
+        expected_total != read_le32(meta + 4)) : (size || expected_total))) return NULL;
+    struct pb_runtime* r = pb_create(rom, rom_size, save, save_size, flags);
+    if (!r) return NULL;
+    if (r->core->frameCycles(r->core) != 140448 || r->core->frequency(r->core) != 8388608 ||
+        r->core->frameCounter(r->core)) goto fail;
+    r->clock.core = r->core;
+    r->clock.source.unixTime = clock_time;
+    mCoreSetRTC(r->core, &r->clock.source);
+    if (meta) {
+        r->clock.origin = read_le32(meta + 4);
+        /* The pinned reader uses only the five latched LE32 words and
+         * LE64 timestamp. Never persist this transport as a save file. */
+        unsigned char bundle[0x8000 + 48] = {0};
+        memcpy(bundle, save, save_size);
+        for (unsigned i = 0; i < 5; ++i) bundle[0x8000 + 20 + 4 * i] = meta[20 + i];
+        memcpy(bundle + 0x8000 + 40, meta + 12, 8);
+        struct VFile* vf = VFileMemChunk(bundle, sizeof(bundle));
+        if (!vf) goto fail;
+        if (!r->core->loadSave(r->core, vf)) {
+            vf->close(vf);
+            goto fail;
+        }
+        unsigned char verified[CLOCK_BYTES];
+        unsigned char* state = malloc(r->platform->state_size);
+        int ok = state && pb_clock_capture_v1(r, state, r->platform->state_size,
+                                              verified, sizeof(verified)) &&
+                 !memcmp(verified + 12, meta + 12, 13) &&
+                 pb_save(r, bundle, save_size) && !memcmp(save, bundle, save_size);
+        free(state);
+        if (!ok) goto fail;
+    }
+    return r;
+fail:
+    pb_destroy(r);
+    return NULL;
+}
+
+/* Re-read the SRAM, core frame, cumulative frame, latch and registers
+ * after both the requested restore and any rollback. These buffers were
+ * allocated before any change to the live handle. */
+static int clock_install(struct pb_runtime* r, const unsigned char* state,
+                         const unsigned char* save, const unsigned char* meta,
+                         unsigned char* checked_state, unsigned char* checked_save) {
+    const size_t n = r->platform->save_size;
+    unsigned char checked_clock[CLOCK_BYTES];
+    r->clock.origin = read_le32(meta + 4) - read_le32(meta + 8);
+    return r->core->loadState(r->core, state) &&
+           r->core->savedataRestore(r->core, save, n, true) &&
+           pb_save(r, checked_save, n) && !memcmp(checked_save, save, n) &&
+           pb_clock_capture_v1(r, checked_state, r->platform->state_size,
+                               checked_clock, sizeof(checked_clock)) &&
+           !memcmp(checked_clock, meta, CLOCK_BYTES);
+}
+
+PB_API int pb_clock_load_v1(struct pb_runtime* r, const unsigned char* state, size_t length,
+                           const unsigned char* save, size_t save_length,
+                           const unsigned char* meta, size_t size, uint32_t expected_total) {
+    if (!usable(r) || !r->clock.core || !state || length != r->platform->state_size ||
+        !save || save_length != r->platform->save_size ||
+        read_le32(state) != r->platform->state_magic ||
+        !valid_clock(meta, size, state) || expected_total != read_le32(meta + 4)) return 0;
+
+    /* Capture under the old origin. Zero unused bytes for exact comparison. */
+    unsigned char previous_clock[CLOCK_BYTES];
+    unsigned char* previous_state = calloc(1, length);
+    unsigned char* previous_save = malloc(save_length);
+    unsigned char* checked_state = calloc(1, length);
+    unsigned char* checked_save = malloc(save_length);
+    int ok = 0;
+    if (previous_state && previous_save && checked_state && checked_save &&
+        pb_clock_capture_v1(r, previous_state, length, previous_clock, sizeof(previous_clock)) &&
+        pb_save(r, previous_save, save_length)) {
+        ok = clock_install(r, state, save, meta, checked_state, checked_save);
+        if (!ok) {
+            memset(checked_state, 0, length);
+            if (!clock_install(r, previous_state, previous_save, previous_clock,
+                               checked_state, checked_save) ||
+                memcmp(checked_state, previous_state, length)) {
+                r->clock.failed = 1;
+            }
+        }
+        if (!r->clock.failed) drain_audio(r);
+    }
+    free(checked_save);
+    free(checked_state);
+    free(previous_save);
+    free(previous_state);
     return ok;
 }
 

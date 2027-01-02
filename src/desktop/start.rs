@@ -6,6 +6,8 @@
 //! waits on a lock and the window never waits on a disk. One job runs at a
 //! time, and the buttons that start another are off until it ends.
 
+mod balances;
+
 use super::{
     place,
     preferences::{self, Preferences},
@@ -20,7 +22,7 @@ use pokebrute::{
         collection::{Held, Place},
     },
     session::{
-        self, Session,
+        self, Session, goals,
         library::{self, Library, SessionView, age},
     },
 };
@@ -45,10 +47,16 @@ const READER_LINE: &str = "A GB Operator is plugged in. This copies the cartridg
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Entry {
     directory: PathBuf,
+    session_id: Option<String>,
+    game_id: Option<String>,
     title: String,
     player: String,
     team: String,
+    stats: String,
+    stats_ja: String,
     when: String,
+    when_ja: String,
+    team_ja: String,
     /// Why it cannot be opened, or something to know about its saves.
     note: String,
     kind: Kind,
@@ -78,6 +86,15 @@ struct Checked {
 
 /// What another thread found or did.
 enum Event {
+    Budgets(
+        PathBuf,
+        std::result::Result<session::allowance::Page, String>,
+    ),
+    History(PathBuf, std::result::Result<goals::History, String>),
+    Goal(
+        Box<SessionView>,
+        std::result::Result<Box<goals::Report>, String>,
+    ),
     Folder(std::result::Result<Library, String>),
     Listed(std::result::Result<Library, String>),
     Reader(std::result::Result<(), String>),
@@ -95,6 +112,9 @@ enum Event {
 /// Work for another thread.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Job {
+    Budgets(PathBuf, Option<String>),
+    History(PathBuf, Option<usize>),
+    Goal(PathBuf, goals::Request),
     UseFolder(String),
     List,
     FindReader,
@@ -105,8 +125,103 @@ enum Job {
     ReadCartridge,
 }
 
+/// Newest first. Cache only display lines from the bounded journal, never
+/// the token from the goal panel. Back requests a fresh status.
+struct GoalHistory {
+    directory: PathBuf,
+    session_id: String,
+    game_id: String,
+    lines: Vec<String>,
+    cursor: usize,
+    before: Option<usize>,
+}
+
+impl GoalHistory {
+    fn append(&mut self, page: goals::History) -> bool {
+        if page.session_id != self.session_id
+            || page.game_id != self.game_id
+            || page.authorizes_input
+            || self.lines.len() + page.entries.len() > goals::MAX_BEFORE
+            || self
+                .before
+                .is_some_and(|before| page.entries.first().map(|e| e.event) != Some(before - 1))
+        {
+            return false;
+        }
+        self.cursor = self.lines.len();
+        self.before = page.next_before;
+        self.lines.extend(page.entries.iter().map(history_line));
+        true
+    }
+
+    fn earlier(&self) -> bool {
+        self.cursor + 1 < self.lines.len() || self.before.is_some()
+    }
+
+    fn text(&self) -> &str {
+        self.lines
+            .get(self.cursor)
+            .map_or("No recorded goals yet.", String::as_str)
+    }
+}
+
+fn history_line(entry: &goals::HistoryEntry) -> String {
+    let progress = &entry.progress;
+    let action = match entry.action.as_str() {
+        "start" => "Goal started",
+        "retarget" => "Target changed",
+        "pause" => "Paused",
+        "resume" => "Resumed",
+        "check" => "Progress checked",
+        "cancel" => "Cancelled",
+        _ => "Unknown action",
+    };
+    let outcome = match entry.state {
+        goals::State::Complete => "   /   Goal reached",
+        goals::State::Paused if entry.action == "retarget" => "   /   Still paused",
+        _ => "",
+    };
+    let target = entry
+        .previous_target
+        .filter(|n| *n != progress.target)
+        .map_or_else(String::new, |n| format!("{n} to "));
+    let revision = entry
+        .previous_revision
+        .filter(|n| *n != entry.revision)
+        .map_or_else(String::new, |n| format!("{n} to "));
+    let levels = entry
+        .party
+        .iter()
+        .map(|m| {
+            if m.egg {
+                "egg".into()
+            } else {
+                m.level.to_string()
+            }
+        })
+        .collect::<Vec<_>>();
+    format!(
+        "{action}{outcome}   /   Goal {}   /   Entry {}\nTarget Lv. {target}{}   /   Save {revision}{}\nParty levels: {}   /   {} of {} at target, {} levels left.",
+        entry.job,
+        entry.event,
+        progress.target,
+        entry.revision,
+        if levels.is_empty() {
+            "none".into()
+        } else {
+            levels.join(", ")
+        },
+        progress.at_goal,
+        progress.eligible,
+        progress.remaining_levels
+    )
+}
+
 /// Everything the screen shows.
 struct Model {
+    balances: Option<balances::Balances>,
+    history: Option<GoalHistory>,
+    goal: Option<(PathBuf, Box<goals::Report>)>,
     root: PathBuf,
     generation: u64,
     changing_folder: bool,
@@ -126,6 +241,7 @@ struct Model {
     checked: Option<Checked>,
     reader: std::result::Result<(), String>,
     theme: ThemeKind,
+    palettes: [theme::Swatches; 3],
     preference_writer: Option<thread::JoinHandle<()>>,
     custom: Option<super::companion::Companion>,
     /// The session to open; the screen then closes.
@@ -139,6 +255,9 @@ struct Model {
 impl Model {
     fn new(root: &Path) -> Self {
         Self {
+            goal: None,
+            balances: None,
+            history: None,
             root: root.into(),
             generation: 0,
             changing_folder: false,
@@ -156,6 +275,7 @@ impl Model {
             checked: None,
             reader: Err(String::new()),
             theme: ThemeKind::System(false),
+            palettes: theme::defaults(),
             preference_writer: None,
             custom: None,
             chosen: None,
@@ -173,8 +293,13 @@ impl Model {
         was_open
     }
 
-    fn handle_open_tool(&mut self, tool: &str) {
+    fn handle_open_tool(&mut self, tool: &str, japanese: bool) {
         self.tools_notice = match tool {
+            "starter-search" if japanese => "ゲームを開き、「相棒に任せる」から「最初の１匹を探す」を選びます。".into(),
+            "wild-hunt" if japanese => "野生、釣り、ずつき、なぞのタマゴの探索には CLI を使います。".into(),
+            "library" if japanese => "下の一覧でゲームを開き、「その他」から「ライブラリとセーブ」を選びます。閲覧専用です。".into(),
+            "cartridge" if japanese => "「カートリッジ」で GB Operator を使ってバックアップします。読み取り専用です。".into(),
+            "export" if japanese => "ゲームを開き、「その他」から「セーブを書き出す」を選びます。".into(),
             "starter-search" => {
                 "Open any game card below and choose Hand over -> Find a starter.".into()
             }
@@ -200,6 +325,20 @@ impl Model {
             .iter()
             .filter(|entry| self.copies_shown || !entry.copy)
             .collect()
+    }
+
+    fn toggle_copies(&mut self, selected: i32) -> i32 {
+        if !self.idle() || self.reviewing.is_some() || self.history.is_some() || self.goal.is_some()
+        {
+            return selected;
+        }
+        let directory = self.at(selected).map(|e| e.directory.clone());
+        self.copies_shown = !self.copies_shown;
+        self.shown()
+            .iter()
+            .position(|e| Some(&e.directory) == directory.as_ref())
+            .and_then(|i| i32::try_from(i).ok())
+            .unwrap_or(0)
     }
 
     fn at(&self, index: i32) -> Option<&Entry> {
@@ -240,6 +379,9 @@ impl Model {
     }
 
     fn show_library(&mut self, library: Library, now: SystemTime) {
+        self.goal = None;
+        self.history = None;
+        self.balances = None;
         self.notebook = pokebrute::session::notebook::collect(&library);
         self.entries = entries(&library, now);
     }
@@ -267,6 +409,76 @@ impl Model {
         let checked = self.checked.clone()?;
         self.begin("Copying the files into a new session.");
         Some(Job::Add(checked, play))
+    }
+
+    fn party_goal(&mut self, index: i32, action: &str, level: i32) -> Option<Job> {
+        let entry = self.at(index)?;
+        if !self.idle() || entry.kind != Kind::Ready {
+            return None;
+        }
+        let directory = entry.directory.clone();
+        if action == "close" {
+            self.goal = None;
+            self.history = None;
+            return None;
+        }
+        if action == "history" {
+            let (path, report) = self.goal.as_ref()?;
+            if path != &directory {
+                return None;
+            }
+            self.history = Some(GoalHistory {
+                directory: directory.clone(),
+                session_id: report.session_id.clone(),
+                game_id: report.game_id.clone(),
+                lines: Vec::new(),
+                cursor: 0,
+                before: None,
+            });
+            self.goal = None;
+            self.begin("Reading goal history.");
+            return Some(Job::History(directory, None));
+        }
+        if matches!(action, "earlier" | "later") {
+            let history = self.history.as_mut().filter(|h| h.directory == directory)?;
+            if action == "later" {
+                history.cursor = history.cursor.saturating_sub(1);
+            } else if history.cursor + 1 < history.lines.len() {
+                history.cursor += 1;
+            } else if let Some(before) = history.before {
+                self.begin("Reading earlier goals.");
+                return Some(Job::History(directory, Some(before)));
+            }
+            return None;
+        }
+        let expect = if action == "status" {
+            None
+        } else {
+            let (path, report) = self.goal.as_ref()?;
+            if path != &directory || !report.next.contains(&action) {
+                return None;
+            }
+            Some(report.token.clone())
+        };
+        let level = if matches!(action, "start" | "retarget") {
+            let level = u8::try_from(level).ok().filter(|n| (1..=100).contains(n))?;
+            if action == "retarget" && self.goal.as_ref()?.1.last.as_ref()?.target == level {
+                self.say("Choose a different target level.", true);
+                return None;
+            }
+            Some(level)
+        } else {
+            None
+        };
+        self.begin("Checking saved party levels.");
+        Some(Job::Goal(
+            directory,
+            goals::Request {
+                action: action.into(),
+                expect,
+                level,
+            },
+        ))
     }
 
     fn open(&mut self, index: i32) -> Option<Job> {
@@ -315,6 +527,62 @@ impl Model {
             self.busy = None;
         }
         match event {
+            Event::Budgets(path, result) => self.show_budgets(&path, result),
+            Event::History(directory, result) => {
+                let Some(history) = self.history.as_mut().filter(|h| h.directory == directory)
+                else {
+                    return vec![];
+                };
+                match result {
+                    Ok(page) => {
+                        if !history.append(page) {
+                            self.history = None;
+                            self.say("Goal history changed. Open the goal again.", true);
+                        }
+                    }
+                    Err(error) => {
+                        if history.lines.is_empty() {
+                            self.history = None;
+                        }
+                        self.say(format!("Goal history unavailable. {error}"), true);
+                    }
+                }
+            }
+            Event::Goal(view, result) => {
+                self.history = None;
+                self.goal = None;
+                let updated = entry(&view, now);
+                let path = updated.directory.clone();
+                let Some(row) = self.entries.iter_mut().find(|row| row.directory == path) else {
+                    return vec![Job::List];
+                };
+                *row = updated;
+                // Another client may have saved between the locked observation
+                // and the library read. Never show controls for a different save.
+                let latest = view.revisions.last();
+                match result {
+                    Ok(report)
+                        if row.kind == Kind::Ready
+                            && view.session_id.as_ref() == Some(&report.session_id)
+                            && match latest {
+                                None => report.current.revision == 0,
+                                Some(r) => {
+                                    r.problem.is_none()
+                                        && r.sequence == report.current.revision
+                                        && r.save_sha256.as_ref()
+                                            == Some(&report.current.save_sha256)
+                                }
+                            } =>
+                    {
+                        self.goal = Some((path, report));
+                    }
+                    Ok(_) => self.say(
+                        "Game changed. Reopen Level goal to review the latest save.",
+                        true,
+                    ),
+                    Err(error) => self.say(format!("Party goal unavailable. {error}"), true),
+                }
+            }
             Event::Folder(result) => {
                 self.changing_folder = false;
                 match result {
@@ -536,6 +804,22 @@ fn entry(session: &SessionView, now: SystemTime) -> Entry {
             }
         ),
     };
+    let when_ja = match newest {
+        Some(revision) => format!(
+            "セーブ {}",
+            session::library::age_ja(revision.written_unix, now)
+        ),
+        None if session.problem.is_some() => String::new(),
+        None => format!(
+            "{}に追加（{}） このセッションでは未セーブ",
+            session::library::age_ja(session.created_unix, now),
+            if session.imported.is_some() {
+                "セーブを読み込み"
+            } else {
+                "新規"
+            }
+        ),
+    };
     let (kind, note) = if let Some(problem) = &session.problem {
         (Kind::Broken, format!("Cannot be opened: {problem}"))
     } else if session.recovery.is_empty() {
@@ -582,6 +866,42 @@ fn entry(session: &SessionView, now: SystemTime) -> Entry {
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
     Entry {
+        session_id: session.session_id.clone(),
+        game_id: session.game_id.clone(),
+        stats: format!(
+            "Saves {}   ·   Unfinished {}   ·   {}",
+            session.revisions.len(),
+            session.unfinished,
+            session.dex.as_ref().map_or_else(
+                || "Dex unavailable".to_owned(),
+                |dex| format!(
+                    "Dex {}/{} owned at revision {}",
+                    dex.owned.len(),
+                    dex.species_total,
+                    dex.revision
+                )
+            )
+        ),
+        stats_ja: format!(
+            "セーブ {}件   ·   未完了 {}件   ·   {}",
+            session.revisions.len(),
+            session.unfinished,
+            session.dex.as_ref().map_or_else(
+                || "図鑑不明".into(),
+                |dex| format!(
+                    "図鑑 {}/{} 種（記録 {}）",
+                    dex.owned.len(),
+                    dex.species_total,
+                    dex.revision
+                )
+            )
+        ),
+        team_ja: team
+            .iter()
+            .map(|line| line.replacen("Shiny ", "色違い ", 1))
+            .collect::<Vec<_>>()
+            .join("、"),
+        when_ja,
         title: session.game.clone().unwrap_or(folder),
         player: who.join("  \u{b7}  "),
         team: team.join(", "),
@@ -766,6 +1086,18 @@ fn work(job: Job, root: &Path) -> Event {
         result.map_err(|error| error.to_string())
     }
     match job {
+        Job::Budgets(path, after) => {
+            let result = text(session::allowance::list(&path, after.as_deref()));
+            Event::Budgets(path, result)
+        }
+        Job::History(path, before) => {
+            let result = text(goals::history(&path, before));
+            Event::History(path, result)
+        }
+        Job::Goal(path, request) => {
+            let result = text(goals::run(&path, request).map(Box::new));
+            Event::Goal(Box::new(library::session(&path)), result)
+        }
         Job::UseFolder(path) => Event::Folder(text(use_folder(&path))),
         // The default folder appears with the first game.
         Job::List if !root.exists() => Event::Listed(Ok(Library {
@@ -808,9 +1140,122 @@ fn spawn(job: Job, model: &mut Model, events: &Sender<Completion>) {
 
 /// Put the model on the screen. Only cards that changed are replaced, so
 /// keyboard focus stays on the button that has it.
+fn goal_text(report: &goals::Report) -> String {
+    let levels = report
+        .current
+        .party
+        .iter()
+        .map(|m| {
+            if m.egg {
+                "egg".into()
+            } else {
+                m.level.to_string()
+            }
+        })
+        .collect::<Vec<_>>();
+    let party = if levels.is_empty() {
+        "No saved party".into()
+    } else {
+        format!("Saved levels: {}", levels.join(", "))
+    };
+    let title = report.last.as_ref().map_or_else(
+        || "Level goal".to_string(),
+        |r| {
+            format!(
+                "{:?} at level {} (save {})",
+                r.state, r.target, r.observed.revision
+            )
+        },
+    );
+    let change = if report.changed_since_receipt {
+        "Save changed. Review before continuing. "
+    } else {
+        ""
+    };
+    let limit = match report.next {
+        [] => " Journal full.",
+        ["cancel"] => " Final entry reserved for cancellation.",
+        _ => "",
+    };
+    let progress = report.progress().map_or_else(String::new, |p| {
+        if p.eligible == 0 {
+            return "No eligible members. ".into();
+        }
+        let mut text = format!("{}/{} at target. ", p.at_goal, p.eligible);
+        if let Some(slot) = p.pending_slots.first() {
+            text.push_str(&format!(
+                "{} levels left. Lowest in slot {slot}. ",
+                p.remaining_levels
+            ));
+        }
+        if !p.slot_changes.is_empty() {
+            text.push_str(&format!(
+                "Changed slots: {}. ",
+                p.slot_changes
+                    .iter()
+                    .map(|c| c.slot.to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+        text
+    });
+    format!(
+        "{title} | {party}. {change}{progress}Tracks all current non-eggs. No automatic training.{limit}"
+    )
+}
+
+fn milestone_ja(id: &str) -> Option<(&'static str, &'static str)> {
+    Some(match id {
+        "published" => ("最初の一歩", "セーブデータを１つ記録する。"),
+        "changed_save" => (
+            "物語の続き",
+            "同じセッションで内容の異なるセーブを２つ記録する。",
+        ),
+        "level_25" => ("一人前", "手持ちにレベル25以上の仲間がいる。"),
+        "full_party" => ("満員御礼", "タマゴを除いて手持ちを６匹にする。"),
+        "six_species" => ("個性豊か", "手持ちに６種類の仲間をそろえる。"),
+        "pikachu" => ("高電圧", "手持ちにピカチュウがいる。"),
+        "eevee" => ("進化の可能性", "手持ちにイーブイがいる。"),
+        "magikarp_20" => ("まだまだはねる", "手持ちにレベル20以上のコイキングがいる。"),
+        "level_50" => ("折り返し地点", "手持ちにレベル50以上の仲間がいる。"),
+        "veteran_party" => ("歴戦の仲間", "手持ち６匹全員のレベルを50以上にする。"),
+        "kanto_starters" => (
+            "カントーの御三家",
+            "フシギダネ、ヒトカゲ、ゼニガメを同時に手持ちに入れる。",
+        ),
+        "shiny" => ("二度見", "手持ちに色違いの仲間がいる。"),
+        "max_stats" => ("最高の個体値", "手持ちにすべての個体値が最大の仲間がいる。"),
+        "level_100" => ("頂点へ", "手持ちにレベル100の仲間がいる。"),
+        "two_games" => ("旅慣れた人", "２種類のゲームでセーブを記録する。"),
+        "three_generations" => (
+            "時を超えて",
+            "第１世代から第３世代まですべての世代でセーブを記録する。",
+        ),
+        _ => return None,
+    })
+}
+
 fn render(app: &StartWindow, model: &Model, shown: &VecModel<GameCard>) {
     let games = model.shown();
     let first = games.iter().position(|entry| entry.kind == Kind::Ready);
+    app.set_first_crystal(
+        games
+            .iter()
+            .position(|entry| {
+                entry.kind == Kind::Ready && entry.game_id.as_deref() == Some(Game::Crystal.id())
+            })
+            .map_or(-1, |n| n as i32),
+    );
+    let budgets = model
+        .balances
+        .as_ref()
+        .and_then(|v| games.iter().position(|row| v.matches(row)).map(|i| (i, v)));
+    app.set_budget_row(budgets.map_or(-1, |(i, _)| i as i32));
+    app.set_budget_text(budgets.map_or("", |(_, v)| v.text()).into());
+    app.set_budget_text_ja(budgets.map_or("", |(_, v)| v.text_ja()).into());
+    app.set_budget_back(budgets.is_some_and(|(_, v)| v.back()));
+    app.set_budget_forward(budgets.is_some_and(|(_, v)| v.forward()));
     let cards: Vec<GameCard> = games
         .into_iter()
         .enumerate()
@@ -821,9 +1266,22 @@ fn render(app: &StartWindow, model: &Model, shown: &VecModel<GameCard>) {
                 note.push_str(&entry.reasons);
                 note.push_str(" Accepting records that you have seen this. Nothing is deleted, and your save is not changed.");
             }
+            let goal=model.goal.as_ref().filter(|(p,_)| p==&entry.directory).map(|(_,r)|r.as_ref());
+            let history = model.history.as_ref().filter(|h| h.directory == entry.directory);
             GameCard {
+                crystal: entry.game_id.as_deref() == Some(Game::Crystal.id()),
+                goal_text:history.map(|h| if h.lines.is_empty() && model.busy.is_some() { "Reading goal history.".to_string() } else { h.text().to_owned() }).or_else(||goal.map(goal_text)).unwrap_or_default().into(),
+                can_cancel: goal.is_some_and(|r|r.next.contains(&"cancel")),
+                can_retarget:goal.is_some_and(|r|r.next.contains(&"retarget")),
+                can_start:goal.is_some_and(|r|r.next.contains(&"start")),
+                can_check:goal.is_some_and(|r|r.next.contains(&"check")),
+                can_resume:goal.is_some_and(|r|r.next.contains(&"resume")),
                 title: entry.title.as_str().into(),
                 player: entry.player.as_str().into(),
+                stats: entry.stats.as_str().into(),
+                stats_ja: entry.stats_ja.as_str().into(),
+                team_ja: entry.team_ja.as_str().into(),
+                when_ja: entry.when_ja.as_str().into(),
                 team: entry.team.as_str().into(),
                 when: entry.when.as_str().into(),
                 note: note.into(),
@@ -837,6 +1295,30 @@ fn render(app: &StartWindow, model: &Model, shown: &VecModel<GameCard>) {
             }
         })
         .collect();
+    let goal_row = cards
+        .iter()
+        .position(|card| !card.goal_text.is_empty())
+        .map_or(-1, |i| i as i32);
+    app.set_history_open(model.history.is_some());
+    app.set_history_earlier(model.history.as_ref().is_some_and(GoalHistory::earlier));
+    app.set_history_later(model.history.as_ref().is_some_and(|h| h.cursor > 0));
+    let goal_changed = usize::try_from(goal_row)
+        .is_ok_and(|index| shown.row_data(index).as_ref() != cards.get(index));
+    if app.get_goal_row() != goal_row || goal_changed {
+        if goal_row >= 0 {
+            app.set_selected_game(goal_row);
+        }
+        app.set_goal_row(goal_row);
+        app.set_goal_cursor(0);
+        app.set_goal_pending("".into());
+        app.set_goal_target(
+            model
+                .goal
+                .as_ref()
+                .and_then(|(_, r)| r.last.as_ref())
+                .map_or(10, |receipt| i32::from(receipt.target)),
+        );
+    }
     if shown.row_count() == cards.len() {
         for (row, card) in cards.into_iter().enumerate() {
             if shown.row_data(row).as_ref() != Some(&card) {
@@ -858,16 +1340,27 @@ fn render(app: &StartWindow, model: &Model, shown: &VecModel<GameCard>) {
                 .is_none_or(|row| row.earned != item.earned)
         })
     {
-        app.set_achievements(ModelRc::new(VecModel::from(
-            book.entries
-                .iter()
-                .map(|item| super::view::AchievementRow {
+        // Pack each filter before splitting into columns. Filtering a paired
+        // row leaves gaps when only one of its achievements matches.
+        let rows = book
+            .entries
+            .iter()
+            .map(|item| {
+                let (name_ja, detail_ja) =
+                    milestone_ja(item.id).unwrap_or((item.name, item.detail));
+                super::view::AchievementRow {
                     name: item.name.into(),
                     detail: item.detail.into(),
+                    name_ja: name_ja.into(),
+                    detail_ja: detail_ja.into(),
                     earned: item.earned,
-                })
-                .collect::<Vec<_>>(),
-        )));
+                }
+            })
+            .collect::<Vec<_>>();
+        let (earned, open): (Vec<_>, Vec<_>) = rows.iter().cloned().partition(|row| row.earned);
+        app.set_achievements(ModelRc::new(VecModel::from(rows)));
+        app.set_earned_milestones(ModelRc::new(VecModel::from(earned)));
+        app.set_open_milestones(ModelRc::new(VecModel::from(open)));
     }
     app.set_loading(model.loading);
     app.set_library_empty(model.entries.is_empty() && !model.loading);
@@ -907,6 +1400,16 @@ fn render(app: &StartWindow, model: &Model, shown: &VecModel<GameCard>) {
     app.set_lets_play_goal(model.lets_play_goal);
     app.set_lets_play_value(model.lets_play_value);
     app.set_tools_notice(model.tools_notice.as_str().into());
+    app.set_reader_line_ja(match &model.reader {
+        Ok(()) => "GB Operator が接続されています。ゲームとセーブをコピーします。カートリッジへの書き込みは行いません。".into(),
+        Err(reason) => match reason.as_str() {
+            "" => "GB Operator を探しています。".into(),
+            "No reader connected" | "No GB Operator found. Plug it in, or name its port with --port." => "リーダーが見つかりません。GB Operator を接続してください。".into(),
+            "More than one GB Operator found; name one with --port." => "GB Operator が複数接続されています。１台だけ接続してください。".into(),
+            "The cartridge reader works on Linux and macOS for now." => "カートリッジの読み取りは現在 Linux と macOS のみ対応しています。".into(),
+            _ => reason.as_str().into(),
+        }
+    });
     app.set_reader_line(match &model.reader {
         Ok(()) => READER_LINE.into(),
         Err(reason) if reason.is_empty() => "Looking for a GB Operator.".into(),
@@ -928,10 +1431,17 @@ pub(super) fn saved_theme(settings: &Preferences, dark: bool) -> ThemeKind {
         .find(|kind| kind.name() == settings.theme)
         .unwrap_or(ThemeKind::System(false))
         .resolve(dark)
+        .personalized(&settings.palettes)
 }
 
 fn current_preferences(app: &StartWindow, model: &Model) -> Preferences {
     Preferences {
+        import_folder: app.get_import_folder().into(),
+        pad_profile: app.get_pad_profile(),
+        japanese: app.get_japanese(),
+        style: app.get_art_style(),
+        plain_backdrop: app.get_plain_backdrop(),
+        palettes: model.palettes,
         theme: app.get_theme_name().into(),
         show_brute: app.get_guide_visible(),
         buddy_name: app.get_buddy_name().into(),
@@ -941,9 +1451,56 @@ fn current_preferences(app: &StartWindow, model: &Model) -> Preferences {
     }
 }
 
+// Require a neutral poll between menu actions. A held button from play
+// or a change of window focus must never choose a game.
+fn menu_step(keys: u16, armed: &mut bool, focused: bool) -> Option<i32> {
+    use super::gamepad::*;
+    let ready = *armed;
+    *armed = focused && keys == 0;
+    if !ready || !focused {
+        return None;
+    }
+    match keys {
+        A => Some(0),
+        START => Some(4),
+        SELECT => Some(5),
+        B => Some(2),
+        DOWN => Some(1),
+        UP => Some(-1),
+        LEFT => Some(-3),
+        RIGHT => Some(3),
+        _ => None,
+    }
+}
+
+pub(super) struct Launch {
+    pub directory: PathBuf,
+    pub preferences: Preferences,
+    pub episode_menu: bool,
+}
+
 /// Show the screen until the player opens a game or closes it.
-pub fn choose(root: &Path, settings: Preferences) -> Result<Option<(PathBuf, Preferences)>> {
+pub(super) fn choose(
+    root: &Path,
+    settings: Preferences,
+    fullscreen: bool,
+) -> Result<Option<Launch>> {
     let app = StartWindow::new()?;
+    app.set_fullscreen_display(fullscreen);
+    if fullscreen {
+        app.window().set_fullscreen(true);
+    }
+    super::browser::connect(&app);
+    app.set_import_folder(settings.import_folder.as_str().into());
+    app.set_pad_profile(settings.pad_profile);
+    app.set_japanese(settings.japanese);
+    app.set_art_style(settings.style);
+    app.set_plain_backdrop(settings.plain_backdrop);
+    app.set_profiles(ModelRc::new(VecModel::from(
+        super::gamepad::PROFILES
+            .map(slint::SharedString::from)
+            .to_vec(),
+    )));
     app.set_guide_visible(settings.show_brute);
     app.set_buddy_name(settings.buddy_name.as_str().into());
     app.set_name_input(app.get_buddy_name());
@@ -963,6 +1520,7 @@ pub fn choose(root: &Path, settings: Preferences) -> Result<Option<(PathBuf, Pre
     let (sender, events) = channel();
     let model = Rc::new(RefCell::new(Model::new(root)));
     model.borrow_mut().theme = saved_theme(&settings, app.get_system_dark());
+    model.borrow_mut().palettes = settings.palettes;
     model.borrow_mut().custom = settings.custom;
     theme::apply_start(&app, model.borrow().theme);
     let shown = Rc::new(VecModel::default());
@@ -975,9 +1533,45 @@ pub fn choose(root: &Path, settings: Preferences) -> Result<Option<(PathBuf, Pre
     {
         let weak = app.as_weak();
         let model = Rc::clone(&model);
+        let mut pads = super::gamepad::Pads::new();
+        let mut armed = false;
         timer.start(TimerMode::Repeated, Duration::from_millis(50), move || {
             if let Some(app) = weak.upgrade() {
                 tick(&app, &model, &shown, &events, &sender);
+                if pads.profile != app.get_pad_profile() {
+                    pads.profile = app.get_pad_profile();
+                    armed = false;
+                }
+                let (keys, connected) = pads.poll();
+                let hint = match (app.get_japanese(), pads.hint) {
+                    (true, "Cross Select   Circle Back") => "× 決定   ○ 戻る",
+                    (true, "South Select   West Back") => "下 決定   左 戻る",
+                    (true, "A Select   B Back") => "A 決定   B 戻る",
+                    _ => pads.hint,
+                };
+                if app.get_pad_hint().as_str() != hint {
+                    app.set_pad_hint(hint.into());
+                }
+                let aux = match pads.layout {
+                    2 | 4 => "View",
+                    3 => "Create",
+                    5 => "Back",
+                    _ => "Select",
+                };
+                if app.get_pad_aux().as_str() != aux {
+                    app.set_pad_aux(aux.into());
+                }
+                app.set_pad_count(connected as i32);
+                app.set_pad_keys(i32::from(keys));
+                if let Some(step) = menu_step(
+                    keys,
+                    &mut armed,
+                    connected == 1
+                        && !super::gamepad::GamepadBackend::blocked(&pads)
+                        && app.get_menu_focus(),
+                ) {
+                    app.invoke_navigate(step);
+                }
             }
         });
     }
@@ -993,10 +1587,11 @@ pub fn choose(root: &Path, settings: Preferences) -> Result<Option<(PathBuf, Pre
     result?;
     let model = model.borrow();
     super::set_lets_play_prefs(model.lets_play_goal, model.lets_play_value);
-    Ok(model
-        .chosen
-        .clone()
-        .map(|directory| (directory, current_preferences(&app, &model))))
+    Ok(model.chosen.clone().map(|directory| Launch {
+        directory,
+        preferences: current_preferences(&app, &model),
+        episode_menu: app.get_watch_library(),
+    }))
 }
 
 fn tick(
@@ -1075,6 +1670,30 @@ fn connect(
         });
     }
     let one = |job: Option<Job>| job.into_iter().collect::<Vec<_>>();
+    {
+        let (weak, model) = (app.as_weak(), Rc::clone(model));
+        let (shown, sender) = (Rc::clone(shown), sender.clone());
+        app.on_goal_action(move |index, action, level| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut model = model.borrow_mut();
+            if let Some(job) = model.party_goal(index, action.as_str(), level) {
+                spawn(job, &mut model, &sender);
+            }
+            render(&app, &model, &shown);
+        });
+    }
+    {
+        let (weak, model) = (app.as_weak(), Rc::clone(model));
+        let (shown, sender) = (Rc::clone(shown), sender.clone());
+        app.on_budget_action(move |index, step| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut model = model.borrow_mut();
+            if let Some(job) = model.budget_step(index, step) {
+                spawn(job, &mut model, &sender);
+            }
+            render(&app, &model, &shown);
+        });
+    }
     app.on_open_game(act(Box::new(move |_, model, index| one(model.open(index)))));
     app.on_accept_game(act(Box::new(move |_, model, index| {
         one(model.accept(index))
@@ -1091,8 +1710,8 @@ fn connect(
         Vec::new()
     }));
     app.on_leave_review(move || leave(0));
-    let copies = act(Box::new(|_, model, _| {
-        model.copies_shown = !model.copies_shown;
+    let copies = act(Box::new(|app, model, _| {
+        app.set_selected_game(model.toggle_copies(app.get_selected_game()));
         Vec::new()
     }));
     app.on_toggle_copies(move || copies(0));
@@ -1137,14 +1756,22 @@ fn connect(
             app.set_buddy_name(name);
             let settings = current_preferences(&app, &model.borrow());
             app.set_saving_preferences(true);
-            app.set_preference_notice("Saving settings...".into());
+            app.set_preference_notice(
+                if app.get_japanese() {
+                    "設定を保存中…"
+                } else {
+                    "Saving settings..."
+                }
+                .into(),
+            );
             let window = app.as_weak();
             let writer = thread::Builder::new().spawn(move || {
                 let result = preferences::save(&settings);
                 let _ = window.upgrade_in_event_loop(move |app| {
                     app.set_saving_preferences(false);
                     app.set_preference_notice(match result {
-                        Ok(()) => "Appearance saved.".into(),
+                        Ok(()) if app.get_japanese() => "設定を保存しました。".into(),
+                        Ok(()) => "Settings saved.".into(),
                         Err(error) => error.into(),
                     });
                 });
@@ -1163,8 +1790,61 @@ fn connect(
             && let Some(theme) = ThemeKind::from_index(index, app.get_system_dark())
         {
             app.set_preference_notice("".into());
+            let theme = theme.personalized(&model.palettes);
             model.theme = theme;
             theme::apply_start(app, theme);
+        }
+        Vec::new()
+    })));
+    app.on_copy_palette({
+        let window = app.as_weak();
+        let model = Rc::clone(model);
+        move || {
+            if let Some(app) = window.upgrade() {
+                let palette = model.borrow().theme.palette();
+                let code =
+                    |c: slint::Color| format!("#{:06X}", c.as_argb_encoded() & 0xffffff).into();
+                app.set_draft_bg(code(palette.background));
+                app.set_draft_panel(code(palette.surface));
+                app.set_draft_text(code(palette.text));
+                app.set_draft_accent(code(palette.accent));
+                app.set_draft_error("".into());
+            }
+        }
+    });
+    app.on_apply_palette(act(Box::new(|app, model, slot| {
+        if app.get_saving_preferences() {
+            return vec![];
+        }
+        let Ok(i) = usize::try_from(slot) else {
+            return vec![];
+        };
+        let Some(target) = model.palettes.get_mut(i) else {
+            return vec![];
+        };
+        match theme::Swatches::parse([
+            app.get_draft_bg().as_str(),
+            app.get_draft_panel().as_str(),
+            app.get_draft_text().as_str(),
+            app.get_draft_accent().as_str(),
+        ]) {
+            Ok(colors) => {
+                *target = colors;
+                model.theme = ThemeKind::Personal(i, colors);
+                theme::apply_start(app, model.theme);
+                app.set_draft_error("".into());
+                app.set_look_page(4);
+                app.set_look_cursor(slot);
+                app.set_preference_notice(
+                    if app.get_japanese() {
+                        "今回のみ適用しました。次回も使うには外観を保存してください。"
+                    } else {
+                        "Applied for this launch. Save appearance to keep the palette."
+                    }
+                    .into(),
+                );
+            }
+            Err(problem) => app.set_draft_error(problem.into()),
         }
         Vec::new()
     })));
@@ -1193,7 +1873,7 @@ fn connect(
                 return;
             };
             let mut model = model.borrow_mut();
-            model.handle_open_tool(&tool);
+            model.handle_open_tool(&tool, app.get_japanese());
             render(&app, &model, &shown);
         });
     }
@@ -1298,6 +1978,31 @@ mod tests {
     }
 
     #[test]
+    fn every_notebook_entry_has_a_japanese_name_and_condition() {
+        let book = pokebrute::session::notebook::Notebook::default();
+        for item in book.entries {
+            let (name, condition) = milestone_ja(item.id).expect("Japanese achievement");
+            assert!(!name.is_ascii() && !condition.is_ascii());
+        }
+        assert!(milestone_ja("future-id").is_none());
+    }
+
+    #[test]
+    fn showing_search_copies_tracks_the_selected_folder_and_freezes_during_review() {
+        let mut model = listed();
+        assert_eq!(model.toggle_copies(1), 2);
+        assert_eq!(model.at(2).unwrap().directory, PathBuf::from("games/saved"));
+        model.reviewing = Some("games/torn".into());
+        assert_eq!(model.toggle_copies(2), 2);
+        assert!(model.copies_shown);
+        model.reviewing = None;
+        assert_eq!(model.toggle_copies(2), 1);
+        assert_eq!(model.toggle_copies(0), 1);
+        assert_eq!(model.toggle_copies(0), 0);
+        assert!(!model.copies_shown);
+    }
+
+    #[test]
     fn games_are_listed_newest_first_and_search_copies_are_folded_away() {
         let mut model = listed();
         assert!(!model.loading);
@@ -1330,6 +2035,249 @@ mod tests {
             "Added 1 hour ago with your save. Not saved here yet."
         );
         assert_eq!(entry.kind, Kind::Ready);
+    }
+
+    #[test]
+    fn level_goal_uses_the_displayed_session_and_drops_stale_actions() {
+        let mut model = listed();
+        assert!(model.party_goal(2, "status", 0).is_none());
+        assert!(model.party_goal(1, "start", 10).is_none());
+        let Job::Goal(path, request) = model.party_goal(1, "status", 0).unwrap() else {
+            panic!()
+        };
+        assert_eq!(path, PathBuf::from("games/saved"));
+        assert_eq!(request.action, "status");
+        assert!(model.open(1).is_none());
+        let mut changed = view("saved", 90);
+        changed.revisions = vec![revision(3, 0)];
+        changed.revisions[0].party[0].level = 11;
+        model.apply(Event::Goal(Box::new(changed), Err("locked".into())), now());
+        assert!(model.at(1).unwrap().team.contains("Lv 11"));
+        assert!(model.goal.is_none());
+        assert!(model.notice.as_ref().unwrap().0.contains("locked"));
+        assert!(model.open(1).is_some());
+    }
+
+    fn budget_page(id: &str, more: bool) -> session::allowance::Page {
+        session::allowance::Page {
+            schema_version: 1,
+            session_id: "saved".into(),
+            game_id: "crystal-en-1.1".into(),
+            entries: vec![session::allowance::Entry {
+                checkpoint: id.into(),
+                ledger: "private-digest".into(),
+                limit: 500,
+                charged: 30,
+                remaining: 470,
+            }],
+            next_after: more.then(|| id.into()),
+            authorizes_input: false,
+        }
+    }
+
+    #[test]
+    fn shared_budgets_load_per_game_and_follow_the_last_receipt() {
+        let mut model = listed();
+        let path = PathBuf::from("games/saved");
+        assert!(model.budget_step(2, 0).is_none());
+        assert_eq!(
+            model.budget_step(1, 0),
+            Some(Job::Budgets(path.clone(), None))
+        );
+        assert!(model.budget_step(1, 0).is_none());
+        let finish = |model: &mut Model, page| {
+            model.apply(Event::Budgets(path.clone(), page), now());
+        };
+        finish(&mut model, Ok(budget_page("one", true)));
+        let view = model.balances.as_ref().unwrap();
+        assert!(!view.back() && view.forward());
+        assert!(view.text().contains("470 left of 500"));
+        assert!(view.text().contains("30 charged"));
+        assert!(!view.text().contains("private-digest"));
+        assert!(model.budget_step(0, 1).is_none());
+        assert_eq!(
+            model.budget_step(1, 1),
+            Some(Job::Budgets(path.clone(), Some("one".into())))
+        );
+        finish(&mut model, Ok(budget_page("two", false)));
+        let view = model.balances.as_ref().unwrap();
+        assert!(view.back() && !view.forward());
+        assert!(view.text().contains("two"));
+        assert!(model.budget_step(1, -1).is_none());
+        assert!(model.balances.as_ref().unwrap().text().contains("one"));
+        assert!(model.budget_step(1, 1).is_none());
+        assert!(model.balances.as_ref().unwrap().text().contains("two"));
+        assert!(model.budget_step(1, 0).is_some());
+        finish(&mut model, Err("private path".into()));
+        let view = model.balances.as_ref().unwrap();
+        assert!(view.text().contains("unavailable") && !view.forward());
+        assert!(!view.text().contains("private"));
+    }
+
+    #[test]
+    fn changed_or_out_of_order_budgets_clear_the_entire_view() {
+        for broken in 0..6 {
+            let mut model = listed();
+            let path = PathBuf::from("games/saved");
+            model.budget_step(1, 0).unwrap();
+            model.apply(
+                Event::Budgets(path.clone(), Ok(budget_page("one", true))),
+                now(),
+            );
+            model.budget_step(1, 1).unwrap();
+            let mut bad = budget_page("two", false);
+            match broken {
+                0 => bad.session_id = "another".into(),
+                1 => bad.game_id = "another".into(),
+                2 => bad.entries[0].checkpoint = "one".into(),
+                3 => bad.entries[0].remaining = 499,
+                4 => bad.entries.clear(),
+                _ => bad.next_after = Some("unknown".into()),
+            }
+            model.apply(Event::Budgets(path, Ok(bad)), now());
+            let view = model.balances.unwrap();
+            assert!(view.text().contains("unavailable") && !view.back() && !view.forward());
+        }
+    }
+
+    fn history_page(session: &str, events: &[usize], next_before: Option<usize>) -> goals::History {
+        goals::History {
+            schema_version: 1,
+            session_id: session.into(),
+            game_id: Game::Crystal.id().into(),
+            events: 3,
+            authorizes_input: false,
+            next_before,
+            entries: events
+                .iter()
+                .map(|&event| {
+                    let level = if event == 1 { 8 } else { 11 };
+                    let target = if event == 1 { 10 } else { 14 };
+                    goals::HistoryEntry {
+                        event,
+                        job: 1,
+                        action: ["start", "retarget", "pause"][event - 1].into(),
+                        state: if event == 3 {
+                            goals::State::Paused
+                        } else {
+                            goals::State::Active
+                        },
+                        revision: if event == 1 { 1 } else { 2 },
+                        previous_revision: [None, Some(1), Some(2)][event - 1],
+                        previous_target: [None, Some(10), Some(14)][event - 1],
+                        party: vec![goals::Member {
+                            slot: 1,
+                            species_index: 155,
+                            level,
+                            egg: false,
+                        }],
+                        progress: goals::Progress {
+                            target,
+                            eligible: 1,
+                            eggs: 0,
+                            at_goal: 0,
+                            remaining_levels: u16::from(target - level),
+                            meets_now: false,
+                            pending_slots: vec![1],
+                            slot_changes: vec![],
+                        },
+                    }
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn history_pages_keep_their_place_and_never_authorize_goal_actions() {
+        let mut model = listed();
+        let path = PathBuf::from("games/saved");
+        model.history = Some(GoalHistory {
+            directory: path.clone(),
+            session_id: "saved".into(),
+            game_id: Game::Crystal.id().into(),
+            lines: Vec::new(),
+            cursor: 0,
+            before: None,
+        });
+        model.apply(
+            Event::History(path.clone(), Ok(history_page("saved", &[3, 2], Some(2)))),
+            now(),
+        );
+        assert!(model.party_goal(1, "cancel", 0).is_none());
+        assert!(model.party_goal(1, "earlier", 0).is_none());
+        let line = model.history.as_ref().unwrap().text().to_owned();
+        assert!(line.starts_with("Target changed"));
+        assert!(line.contains("Lv. 10 to 14") && line.contains("Save 1 to 2"));
+        assert_eq!(
+            model.party_goal(1, "earlier", 0),
+            Some(Job::History(path.clone(), Some(2)))
+        );
+        assert!(model.party_goal(1, "later", 0).is_none());
+        model.apply(
+            Event::History(path.clone(), Ok(history_page("saved", &[1], None))),
+            now(),
+        );
+        assert!(!model.history.as_ref().unwrap().earlier());
+        assert!(model.party_goal(1, "later", 0).is_none());
+        assert_eq!(model.history.as_ref().unwrap().text(), line);
+        model.apply(
+            Event::History(path, Ok(history_page("other", &[1], None))),
+            now(),
+        );
+        assert!(model.history.is_none());
+        assert!(model.goal.is_none());
+    }
+
+    #[test]
+    fn party_target_changes_require_an_eligible_goal_and_a_different_valid_level() {
+        let mut model = listed();
+        let current = goals::Observation {
+            revision: 3,
+            save_sha256: "sample".into(),
+            party: vec![goals::Member {
+                slot: 1,
+                species_index: 155,
+                level: 8,
+                egg: false,
+            }],
+        };
+        let state = goals::State::Paused;
+        let report = goals::Report {
+            schema_version: 1,
+            session_id: "saved".into(),
+            game_id: Game::Crystal.id().into(),
+            state,
+            token: "paused".into(),
+            last: Some(goals::Receipt {
+                job: 1,
+                target: 10,
+                state,
+                observed: current.clone(),
+                request: goals::Request {
+                    action: "pause".into(),
+                    expect: Some("earlier".into()),
+                    level: None,
+                },
+            }),
+            current,
+            changed_since_receipt: false,
+            next: &["resume", "retarget", "cancel"],
+            events: 2,
+            authorizes_input: false,
+        };
+        model.goal = Some(("games/saved".into(), Box::new(report)));
+        assert!(model.party_goal(0, "retarget", 20).is_none());
+        assert!(model.party_goal(1, "pause", 0).is_none());
+        for target in [0, 10, 101] {
+            assert!(model.party_goal(1, "retarget", target).is_none());
+        }
+        let Job::Goal(path, request) = model.party_goal(1, "retarget", 100).unwrap() else {
+            panic!()
+        };
+        assert_eq!(path, PathBuf::from("games/saved"));
+        assert_eq!(request.expect.as_deref(), Some("paused"));
+        assert_eq!(request.level, Some(100));
+        assert!(model.party_goal(1, "resume", 0).is_none());
     }
 
     #[test]
@@ -1601,15 +2549,40 @@ mod tests {
         assert_eq!(model.lets_play_value, 0);
 
         model.tools_open = true;
-        model.handle_open_tool("starter-search");
+        model.handle_open_tool("starter-search", false);
         assert!(model.tools_notice.contains("Find a starter"));
-        model.handle_open_tool("export");
+        model.handle_open_tool("export", false);
         assert!(model.tools_notice.contains("Export saved progress"));
-        model.handle_open_tool("wild-hunt");
+        model.handle_open_tool("wild-hunt", false);
         assert!(model.tools_notice.contains("CLI"));
+        model.handle_open_tool("export", true);
+        assert!(model.tools_notice.contains("セーブを書き出す"));
+        model.handle_open_tool("library", true);
+        assert!(model.tools_notice.contains("閲覧専用"));
         assert!(model.close_tools());
         assert!(!model.tools_open);
         assert!(!model.close_tools());
+    }
+
+    #[test]
+    fn menu_requires_focus_release_and_a_single_button() {
+        use super::super::gamepad::*;
+        let mut armed = false;
+        for (keys, focused, want) in [
+            (A, true, None),
+            (0, true, None),
+            (A, true, Some(0)),
+            (A, true, None),
+            (0, true, None),
+            (B, false, None),
+            (B, true, None),
+            (0, true, None),
+            (A | DOWN, true, None),
+            (0, true, None),
+            (DOWN, true, Some(1)),
+        ] {
+            assert_eq!(menu_step(keys, &mut armed, focused), want);
+        }
     }
 
     #[test]
@@ -1662,7 +2635,7 @@ mod tests {
             .collect();
         model.apply(Event::Listed(Ok(library(sessions))), now());
         model.reader = Err("No reader connected".into());
-        model.theme = ThemeKind::IrisLight;
+        model.theme = ThemeKind::IrisDark;
         app.set_guide_visible(true);
         app.set_buddy_name("Brute".into());
         app.set_name_input(app.get_buddy_name());
@@ -1695,6 +2668,7 @@ mod tests {
             }
         };
         let save = |out: &std::path::Path| {
+            let slint::PhysicalSize { width, height } = window.window().size();
             slint::platform::update_timers_and_animations();
             std::thread::sleep(std::time::Duration::from_millis(400));
             slint::platform::update_timers_and_animations();
@@ -1715,17 +2689,542 @@ mod tests {
         if let Some(parent) = out.parent() {
             std::fs::create_dir_all(parent).unwrap();
         }
+        save(&out.with_extension("menu.ppm"));
+        for (w, h, layout, hint) in [
+            (1280, 800, "deck", "A Select   B Back"),
+            (1280, 720, "hd", "Cross Select   Circle Back"),
+            (1920, 1080, "tv", "A Select   B Back"),
+        ] {
+            window.window().set_size(slint::PhysicalSize::new(w, h));
+            app.set_pad_count(1);
+            app.set_pad_hint(hint.into());
+            app.set_pad_aux(if layout == "hd" { "Create" } else { "View" }.into());
+            save(&out.with_extension(format!("{layout}-home.ppm")));
+            app.invoke_navigate(1);
+            app.invoke_navigate(0);
+            assert!(app.get_settings_open() && app.get_section() == 1);
+            save(&out.with_extension(format!("{layout}-watch.ppm")));
+            app.invoke_navigate(0);
+            assert!(app.get_watch_library() && !app.get_settings_open());
+            assert!(app.get_first_crystal() >= 0);
+            assert_eq!(app.get_selected_game(), app.get_first_crystal());
+            assert!(!app.get_import_visible());
+            save(&out.with_extension(format!("{layout}-pick.ppm")));
+            app.invoke_navigate(5);
+            assert!(app.get_import_visible());
+            save(&out.with_extension(format!("{layout}-add.ppm")));
+            app.invoke_navigate(2);
+            assert!(!app.get_import_visible());
+            assert_eq!(app.get_selected_game(), app.get_first_crystal());
+            app.invoke_navigate(2);
+            assert!(app.get_menu_open() && !app.get_watch_library());
+            app.invoke_navigate(-1);
+            assert_eq!(app.get_cursor(), 0);
+        }
+        app.set_pad_count(0);
+        window
+            .window()
+            .set_size(slint::PhysicalSize::new(width, height));
+        app.invoke_navigate(5);
+        assert!(app.get_japanese() && app.get_menu_open());
+        assert!(current_preferences(&app, &model).japanese);
+        assert_eq!(app.get_cursor(), 0);
+        save(&out.with_extension("menu-ja.ppm"));
+        app.set_saving_preferences(true);
+        app.invoke_navigate(5);
+        assert!(app.get_japanese());
+        app.set_saving_preferences(false);
+        app.invoke_navigate(5);
+        assert!(!app.get_japanese());
+        for (style, palette, suffix) in [
+            (1, ThemeKind::Nes, "eight.ppm"),
+            (2, ThemeKind::Snes, "modern.ppm"),
+        ] {
+            app.set_art_style(style);
+            theme::apply_start(&app, palette);
+            save(&out.with_extension(suffix));
+            assert_eq!(app.get_theme_name().as_str(), palette.name());
+            assert_eq!(app.get_art_style(), style);
+        }
+        app.set_art_style(0);
+        theme::apply_start(&app, model.theme);
+        assert!(app.get_menu_open());
+        app.invoke_navigate(-1);
+        assert_eq!(app.get_cursor(), 4);
+        app.invoke_navigate(1);
+        app.invoke_navigate(0);
+        assert!(!app.get_menu_open());
         save(&out);
+        app.set_japanese(true);
+        save(&out.with_extension("library-ja.ppm"));
+        app.set_japanese(false);
+        theme::apply_start(&app, ThemeKind::IrisLight);
+        save(&out.with_extension("light.ppm"));
+        theme::apply_start(&app, model.theme);
+        let budget = Rc::new(RefCell::new(None));
+        let intent = Rc::clone(&budget);
+        app.on_budget_action(move |row, step| {
+            *intent.borrow_mut() = Some((row, step));
+        });
+        app.invoke_navigate(3);
+        save(&out.with_extension("stats.ppm"));
+        assert_eq!(budget.take(), Some((0, 0)));
+        for (step, key) in [(0, "before-starter"), (1, "second-choice")] {
+            let Some(Job::Budgets(path, _)) = model.budget_step(0, step) else {
+                panic!("expected a new budget page");
+            };
+            let mut page = budget_page(key, step == 0);
+            page.session_id = Game::Crystal.id().into();
+            page.game_id = page.session_id.clone();
+            model.apply(Event::Budgets(path, Ok(page)), now());
+            render(&app, &model, &shown);
+            assert!(app.get_budget_text().contains(key));
+            assert!(!app.get_budget_text().contains("private-digest"));
+            if step == 0 {
+                save(&out.with_extension("budgets.ppm"));
+                app.invoke_navigate(3);
+                assert_eq!(budget.take(), Some((0, 1)));
+            }
+        }
+        app.invoke_navigate(-3);
+        assert_eq!(budget.take(), Some((0, -1)));
+        assert!(model.budget_step(0, -1).is_none());
+        render(&app, &model, &shown);
+        assert!(app.get_budget_text().contains("before-starter"));
+        assert!(app.get_budget_text_ja().contains("before-starter"));
+        assert!(app.get_budget_text_ja().contains("残り"));
+        app.invoke_navigate(-3);
+        assert!(budget.take().is_none());
+        app.on_budget_action(|_, _| {});
+        app.invoke_navigate(2);
+        app.invoke_navigate(1);
+        app.invoke_navigate(0);
+        save(&out.with_extension("watch.ppm"));
+        app.invoke_navigate(0);
+        save(&out.with_extension("return.ppm"));
+        let clicked = Rc::new(RefCell::new(None));
+        let received = Rc::clone(&clicked);
+        app.on_goal_action(move |index, action, level| {
+            *received.borrow_mut() = Some((index, action.to_string(), level));
+        });
+        app.invoke_navigate(3);
+        app.invoke_navigate(1);
+        app.invoke_navigate(-3);
+        assert_eq!(clicked.take(), Some((1, "status".into(), 0)));
+        app.invoke_navigate(-1);
+        app.invoke_navigate(-3);
+        assert_eq!(clicked.take(), Some((0, "status".into(), 0)));
+        click(554., 227.);
+        assert_eq!(clicked.take(), Some((0, "status".into(), 0)));
+        let mut observed = view(Game::Crystal.id(), 1);
+        let mut saved = revision(1, 1);
+        saved.player = None;
+        saved.save_sha256 = Some("sample".into());
+        observed.revisions = vec![saved];
+        model.apply(
+            Event::Goal(
+                Box::new(observed.clone()),
+                Ok(Box::new(goals::Report {
+                    schema_version: 1,
+                    session_id: Game::Crystal.id().into(),
+                    game_id: Game::Crystal.id().into(),
+                    state: goals::State::Idle,
+                    token: "demo".into(),
+                    current: goals::Observation {
+                        revision: 1,
+                        save_sha256: "sample".into(),
+                        party: vec![goals::Member {
+                            slot: 1,
+                            species_index: 155,
+                            level: 8,
+                            egg: false,
+                        }],
+                    },
+                    changed_since_receipt: false,
+                    last: None,
+                    next: &["start"],
+                    events: 0,
+                    authorizes_input: false,
+                })),
+            ),
+            now(),
+        );
+        render(&app, &model, &shown);
+        save(&out.with_extension("goal.ppm"));
+        app.invoke_navigate(3);
+        assert_eq!(app.get_goal_target(), 11);
+        app.invoke_navigate(0);
+        assert_eq!(app.get_goal_pending(), "start");
+        app.invoke_navigate(0);
+        assert_eq!(clicked.take(), None);
+        app.invoke_navigate(0);
+        app.invoke_navigate(3);
+        app.invoke_navigate(0);
+        assert_eq!(clicked.take(), Some((0, "start".into(), 11)));
+        let Job::Goal(_, request) = model.party_goal(0, "start", 10).unwrap() else {
+            panic!()
+        };
+        assert_eq!(request.expect.as_deref(), Some("demo"));
+        assert_eq!(request.level, Some(10));
+        let (_, mut stale) = model.goal.take().unwrap();
+        stale.state = goals::State::Active;
+        stale.events = 1;
+        stale.next = &["check", "pause", "cancel"];
+        stale.last = Some(goals::Receipt {
+            job: 1,
+            target: 10,
+            state: stale.state,
+            observed: stale.current.clone(),
+            request,
+        });
+        assert!(goal_text(&stale).contains("2 levels left"));
+        let old = observed.clone();
+        model.apply(Event::Goal(Box::new(old), Ok(stale)), now());
+        render(&app, &model, &shown);
+        save(&out.with_extension("progress.ppm"));
+        app.invoke_navigate(1);
+        app.invoke_navigate(0);
+        assert_eq!(app.get_goal_pending(), "pause");
+        save(&out.with_extension("confirm.ppm"));
+        app.invoke_navigate(3);
+        app.invoke_navigate(0);
+        assert_eq!(clicked.take(), Some((0, "pause".into(), 0)));
+        app.invoke_navigate(-1);
+        app.invoke_navigate(-1);
+        app.invoke_navigate(-1);
+        app.invoke_navigate(0);
+        assert_eq!(app.get_goal_pending(), "cancel");
+        app.invoke_navigate(2);
+        assert_eq!(clicked.take(), None);
+        app.invoke_navigate(2);
+        assert_eq!(clicked.take(), Some((0, "close".into(), 0)));
+        let paused = &mut model.goal.as_mut().unwrap().1;
+        paused.state = goals::State::Paused;
+        paused.next = &["resume", "retarget", "cancel"];
+        paused.last.as_mut().unwrap().state = paused.state;
+        render(&app, &model, &shown);
+        assert_eq!(app.get_goal_cursor(), 0);
+        app.invoke_navigate(0);
+        assert_eq!(app.get_goal_pending(), "resume");
+        app.invoke_navigate(3);
+        app.invoke_navigate(0);
+        assert_eq!(clicked.take(), Some((0, "resume".into(), 0)));
+        app.invoke_navigate(1);
+        assert_eq!(app.get_goal_target(), 10);
+        app.invoke_navigate(3);
+        app.invoke_navigate(0);
+        assert_eq!(app.get_goal_pending(), "retarget");
+        app.invoke_navigate(3);
+        app.invoke_navigate(0);
+        assert_eq!(clicked.take(), Some((0, "retarget".into(), 11)));
+        app.invoke_navigate(-1);
+        app.invoke_navigate(-1);
+        app.invoke_navigate(0);
+        assert_eq!(clicked.take(), Some((0, "history".into(), 0)));
+        let current = model.goal.as_ref().unwrap().1.current.clone();
+        let Some(Job::History(path, None)) = model.party_goal(0, "history", 0) else {
+            panic!()
+        };
+        assert!(model.goal.is_none());
+        model.apply(
+            Event::History(path, Ok(history_page(Game::Crystal.id(), &[3, 2, 1], None))),
+            now(),
+        );
+        assert!(model.party_goal(0, "resume", 0).is_none());
+        render(&app, &model, &shown);
+        app.invoke_navigate(3);
+        assert!(clicked.take().is_none());
+        app.invoke_navigate(-3);
+        assert_eq!(clicked.take(), Some((0, "earlier".into(), 0)));
+        assert!(model.party_goal(0, "earlier", 0).is_none());
+        render(&app, &model, &shown);
+        save(&out.with_extension("history.ppm"));
+        app.invoke_navigate(3);
+        assert_eq!(clicked.take(), Some((0, "later".into(), 0)));
+        app.invoke_navigate(2);
+        assert_eq!(clicked.take(), Some((0, "status".into(), 0)));
+        let Some(Job::Goal(_, back)) = model.party_goal(0, "status", 0) else {
+            panic!()
+        };
+        assert_eq!(back.expect, None);
+        let stale = Box::new(goals::Report {
+            schema_version: 1,
+            session_id: Game::Crystal.id().into(),
+            game_id: Game::Crystal.id().into(),
+            state: goals::State::Idle,
+            token: "demo".into(),
+            current,
+            changed_since_receipt: false,
+            last: None,
+            next: &["start"],
+            events: 0,
+            authorizes_input: false,
+        });
+        observed.revisions[0].sequence += 1;
+        model.apply(Event::Goal(Box::new(observed), Ok(stale)), now());
+        assert!(model.party_goal(0, "start", 10).is_none());
+        assert!(model.notice.as_ref().unwrap().0.contains("Game changed"));
+        model.notice = None;
+        render(&app, &model, &shown);
         app.set_notebook_open(true);
+        save(&out.with_extension("first-visit.ppm"));
+        // Mix earned and open milestones across rows, with an odd count in
+        // each filter. Only the synthetic notebook uses these revisions.
+        let mut sample = view("sample", 3);
+        sample.game_id = Some(Game::Crystal.id().into());
+        sample.revisions = vec![revision(1, 2), revision(2, 1)];
+        sample.revisions[0].save_sha256 = Some("sample-one".into());
+        sample.revisions[1].save_sha256 = Some("sample-two".into());
+        let mut karp = sample.revisions[1].party[0].clone();
+        karp.dex = 129;
+        karp.species = "Magikarp".into();
+        karp.level = 25;
+        karp.shiny = Some(false);
+        sample.revisions[1].party.push(karp);
+        let original = std::mem::replace(
+            &mut model.notebook,
+            pokebrute::session::notebook::collect(&library(vec![sample])),
+        );
+        render(&app, &model, &shown);
         save(&out.with_extension("achievements.ppm"));
+        app.invoke_navigate(0);
+        assert!(app.get_japanese());
+        save(&out.with_extension("achievements-ja.ppm"));
+        app.invoke_navigate(0);
+        assert!(!app.get_japanese());
+        let total = app.get_filtered_milestones().row_count();
+        app.invoke_navigate(1);
+        assert!(app.get_notebook_y() < 0.);
+        app.invoke_navigate(3);
+        assert_eq!(app.get_filter_index(), 1);
+        assert_eq!(app.get_notebook_y(), 0.);
+        let open = app.get_filtered_milestones();
+        assert!(open.iter().all(|row| !row.earned));
+        save(&out.with_extension("open.ppm"));
+        app.invoke_navigate(3);
+        let earned = app.get_filtered_milestones();
+        assert_eq!(earned.row_count(), 5);
+        assert!(earned.iter().all(|row| row.earned));
+        assert_eq!(earned.row_count() + open.row_count(), total);
+        save(&out.with_extension("earned.ppm"));
+        app.invoke_navigate(3);
+        assert_eq!(app.get_filter_index(), 0);
+        window.window().set_size(slint::PhysicalSize::new(760, 480));
+        save(&out.with_extension("compact.ppm"));
+        app.invoke_navigate(1);
+        assert!(app.get_notebook_y() < 0.);
+        window
+            .window()
+            .set_size(slint::PhysicalSize::new(width, height));
         app.set_notebook_open(false);
+        model.notebook = original;
+        render(&app, &model, &shown);
         click(1076., 40.);
         save(&out.with_extension("settings.ppm"));
-        click(465., 154.);
+        app.invoke_navigate(5);
+        assert!(app.get_japanese());
+        assert_eq!(app.get_folder_cursor(), 0);
+        save(&out.with_extension("settings-ja.ppm"));
+        app.invoke_navigate(5);
+        assert!(!app.get_japanese());
+        let selected = Rc::new(std::cell::Cell::new(-1));
+        let sink = selected.clone();
+        app.on_browse(move |kind, _, _| sink.set(kind));
+        app.invoke_navigate(0);
+        assert_eq!(selected.get(), 2);
+        app.invoke_navigate(3);
+        assert_eq!(app.get_folder_cursor(), 2);
+        app.invoke_navigate(0);
+        assert_eq!(selected.get(), 3);
+        app.invoke_navigate(3);
+        assert_eq!(app.get_folder_cursor(), 3);
+        app.invoke_navigate(3);
+        assert_eq!(app.get_folder_cursor(), 0);
+        click(432., 154.);
+        assert_eq!(app.get_section(), 1);
         save(&out.with_extension("play.ppm"));
-        click(665., 154.);
+        app.set_japanese(true);
+        save(&out.with_extension("play-ja.ppm"));
+        app.set_japanese(false);
+        click(562., 154.);
+        assert_eq!(app.get_section(), 2);
         save(&out.with_extension("appearance.ppm"));
-        click(840., 154.);
+        app.invoke_navigate(0);
+        assert_eq!(app.get_look_page(), 1);
+        app.invoke_navigate(1);
+        app.invoke_navigate(0);
+        assert_eq!(app.get_art_style(), 1);
+        app.invoke_navigate(2);
+        app.invoke_navigate(3);
+        app.invoke_navigate(0);
+        assert_eq!(app.get_look_page(), 2);
+        save(&out.with_extension("families.ppm"));
+        app.invoke_navigate(1);
+        app.invoke_navigate(1);
+        app.invoke_navigate(0);
+        assert_eq!(app.get_family(), 2);
+        assert_eq!(app.get_look_page(), 4);
+        save(&out.with_extension("wada.ppm"));
+        app.invoke_navigate(2);
+        assert_eq!(app.get_look_page(), 2);
+        app.invoke_navigate(2);
+        assert_eq!(app.get_look_page(), 0);
+        app.set_art_style(0);
+        app.invoke_navigate(3);
+        app.invoke_navigate(0);
+        assert_eq!(app.get_look_page(), 3);
+        assert_eq!(app.get_avatar(), 0);
+        save(&out.with_extension("crew.ppm"));
+        click(399., 485.);
+        assert_eq!(app.get_avatar(), 1, "pointer chooses the owl");
+        click(290., 485.);
+        assert_eq!(app.get_avatar(), 0);
+        assert_eq!(app.get_look_cursor(), 0);
+        for avatar in 1..6 {
+            app.invoke_navigate(3);
+            assert_eq!(app.get_look_cursor(), avatar);
+            assert_eq!(
+                app.get_avatar(),
+                avatar - 1,
+                "preview cannot change the selection"
+            );
+            app.invoke_navigate(0);
+            assert_eq!(app.get_avatar(), avatar);
+            save(&out.with_extension(format!("crew-{avatar}.ppm")));
+        }
+        assert_eq!(app.get_buddy_name().as_str(), "Mob");
+        app.set_japanese(true);
+        save(&out.with_extension("crew-ja.ppm"));
+        window.window().set_size(slint::PhysicalSize::new(760, 480));
+        save(&out.with_extension("crew-compact-ja.ppm"));
+        window
+            .window()
+            .set_size(slint::PhysicalSize::new(width, height));
+        app.set_japanese(false);
+        app.set_name_input("Scout".into());
+        app.invoke_edit_name("Scout".into());
+        app.invoke_navigate(2);
+        assert_eq!(app.get_buddy_name().as_str(), "Scout");
+        app.invoke_navigate(0);
+        assert_eq!(app.get_look_page(), 3);
+        app.invoke_navigate(-3);
+        app.invoke_navigate(0);
+        assert_eq!(app.get_name_input().as_str(), "Scout");
+        app.invoke_navigate(3);
+        app.invoke_navigate(3);
+        app.invoke_navigate(0);
+        assert!(!app.get_guide_visible());
+        app.invoke_navigate(3);
+        app.invoke_navigate(0);
+        assert_eq!(app.get_avatar(), 0);
+        assert_eq!(app.get_name_input().as_str(), "Brute");
+        assert!(app.get_guide_visible());
+        app.invoke_navigate(2);
+        assert_eq!(app.get_look_page(), 0);
+        click(693., 154.);
+        assert_eq!(app.get_section(), 3);
         save(&out.with_extension("reactions.ppm"));
+        let replay = app.get_replay();
+        app.invoke_navigate(-3);
+        app.invoke_navigate(-3);
+        assert_eq!(
+            app.get_preview_index(),
+            super::super::acting::NAMES.len() as i32 - 1
+        );
+        app.invoke_navigate(3);
+        assert_eq!(app.get_preview_index(), 0);
+        app.invoke_navigate(0);
+        assert_eq!(app.get_replay(), replay, "still portraits stay still");
+        app.invoke_navigate(5);
+        assert!(!app.get_still_portraits());
+        app.invoke_navigate(0);
+        assert_eq!(app.get_replay(), replay + 1);
+        app.invoke_navigate(5);
+        assert!(app.get_still_portraits());
+        app.set_profiles(ModelRc::new(VecModel::from(
+            super::super::gamepad::PROFILES
+                .map(slint::SharedString::from)
+                .to_vec(),
+        )));
+        click(834., 154.);
+        assert_eq!(app.get_section(), 4);
+        app.invoke_navigate(-3);
+        assert_eq!(app.get_pad_profile(), 6);
+        app.invoke_navigate(3);
+        assert_eq!(app.get_pad_profile(), 0);
+        app.invoke_navigate(0);
+        assert!(app.get_testing_pad());
+        app.invoke_navigate(3);
+        assert_eq!(app.get_pad_profile(), 0);
+        app.set_pad_keys(65);
+        app.set_pad_count(1);
+        save(&out.with_extension("controls.ppm"));
+        app.set_japanese(true);
+        save(&out.with_extension("controls-ja.ppm"));
+        app.set_japanese(false);
+        app.invoke_navigate(2);
+        assert!(!app.get_testing_pad());
+        app.set_browser_kind(0);
+        app.set_browser_dir("Games".into());
+        app.set_browser_rows(ModelRc::new(VecModel::from(vec![
+            super::super::view::BrowserRow {
+                folder: false,
+                name: "Sample.gbc".into(),
+                path: "Games/Sample.gbc".into(),
+            },
+        ])));
+        save(&out.with_extension("browse.ppm"));
+        app.set_japanese(true);
+        save(&out.with_extension("browse-ja.ppm"));
+        app.set_japanese(false);
+        click(560., 152.);
+        assert_eq!(app.get_rom_path().as_str(), "Games/Sample.gbc");
+        assert_eq!(app.get_browser_kind(), -1);
+        app.set_browser_kind(1);
+        app.set_browser_rows(ModelRc::new(VecModel::from(
+            ["First.sav", "Next.sav"]
+                .map(|file| super::super::view::BrowserRow {
+                    folder: false,
+                    name: file.into(),
+                    path: file.into(),
+                })
+                .to_vec(),
+        )));
+        app.invoke_navigate(1);
+        app.invoke_navigate(0);
+        assert_eq!(app.get_save_path().as_str(), "Next.sav");
+        assert_eq!(app.get_browser_kind(), -1);
+        let model = Rc::new(RefCell::new(model));
+        let (sender, _events) = channel();
+        connect(&app, &model, &shown, &sender);
+        app.set_section(2);
+        slint::platform::update_timers_and_animations();
+        app.set_family(3);
+        app.set_slot(1);
+        app.set_look_page(5);
+        app.invoke_copy_palette();
+        let original = model.borrow().palettes;
+        app.set_draft_bg("#121122".into());
+        app.set_draft_panel("#201933".into());
+        app.set_draft_text("#121122".into());
+        app.set_draft_accent("#FFBBDD".into());
+        app.invoke_apply_palette(1);
+        assert!(!app.get_draft_error().is_empty());
+        assert_eq!(original, model.borrow().palettes);
+        save(&out.with_extension("custom.ppm"));
+        assert_eq!(app.get_look_page(), 5);
+        app.set_draft_text("#FFFFEE".into());
+        app.invoke_apply_palette(1);
+        assert!(app.get_draft_error().is_empty());
+        let prefs = current_preferences(&app, &model.borrow());
+        assert_eq!(prefs.theme, "Custom 2");
+        assert_ne!(original[1], prefs.palettes[1]);
+        assert_eq!(original[0], prefs.palettes[0]);
+        app.invoke_select_theme(0);
+        app.invoke_select_theme(13);
+        assert_eq!(
+            model.borrow().theme,
+            ThemeKind::Personal(1, prefs.palettes[1])
+        );
     }
 }

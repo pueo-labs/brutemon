@@ -27,13 +27,27 @@ use std::{
 
 slint::slint! {
     #[edition = "1.19"]
-    import { Button, Palette } from "std-widgets.slint";
+    import "assets/summit.ttf";
+    import { Keycap } from "console.slint";
+    import { Palette } from "std-widgets.slint";
+
+    export global ReplayLook {
+        in-out property <int> style;
+        in-out property <color> face: #212e59;
+        in-out property <color> text: #fff6db;
+        in-out property <color> border: #788bc1;
+        in-out property <color> accent: #ffce59;
+    }
+    component Button inherits Keycap {
+        paper: ReplayLook.face; ink: ReplayLook.text; art-style: ReplayLook.style;
+        edge: ReplayLook.border; highlight: ReplayLook.accent;
+    }
 
     export struct MarkerItem { label: string, frame: int }
 
     component PlaybackBadge inherits Rectangle {
         in property <bool> manual;
-        width: 104px; height: 30px; border-radius: 15px;
+        width: 104px; height: 30px; border-radius: 0px;
         background: manual ? #482d18 : #332867;
         border-width: 1px;
         border-color: manual ? #ffb273 : #b7abff;
@@ -74,7 +88,7 @@ slint::slint! {
                 image-fit: contain; image-rendering: pixelated;
             }
             if root.failed: Text {
-                text: "Playback unavailable"; color: #eae6ff; font-size: 20px;
+                text: "Playback unavailable"; color: #eae6ff; font-family: ReplayLook.style == 2 ? "" : "Summit Pixel"; font-size: 20px;
                 horizontal-alignment: center; vertical-alignment: center;
             }
             PlaybackBadge { x: (parent.width - self.width) / 2; y: 9px; manual: root.manual; }
@@ -86,11 +100,12 @@ slint::slint! {
         icon: @image-url("assets/mark.svg");
         preferred-width: 960px; preferred-height: 680px;
         min-width: 720px; min-height: 520px;
-        private property <bool> dark: Palette.color-scheme == ColorScheme.dark;
-        private property <color> ink: dark ? #f5f4fc : #1d1d29;
-        private property <color> secondary: dark ? #c2c0ce : #545363;
-        private property <color> accent: dark ? #b7abff : #6651db;
-        background: dark ? #141418 : #fbfbfe;
+        out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+        in property <color> ink: dark ? #f5f4fc : #1d1d29;
+        in property <color> secondary: dark ? #c2c0ce : #545363;
+        in property <color> accent: dark ? #ffdc74 : #513578;
+        in property <color> canvas: dark ? #111939 : #ede6ce;
+        background: canvas;
         default-font-size: 14px;
 
         in property <string> game-title: "Loading recording";
@@ -150,7 +165,7 @@ slint::slint! {
                     alignment: center; horizontal-stretch: 1; spacing: 3px;
                     Text {
                         text: root.game-title; color: root.ink;
-                        font-size: 19px; font-weight: 700; overflow: elide;
+                        font-family: ReplayLook.style == 2 ? "" : "Summit Pixel"; font-size: 19px; font-weight: 700; overflow: elide;
                     }
                     Text {
                         text: root.status-caption; color: root.secondary;
@@ -175,7 +190,7 @@ slint::slint! {
 
             Rectangle {
                 vertical-stretch: 1; background: #090910;
-                border-radius: root.clean-capture ? 0px : 10px;
+                border-radius: 0px;
                 border-width: root.clean-capture ? 0px : 1px; border-color: #333342;
                 player-input := FocusScope {
                     accessible-role: groupbox;
@@ -248,12 +263,12 @@ slint::slint! {
                         image-rendering: pixelated;
                     }
                     if root.error-text != "": Rectangle {
-                        background: #0e1416; border-radius: 10px;
+                        background: #0e1416; border-radius: 0px;
                         VerticalLayout {
                             alignment: center; padding: 32px; spacing: 8px;
                             Text {
                                 text: "Playback unavailable"; color: #ff908a;
-                                font-size: 20px; font-weight: 600;
+                                font-family: ReplayLook.style == 2 ? "" : "Summit Pixel"; font-size: 20px; font-weight: 600;
                             }
                             if !root.clean-capture: Text {
                                 text: root.error-text; color: #f4f0df;
@@ -268,9 +283,9 @@ slint::slint! {
             }
 
             if !root.clean-capture: Rectangle {
-                height: 6px; border-radius: 3px; background: root.dark ? #30303d : #e1dfef;
+                height: 6px; border-radius: 0px; background: root.dark ? #30303d : #e1dfef;
                 Rectangle {
-                    x: 0; y: 0; height: parent.height; border-radius: 3px;
+                    x: 0; y: 0; height: parent.height; border-radius: 0px;
                     background: root.finished && !root.taken-over ? #329c70 : root.accent;
                     width: parent.width * max(0, min(1, root.progress));
                 }
@@ -698,6 +713,18 @@ pub fn run_with_origin(
 ) -> Result<()> {
     let loaded = validate_replay_inputs(proof_dir, rom_path, backend)?;
     let app = ReplayApp::new()?;
+    let prefs = super::preferences::load();
+    let colors = super::start::saved_theme(&prefs, app.get_dark()).palette();
+    let look = app.global::<ReplayLook>();
+    look.set_style(prefs.style);
+    look.set_text(colors.text);
+    look.set_face(colors.surface_header);
+    look.set_border(colors.line_dim);
+    look.set_accent(colors.accent);
+    app.set_ink(colors.text);
+    app.set_secondary(colors.text_body);
+    app.set_accent(colors.accent);
+    app.set_canvas(colors.background);
     let audience = Rc::new(OnceCell::<AudienceWindow>::new());
     {
         let audience = Rc::clone(&audience);

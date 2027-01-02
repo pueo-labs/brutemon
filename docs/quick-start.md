@@ -27,6 +27,40 @@ does not create an exportable revision.
 ./target/release/brutemon export --session "$session"
 ```
 
+### Take a trip with a coach
+
+A fresh episode plays through the first five balls and stops on Route 29.
+Keep the terminal open for the live updates.
+
+```sh
+trip=$(./target/release/brutemon prepare --rom "crystal.gbc" --sessions "sessions")
+./target/release/brutemon episode --session "$trip" --until poke-balls --world-stream --advisor script
+```
+
+Read [what changes and how to ask for advice](world-stream.md). The
+command writes a run proof. The advice cannot play another step.
+
+### Try a different League timing
+
+A Crystal campaign creates a separate branch and can play for a long
+time. The following example selects two small waits from a practice
+run. It requests the Hall of Fame stop. A failed attempt can leave
+earlier checkpoints on its branch.
+
+```sh
+parent=$(./target/release/brutemon prepare --rom "crystal.gbc" --sessions "sessions")
+./target/release/brutemon campaign --session "$parent" --new --starter chikorita --until C25 --budget 10000000 --road-wait 1 --league-wait 7 --league-pp standard
+```
+
+For Totodile, set `--starter totodile --road-wait 4 --league-wait 30 --league-pp mixed`
+in place of Chikorita's starter and timing choices. For Cyndaquil, use
+`--starter cyndaquil --league-pp coverage` and leave both waits out.
+These are three practiced lines. Other saves and different choices can lose.
+
+Use the [practice timings and verification steps](development.md#three-starters-at-the-hall-of-fame)
+to interpret the result. The branch has its own game and saves. Check
+the reported milestones and saved revision before exporting.
+
 ### Hunt a perfect shiny starter
 
 ```sh

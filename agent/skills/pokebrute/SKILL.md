@@ -6,7 +6,13 @@ description: Use Brutémon to preview and customize story nicknames for Red, Blu
 # Brutémon
 
 Brutémon plays a ROM the user owns in a local emulator worker. Everything
-runs on the user's machine. It makes no network call and needs no model.
+runs on the user's machine. The MCP tools need no network or model.
+The separate episode CLI can request local coaching with explicit consent.
+
+Check the live tool list first. In offline mode use only `guide` and
+`name_preview`. Observe also allows `library`, `session` and `fastest_finish`. Respect the
+host's limit even when other commands are installed. Never switch to a
+shell or restart in play mode to work around a refusal.
 
 For a custom avatar or name, follow [Bring a co-player](references/companion.md).
 This uses the local desktop CLI and requires no game session.
@@ -14,7 +20,7 @@ This uses the local desktop CLI and requires no game session.
 There are two ways in, and they run the same code:
 
 - The `brutemon mcp` server, when its tools are listed (`doctor`, `library`,
-  `session`, `inspect`, `prepare`, `reach`, `hunt`, `finds`, `grind`, `travel`,
+  `session`, `party_goal`, `inspect`, `prepare`, `reach`, `hunt`, `finds`, `grind`, `travel`,
   `guide`, `name_preview`, `league_readiness`, `campaign`, `train_reserve`, `starter_search`, `export`).
 - The `brutemon` command line. The played commands and `library`,
   `inspect`, and `export` print JSON on standard output and messages on
@@ -27,7 +33,71 @@ are the same word with dashes (`max_battles` is `--max-battles`). The tool `star
 `starter-search`, `keep_best: true` is `--save best`, and `max_seconds`
 exists only on the server.
 
+## Passing the controller
+
+Match the invitation. For a hint, give one clue and wait. For a choice,
+explain the tradeoff and leave execution to the player. Before taking a
+turn confirm the goal, budget and where to stop. Decline if a requested
+stop cannot be guaranteed. After interruption read fresh state before
+proposing another turn. Never retry a write on a missing reply alone.
+
+## Following a trip
+
+Only for an approved play request, ask for `world_stream: true` with a
+unique progress token of up to 128 UTF-8 bytes on `travel`, `grind`, `reach` or `campaign`. On the CLI
+use `--world-stream` and read stderr. Apply `@world ` records by cursor.
+Replace all sections on a snapshot and only the named sections on a
+delta with the right base. Clear the view on a gap, reset, close or
+change of worker. Require schema 2. Clear on `@world-invalid` and after
+six seconds without a game record. Heartbeats cannot extend freshness.
+Wait for a fresh snapshot. Treat nulls as unknown. Use the in-game
+calendar for timed hints. A matching weekday cannot prove a gift is
+unclaimed, or that a weekly encounter remains.
+Report meaningful changes such as a new location or a teammate in
+trouble. Never treat the display as permission to act. Check the final
+result separately and keep local paths and private diagnostics private.
+
+## Language
+
+For Japanese support summaries set `language` to `ja` on `guide` and `party_goal`. Read `summary_ja` alongside the stable fields. A Japanese edition query such as `green-ja` is informational only. Never substitute a different edition or infer play support from translated text.
+
+## Saved party goals
+
+During play use `session` with `receipts: goal` to read the last recorded
+team or `receipts: allowances` to find charged starter checkpoints. Pass
+`next_after` as `after` for another page. Both support `language: ja` and
+observe access. Describe the recorded revision and reserved slots. Never
+infer the current party, actual attempts or permission to play from them.
+
+For discovery, ask `guide` with `game: all` and an optional goal. Check each
+row's `supported_goals`, then query the exact build. Tracking a party and
+training the lead are separate requests. Report `progress.meets_now` separately
+from historical completion. Review `slot_changes` before resume. A matching
+slot or species cannot establish identity.
+
+Use `party_goal` with `session` and `action: status` after closing play.
+Review current slots and the last observation. A change requires the
+returned `token` as `expect`. Use only a listed next action.
+For advice about a proposed change, send `preview: true` with the same
+arguments and current `expect`. Compare `proposed_state` and `progress`
+across options. Do not report a preview as a recorded result. Submit a
+change without preview only when the player wants it. On stale refusal
+read status again and explain the difference. Use `level` (1 to 100) for
+`start` or `retarget` only. Retarget preserves a pause and never scores.
+Use `action: history` without a token to explain earlier handoffs. Pass
+`next_before` as `before` for older receipts until it is null. Request fresh
+status before proposing a change. Check or resume scores the current non-egg
+party, including replacements. Explain any changes before resuming.
+This records progress only. Never imply that it trains or authorizes play.
+
 ## Field notebook
+
+For "how do I finish from here?", use `fastest_finish` with the closed
+session path. Read `state`, the original party slots, `steps` in rank
+order and `missing` together. Explain one useful check and what could
+change it. This is practice advice. A saved map can differ from the live
+one. Never imply a fastest time, competition eligibility or permission
+to play. Ask before a separate bounded task.
 
 For a progress question, call `library` with `{"notebook":true}` or run `brutemon library --notebook`. Report the level, XP and earned entries. Compare stable IDs across snapshots. Progress follows published saves in the current library, including copies. Never infer who earned a milestone or use XP to authorize an action. Use ordinary `library` to inspect individual sessions.
 
@@ -98,6 +168,10 @@ a session. For a Crystal stat and prerequisite check use the CLI
   consume the same PP. For an approved comparison, use campaign with
   league_pp set to standard, mixed or coverage. Use the same values with
   `campaign --league-pp` from a common checkpoint to C24 or C25.
+  A player may choose a specific timing on the checkpoint copy.
+  Use road_wait for the C23 leg and league_wait for C24. Each adds
+  1 to 120 neutral controller frames if that leg is played. Omit waits
+  by default. Count all attempts, including failures, in comparisons.
   Coverage budgets attacks for later rooms. Check prompts.interrupted
   and prompts.truncated before interpreting PP changes. Keep every loss.
   An unread pocket is unknown. Machine options can compete for a move slot or TM.
@@ -189,6 +263,16 @@ a session. For a Crystal stat and prerequisite check use the CLI
   it gives that starter again. `another: true` looks for one more. In the result, `ledger.new` is what
   this call added and `ledger.cumulative.attempts` is every distinct
   attempt so far: quote that one for luck, and never add calls together.
+  For a fixed allowance on future batches use the prior
+  `report.base_checkpoint` as `checkpoint`, set `attempts` and `allowance`,
+  and request `preview: true`. Review the proposed batch and remaining
+  slots. For approved play replace preview with `expect` and the returned
+  token. No refunds after reservation, including on a lost reply. Never
+  fall back to ordinary search on refusal. Never request a save.
+  For an approved team use `share_allowance: true` and `workers` from 2 to
+  64 on both calls. Keep `admission` unchanged. All workers share one batch.
+  Check `session` with `allowance_checkpoint` after a lost reply. Null
+  remaining means no charge record. Zero means exhausted. Neither permits play.
   A `hunt` in grass, water, or a tree plays new trials when it is called
   again from the same save. Set `wait` only when an `again` or `play_again`
   line has it: that meets an earlier encounter again.

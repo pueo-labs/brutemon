@@ -1,6 +1,6 @@
 # Development and current integration
 
-Updated 2026-12-29. Version 0.7.0 is a source-only development preview. <!-- current:version --> Review the [release notes](releases/0.7.0.md) and build it from this guide. There are no binary packages and no supported release. Source is hosted in the [public repository](https://github.com/pueo-labs/brutemon).
+Updated 2027-01-01. Version 0.7.0 is a source-only development preview. <!-- current:version --> Review the [release notes](releases/0.7.0.md) and build it from this guide. There are no binary packages and no supported release. Source is hosted in the [public repository](https://github.com/pueo-labs/brutemon).
 
 Check `brutemon --version` against `git rev-parse --short=12 HEAD` after a
 local build. Cargo watches the active Git branch as well as HEAD so a
@@ -9,19 +9,557 @@ archive without Git metadata reports an unknown revision.
 
 Current source builds both executables from the same Rust entry point. Cargo defaults to `brutemon`. For v0.7.0 and older checkouts use `pokebrute` in these examples. See [upgrading](upgrade.md) for stable identifiers and rollback. Run `python3 scripts/test_check_docs.py` before `python3 scripts/check-docs.py` to check coverage of both names.
 
+## Paired starter search baseline
+
+On Linux, build the release executable and native bridge first. Use private
+fixtures as described below. Run the synthetic checks before measuring.
+
+```sh
+python3 scripts/test_profile_starter_search.py
+python3 scripts/profile-starter-search.py --game yellow --budgets 8 32 128 --workers 1 2
+```
+
+Choose yellow, red, blue, crystal or leafgreen. Each budget starts with one worker,
+then one fresh session per additional worker count. The benchmark uses fixed
+admission, the default starter and the best result within the budget. It
+does not save the winner in game. It keeps the private session, ledger,
+checkpoints and command output under the printed scratch directory. Never
+publish that directory. Review any valuable finds before removing a run.
+
+Each JSON line includes elapsed wall time for the search command including
+the trip to the starter, the reported search duration, emulated worker
+frames and the distinct outcome count. Preparation is separate. The sampled
+Linux VmHWM in KiB is for the coordinator alone. A short-lived peak near exit
+may be missed. Recording a null value means no sample was available.
+Measure the workers separately before drawing conclusions about total memory.
+Keep host load, binary, backend and power policy constant. Repeat runs to
+check noise and order effects. The first measurement cannot establish a
+speedup, independence of rolls, or qualification of a new scheduler.
+
+For GB and GBC runs, `same_delays` requires an identical sequence of rolls
+and the same selected delay across worker counts. LeafGreen allocates
+blocks of 32768 delays by trainer game. A two-worker sample may play
+different games. For `split_games_replayed`, the script checks each
+contiguous prefix against a single-worker run from that game's first delay.
+It also checks the winner by IV sum and earliest delay. Verification runs
+are outside the timed sample. Never report a speedup across different
+schedules. Separate trainer IDs can change the outcomes.
+
+A mismatch in build, delay coverage, readability, recorded credit, ledger
+integrity, distinct counts or the chosen delay stops the comparison.
+Cancellation, crash recovery, rare candidate preservation, observed handback
+latency and cross-engine equivalence require separate tests.
+
+## Catalog comparison
+
+Try `brutemon guide --game all --goal grind` or
+`brutemon guide --game all --language ja --json`. The local guide tool takes
+`{"game":"all","goal":"party-goal"}`. Inspect each row's `kind` and
+`supported_goals`. An empty list offers nothing for that query. Omit the
+goal to see all command capabilities. Choose one exact ID to get details.
+The comparison reads no files and provides no authority. Use `party-goal`
+for tracking, `grind` for the lead and `travel` for a short walk.
+
+## English and Japanese summaries
+
+Use `--language ja` with `guide` or `party-goal`, or `language: ja` in the corresponding local agent call. English is the default. Japanese output adds `summary_ja` in JSON. CLI guide text shows a Japanese summary with the existing technical evidence. Invalid language options are rejected before opening a session. Receipts, tokens and machine-readable status fields stay independent of presentation. See the [Japanese guide](guide-ja.md) and [edition IDs](editions.md). Game text, desktop, help and errors still need full localization.
+
+For translation review, pass only original labels and context to a local tool. Verify safety terms and placeholders by hand. In particular, a change to the save by another client requires review. Do not turn that warning into a successful-save notification. No translation runtime is required by the app.
+
+### Checking planned builds
+
+For Gold, Silver, FireRed 1.1, LeafGreen 1.1, Ruby 1.2 and Sapphire 1.2,
+read `planned_build.qualification` in guide JSON. A catalog query returns
+`catalog_only`. An exact image can return `exact_rom_match`. Both keep
+`save_access` and `authorizes_input` false. Follow `issue` and the pending
+storage, observation, campaign and postgame checks. Use `next_check_ja`
+for the Japanese instructions. To test identification and refusal, set
+`POKEBRUTE_PLANNED_ROMS` to a private directory of copies named by
+catalog ID with a `.rom` suffix, then run
+`cargo test --locked --test guide planned_roms_match -- --ignored`.
+
+Set `POKEBRUTE_BACKEND` to the trusted bridge and run
+`cargo test --locked --test native_planned_boot -- --ignored` with that
+same private directory. The test checks each exact image before passing
+it to the bridge with blank in-memory storage. It requires three distinct
+nonuniform video samples over 600 frames with no buttons held. It compares
+each frame with a second cold boot, then restores the first core's frame
+300 checkpoint and cartridge into the second core and compares the next
+300 frames. It checks work RAM and cartridge bytes at the boundaries. No
+playable adapter, input mapping, save validation or story progress is
+established by that check.
+
+A separate button sequence in that suite starts each game, replays
+from a scratch checkpoint and compares the room, menus and save bytes.
+A fresh core resumes using only the first save, moves twice and saves
+again. In the Linux run, restarting from a sample during overwrite
+(frame 1964 on GB or 2000 on GBA from restart) recovered the old room.
+The completed second save recovered the moved position. Each one-byte
+truncation was rejected. These checks cover one timing per build.
+
+The [record checks](coverage-plan.md#reading-the-two-new-game-saves)
+compare the moved trainer, play timer, empty party and empty boxes.
+Gold and Silver restored the earlier position from the backup after the
+primary checksum failed. Both clocks lost 71 seconds on the cold path.
+Run with `--ignored --nocapture` to see the signed clock changes. The
+four GBA builds kept all 14 sections of the earlier slot while writing
+four or eight new sections. None of these tests enables a session.
+Occupied storage, clock recovery and campaign play remain open.
+
+The same private suite now continues through [starter battles](coverage-plan.md#playing-past-the-first-save)
+and compares the occupied party after a fresh restart. For Red, Blue and
+Yellow, install the trusted fixtures and use a separate temporary session
+for each title. With the local bridge selected, run
+
+```sh
+cargo test --locked --test native_kanto_route
+cargo test --locked --test native_kanto_route -- --ignored --test-threads=1
+```
+
+Public checks include malformed inventory, route selection and budget
+refusals. The opt-in checks run the [new-game CLI](players-kanto.md#take-a-new-kanto-team-to-brock)
+through Brock for each build and check an early frame stop across a boot.
+Each route has one shared budget. The tests independently reopen copies
+of all 16 published stages from SRAM alone. Red used 161,327 frames over
+five saves, Blue 114,957 over five and Yellow 184,887 over six in the
+Linux checks. These counts include cold verification. The routes are
+specific to one starting point and one build. They can incur blackouts, spend money
+and use healing stops on the disposable games. Never apply their loss
+policy to a player's existing save.
+
+Use the [revision inventory](editions.md#which-revision-do-i-have)
+to check why a named edition is blocked. The optional
+`reference_file_remains_unsupported` test accepts one private file via
+`POKEBRUTE_REFERENCE_ROM` with its expected `POKEBRUTE_REFERENCE_ID`.
+Only the verified comparisons are eligible for that test.
+
+## Check a hunt budget on desktop
+
+Open **Play**, pick a game and press Right for **Stats & activity**.
+A ready session loads the same recorded allowances as
+`library --session DIR --receipts allowances` in the background.
+Left and Right move through checkpoint balances. Click **Previous**
+or **Next** for the same actions. Refresh starts over at the first
+checkpoint. Closing and reopening stats also rereads the list.
+
+Read "charged" as reserved, including any slots lost to interruption.
+An empty result means no shared budget has been recorded. A failed
+read discards the previous display. Entries are snapshots. A running
+worker may have reserved more since the last read. This screen cannot
+start a batch or approve a charge.
+
+## Reserve a batch on desktop
+
+In Red, Blue, Yellow or Crystal, start at a supported pre-starter position.
+Choose **Hand over**, **Find a starter** and **Shared limit**. Pick the
+total number of attempts for this checkpoint. Select **Custom** under
+**Attempts** to set a smaller batch. For example, ask for three attempts
+with a shared limit of four and up to two background copies.
+
+**Walk to preview** plays the approach in the current game, prepares
+a new checkpoint and opens the ledger. The preview lists the target,
+remaining slots, charge, worker ceiling and new balance. Cancel is the
+initial choice. Use Right then A or Enter, or click **Reserve batch**.
+B or Escape declines. The supervisor waits for an answer without
+advancing the game. No attempt is charged until confirmation.
+Switching windows resets the selection to Cancel. Return to the game,
+release the pad, then make a fresh choice. A button held while dismissing
+the preview stays out of manual play until you release it.
+
+For a shared search, the desktop hashes the bytes it reads into the timing
+list, including a newly written header. It compares that digest with the
+worker preview before asking and confirming. Unix also checks the open
+file against its directory entry. On Windows the writer prevents file
+replacement. Leave session files alone while a worker owns the lock.
+
+**Search more** needs a new confirmation. In the example only one attempt
+and one worker fit the second batch. Stopping after confirmation never
+refunds the charge. If the reply is lost, refresh **Stats & activity**
+before choosing what to do next. After closing the game the same checkpoint
+ID can be used by the [CLI or local server](#starter-search-allowances).
+A new desktop walk creates a new checkpoint with a separate allowance.
+
+Watch the dots for completed attempts. Shared batches disable extra sample
+replays. Keeping a result and saving it in the parent requires a separate
+**Keep it in my game** choice. To leave it recorded, set it aside instead.
+
+For a private Linux run set `POKEBRUTE_PROGRAM` and `POKEBRUTE_BACKEND`
+to the matching executable and bridge, then run both checks.
+
+```sh
+cargo test --locked --test native_worker_allowance -- --ignored
+cargo test --locked --features desktop --bin brutemon shared_desktop_hunt_charges_each_confirmation_and_preserves_the_parent -- --ignored
+```
+
+## Watching a starter hunt
+
+During an ordinary co-player hunt, directional presses change only the view.
+Left shows the plot. Right shows samples. Up and Down change the wall
+size. Release before pressing again. The estimated duration is time to
+the attempt limit at the observed rate. A rare result may never appear.
+Use the wheel or Page Up and Page Down for activity details. Stop stays
+visible even with long diagnostics at 900 by 600.
+
+If a running batch has no new result for 15 seconds, the hunt replaces
+its estimate with the time since the last result and active worker count.
+An update or another batch resets the timer. Silence alone never cancels
+a search. Use Stop, **T**, or the top face button to take over from a
+hunt or watch session. With one controller, release all buttons first
+and hold Start and Select together for one second. A disconnect, another
+pad or an input gap over 300 ms disarms the hold. A result prompt still
+requires its own answer.
+
+In **Achievements**, press the confirm button or Enter to switch between
+English and Japanese descriptions. This changes the interface language
+setting, independently of the edition being played. Test the filters,
+the first and last entries and the return path at handheld width.
+
+## Mid-task takeover
+
+Pause stops further task requests even if a pad or keyboard event arrives
+while an earlier request finishes. The supervisor checks the latest manual
+input after blocking work. A worker may already have applied the last
+command. The task retains the worker epoch and revision for handback and
+discards late observations. Use Resume explicitly after a pause. A pending
+Search more answer does not survive a takeover.
+
+## Starter search allowances
+
+For a long hunt in short sessions, take `report.base_checkpoint` from a
+previous starter search. Budget **future batches** from that checkpoint.
+The original run is outside the allowance. For example, request up to
+20 attempts at a time with room for 100 overall.
+
+```sh
+brutemon starter-search --session DIR --checkpoint ID --target shiny --attempts 20 --allowance 100 --preview
+brutemon starter-search --session DIR --checkpoint ID --target shiny --attempts 20 --allowance 100 --expect TOKEN
+```
+
+Review `target`, `batch`, `remaining_before` and `remaining_after` first.
+A preview plays nothing. The preview checks that even ungrouped results and the final record fit the ledger cap. Split an oversized batch before approval. This cannot guarantee disk space. The first reservation fixes the allowance and
+method in that session. Repeat the preview before each batch. The last
+batch shrinks to fit. At zero the preview returns no usable token. A
+new target or batch size requires a new preview. On Game Boy the checkpoint
+fixes the starter. On LeafGreen repeat the same starter selection.
+MCP uses `starter_search` with `checkpoint`, `allowance`, `attempts` and
+either `preview: true` or `expect`. Keep the same server and engine.
+
+The session writer reserves the full batch before worker launch. Quitting,
+early success, errors and lost replies do not refund slots. Check a fresh
+preview after interruption. Actual results remain in `report.ledger`.
+Each batch skips previous timings, including previous hits. No save,
+short wait, explicit delays or replay options are available.
+
+To split one batch add `--workers 3 --share-allowance` on **both** calls.
+MCP takes `workers: 3` and `share_allowance: true`. Use measured admission by
+default or select fixed admission on both calls. Changing worker count or
+admission invalidates a confirmation. Preview again after upgrading. Existing
+balances carry over. The last batch may have fewer workers than requested.
+Each dispatch consumes one slot even on a retry. In a returned charge,
+`started` includes `unreported` dispatches without a corresponding attempt.
+`unused` counts charged slots never started. Only recorded trials inform odds.
+
+Read the last committed charges even while the writer is busy with
+`brutemon starter-search --session DIR --checkpoint ID --allowance-status`
+or call MCP `session` with `session` and `allowance_checkpoint`. Null remaining
+means no reservation record, zero means spent. This snapshot issues no
+token and does not check checkpoint playability. Always preview before play.
+
+The same balance covers CLI, MCP and explicitly shared desktop batches at
+this checkpoint. Other checkpoints, ordinary searches, copied sessions
+and restored backups have no shared cap.
+Never delete or restore an allowance file to retry a failed command.
+
+Run `cargo test --locked --test mcp_pipe allowance -- --ignored --test-threads=1`
+with private Red, Blue, Yellow, Crystal and LeafGreen fixtures and the
+native bridge. Each splits twelve new trials among three fixed workers
+then finishes with a single slot. Yellow also races two approvals and
+kills the supervisor after charge publication to check the next preview.
+
+Use `cargo test --locked --lib allowance_power_cuts` on Unix for
+[interruption during a retry](save-safety.md#interrupted-goals-and-searches).
+Run the [issue comparison](next-waves.md#detailed-checks) after triage.
+The default documentation check stays offline.
+
+## Follow the live world
+
+Stream schema 2 adds the [Crystal clock](game-time.md) and separates a
+verified map, team or badge mask from changing position, health or money
+inside a pair. Game Boy reads use the current adapters. GBA reads retain
+their wider identifiers. Both paths leave decision readers strict. The
+display cache expires six seconds after a valid sample. Only a new
+snapshot recovers from expiry or a failed update. With world streaming
+enabled the MCP relay omits stderr diagnostics from progress.
+
+Use `cargo test --locked --lib crystal_clock` for midnight, offset carry,
+later weeks, invalid readings and unexpected changes. The private
+`native_world_stream` tests include the paired local clock in Crystal and
+check the other five builds leave it absent.
+
+At normal desktop speed the first observed frame after a gap primes the
+worker. Only the second can supply the two snapshots used for verification.
+A missing expected pair clears the view. Deliberate gaps keep the last
+published base. Cancelling a local MCP request also releases queued progress
+writers without waiting for the terminal to start reading again.
+
+For movement, HP and inventory use the [world stream](world-stream.md).
+For saved goal history and charged attempts use the receipt commands
+below. A session may have many live turns between two saved records.
+
+```sh
+cargo test --locked --lib world_state::
+cargo test --locked --test native_world_stream -- --ignored --test-threads=1
+```
+
+The second command needs the six private fixtures and
+`POKEBRUTE_BACKEND`. Compare matching inputs with and without an
+observer. Verify the last frame, paired memory, state and save. Rewind
+or transfer control and reject old updates. Exercise a reader that
+stops consuming while the client shuts down. Check a real menu change
+in each GB and GBC session. Treat unread GBA pockets as unknown.
+
+The [episode advisor](world-stream.md#ask-for-coaching) is optional.
+It uses a separate fresh turn at a verified stop. A scripted comparison
+needs no service. A provider trial sends only the decision fields to
+an explicitly approved local endpoint. The episode still follows the
+selected starter and milestones. Use these private tests for isolation.
+
+```sh
+cargo test --locked --test native_episode_advice -- --ignored --test-threads=1
+cargo test --locked --test native_shared_interrupt -- --ignored --test-threads=1
+```
+
+Verify the Route 29 proof with an active, closed and unread observer.
+Cancel a Crystal batch after the debit, compare the surviving ledger with
+the CLI, reject the old token and resume at the first available delay.
+Restart a world stream before its closing packet and reject the old
+suggestion even with the same menu and game frame.
+
+MCP reserves a request ID and progress token until it finishes writing
+the result. A token is a number or at most 128 UTF-8 bytes of text. No
+queued notification or result can start after cancellation is observed.
+The watchdog runs independently of heartbeat writes. A reader that
+inherits an open pipe shares the remaining deadline for cleanup.
+
+## Check progress during play
+
+Keep the game open. Replace `DIR` with one session directory. Both commands
+read published records without a writer lock, native bridge or model.
+
+```sh
+brutemon library --session DIR --receipts goal
+brutemon library --session DIR --receipts allowances
+```
+
+MCP `session` in observe or play mode returns the same reports. Set
+`receipts` to `goal` or `allowances`. For Japanese summaries add
+`--language ja` or `"language":"ja"`.
+
+* A goal report shows the last recorded party, its save revision, levels
+  still needed and changes since the preceding entry for that job. A null
+  `last` means no record. A friend may already have changed the party.
+  Close play and read `party-goal --action status` for a fresh check.
+* Allowances list up to 16 charged checkpoints in ID order. Use
+  `--after ID` or `after` with the returned `next_after` for the next page.
+  Charges include interrupted batches. Start a new scan at the beginning
+  so earlier additions are visible.
+
+These views issue no tokens. A directory with more than 4,096 entries
+cannot be listed. A changing page, broken record or missing cursor fails
+the read. Check the session and start a fresh read before acting.
+
+## Large trial histories
+
+Ledger hashing reads 64 KiB chunks. Loading keeps the outcome index and
+one JSONL record. Very long individual records can still approach the
+256 MiB cap. Appends check available space against that cap before writing.
+
+Run the ignored `small_history`, `medium_history` and `large_history` tests
+in `tests/ledger_stream.rs` in separate processes. In one Linux comparison
+with test debug info disabled, 4,194,304 synthetic delays in 67,229,342
+bytes used 84,796 KiB peak RSS versus 150,316 KiB previously. The digest,
+best and next delays matched. Open time rose from 1.92 s to 2.18 s under
+variable load. This measures ledger handling only.
+
+## Practice from a saved game
+
+Use [fastest-finish](finish-practice.md) on a closed session. It reads
+the verified latest published revision or the clean import. If a writer
+lock exists the read must acquire it in shared mode immediately. A
+missing lock alongside a revision store, an unfinished publication or a
+bad latest revision stops the read. No older revision is selected for
+recovery. An unrevisioned checkpoint branch is ineligible even if its
+starting bytes pass every checksum. The session storage contract assumes
+a trusted local folder.
+
+For the GBA checks, compare the two-bit bonus for each learned slot to
+the [PP calculation](https://github.com/pret/pokeemerald/blob/master/src/pokemon.c#L4480-L4484).
+The 354 numeric base values agree across [Emerald](https://github.com/pret/pokeemerald/blob/master/src/data/battle_moves.h),
+[FireRed and LeafGreen](https://github.com/pret/pokefirered/blob/master/src/data/battle_moves.h)
+and [historical move changes](https://github.com/PokeAPI/pokeapi/blob/master/data/v2/csv/move_changelog.csv)
+applied to [move data](https://github.com/PokeAPI/pokeapi/blob/master/data/v2/csv/moves.csv).
+An unknown name stays absent. Either egg indicator hides the member.
+[Red and Blue](https://github.com/pret/pokered/blob/master/engine/items/item_effects.asm#L2350-L2378)
+cap each bonus at seven.
+
+Check the practice planner and its entry points separately.
+
+```sh
+cargo test --locked --lib fast_finish
+cargo test --locked --test fastest_finish
+cargo test --locked --test cli_discovery
+cargo test --locked --test mcp_pipe
+```
+
+With trusted private games and saves installed, run
+`cargo test --locked --test fastest_finish -- --ignored --test-threads=1`.
+The separate `native_party_goal_survives_first_save_and_worker_exit`
+test compares the CLI plan to MCP after a starter save. Inspect the
+[practice checklist](finish-practice.md#what-to-look-for) before drawing
+conclusions from a missing value or a finished save.
+
+Private Linux checks compared the plan to fresh Continue observations
+on the six playable builds. On two further published Crystal Hall saves,
+the plan returned `finish_recorded`, all eight Johto badges and three
+and four party members respectively. Neither result allowed input or
+claimed an optimal route.
+
+## Saved party goals
+
+Close play. Choose **Level goal** beside **Play** in the library or run
+
+```sh
+brutemon party-goal --session DIR --action status
+brutemon party-goal --session DIR --action start --level 15 --expect TOKEN
+brutemon party-goal --session DIR --action pause --expect NEW_TOKEN
+```
+
+Use each response's new token. Save normally during manual play and close
+the game. Read status again. Compare `last.observed` with `current` including
+revision, hash, slots, species indices, eggs and levels. Use `resume` from
+paused or `check` from active to score that save. Use `cancel` to retire
+an unfinished goal. Start another after completion or cancellation.
+Completion follows the party on that save, even after trades or deposits.
+A blank game or eggs alone cannot complete it. No automatic play, model,
+worker, checkpoint restore or controller change occurs. Unsaved progress
+does not count. Close goal hides the controls without cancelling. Every goal response refreshes the game card. If a different revision arrives during that refresh, reopen Level goal.
+
+To revise your target while keeping the same job, choose Change target
+or use the token from the latest status. A paused goal stays paused.
+Even if the party qualifies, check or resume to record completion.
+
+```sh
+brutemon party-goal --session DIR --action retarget --level 20 --expect TOKEN
+brutemon party-goal --session DIR --action history --language ja
+```
+
+Choose **History** from the goal panel. From the first action, press Up twice
+and confirm. Left goes to an earlier receipt and Right returns to a later
+one. Back or confirm reloads the current goal with a fresh token. A change
+from a second client while browsing will appear on return.
+
+CLI and MCP history show up to ten receipts, newest first. Each records the party at
+that handoff, the prior target and changes from the preceding receipt in
+that job. It omits saves between handoffs. Use `--before N` with the
+returned `next_before` until null. MCP accepts the same actions and
+`before` field. History never supplies a mutation token. This version reads
+older journals. After the first retarget, older clients that do not know
+that action refuse the journal. The game save remains separate.
+
+To compare options against the same status, add `--preview` to a change.
+
+```sh
+brutemon party-goal --session DIR --action start --level 15 --expect TOKEN --preview
+brutemon party-goal --session DIR --action start --level 20 --expect TOKEN --preview
+```
+
+The MCP equivalent is `preview: true` on `party_goal`. Check `from_state`,
+`proposed_state`, the saved revision and `progress` before choosing a target.
+`remaining_receipts_after` counts journal capacity, not play time. A preview
+can indicate completion without recording a win. It supplies no token and
+reserves no space. Submit the chosen change without the flag using the same
+status token. On stale refusal, review the new status before proceeding.
+A lost reply to a real change calls for status or an identical retry.
+A preview refuses a change that has already been recorded.
+
+Before starting a goal, `progress` is null. Thereafter it counts eligible
+members, eggs, members at target and the sum of levels still needed.
+`pending_slots` lists the lowest levels first, breaking ties by slot.
+`meets_now` scores the newest save independently of a historical win.
+Read `slot_changes` before checking or resuming. Each entry compares the
+previous receipt with the current save. Either side can be absent.
+A new receipt resets this comparison. Matching slots do not prove identity.
+
+Opening a journal checks each recorded request token against the canonical
+history prefix and its observation. This detects inconsistent history even
+with a refreshed outer digest. With the private Yellow fixture and
+`POKEBRUTE_BACKEND` pointing to the built bridge, run
+`cargo test --locked --test mcp_pipe native_goal_handback_after_play -- --ignored`
+to exercise pause, one battle on a disposable copy, stale rejection and retry.
+With private Yellow and LeafGreen fixtures, run
+`cargo test --locked --test native_goal_interruption -- --ignored`.
+It kills a disposable worker between commands, reopens the lock, compares
+checkpoint replay and checks stale requests and unchanged save bytes.
+This does not test a crash during publication.
+
+On Unix, `cargo test --locked --lib party_goal_power_cuts` models cuts at
+each recorded file operation for start, pause, retarget, resume, check and
+cancel. It reopens each possible image, retries twice and checks that
+exactly one new receipt survives. The test also omits file and directory
+flushes individually to confirm the model can detect lost writes.
+This is a filesystem simulation. Physical power loss and Windows directory
+durability remain unverified.
+
+With the five starter-search fixtures and bridge, run
+`cargo test --locked --test mcp_pipe native_party_goal_survives_first_save_and_worker_exit -- --ignored`.
+It starts with a blank cartridge on each disposable copy, pauses a level
+goal, runs a separate four-attempt starter search and saves the best result
+in game. It verifies a new member in slot one, stale rejection and a
+deduplicated resume after the worker exits. Red and Blue then run one
+bounded training task from the newly played save. Successful starter
+acquisition does not establish uninterrupted campaign play.
+
+The local `party_goal` tool takes the same fields without dashes. Status
+takes the session writer lock too. Pending recovery and damaged GBA slots block scoring. Schema 1 binds the session, game, ROM,
+receipts and current observation into a change token. It guards against
+stale requests, not malicious rewriting by a local file owner. A retry
+of the last request on unchanged data returns the same report. For a
+lost reply, read status before deciding whether to send another request.
+`party-goals.json` is replaced atomically using the session publisher.
+The limit is 2 MiB and 1024 events per session. The last slot is reserved
+for cancellation. Full journals remain readable. No automatic pruning.
+
+Run `cargo test --locked --lib session::goals` for synthetic changes,
+invalid transitions, duplicates and Unix write failure and link checks.
+With the six private fixtures, run
+`cargo test --locked --test mcp_pipe cross_client_party_goals -- --ignored`
+for fresh and imported CLI and server handoffs. This checks saved data
+and lock exclusion. It does not demonstrate manual play or worker recovery.
+
 ## Native library and agent access
 
-In Appearance, select a portrait for a short description. Brute flexes
+Compare `brutemon mcp --access observe --catalog` with the live
+`tools/list` reply. [Access modes](agent-accessibility.md#choose-access-before-launching-the-server)
+are fixed at launch. Only the play server accepts a backend. Sessions
+needing sibling copies must sit below the configured root. Run
+`cargo test --locked --test mcp_pipe narrower_servers` to check hidden
+calls and a Japanese guide request over real pipes.
+
+In Appearance > Co-player, select a portrait for a short description. Brute flexes
 a cracked mantle, Cragowl fans its wings, Ramjet vents pressure, Anvil
 opens its shears, Dozer carries a hillside and Mob has two satellite
 imps. The six original slots retain their order. Existing accessories
 still load but may need moving. See the [profile format](../agent/skills/pokebrute/references/companion.md).
 
-In Achievements use the arrow keys, Page Up, Page Down, Home or End to browse and Escape to return to the library. Opening Tools returns to the library so the listed actions refer to visible games.
+In Settings > Library use Left and Right to choose a folder action and confirm to activate it. In the game list, Start or C toggles search copies and tracks the selected directory while visible.
+
+In Achievements use Left and Right to filter All, Open or Earned. The filtered cards fill one column at 760 by 480. Use Up, Down, Page Up, Page Down, Home or End to browse and Escape to return to the library. Opening Tools returns to the library so the listed actions refer to visible games.
 
 Linux headless compositor check, 2026-12-29. The library rendered at 1280 by 840 and 800 by 560. Pointer selection of Iris dark changed the library and notebook. End, Page Up and Escape moved through the notebook and returned focus. On two private Crystal copies, the CLI and MCP returned identical 75 XP snapshots. All 132 file digests were unchanged after both reads and refused requests. C opened a separate replay audience window and Escape closed it while the operator stayed open. Audio was unavailable. Windows and macOS interactive checks remain outstanding.
 
 Launch the desktop with `brutemon play`. With no explicit sessions folder or `POKEBRUTE_SESSIONS`, Windows uses `%LOCALAPPDATA%\pokebrute\sessions`, Linux uses `$XDG_DATA_HOME/pokebrute/sessions` (normally `~/.local/share/pokebrute/sessions`) and new macOS libraries use `~/Library/Application Support/PokéBrute/sessions`. Existing macOS XDG or default Linux-style libraries retain precedence. The empty launcher shows the active path. In Settings > Library, Use folder accepts an absolute path and can create one directory under an existing parent. The change applies to this launch. It never relocates a game or reconfigures an agent.
+
+The [appearance pages](gallery.md#appearance) split geometry from color. The saved style is 0 for 16-bit, 1 for 8-bit or 2 for Modern. Old settings default to 16-bit with scenery. The three custom slots store four RGB values each. The gallery test exercises nested navigation, invalid drafts, applying a palette and switching away and back. A physical keyboard or equivalent text input is needed for hex values.
 
 Settings > Play sets the goal and priority for this launch. Settings > Appearance previews a theme, co-player name, portrait and visibility. The launcher passes that profile into Hand over. Direct session launches read the saved profile. Reset co-player restores the Brute name, headset portrait and visibility while preserving the selected theme. Save appearance writes `preferences.json` under the user's config directory (`$XDG_CONFIG_HOME/pokebrute` or `~/.config/pokebrute`, `%LOCALAPPDATA%\pokebrute` or `~/Library/Application Support/PokéBrute`). Missing or invalid settings use System and show Brute. Earlier two-field preferences retain their theme and visibility.
 
@@ -215,7 +753,7 @@ brutemon cart-info [--port DEVICE]
 brutemon cart-dump --out DIRECTORY [--port DEVICE]
 brutemon cart-verify --save FILE [--port DEVICE]
 brutemon cart-write --save FILE --backup DIRECTORY [--confirm CODE] [--replace-progress] [--port DEVICE]
-brutemon mcp [--backend LIBRARY]
+brutemon mcp [--access offline|observe|play] [--catalog] [--backend LIBRARY]
 brutemon --version
 ```
 
@@ -318,7 +856,7 @@ Measured on 2026-12-23 with the owner's Blue cartridge dumped by `cart-dump` (it
 
 Red was added from the owner's Red cartridge, dumped by `cart-dump` on 2026-12-23. On it, Charmander and Squirtle searches saved and exported level 5 Charmander (176) and Squirtle (177), and `grind --target-level 7 --save` won two wild battles on Route 1. The private tests `red_bulbasaur_search_saves_and_survives_a_fresh_boot` and `a_red_save_reads_as_red` cover Bulbasaur and the cartridge's save, which reads as the player on the S.S. Anne with every box read.
 
-On Linux, run `scripts/check-private-desktop.sh` with the six private fixture pairs and an existing desktop build. Set `POKEBRUTE_BIN` and `POKEBRUTE_BACKEND` to override `target/native-preview/brutemon` and `build/native/libpokebrute_runtime.so`. The check needs Sway, grim, wtype, Tesseract with English data and GNU coreutils. It prepares temporary sessions, runs inspect and native smoke, then uses a separate headless compositor to check Pause, Resume and Pause again by keyboard and OCR. It closes each window and compares the source file digests. On a fresh Crystal session it also starts Episode 1, checks that Down leaves the co-player in control and verifies explicit takeover with T. It tests controller labels at 1280 by 840. Audio and episode completion are outside this check.
+On Linux, run `scripts/check-private-desktop.sh` with the six private fixture pairs and an existing desktop build. Set `POKEBRUTE_BIN` and `POKEBRUTE_BACKEND` to override `target/native-preview/brutemon` and `build/native/libpokebrute_runtime.so`. The check needs Python 3, Sway, grim, wtype, Tesseract with English data and GNU coreutils. It prepares temporary sessions, runs inspect and native smoke, then uses a separate headless compositor to check Pause, Resume and Pause again by keyboard and OCR. It closes each window and compares the source file digests. On a fresh Crystal session it also starts Episode 1, checks that Down leaves the co-player in control and verifies explicit takeover with T. It tests controller labels at 1280 by 840. In an isolated library it navigates stats and level goals by keyboard and compares default refusal, start, pause, target change and resume against CLI history. Audio and episode completion are outside this check.
 
 The private tests `blue_squirtle_search_saves_and_survives_a_fresh_boot` and `a_finished_blue_save_reads_as_blue` (in `tests/native_starter.rs`) need `.local/fixtures/blue/blue.gb` and `progress.sav`, a finished save; the Red tests need `.local/fixtures/red/red.gb` and `progress.sav`. On the owner's cartridge that save reads as the player at Indigo Plateau with six in the party, 39 held, and 46 owned; box 11 fails its stored checksum, as does that bank's whole-bank checksum, so it is reported unread.
 
@@ -460,6 +998,12 @@ What a verified proof shows: these inputs, on this ROM and engine, from this sta
 Evidence on 2026-12-23 (Linux, release build, `tests/native_proof.rs` and `tests/native_hunt.rs`): starters found and saved in Crystal (by three workers), Yellow, Red, and Blue verified from power-on, 9,195 to 14,589 frames and 6 to 8 KB each. So did a Route 29 Pidgey at the match alone, the same one caught by a later command from its checkpoint, one caught and saved in one run, and a kept Odd Egg. Pressing the button that rolls the Crystal starter one frame earlier failed both memory checks, and changed DVs, another starting save, and another ROM failed too. The Windows and macOS builds have not been tried, nor has a proof made on one machine and checked on another.
 
 ### Worker admission
+
+A wild worker holding a find can be waiting for the scheduler to finish
+before it can report a failed write. Once every seat has started and only
+writers and resting workers remain, end the measurement and wake the
+resting workers. The scheduler cannot measure throughput while nobody
+can play. The original worker still reports where the find was preserved.
 
 With more than one worker, admission is measured by default (`src/search/admission.rs`). The search starts one worker and, after that worker's first attempt, measures throughput for at least 1 s and 20 attempts per running worker (at most 30 s). It then starts as many more as are running and measures again: 1, 2, 4, 8, and so on, never past the requested count, the CPU limit, or the memory room. Admission continues while the second worker adds at least half of the first one's throughput, and while each worker of a larger group adds at least a fifth of the average before the group joined. The machine is shared, so a rate measured some seconds ago is not a fair baseline. When a window falls short, the newest group rests after its current attempts and the search is measured without it and then with it, one after the other, for at least 2 s each. If it still adds less, it rests again and is compared again later: after 10 s, then after twice as long each time, up to 2 minutes. It is compared sooner, though never before 2 s that double as well, when the workers that kept running become more than a quarter faster or slower, which means other work came or went. In the Game Boy games a worker that wakes has to wait through every delay the others took, and that takes CPU from them, the more the longer it rested. A group that would bring such a search to more than half the CPU limit is therefore compared again only once the others have become at least half as fast again, which means other work ended. A group that adds enough then stays, and admission goes on from there. So a burst of other work costs a search some seconds and not its workers. The count before a group that is resting at the end is reported as supported for that search on that host. A resting worker keeps its place and its memory. A wait is sent 120 frames at a time, because a worker that does not answer within 5 s is ended: at 3,600 frames that happened to a worker that shared one CPU with eight busy processes. Memory is read every second meanwhile, and when it falls below the budget the resting workers are retired. Admission also stops at the requested count and at one fewer worker than the host's logical CPUs, so the foreground session keeps a CPU. After each measurement it reads host memory. The newest worker's resident size is the cost of another worker. Admission holds when available memory is below twice that size, leaving one worker of that size for the foreground session. The command line and the desktop search pass the same reader. The report's `admission` section records the mode, requested and admitted counts, the reason, the CPU limit, each measured step, and, when the read succeeds, the available bytes and that resident size. `--admission fixed` starts exactly the requested count and does not apply the memory budget, for benchmarks and tests. If the host does not report memory, the CPU and throughput limits still apply and those two fields stay empty.
 
@@ -857,13 +1401,28 @@ A second review of the whole app on 2026-12-25 found nothing critical or high. F
 
 Hardening: file reads refuse anything but a regular file, so a named pipe at a session path cannot hang the agent server; removing a branch takes its writer lock and refuses a branch a worker still has open. Still open: checkpoint state from a session the app did not create goes to the emulator's own deserializer; the native bridge's failure path after a refused ROM may close the ROM file twice, which no current input reaches; a directory appearing between the existence check and the rename of a publish could be replaced.
 
+### Desktop artwork
+
+The title landscape and Summit Pixel lettering in `src/desktop/assets` are original project assets. The landscape is 384 by 240 pixels. The face covers Latin menu labels and digits. Preserve system fallback for other scripts and ordinary text at small sizes. The launcher, play window and replay use the same keyboard and pointer component in `src/desktop/console.slint`. Keep native text input widgets, clean capture and the engine framebuffer separate from this decoration. Exercise the launcher at 760 by 480, 1120 by 700 and 1280 by 800. A desktop render at a handheld resolution does not establish hardware support.
+
+### Launcher and import folders
+
+Run `brutemon play` without a session. The menu uses Up, Down and Enter. With the menu focused, press one D-pad direction or face button at a time. See [controller layouts](compatibility.md#controller-layouts) for the physical buttons and Steam Input. In Play, Right shows the selected game's publication and Dex summary. Left hides it. In Let's Play, Up and Down change the goal and Left and Right change priority. A opens the library. Starting an episode still requires Hand over. Under Achievements, Left and Right filter the entries and Up and Down scroll. The app polls pads while the launcher is open. Settings > Controls shows the live logical mask and stores the chosen preset with the other preferences. The game supervisor waits for a neutral poll after a connection count change. Hardware mapping and full pad-only operation remain unverified.
+
+The built-in **Browse** view lists one directory at a time on a background thread. It offers Home, Downloads, Up and a typed address. Only extracted game files and saves appear in their respective pickers. Direct path entry remains available for other extensions, links, hidden locations or folders over 2,048 entries. **Settings > Library > Choose folder** sets the import starting point. **Save settings** persists it with appearance preferences. Older preferences default to Home. **Use folder** changes the session library for this launch only.
+
+The [gallery](gallery.md) uses fictional data. Run `cargo test --locked --features desktop --bin brutemon render_lets_play_start_offscreen -- --ignored` and `cargo test --locked --features desktop --bin brutemon render_show_offscreen -- --ignored` separately. The first exercises menu movement, a level goal and a picker click. The second renders example search counts and a sampled wall. These checks do not establish physical pad support or successful hunts.
+
 ### Agent surface
+
+Run `cargo test --locked --test guide`, `cargo test --locked --test mcp_pipe`, and `cargo test --locked --test cli_discovery` for offline checks. Pair them with the [agent walkthrough](agent-accessibility.md) for spoiler and handback scenarios.
+
 
 An agent reaches the application three ways, all over the same code and none adding a game capability: the skill file `agent/skills/pokebrute/SKILL.md`, the local server `brutemon mcp` (`src/mcp.rs`), and the plugin in `agent/` that bundles the skill with the server entry `agent/.mcp.json`. The server entry runs `brutemon mcp`, so the program must be on the path or the entry edited to name it.
 
 `brutemon mcp` is a Model Context Protocol server over standard input and output, one JSON-RPC message a line. It is built for protocol revision 2026-07-28, which has no handshake: every request names its revision in `_meta`, and `server/discover` describes the server. A client that opens with the `initialize` handshake of 2025-11-25 or 2025-06-18 is answered in that revision, and one that asks to initialize with any other revision, the current one included, is offered 2025-11-25. Any other revision on a request is refused with code -32022 and the supported list. A request with no revision and no handshake is refused with the revisions named. The server adds no crate, opens no socket, makes no network call, starts no model, and collects nothing. It writes only protocol messages to standard output, and it exits when its input closes, stopping whatever was running.
 
-The tools are `doctor`, `library`, `session`, `inspect`, `prepare`, `reach`, `guide`, `name_preview`, `league_readiness`, `campaign`, `train_reserve`, `hunt`, `finds`, `grind`, `travel`, `starter_search`, and `export`. `library` and `session` read files in the server process and take no lock; `session` adds the keep records and export receipts to the library's view of one session. The inline `name_preview` tool needs no session or worker. Every other tool runs the command of the same name (`league_readiness` runs `plan-prep`, `train_reserve` runs `train-reserve`, `finds` runs `hunt --finds`, or `hunt --set-aside`) as a child process with an argument list, never a shell, and returns the JSON that command printed as `structuredContent` and as text. Campaign plays on a new branch. Reserve training locks the parent to make a sibling and plays only on that sibling. Other played tools take the writer lock and agent ownership in their session, and a session a window or another worker owns is refused by that lock. `export` is also a new command, `brutemon export --session DIRECTORY`: it opens the session under the writer lock and writes the newest saved revision with the same receipt the window's export writes. It refuses a session with no saved revision, and it refuses when the newest revision could not be read and the store recovered an older one, because that older save is not the newest. A refused export still leaves `writer.lock` behind, as every opening of a session does. `doctor` is not marked read only: it changes no session, but it creates the sessions directory when missing, writes and removes a probe file there, and starts a worker.
+The tools are `doctor`, `library`, `session`, `party_goal`, `inspect`, `prepare`, `reach`, `guide`, `name_preview`, `league_readiness`, `campaign`, `train_reserve`, `hunt`, `finds`, `grind`, `travel`, `starter_search`, and `export`. `library` and `session` read files in the server process and take no lock; `session` adds the keep records and export receipts to the library's view of one session. The inline `name_preview` tool needs no session or worker. Every other tool runs the command of the same name (`party_goal` runs `party-goal`, `league_readiness` runs `plan-prep`, `train_reserve` runs `train-reserve`, `finds` runs `hunt --finds`, or `hunt --set-aside`) as a child process with an argument list, never a shell, and returns the JSON that command printed as `structuredContent` and as text. Campaign plays on a new branch. Reserve training locks the parent to make a sibling and plays only on that sibling. Other played tools take the writer lock and agent ownership in their session, and a session a window or another worker owns is refused by that lock. `export` is also a new command, `brutemon export --session DIRECTORY`: it opens the session under the writer lock and writes the newest saved revision with the same receipt the window's export writes. It refuses a session with no saved revision, and it refuses when the newest revision could not be read and the store recovered an older one, because that older save is not the newest. A refused export still leaves `writer.lock` behind, as every opening of a session does. `doctor` is not marked read only: it changes no session, but it creates the sessions directory when missing, writes and removes a probe file there, and starts a worker.
 
 Arguments are checked before anything starts. An unknown argument, a value that starts with a dash, a value outside its list, and a played tool without its budget (`frames`, `max_battles`, `attempts`, or `max_seconds`) are refused as a tool result the agent can read. The catch is its own argument on `hunt` and is off without it. The server cannot see whether the user agreed: "never without the user's word" in the tool descriptions and the skill is an instruction to the agent and not a guard. No tool takes buttons, an address, bytes, DVs, or the bridge path; the bridge is named only by `brutemon mcp --backend`. Budgets are the commands' own: `frames` up to 2,000,000, and `attempts` up to 20,000 because a search lists every attempt in its result. At most four command tools run at once, and a call under the id of one still running is refused.
 
@@ -1053,7 +1612,7 @@ Reproduce counts with `cargo tree --target x86_64-pc-windows-msvc --features des
 - `src/control.rs`: owner transitions and monotonic control epochs.
 - `native/bridge.c`: ABI version 7 <!-- current:abi --> with owned C handles, a Game Boy or Game Boy Advance core chosen by the caller, 1 or 2 MiB Game Boy ROMs and 16 MiB Game Boy Advance ROMs, a cartridge clock pinned to a frame-driven epoch, SRAM returned without the clock footer, an optional headless mode that selects mGBA's dummy renderer, memory-backed ROM/SRAM, per-frame 10-bit `uint16_t` key schedules up to 7200 frames (A=0..Down=7, R=8, L=9; Game Boy cores mask to bits 0..=7), optional pixel conversion, side-effect-free WRAM/HRAM (or EWRAM/IWRAM) reads through `rawRead8`, SRAM cloning, raw engine state save/restore with the previous state and SRAM reinstated on failure, audio capture resampled by mGBA's sinc resampler, and the verified engine revision. It maps only explicit mGBA defaults because `mCoreLoadConfig` would read a user's installed mGBA configuration (BIOS, model, buffers) and change emulation. The Named state API is avoided because loading its embedded SRAM silently masks live save data. No C pointers cross into game-rule code.
 - `src/runtime.rs`: reviewed unsafe calls with library/handle lifetime and thread ownership.
-- `src/protocol.rs`: protocol version 8 <!-- current:protocol --> (replies name the session game), bounded typed commands/metadata, input schedules (at most 128 segments and 7200 frames, `u16` button masks accepting bits `0..=9` for A..Down, R, and L), checkpoint/restore under control authority, and fixed-size frame, memory, and audio payloads.
+- `src/protocol.rs`: protocol version 9 <!-- current:protocol --> (replies name the session game), bounded typed commands/metadata, input schedules (at most 128 segments and 7200 frames, `u16` button masks accepting bits `0..=9` for A..Down, R, and L), checkpoint/restore under control authority, and fixed-size frame, memory, and audio payloads.
 - `src/client.rs`: child-process ownership, a narrow OS/locale/temp environment allowlist, five-second watchdog, graceful stop, and forced termination fallback. Provider credentials are not inherited as environment variables; the process is still not a filesystem sandbox.
 - `src/worker.rs`: controller checks, schedule execution, observation sampling, checkpoint capture/restore, stable-save sampling, persistence, and failed-save pause.
 - `src/desktop.rs`: native rendering, manual input, latest-frame delivery, and a background supervisor. No UI mutex is held during a worker request.
@@ -1518,6 +2077,31 @@ native bridge. The example starts a separate game from the session ROM.
 brutemon campaign --session "$SESSION" --new --starter cyndaquil --until C2
 ```
 
+For a full attempt with the coverage policy, start a new branch. The frame
+budget is an upper limit. This can run for several minutes and can lose.
+
+```sh
+brutemon campaign --session "$SESSION" --new --starter cyndaquil --until C25 --league-pp coverage --budget 10000000
+```
+
+When you explicitly choose a League policy, a continuous run reads the
+Indigo checkpoint with the same neutral input as a resume. These frames
+count toward C24. Omitting the flag preserves the original input schedule.
+When a new game or
+checkpoint run publishes a Hall save, the CLI opens that exact revision
+on a disposable copy in a fresh worker. Look for `hall_verification.booted`
+and `hall_verification.roster_matches`. The verified revision and extra
+boot frames are listed separately. An already completed checkpoint does
+not produce a fresh publication receipt. The saved shrine route retains
+its separate recording and verification flow.
+
+With the private Crystal fixture and `POKEBRUTE_BACKEND` set, run
+`cargo test --locked --test native_crystal_finish -- --ignored`.
+The Cyndaquil test checks a new game, the optional C11 Fly detour from C10, and a
+second League attempt from C23. Two staged tests cover [other starters](#three-starters-at-the-hall-of-fame).
+Each pair of exports must match and reopen independently at home. None of
+these checks covers continuous credits, Kanto or beating Red.
+
 Use `--until C1` for Whitney's Plain Badge or `--until C2` for the
 Squirtbottle. The new game takes the existing starter and Day Care route
 before entering the campaign runner. The default starter is Cyndaquil.
@@ -1904,6 +2488,73 @@ brutemon model-eval --table "$TABLE" --strict --allow-local-server \
 Strict mode refuses a blocked table and includes `qualification` on
 success. Without `--strict`, even a favorable model verdict on a
 small table is exploratory. Neither command enables a live chooser.
+
+### Local decision providers
+
+`model-eval` compares a saved decision table. It cannot control a game.
+The CPU baseline and [offline ranker](#offline-skill-ranker) need no server.
+For either optional backend first inspect the table, approve the local
+service and check that its own network access and cloud inference are off.
+Loopback address validation does not sandbox someone else's server.
+The following examples require an already running local service.
+The client uses literal IPv4 and IPv6 loopback for `localhost`. A single
+elapsed deadline covers connection attempts, partial writes and reads.
+The [Route 29 comparison](measurements.md#20-world-observation-and-local-coaching)
+records what happened when a running provider missed the limit.
+
+```sh
+brutemon model-eval --table decisions.json --backend ollama --model qwen3.6:35b --url http://127.0.0.1:11434/api/generate --allow-local-server
+brutemon model-eval --table decisions.json --backend nanojev --model local-checkpoint --url http://127.0.0.1:8765/api/evaluate --allow-local-server
+```
+
+Use `--strict` for qualification. A small exploratory table cannot establish
+promotion. Never download a model automatically. A scorer needs evidence
+on unseen lineages, calibration and abstention, then a worker budget test.
+
+- Ollama Choice uses [structured outputs](https://docs.ollama.com/capabilities/structured-outputs), temperature zero and a 128-token output budget. Keep the exact ID and legal option indices. The local validator still checks every reply. Known `:cloud` and `-cloud` suffixes are refused. The general text request stays separate. Model names refer to installed models only.
+- NanoJev sends one state and a Choice question to the [reference evaluator](https://github.com/TianyuCodings/NanoJev/blob/72fd07cbf2d96757416b0fb280a6c1de340490a7/scripts/predict_toy_decisions.py). The model name records the operator's label. The server selects its loaded checkpoint. The state ID binds the decision, run, frame, observation and ordered skills. Keys map to numeric option indices regardless of JSON order. Never send wins, losses, labels or the scripted pick. A unique maximum above 0.5 is required. The threshold is an abstention rule, not calibrated confidence. Missing, duplicate, extra, contradictory and unnormalized values fail validation. Ties and low support count as deferrals, with the script used for comparison. Weighted Choice is the only supported primitive. A compatible test server is not evidence of trained performance.
+
+Run `cargo test --locked --lib local_model` for loopback fixtures including reordered menus, late answers, malformed distributions and stale IDs. Do not expose an external model service or allow direct input. [JevAgent](https://github.com/taoszhang/JevAgent) has separate code and checkpoint terms. [Local Jev](https://github.com/hanzhi227/local-jev) has a different protocol. Neither is bundled or assumed compatible with NanoJev. TypeSafe's [Choice, Score and Noul](https://docs.typesafe.ai/introduction) are design references only.
+
+### Offline skill ranker
+
+Run a CPU comparison on a private decision table without a server.
+
+```sh
+brutemon model-eval --table "$TABLE" --offline-ranker --seed 1
+```
+
+The only optional argument is the random seed. Require a common milestone
+and frame horizon, consistent scoring, one trial per fixed wait, open and
+sealed rows, and separate run IDs across splits. A run must keep the same
+starter and cannot repeat a frame. The file cannot prove actual ancestry.
+
+The baseline pools successful milestone trials by skill family on open
+rows. It sees no state text, outcome, script choice or run ID at prediction
+time. For example, all travel destinations share a rate. Each forecast
+lists estimated clean win rates in basis points in the sealed row's option
+order. These are separate estimates per action and need not sum to one.
+An unseen family or tied leaders defer to the recorded script. Read the
+zero-based `resolved_index` for the scored action. Coverage counts picks
+before fallback. Regret includes fallback. Brier score averages squared
+error across known option trials including deferrals and is null when
+none were scored. Both regret and Brier score are better when smaller.
+
+On the [recorded pilot](../tests/native_local_model.rs), two open rows
+and four sealed rows produced two picks and two deferrals. Mean regret
+was 11.605 points against 0.3725 scripted and 22.59 random at seed 1.
+Brier score was 0.70017448 over 192 scored trial outcomes. The script
+remains the default. These data are too small to qualify a provider.
+This is a frequency baseline. No model weights, network, game session,
+live authority or promotion are involved.
+
+The offline ranker also returns `scorecard`. For each sealed menu with at
+least two options it reverses the menu and, for three or more, rotates
+it left once. It compares decisions and forecasts by original position
+before fallback. Read unseen skills and tied leaders separately from
+picked and deferred regret. The calibration bins cover known predictions
+only. Each trial has equal weight and the last bin includes 100 percent.
+Empty groups report null. These tests do not evaluate Ollama or NanoJev.
 
 ### Offline route checks
 
@@ -2814,7 +3465,7 @@ of a catch or a complete Dex. These previews never start an emulator.
 
 ### Bounded campaign calls
 
-The local server exposes 17 tools. `guide` checks catalog support offline. `name_preview` takes inline JSON and
+The local server exposes 19 tools. `fastest_finish` ranks practice checks from a closed, verified session. `guide` checks catalog support offline. `name_preview` takes inline JSON and
 returns the CLI name report without needing a sessions directory.
 `campaign` requires session, checkpoint, until (C1 through C25), frames
 (1 to 10000000) and max_seconds (1 to 86400). It passes frames to the
@@ -2999,6 +3650,22 @@ were unchanged. This used operator choices and selected input timings
 on a copy. It demonstrates one tactic, with no continuous replay or
 autonomous challenge runner. See the [challenge roadmap](../ROADMAP.md#challenge-runs).
 
+## Companion picker and language checks
+
+Open **Settings > Appearance > Co-player**. Preview all six portraits
+and the optional local accessory. Compare the selected name with the
+preview before confirming. Change a name, back out one level and verify
+the summary. Return, change the portrait, hide it, reset and explicitly
+save. Exercise a pointer and each mapped direction separately.
+
+Press **I** or the mapped **Select** button on the title screen. Compare
+the library, achievement filters, settings, task restrictions and starter
+budget in both languages. Check an active count against the underlying
+ledger. Some diagnostic strings, game-specific names, imported labels
+and detailed task history remain in their original language. This
+changes the interface only. It never enables another ROM or alters an
+existing save.
+
 ## Public desktop images
 
 Run `python3 scripts/render-gallery.py` from a trusted checkout with the
@@ -3011,9 +3678,11 @@ or game files are needed.
 
 The panel test creates a synthetic magenta smoke frame in a temporary
 session tree. The renderer always constructs its own solid frame.
-The check covers the full game rectangle for the handoff and result
-views before cropping. The script checks those rectangles and the
-replay viewport again. It encodes only RGB pixels without metadata.
+The check covers the full game rectangle for handoff, starter setup,
+budget and result views before cropping. The script checks those rectangles and the
+replay viewport again. Only after this check does it draw an original
+40 by 36 pixel landscape in the reserved region at 12x scale. The scene
+takes no game or image input. It encodes only RGB pixels without metadata.
 Do not publish from old renders or real sessions.
 
 Inspect every output and caption against the [gallery](gallery.md),
@@ -3023,3 +3692,75 @@ Only copy approved images to `docs/images`. Verify the desktop handoff
 with the separate private workflow. Crystal's co-play capability includes
 Watch Episode 1 in the window. Route 1 training is specific to Red,
 Blue and Yellow. No new campaign route is enabled by these labels.
+
+## Three starters at the Hall of Fame
+
+On Linux with the English Crystal 1.1 fixture and release executable
+`fe2043480966`, three independent new games used the coverage policy.
+Only Cyndaquil finished that first attempt, in 1,816,284 frames. Totodile
+ran out of balls during the Waterfall catch. Chikorita returned to
+Blackthorn on the way to Indigo. Keep those failures in the denominator.
+
+On copies of the two C22 checkpoints we tried one and four additional
+neutral controller frames before resuming. One timing per starter reached
+Indigo. At each surviving C23 checkpoint we tried one, seven and thirty
+additional frames with standard, mixed and coverage move policies. Two
+of those eighteen branches finished. Every successful route repeated the
+five League fights from its selected Indigo start, matched the exported
+32,768 bytes and reopened the published save with the same roster. Each
+fresh verification boot used 602 frames. Each pair belongs to one lineage.
+
+| Starter | Extra frames before C23 | Extra frames before C24 | League policy | Successful path |
+| --- | --- | --- | --- | --- |
+| Cyndaquil | 0 | 0 | coverage | New game to C25 |
+| Chikorita | 1 | 7 | standard | Resume at C22 and C23 |
+| Totodile | 4 | 30 | mixed | Resume at C22 and C23 |
+
+These waits came from practice attempts. They give reproducible cases to
+test, with no claim of general win rates, optimality or automatic recovery.
+Do not use them to judge a model on unseen decisions. The staged tests
+start new games, stop at the shrine, then play the selected waits on
+separate copies. They also require both exports to continue at home in
+New Bark, with eight badges, the Hall flag set and Red still unbeaten.
+
+### Replaying the practiced choices from new games
+
+On 2027-01-01 two fresh Linux trials each reached the Hall in one
+`campaign --new --until C25 --budget 10000000` call. The release-mode
+build identified itself as `88be620498ad` with local changes for the two
+wait options subsequently committed in `834391c`. The first table and
+these trials are different experiments. The waits were chosen before
+starting either fresh game.
+
+| Starter | Road wait | League wait | League policy | Total frames | Route frames | Repeat from C23 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Chikorita | 1 | 7 | standard | 2,167,422 | 1,313,171 | 118,461 |
+| Totodile | 4 | 30 | mixed | 1,733,097 | 1,229,530 | 105,706 |
+
+Each new game completed 24 milestones, skipping optional Fly at C11.
+For each, a separate restart at the resulting Indigo checkpoint
+repeated all five League fights and published the same 32,768 save bytes.
+All four published revisions reopened with matching rosters. Each
+cold boot took 602 frames. Compare the **published revision** bytes,
+since a branch's working copy can still contain the import. This
+measures two practiced inputs on one build. It establishes neither
+elapsed speedrun time nor a replay through the credits or Red.
+
+To try a [continuous timed approach](quick-start.md#try-a-different-league-timing)
+use `campaign --new` or `--checkpoint`. Set `--road-wait` for the C23 leg
+and `--league-wait` for C24. Each accepts 1 to 120 extra neutral frames.
+Omit either to retain the usual timing. The MCP checkpoint tool spells
+them `road_wait` and `league_wait`. A saved game start excludes both.
+
+A wait runs only if its leg starts. Recheck the tile, party, story,
+pockets and supported start before attempting the route. The command
+charges any extra two-frame observation on a continuous approach against
+the same leg. Read the requested extras in `report.wait_frames` and use
+`milestone_frames` for costs. Never add the waits to the total twice.
+Compare a continuous attempt and one resumed from C22 to independent
+staged runs. Check the resulting save bytes and cold boot each one.
+Keep the earlier table as evidence of the staged experiment.
+
+Set `POKEBRUTE_BACKEND` to the trusted native bridge and supply your own
+private fixture. Run all three cases with
+`cargo test --locked --release --test native_crystal_finish -- --ignored`.

@@ -4,6 +4,7 @@ mod battle_tables;
 pub mod collection;
 pub mod crystal_campaign;
 pub mod crystal_care;
+mod crystal_clock;
 pub mod crystal_facts;
 pub mod crystal_prompts;
 pub mod crystal_puzzles;
@@ -12,6 +13,7 @@ pub mod emerald_live;
 pub mod emerald_play;
 pub mod gen3;
 pub mod gen3_battle;
+pub mod gold_silver;
 pub mod leafgreen;
 pub mod leafgreen_campaign;
 pub mod leafgreen_live;
@@ -26,6 +28,15 @@ pub use platform::Platform;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{io::Read, path::Path};
+
+/// Canonical names for public views, independent of any supplied text.
+pub(crate) fn gen1_species_name(index: u8) -> Option<&'static str> {
+    tables::SPECIES.get(usize::from(index)).copied().flatten()
+}
+
+pub(crate) fn gen1_map_name(id: u8) -> Option<&'static str> {
+    tables::MAPS[usize::from(id)]
+}
 
 pub const YELLOW_SHA256: &str = "8cbaa499397e4f1a679c992ea9382a2dd7942ab398b48c19829c2d9529de47bf";
 /// English Pokemon Blue (UE), the build pret/pokered reproduces (SHA-1
@@ -396,9 +407,13 @@ pub fn blank_save() -> Vec<u8> {
 }
 
 pub fn sha256(bytes: &[u8]) -> String {
+    digest_hex(Sha256::digest(bytes).into())
+}
+
+pub(crate) fn digest_hex(bytes: [u8; 32]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut result = String::with_capacity(64);
-    for byte in Sha256::digest(bytes) {
+    for byte in bytes {
         result.push(HEX[(byte >> 4) as usize] as char);
         result.push(HEX[(byte & 15) as usize] as char);
     }

@@ -1,7 +1,8 @@
 //! Real-ROM verification of the tear-safe Emerald 1.0 live reader (#174).
 //!
-//! Run locally with:
-//! `cargo test --locked --test native_emerald_live -- --ignored --nocapture`
+//! The opening uses a fresh session and only needs the exact game and
+//! the trusted bridge. The reader regression also needs a progress save.
+//! `cargo test --locked --test native_emerald_live -- --ignored --test-threads=1`
 
 use pokebrute::{
     client::Client,
@@ -12,6 +13,8 @@ use pokebrute::{
 };
 use std::path::{Path, PathBuf};
 
+#[path = "support/emerald_opening.rs"]
+mod emerald_opening;
 #[path = "support/scratch.rs"]
 mod scratch;
 use scratch::Scratch;
