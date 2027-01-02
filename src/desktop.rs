@@ -5,6 +5,7 @@ mod companion;
 mod effects;
 mod fanout_view;
 mod gamepad;
+mod hunt_view;
 mod library;
 mod menu_pad;
 mod notify;
@@ -1639,6 +1640,7 @@ struct Shown {
     japanese: bool,
     reaction_until: Option<Instant>,
     hunt_sample: Option<(Instant, u32, Duration)>,
+    hunt_reading: Option<(Instant, hunt_view::Reading)>,
     team: Option<Vec<Member>>,
     activity: Option<Activity>,
     events: Vec<String>,
@@ -1666,12 +1668,30 @@ fn strings(items: &[String]) -> ModelRc<SharedString> {
 }
 
 /// Estimate only the time to consume this batch's remaining attempts.
-fn hunt_pace(finished: u32, budget: u32, elapsed: Duration, workers: u32, batch: u32) -> String {
+fn hunt_pace(
+    finished: u32,
+    budget: u32,
+    elapsed: Duration,
+    workers: u32,
+    batch: u32,
+    japanese: bool,
+) -> String {
     let remaining = budget.saturating_sub(finished);
     if remaining == 0 {
+        if japanese {
+            return format!("第{batch}回 完了   /   結果を確認中");
+        }
         return format!("Batch {batch} complete   /   Checking results");
     }
     if finished == 0 {
+        if japanese {
+            let status = if workers == 0 {
+                "コピーを準備中"
+            } else {
+                "最初の結果を待っています"
+            };
+            return format!("第{batch}回   /   {status}");
+        }
         return if workers == 0 {
             format!("Batch {batch}   /   Starting background copies")
         } else {
@@ -1680,41 +1700,53 @@ fn hunt_pace(finished: u32, budget: u32, elapsed: Duration, workers: u32, batch:
     }
     let percent = u64::from(finished) * 100 / u64::from(budget);
     let left = thousands(u64::from(remaining));
-    let status = format!("Batch {batch}   /   {percent}%   /   {left} attempts left");
+    let status = if japanese {
+        format!("第{batch}回   /   {percent}%   /   残り{left}回")
+    } else {
+        format!("Batch {batch}   /   {percent}%   /   {left} attempts left")
+    };
     if elapsed.as_secs() < 3 || finished < 10 || workers == 0 {
         return status;
     }
     let estimate =
         (elapsed.as_secs_f64() * f64::from(remaining) / f64::from(finished)).ceil() as u64;
-    format!(
-        "{status}   /   About {} to limit",
-        show::format_duration(Duration::from_secs(estimate))
-    )
+    let estimate = show::format_duration(Duration::from_secs(estimate));
+    if japanese {
+        format!("{status}   /   上限まで約 {estimate}")
+    } else {
+        format!("{status}   /   About {estimate} to limit")
+    }
 }
 
 /// The panel's view of a running search.
-fn search_activity(hunt: &HuntView, title: &str) -> Activity {
-    let batch_finished = hunt.progress.finished.load(Ordering::Relaxed);
-    let total_finished = hunt.prior_finished + batch_finished;
-    let readable_batch = hunt.progress.readable.load(Ordering::Relaxed);
-    let total_readable = hunt.prior_readable + readable_batch;
-    let unreadable_batch =
-        if readable_batch == 0 && batch_finished > 0 && hunt.progress.best().is_none() {
-            batch_finished
-        } else {
-            hunt.progress.unreadable.load(Ordering::Relaxed)
-        };
-    let total_unreadable = hunt.prior_unreadable + unreadable_batch;
-    let distinct = hunt.progress.distinct_outcomes();
+fn search_activity(
+    hunt: &HuntView,
+    title: &str,
+    reading: hunt_view::Reading,
+    game: Game,
+    japanese: bool,
+) -> Activity {
+    let batch_finished = reading.finished;
+    let total_finished = hunt.prior_finished.saturating_add(batch_finished);
+    let total_readable = hunt.prior_readable.saturating_add(reading.readable);
+    let total_unreadable = hunt.prior_unreadable.saturating_add(reading.unreadable);
+    let distinct = reading.distinct;
 
     let time = hunt.prior_time + hunt.started.elapsed();
     let rate = f64::from(total_finished) / time.as_secs_f64().max(0.001);
-    let mut facts = vec![format!(
-        "{rate:.1} attempts per second with {} background copies (up to {}).",
-        hunt.progress.workers.load(Ordering::Relaxed),
-        hunt.workers
-    )];
-    if hunt.shiny {
+    let workers = reading.workers;
+    let mut facts = vec![if japanese {
+        format!(
+            "毎秒{rate:.1}回   /   稼働中のコピー {workers}（上限{}）",
+            hunt.workers
+        )
+    } else {
+        format!(
+            "{rate:.1} attempts per second with {workers} background copies (up to {}).",
+            hunt.workers
+        )
+    }];
+    if hunt.shiny && game == Game::Crystal {
         let target = if hunt.perfect_shiny {
             Some(search::Target::perfect(Game::Crystal))
         } else {
@@ -1730,10 +1762,24 @@ fn search_activity(hunt: &HuntView, title: &str) -> Activity {
             let label = thousands(odds);
             if total_readable > 0 {
                 let chance = show::cumulative_odds(u64::from(total_readable), odds);
-                facts.push(format!(
+                if japanese {
+                    let what = if hunt.perfect_shiny {
+                        "攻撃15の色違い"
+                    } else {
+                        "色違い"
+                    };
+                    facts.push(format!("理論値は各試行で{label}分の1。各回が独立で一様なら、{}回の読取で{what}が出る確率は約{:.0}%です。実際の試行は独立とは限りません。",
+                        thousands(u64::from(total_readable)), 100.0 * chance));
+                } else {
+                    facts.push(format!(
                     "Game-rule baseline: 1 in {label} per attempt. Assuming independent uniform trials, {} readable attempts would find {what} in {:.0}% of searches; timings may not be independent.",
                     thousands(u64::from(total_readable)),
                     100.0 * chance
+                ));
+                }
+            } else if japanese {
+                facts.push(format!(
+                    "理論値は各試行で{label}分の1。読み取れなかった候補は色違いかどうか不明です。"
                 ));
             } else {
                 facts.push(format!(
@@ -1742,7 +1788,14 @@ fn search_activity(hunt: &HuntView, title: &str) -> Activity {
             }
         }
     }
-    if total_unreadable > 0 {
+    if japanese && total_finished > 0 {
+        facts.push(format!(
+            "読取成功 {}回（個体値 {}種類） / 読取不可 {}回",
+            thousands(u64::from(total_readable)),
+            thousands(distinct as u64),
+            thousands(u64::from(total_unreadable))
+        ));
+    } else if total_unreadable > 0 {
         facts.push(format!(
             "Observed: {} readable ({} distinct DV outcomes), {} unreadable.",
             thousands(u64::from(total_readable)),
@@ -1756,7 +1809,15 @@ fn search_activity(hunt: &HuntView, title: &str) -> Activity {
             thousands(distinct as u64),
         ));
     }
-    if hunt.batch > 1 {
+    if hunt.batch > 1 && japanese {
+        facts.push(format!(
+            "第{}回   {} / {}回   全体で{}回完了",
+            hunt.batch,
+            thousands(u64::from(batch_finished)),
+            thousands(u64::from(hunt.attempts)),
+            thousands(u64::from(total_finished))
+        ));
+    } else if hunt.batch > 1 {
         facts.push(format!(
             "Batch {}: {} of {} attempts this batch; {} total finished across batches.",
             hunt.batch,
@@ -1765,13 +1826,13 @@ fn search_activity(hunt: &HuntView, title: &str) -> Activity {
             thousands(u64::from(total_finished)),
         ));
     }
-    let (stats, stats_title) = match hunt.progress.best() {
+    let (stats, stats_title) = match reading.seen.map(|seen| seen.best) {
         Some((delay, dvs)) => (
             tasks::stat_bars(&dvs),
             format!(
-                "BEST SO FAR, ATTEMPT {}{}",
+                "BEST SO FAR, DELAY {}{}",
                 thousands(u64::from(delay)),
-                if pokebrute::game::gen2_shiny(&dvs) && hunt.shiny {
+                if pokebrute::game::gen2_shiny(&dvs) && game == Game::Crystal {
                     ", SHINY"
                 } else {
                     ""
@@ -1782,7 +1843,16 @@ fn search_activity(hunt: &HuntView, title: &str) -> Activity {
     };
     // A batch can end early, when it meets the target.
     let total_budget = hunt.prior_finished.saturating_add(hunt.attempts);
-    let (progress_fraction, progress_label) = if hunt.batch > 1 {
+    let (progress_fraction, progress_label) = if japanese {
+        (
+            total_finished as f32 / total_budget.max(1) as f32,
+            format!(
+                "{} / {}回 完了",
+                thousands(u64::from(total_finished)),
+                thousands(u64::from(total_budget))
+            ),
+        )
+    } else if hunt.batch > 1 {
         (
             total_finished as f32 / total_budget.max(1) as f32,
             format!(
@@ -1803,13 +1873,17 @@ fn search_activity(hunt: &HuntView, title: &str) -> Activity {
         )
     };
     Activity {
-        title: title.to_owned(),
-        text: "Copies try different timings. To stop, press T or the top face button. With one pad, hold Start + Select for a second.".into(),
+        title: if japanese { hunt_view::search_title(title) } else { title.to_owned() },
+        text: if japanese {
+            "停止は T または上のボタン。パッドが1つの場合は Start + Select を1秒間押し続けます。"
+        } else {
+            "To stop, press T or the top face button. With one pad, hold Start + Select for a second."
+        }.into(),
         progress: Some((progress_fraction, progress_label)),
         facts,
         stats,
         stats_title,
-        primary: "Stop search".into(),
+        primary: if japanese { "探索を停止" } else { "Stop search" }.into(),
     }
 }
 
@@ -1957,14 +2031,35 @@ fn render(app: &App, state: &mut State, game: Game, shown: &mut Shown) {
             state.fanout_last_effect_count = effect_count;
         }
     }
-    if let Some(hunt) = state.hunt.as_ref() {
+    let live = state.hunt.as_ref().map(|hunt| {
+        (
+            hunt,
+            hunt_view::Reading::capture(hunt, &mut shown.hunt_reading),
+        )
+    });
+    app.set_hunt_running(live.is_some());
+    if let Some((hunt, reading)) = live {
+        let (latest, best) = reading.rolls(game);
+        if app.get_hunt_latest() != latest {
+            app.set_hunt_latest(latest);
+        }
+        if app.get_hunt_best() != best {
+            app.set_hunt_best(best);
+        }
         let elapsed = hunt.started.elapsed();
-        let finished = hunt.progress.finished.load(Ordering::Relaxed);
-        let workers = hunt.progress.workers.load(Ordering::Relaxed);
+        let finished = reading.finished;
+        let workers = reading.workers;
         let quiet = shown.since_finish(hunt.started, elapsed, finished);
         let waiting = quiet >= Duration::from_secs(15) && finished < hunt.attempts;
         app.set_hunt_waiting(waiting);
-        let pace = if waiting {
+        let pace = if waiting && japanese {
+            format!(
+                "第{}回   /   {} 結果の更新なし   /   コピー{}個が稼働中",
+                hunt.batch,
+                show::format_duration(quiet),
+                workers
+            )
+        } else if waiting {
             format!(
                 "Batch {}   /   No new result for {}   /   {} active copies",
                 hunt.batch,
@@ -1972,16 +2067,33 @@ fn render(app: &App, state: &mut State, game: Game, shown: &mut Shown) {
                 workers
             )
         } else {
-            hunt_pace(finished, hunt.attempts, elapsed, workers, hunt.batch)
+            hunt_pace(
+                finished,
+                hunt.attempts,
+                elapsed,
+                workers,
+                hunt.batch,
+                japanese,
+            )
         };
         if app.get_hunt_pace().as_str() != pace {
             app.set_hunt_pace(pace.into());
         }
         let elapsed = show::format_duration(hunt.prior_time + elapsed);
-        let read = hunt
-            .prior_readable
-            .saturating_add(hunt.progress.readable.load(Ordering::Relaxed));
-        let clock = format!("{} read   ·   {elapsed}", thousands(u64::from(read)));
+        let read = thousands(u64::from(
+            hunt.prior_readable.saturating_add(reading.readable),
+        ));
+        let unreadable = hunt.prior_unreadable.saturating_add(reading.unreadable);
+        let missed = match (unreadable, japanese) {
+            (0, _) => String::new(),
+            (n, true) => format!("   /   不明 {}", thousands(u64::from(n))),
+            (n, false) => format!("   /   {} unreadable", thousands(u64::from(n))),
+        };
+        let clock = if japanese {
+            format!("読取 {read}{missed}   /   {elapsed}")
+        } else {
+            format!("{read} read{missed}   /   {elapsed}")
+        };
         if app.get_hunt_clock().as_str() != clock {
             app.set_hunt_clock(clock.into());
         }
@@ -1990,6 +2102,13 @@ fn render(app: &App, state: &mut State, game: Game, shown: &mut Shown) {
             show.absorb_dots(&progress);
             show.absorb_wall();
         }
+    } else if shown.hunt_reading.take().is_some() {
+        shown.hunt_sample = None;
+        app.set_hunt_latest(Default::default());
+        app.set_hunt_best(Default::default());
+        app.set_hunt_clock(Default::default());
+        app.set_hunt_pace(Default::default());
+        app.set_hunt_waiting(false);
     }
     let total_tries = state
         .hunt
@@ -2068,13 +2187,20 @@ fn render(app: &App, state: &mut State, game: Game, shown: &mut Shown) {
             .iter()
             .map(|miss| {
                 format!(
-                    "#{}: {}/{}/{}/{} - {}",
+                    "{} {}   {}/{}/{}/{}   {}",
+                    if japanese { "遅延" } else { "Delay" },
                     thousands(u64::from(miss.delay)),
                     miss.dvs.attack,
                     miss.dvs.defense,
                     miss.dvs.speed,
                     miss.dvs.special,
-                    miss.reason
+                    if !japanese {
+                        miss.reason.clone()
+                    } else if miss.shiny && game == Game::Crystal {
+                        "色違い".to_owned()
+                    } else {
+                        format!("個体値 {}/60", search::score(&miss.dvs).0)
+                    }
                 )
             })
             .collect();
@@ -2282,9 +2408,9 @@ fn render(app: &App, state: &mut State, game: Game, shown: &mut Shown) {
         shown.team = Some(state.team.clone().unwrap_or_default());
     }
 
-    let activity = match &state.hunt {
-        Some(hunt) => {
-            let mut active = search_activity(hunt, &state.activity.title);
+    let activity = match live {
+        Some((hunt, reading)) => {
+            let mut active = search_activity(hunt, &state.activity.title, reading, game, japanese);
             if let Some(charge) = state.charge.as_ref() {
                 active.facts.insert(0, charge.clone());
             }
@@ -3714,7 +3840,7 @@ mod tests {
         progress.offer(target, 12_044, parity_miss);
         progress.offer(target, 16_090, near);
         show.absorb_dots(&progress);
-        show.hover_text = "Try #16,090: Cyndaquil, DVs 14/10/10/10 (shiny)".into();
+        show.hover_text = "Delay 16,090   Cyndaquil, DVs 14/10/10/10 (shiny)".into();
 
         // Original pixel landscapes for the public tour. No game input.
         let synth_tile = |seed: u8| {
@@ -3780,7 +3906,12 @@ mod tests {
         progress.finished.store(43_118, Ordering::Relaxed);
         progress.readable.store(43_118, Ordering::Relaxed);
         progress.workers.store(12, Ordering::Relaxed);
-        progress.offer(target, 16_090, near);
+        // A later result need not beat the earlier shiny.
+        progress.offer(
+            target,
+            43_117,
+            pokebrute::game::Dvs::from_packed([0xc7, 0xe9]),
+        );
         let mut state = State::new();
         state.theme = ThemeKind::Night;
         state.owner = Owner::Agent;
@@ -3809,7 +3940,30 @@ mod tests {
         app.set_shiny_supported(true);
         app.set_choose_starter(true);
         render(&app, &mut state, Game::Crystal, &mut Shown::default());
+        assert!(app.get_hunt_running());
+        assert_eq!(app.get_hunt_latest().delay, "43,117");
+        assert_eq!(app.get_hunt_best().delay, "16,090");
+        assert!(app.get_hunt_best().shiny);
         write_ppm("show-dot-map.ppm", &app, &window);
+        for (w, h, ja, name) in [
+            (1280, 800, false, "show-deck.ppm"),
+            (1280, 800, true, "show-deck-ja.ppm"),
+            (1920, 1080, false, "show-tv.ppm"),
+        ] {
+            window.window().set_size(slint::PhysicalSize::new(w, h));
+            app.set_japanese(ja);
+            render(&app, &mut state, Game::Crystal, &mut Shown::default());
+            write_ppm(name, &app, &window);
+            assert_eq!(app.get_hunt_best().total, 44);
+            assert_eq!(app.get_hunt_latest().total, 42);
+            assert_eq!(
+                app.get_primary_text().as_str(),
+                if ja { "探索を停止" } else { "Stop search" }
+            );
+        }
+        window
+            .window()
+            .set_size(slint::PhysicalSize::new(width, height));
         app.set_help_open(true);
         app.set_japanese(true);
         write_ppm("controls-ja.ppm", &app, &window);
@@ -4853,6 +5007,7 @@ mod tests {
     #[test]
     fn hunt_pace_distinguishes_startup_and_budget_from_match_odds() {
         let elapsed = Duration::from_secs(30);
+        let hunt_pace = |f, b, t, w, n| hunt_pace(f, b, t, w, n, false);
         assert!(hunt_pace(0, 100, elapsed, 0, 1).contains("Starting"));
         assert!(hunt_pace(0, 100, elapsed, 2, 1).contains("first result"));
         assert!(!hunt_pace(1, 100, elapsed, 1, 2).contains("limit"));
@@ -4872,6 +5027,7 @@ mod tests {
     fn shiny_odds_are_not_built_from_unreadable_attempts() {
         let progress = Arc::new(search::Progress::default());
         progress.finished.store(8192, Ordering::Relaxed);
+        progress.unreadable.store(8192, Ordering::Relaxed);
         assert!(progress.best().is_none(), "no attempt produced DVs");
         let hunt = HuntView {
             progress,
@@ -4886,7 +5042,8 @@ mod tests {
             prior_unreadable: 0,
             batch: 1,
         };
-        let activity = search_activity(&hunt, "Searching");
+        let reading = hunt_view::Reading::capture(&hunt, &mut None);
+        let activity = search_activity(&hunt, "Searching", reading, Game::Crystal, false);
         assert!(
             !activity.facts.iter().any(|fact| fact.contains('%')),
             "cumulative chance shown for attempts with no readable result: {:?}",
@@ -4921,7 +5078,8 @@ mod tests {
             prior_unreadable: 0,
             batch: 1,
         };
-        let activity = search_activity(&hunt, "Searching");
+        let reading = hunt_view::Reading::capture(&hunt, &mut None);
+        let activity = search_activity(&hunt, "Searching", reading, Game::Crystal, false);
         assert!(
             activity
                 .facts
@@ -4964,7 +5122,8 @@ mod tests {
             prior_unreadable: 2,
             batch: 2,
         };
-        let activity = search_activity(&hunt, "Searching");
+        let reading = hunt_view::Reading::capture(&hunt, &mut None);
+        let activity = search_activity(&hunt, "Searching", reading, Game::Crystal, false);
         // Total readable: 8 + 2 = 10, Total unreadable: 2 + 3 = 5
         assert!(
             activity

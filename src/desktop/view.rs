@@ -100,6 +100,10 @@ slint::slint! {
     }
 
     export struct TeamMember { name: string, level: int, hp: int, max-hp: int, note: string }
+    export struct HuntRoll {
+        known: bool, delay: string, total: int, attack: int, defense: int,
+        speed: int, special: int, hp: int, shiny: bool, capsule: bool,
+    }
     export struct StatBar { label: string, value: int, maximum: int }
     export struct TaskOption { title: string, detail: string, available: bool }
     export struct HistoryRow {
@@ -220,6 +224,83 @@ slint::slint! {
         Text { text: root.value + " / " + root.maximum; width: 52px; color: Theme.text-body; font-size: 12px; horizontal-alignment: right; vertical-alignment: center; }
     }
 
+    // A pair of immutable previews, with no input handlers. Distinguish an
+    // unknown value from a real zero and always label the colour accents.
+    component RollCard inherits Rectangle {
+        in property <HuntRoll> roll;
+        in property <bool> best;
+        in property <bool> japanese;
+        in property <float> zoom: 1;
+        private property <color> ink: root.best ? Theme.accent-bright : Theme.info-bright;
+        private property <color> fill: root.best ? Theme.accent : Theme.info;
+        private property <string> heading: root.japanese ? (root.best ? "これまでの最良" : "直近の候補") : (root.best ? "BEST SO FAR" : "LATEST");
+        accessible-role: groupbox;
+        accessible-label: root.heading;
+        background: Theme.background;
+        border-color: root.best ? Theme.accent : Theme.line-dim;
+        border-width: Theme.eight ? 3px : 1px;
+        border-radius: Theme.modern ? 8px : 0px;
+        VerticalLayout {
+            padding: 8px * root.zoom; spacing: 4px * root.zoom;
+            Text {
+                text: root.heading; color: root.ink; font-family: root.japanese ? "" : Theme.heading;
+                font-size: 15px * root.zoom; horizontal-alignment: center;
+            }
+            Text {
+                text: root.roll.known ? root.roll.total + "/60" : "--/60";
+                color: root.roll.known ? Theme.text : Theme.text-dim;
+                font-size: 23px * root.zoom; font-weight: 700; font-family: Theme.heading;
+                horizontal-alignment: center;
+            }
+            Text {
+                text: !root.roll.known ? (root.japanese ? "読取待ち" : "Waiting for DVs")
+                    : (root.japanese ? "遅延 " : "Delay ") + root.roll.delay;
+                color: Theme.text-body; font-size: 13px * root.zoom; horizontal-alignment: center;
+            }
+            Rectangle { background: Theme.line-dim; height: 1px; }
+            for value[i] in [root.roll.attack, root.roll.defense, root.roll.speed, root.roll.special, root.roll.hp]: HorizontalLayout {
+                spacing: 4px * root.zoom;
+                Text {
+                    text: root.japanese ? ["攻撃","防御","速さ","特殊","HP"][i] : ["ATK","DEF","SPD","SPC","HP"][i];
+                    color: i == 4 ? Theme.text-dim : Theme.text-body;
+                    width: 31px * root.zoom; font-size: 13px * root.zoom; vertical-alignment: center;
+                }
+                VerticalLayout {
+                    alignment: center; horizontal-stretch: 1;
+                    Rectangle {
+                        height: 9px * root.zoom; background: Theme.muted;
+                        Rectangle {
+                            x: 0px; width: parent.width * min(15,max(0,value)) / 15;
+                            background: i == 4 ? Theme.text-dim : root.fill;
+                        }
+                        for mark in (Theme.modern ? 0 : 14): Rectangle {
+                            x: round((mark + 1) * parent.width / 15 / 1px) * 1px;
+                            width: 1px; background: Theme.background;
+                        }
+                    }
+                }
+                Text {
+                    text: root.roll.known ? "" + value : "-"; horizontal-alignment: right;
+                    color: i == 4 ? Theme.text-dim : Theme.text;
+                    font-size: 14px * root.zoom; font-weight: 600;
+                    width: 20px * root.zoom; vertical-alignment: center;
+                }
+            }
+            Rectangle {
+                height: 21px * root.zoom;
+                background: root.roll.shiny || root.roll.capsule ? Theme.accent : Theme.surface;
+                Text {
+                    text: !root.roll.known ? "-" : root.roll.shiny ? (root.japanese ? "色違い" : "SHINY")
+                        : root.roll.capsule ? (root.japanese ? "第2世代で色違い" : "SHINY IN GEN 2")
+                        : (root.japanese ? "通常色" : "REGULAR");
+                    color: root.roll.shiny || root.roll.capsule ? Theme.background : Theme.text-body;
+                    font-size: 13px * root.zoom; font-weight: 600;
+                    horizontal-alignment: center; vertical-alignment: center;
+                }
+            }
+        }
+    }
+
     export component App inherits Window {
         icon: @image-url("assets/mark.svg");
         title: "Brutémon";
@@ -317,6 +398,20 @@ slint::slint! {
         in-out property <int> hunt-workers: 8;
         in-out property <string> hunt-nickname;
 
+        in property <HuntRoll> hunt-latest;
+        in property <HuntRoll> hunt-best;
+        in property <bool> hunt-running;
+        private property <bool> has-rolls: root.live-hunt && root.hunt-running;
+        // Commit a size tier on resize. Binding the button's preferred
+        // width back to the live window size creates a layout cycle.
+        private property <float> monitor-scale: 1;
+        private property <float> hunt-zoom: root.has-rolls ? root.monitor-scale : 1;
+        function size-monitor() {
+            root.monitor-scale = root.width >= 1650px && root.height >= 960px ? 1.45
+                : root.width >= 1230px && root.height >= 750px ? 1.15 : 1;
+        }
+        changed width => { root.size-monitor(); }
+        changed height => { root.size-monitor(); }
         in property <string> hunt-clock;
         in property <string> hunt-pace;
         in property <bool> hunt-waiting;
@@ -463,7 +558,7 @@ slint::slint! {
         // overridden, keep the last system value separate from our own writes.
         private property <bool> follows-platform: true;
         private property <bool> platform-dark: Palette.color-scheme == ColorScheme.dark;
-        init => { root.system-dark = root.platform-dark; }
+        init => { root.system-dark = root.platform-dark; root.size-monitor(); }
         changed platform-dark => {
             if root.follows-platform {
                 root.system-dark = root.platform-dark;
@@ -674,48 +769,48 @@ slint::slint! {
                             VerticalLayout {
                                 padding: 12px; spacing: 10px;
 
-                                if root.show-phase == 1 && root.progress-visible: VerticalLayout {
+                                if root.has-rolls && root.progress-visible: VerticalLayout {
                                     spacing: 5px;
                                     HorizontalLayout {
                                         spacing: 8px;
-                                        Text { text: root.progress-text; color: Theme.text; font-family: Theme.heading; font-size: 16px; font-weight: 700; overflow: elide; horizontal-stretch: 1; }
-                                        Text { text: root.hunt-clock; color: Theme.accent-bright; font-size: 14px; font-weight: 600; }
+                                        Text { text: root.progress-text; color: Theme.text; font-family: root.japanese ? "" : Theme.heading; font-size: 18px * root.hunt-zoom; font-weight: 700; overflow: elide; horizontal-stretch: 1; }
+                                        Text { text: root.hunt-clock; color: Theme.accent-bright; font-size: 15px * root.hunt-zoom; font-weight: 600; }
                                     }
                                     Meter { fraction: root.progress; fill: Theme.accent; }
-                                    Text { text: root.hunt-pace; color: root.hunt-waiting ? Theme.warning : Theme.text-body; font-size: 13px; overflow: elide; }
+                                    Text { text: root.hunt-pace; color: root.hunt-waiting ? Theme.warning : Theme.text-body; font-size: 14px * root.hunt-zoom; overflow: elide; }
                                 }
                                 if root.show-phase == 1: HorizontalLayout {
                                     spacing: 8px;
                                     Button {
-                                        text: "Dot map"; primary: root.show-view == 0;
-                                        height: 32px;
+                                        text: root.label-for("Dot map", "分布図"); primary: root.show-view == 0;
+                                        height: 32px * root.hunt-zoom; label-size: 15px * root.hunt-zoom;
                                         clicked => { root.show-view = 0; root.set-show-view(0); root.focus-game(); }
                                     }
-                                    if root.show-shared: Body { text: "Shared batch / played attempts"; vertical-alignment: center; }
+                                    if root.show-shared: Body { text: root.label-for("Shared batch / played attempts", "共有枠で試行中"); vertical-alignment: center; }
                                     if !root.show-shared: Button {
-                                        text: "Wall of games"; primary: root.show-view == 1;
-                                        height: 32px;
+                                        text: root.label-for("Wall of games", "リプレイ一覧"); primary: root.show-view == 1;
+                                        height: 32px * root.hunt-zoom; label-size: 15px * root.hunt-zoom;
                                         clicked => { root.show-view = 1; root.set-show-view(1); root.focus-game(); }
                                     }
                                     if root.show-view == 1: HorizontalLayout {
                                         spacing: 4px;
                                         Button {
-                                            text: "12"; width: 44px; height: 32px; primary: root.show-wall-size == 0;
+                                            text: "12"; width: 44px * root.hunt-zoom; height: 32px * root.hunt-zoom; label-size: 15px * root.hunt-zoom; primary: root.show-wall-size == 0;
                                             clicked => { root.show-wall-size = 0; root.set-show-wall-size(0); root.focus-game(); }
                                         }
                                         Button {
-                                            text: "24"; width: 44px; height: 32px; primary: root.show-wall-size == 1;
+                                            text: "24"; width: 44px * root.hunt-zoom; height: 32px * root.hunt-zoom; label-size: 15px * root.hunt-zoom; primary: root.show-wall-size == 1;
                                             clicked => { root.show-wall-size = 1; root.set-show-wall-size(1); root.focus-game(); }
                                         }
                                         Button {
-                                            text: "48"; width: 44px; height: 32px; primary: root.show-wall-size == 2;
+                                            text: "48"; width: 44px * root.hunt-zoom; height: 32px * root.hunt-zoom; label-size: 15px * root.hunt-zoom; primary: root.show-wall-size == 2;
                                             clicked => { root.show-wall-size = 2; root.set-show-wall-size(2); root.focus-game(); }
                                         }
                                     }
                                     Rectangle { horizontal-stretch: 1; }
                                     if root.show-view == 1 && root.show-wall-label != "": Text {
                                         text: root.show-wall-label; color: Theme.text-body;
-                                        font-size: 12px; vertical-alignment: center;
+                                        font-size: 13px * root.hunt-zoom; overflow: elide; vertical-alignment: center;
                                     }
                                 }
 
@@ -759,6 +854,11 @@ slint::slint! {
                                         vertical-stretch: 1; background: Theme.background; border-radius: 0px;
                                         border-width: 1px; border-color: Theme.line;
                                         dot-area := TouchArea {
+                                            // Match the contained image, excluding the letterbox.
+                                            width: min(parent.width, parent.height * root.show-dot-image.width / max(1, root.show-dot-image.height));
+                                            height: min(parent.height, parent.width * root.show-dot-image.height / max(1, root.show-dot-image.width));
+                                            x: (parent.width - self.width) / 2;
+                                            y: (parent.height - self.height) / 2;
                                             moved => {
                                                 root.show-inspect(
                                                     self.mouse-x / max(1px, self.width),
@@ -773,8 +873,8 @@ slint::slint! {
                                     }
                                     HorizontalLayout {
                                         spacing: 12px;
-                                        Text { text: "Y: Attack DV (0-15)   X: DEF+SPD+SPC (0-45; green band = 10/10/10)"; color: Theme.text-dim; font-size: 11px; horizontal-stretch: 1; }
-                                        Text { text: "Blue: try   Gold: best   Green: hit"; color: Theme.text-dim; font-size: 11px; }
+                                        Text { text: root.label-for("Y   ATK  (0-15)     X   DEF + SPD + SPC  (0-45)", "縦  攻撃 (0-15)   横  防御＋速さ＋特殊 (0-45)"); color: Theme.text-body; font-size: 12px * root.hunt-zoom; overflow: elide; horizontal-stretch: 1; }
+                                        Text { text: root.label-for("Dots   Attempts      Ring   Best or hit", "点   試行    枠   最良または達成"); color: Theme.text-body; font-size: 12px * root.hunt-zoom; }
                                     }
                                 }
 
@@ -800,16 +900,19 @@ slint::slint! {
                                 }
 
                                 if root.show-phase == 1: Text {
-                                    text: (root.show-shared ? "No extra replays" : root.show-view == 0 ? "Right   Wall of games" : "Left   Dot map      Up / Down   Wall size") + "      T / Top button   Stop";
-                                    color: Theme.accent-bright; font-size: 13px; horizontal-alignment: center;
+                                    text: (root.show-shared ? root.label-for("No extra replays","追加再生なし")
+                                        : root.show-view == 0 ? root.label-for("Right   Wall of games","右   リプレイ一覧")
+                                        : root.label-for("Left   Dot map      Up / Down   Wall size","左   分布図      上下   表示数"))
+                                        + root.label-for("      T / Top button   Stop","      T / 上のボタン   停止");
+                                    color: Theme.accent-bright; font-size: 14px * root.hunt-zoom; horizontal-alignment: center;
                                 }
                                 if root.show-phase == 1 && root.show-view == 0: Text {
                                     text: root.show-hover-text; color: Theme.text-body;
-                                    font-size: 12px; horizontal-alignment: center; overflow: elide;
+                                    font-size: 13px * root.hunt-zoom; horizontal-alignment: center; overflow: elide;
                                 }
                                 if root.show-phase == 1 && root.show-view == 1: Text {
-                                    text: "Sampled games (" + root.show-wall-label + "). Each tile replays a real attempt from the search checkpoint.";
-                                    color: Theme.text-dim; font-size: 12px; horizontal-alignment: center; overflow: elide;
+                                    text: root.label-for("Each tile replays a sample from the search checkpoint.", "探索のチェックポイントから試行の一部を再生しています。");
+                                    color: Theme.text-dim; font-size: 13px * root.hunt-zoom; horizontal-alignment: center; overflow: elide;
                                 }
                                 if root.show-phase >= 2: VerticalLayout {
                                     spacing: 2px;
@@ -970,7 +1073,7 @@ slint::slint! {
                 }
 
                 if !root.clean-capture: VerticalLayout {
-                    width: 340px; spacing: 12px;
+                    width: 340px * root.hunt-zoom; spacing: 12px;
 
                     if !root.live-hunt: Card {
                         VerticalLayout {
@@ -998,6 +1101,22 @@ slint::slint! {
                         VerticalLayout {
                             padding: 14px; spacing: 9px;
 
+                            if root.has-rolls: VerticalLayout {
+                                spacing: 7px * root.hunt-zoom;
+                                Text {
+                                    text: root.activity-title; font-family: root.japanese ? "" : Theme.heading;
+                                    font-size: 20px * root.hunt-zoom; color: Theme.text; wrap: word-wrap;
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px * root.hunt-zoom;
+                                    RollCard { roll: root.hunt-latest; japanese: root.japanese; zoom: root.hunt-zoom; horizontal-stretch: 1; }
+                                    RollCard { roll: root.hunt-best; best: true; japanese: root.japanese; zoom: root.hunt-zoom; horizontal-stretch: 1; }
+                                }
+                                Text {
+                                    text: root.label-for("DVs   0 to 15   /   HP is derived", "個体値  0〜15    HP は計算値");
+                                    color: Theme.text-body; font-size: 13px * root.hunt-zoom; horizontal-alignment: center;
+                                }
+                            }
                             if root.panel == "play" || root.panel == "task": activity-view := Flickable {
                                 vertical-stretch: 1;
                                 content-width: self.width;
@@ -1015,25 +1134,25 @@ slint::slint! {
                                     width: activity-view.width;
                                     alignment: start;
                                     spacing: 8px;
-                                    Caption { text: root.label-for("NOW", "いまの状況"); }
-                                    Text { text: root.activity-title; color: Theme.text; font-family: root.japanese ? "" : Theme.heading; font-size: 20px; font-weight: 600; wrap: word-wrap; }
-                                    Body { text: root.activity-text; }
+                                    if !root.has-rolls: Caption { text: root.label-for("NOW", "いまの状況"); }
+                                    if !root.has-rolls: Text { text: root.activity-title; color: Theme.text; font-family: root.japanese ? "" : Theme.heading; font-size: 20px; font-weight: 600; wrap: word-wrap; }
+                                    Body { text: root.activity-text; font-size: 13px * root.hunt-zoom; }
                                     if root.progress-visible && !root.live-hunt: VerticalLayout {
                                         spacing: 4px;
                                         Meter { fraction: root.progress; }
                                         Text { text: root.progress-text; color: Theme.text-dim; font-size: 12px; }
                                     }
-                                    for fact in root.facts: Body { text: fact; font-size: 12px; color: Theme.text-body; }
-                                    if root.stats.length > 0: VerticalLayout {
+                                    for fact in root.facts: Body { text: fact; font-size: (root.has-rolls ? 13px : 12px) * root.hunt-zoom; color: Theme.text-body; }
+                                    if root.stats.length > 0 && !root.has-rolls: VerticalLayout {
                                         spacing: 5px;
                                         Caption { text: root.stats-title; }
                                         for stat in root.stats: StatRow { label: stat.label; value: stat.value; maximum: stat.maximum; }
                                     }
                                     if root.show-active && root.show-near-misses.length > 0: VerticalLayout {
                                         spacing: 3px;
-                                        Caption { text: "NEAR MISSES"; }
+                                        Caption { text: root.label-for("NEAR MISSES", "惜しい候補"); font-size: 14px * root.hunt-zoom; }
                                         for miss in root.show-near-misses: Text {
-                                            text: miss; color: Theme.info-bright; font-size: 11px; overflow: elide;
+                                            text: miss; color: Theme.info-bright; font-size: (root.has-rolls ? 12px : 11px) * root.hunt-zoom; wrap: word-wrap;
                                         }
                                     }
                                 }
@@ -1156,7 +1275,7 @@ slint::slint! {
                                 height: 40px; enabled: root.owner-kind == 0 && !root.failed && !root.closing && !root.recovering;
                                 clicked => { root.panel-step(5); }
                             }
-                            if root.panel == "task": Button { text: root.primary-text; primary: true; height: 40px; clicked => { root.take-control(); root.focus-game(); } }
+                            if root.panel == "task": Button { text: root.primary-text; primary: true; height: 40px * root.hunt-zoom; label-size: 15px * root.hunt-zoom; clicked => { root.take-control(); root.focus-game(); } }
                             if root.panel == "tasks": Button { text: root.label-for("Back", "戻る"); height: 36px; clicked => { root.panel-step(2); } }
                             if root.panel == "budget": HorizontalLayout {
                                 spacing: 8px;

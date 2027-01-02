@@ -818,7 +818,7 @@ impl DotMapCanvas {
             _ => "",
         };
         Some(format!(
-            "Try #{}: {starter_name}, DVs {}/{}/{}/{} (HP {}){tag}",
+            "Delay {}   {starter_name}, DVs {}/{}/{}/{} (HP {}){tag}",
             thousands(u64::from(dot.delay)),
             dot.dvs.attack,
             dot.dvs.defense,
