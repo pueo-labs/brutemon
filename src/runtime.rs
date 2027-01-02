@@ -55,6 +55,60 @@ type Read8 = unsafe extern "C" fn(*mut c_void, u32) -> u32;
 type Buffer = unsafe extern "C" fn(*mut c_void, *mut u8, usize) -> i32;
 type StateLoad = unsafe extern "C" fn(*mut c_void, *const u8, usize, *const u8, usize) -> i32;
 
+type ClockOpen = unsafe extern "C" fn(
+    *const u8,
+    usize,
+    *const u8,
+    usize,
+    u32,
+    *const u8,
+    usize,
+    u32,
+) -> *mut c_void;
+type ClockCapture = unsafe extern "C" fn(*mut c_void, *mut u8, usize, *mut u8, usize) -> i32;
+type ClockLoad = unsafe extern "C" fn(
+    *mut c_void,
+    *const u8,
+    usize,
+    *const u8,
+    usize,
+    *const u8,
+    usize,
+    u32,
+) -> i32;
+
+struct FrameClock {
+    capture: ClockCapture,
+    load: ClockLoad,
+    rom: String,
+}
+
+/// Only capture_state creates a clock record with a checkpoint binding.
+/// Keep save bytes separate from the 25-byte RTC1 record. No wire or disk
+/// decoder until the session can bind all of these fields to a revision.
+pub struct ClockRecord {
+    meta: [u8; 25],
+    total: u32,
+    rom: String,
+    engine: String,
+    state_hash: Option<String>,
+    save: Vec<u8>,
+}
+
+impl ClockRecord {
+    /// Pure cartridge SRAM captured alongside this clock, without an emulator footer.
+    pub fn sram(&self) -> &[u8] {
+        &self.save
+    }
+
+    fn check(&self, engine: &str, rom: &str, save: &[u8]) -> Result<()> {
+        if self.engine != engine || self.rom != rom || self.sram() != save {
+            return Err("Clock origin does not belong to this engine, ROM and save".into());
+        }
+        Ok(())
+    }
+}
+
 /// A single-thread owner of our pinned C bridge. The library outlives its handle.
 pub struct Runtime {
     platform: Platform,
@@ -69,6 +123,7 @@ pub struct Runtime {
     state_save: Buffer,
     state_load: StateLoad,
     engine: String,
+    clock: Option<FrameClock>,
     _library: Library,
     _thread_bound: PhantomData<Rc<()>>,
 }
@@ -88,6 +143,23 @@ impl Runtime {
         save: &[u8],
         headless: bool,
     ) -> Result<Self> {
+        Self::open_with_clock(path, platform, rom, save, headless, false, None)
+    }
+
+    /// Explicit opt-in only. A new clock without a record starts at the fixed
+    /// epoch. It cannot reconstruct elapsed time for an imported save.
+    pub fn open_with_clock(
+        path: &Path,
+        platform: Platform,
+        rom: &[u8],
+        save: &[u8],
+        headless: bool,
+        enable_clock: bool,
+        record: Option<&ClockRecord>,
+    ) -> Result<Self> {
+        if (!enable_clock && record.is_some()) || (enable_clock && platform != Platform::GameBoy) {
+            return Err("Invalid clock mode for this cartridge".into());
+        }
         // SAFETY: This developer-selected path must be the trusted bridge built from
         // native/CMakeLists.txt. ROMs never select executable libraries.
         let library = unsafe { Library::new(path)? };
@@ -114,7 +186,7 @@ impl Runtime {
             }
             let engine = library.get::<unsafe extern "C" fn() -> *const c_char>(b"pb_engine\0")?;
             // The bridge returns a static NUL-terminated string literal.
-            let engine = CStr::from_ptr(engine()).to_str()?.to_owned();
+            let mut engine = CStr::from_ptr(engine()).to_str()?.to_owned();
             let create = *library.get::<Create>(b"pb_create\0")?;
             let destroy = *library.get::<Destroy>(b"pb_destroy\0")?;
             let run = *library.get::<Run>(b"pb_run\0")?;
@@ -128,14 +200,43 @@ impl Runtime {
             // Create last so no fallible lookup can leak the native handle.
             // pb_create copies both live slices into native memory and returns an
             // exclusively owned handle or null.
-            let handle = NonNull::new(create(
-                rom.as_ptr(),
-                rom.len(),
-                save.as_ptr(),
-                save.len(),
-                flags,
-            ))
-            .ok_or("The native core could not load this session")?;
+            let (pointer, clock) = if enable_clock {
+                // These optional versioned symbols leave ABI 7 callers and older
+                // libraries untouched. Missing symbols must fail before creation.
+                let open = *library.get::<ClockOpen>(b"pb_clock_open_v1\0")?;
+                let clock = FrameClock {
+                    capture: *library.get::<ClockCapture>(b"pb_clock_capture_v1\0")?,
+                    load: *library.get::<ClockLoad>(b"pb_clock_load_v1\0")?,
+                    rom: pokebrute::game::sha256(rom),
+                };
+                engine.push_str("+mbc3-frame-v1");
+                let (meta, len, total) = if let Some(record) = record {
+                    record.check(&engine, &clock.rom, save)?;
+                    (record.meta.as_ptr(), record.meta.len(), record.total)
+                } else {
+                    (std::ptr::null(), 0, 0)
+                };
+                (
+                    open(
+                        rom.as_ptr(),
+                        rom.len(),
+                        save.as_ptr(),
+                        save.len(),
+                        flags,
+                        meta,
+                        len,
+                        total,
+                    ),
+                    Some(clock),
+                )
+            } else {
+                (
+                    create(rom.as_ptr(), rom.len(), save.as_ptr(), save.len(), flags),
+                    None,
+                )
+            };
+            let handle =
+                NonNull::new(pointer).ok_or("The native core could not load this session")?;
             Self {
                 platform,
                 handle,
@@ -149,6 +250,7 @@ impl Runtime {
                 state_save,
                 state_load,
                 engine,
+                clock,
                 _library: library,
                 _thread_bound: PhantomData,
             }
@@ -238,20 +340,93 @@ impl Runtime {
 
     /// Raw engine state without SRAM. Pair it with `save()` for a checkpoint.
     pub fn save_state(&mut self) -> Result<Vec<u8>> {
+        if self.clock.is_some() {
+            return Err("Clocked checkpoints require capture_state".into());
+        }
+        Ok(self.capture_state()?.0)
+    }
+
+    /// Capture all clock-bound bytes under one exclusive borrow. A caller
+    /// opening the legacy mode still obtains just its ordinary raw state.
+    pub fn capture_state(&mut self) -> Result<(Vec<u8>, Option<ClockRecord>)> {
         let mut state = vec![0; self.platform.state_bytes()];
+        if let Some(clock) = &self.clock {
+            let mut meta = [0u8; 25];
+            // SAFETY: The versioned capture symbol takes disjoint, writable
+            // state and metadata slices of the exact lengths passed.
+            if unsafe {
+                (clock.capture)(
+                    self.handle.as_ptr(),
+                    state.as_mut_ptr(),
+                    state.len(),
+                    meta.as_mut_ptr(),
+                    meta.len(),
+                )
+            } != 1
+            {
+                return Err("Clocked checkpoint capture failed".into());
+            }
+            let record = ClockRecord {
+                total: u32::from_le_bytes(meta[4..8].try_into()?),
+                meta,
+                rom: clock.rom.clone(),
+                engine: self.engine.clone(),
+                state_hash: Some(pokebrute::game::sha256(&state)),
+                save: self.save()?,
+            };
+            return Ok((state, Some(record)));
+        }
         // SAFETY: The buffer has exactly the fixed state size checked at open.
         if unsafe { (self.state_save)(self.handle.as_ptr(), state.as_mut_ptr(), state.len()) } != 1
         {
             return Err("Native checkpoint capture failed".into());
         }
-        Ok(state)
+        Ok((state, None))
     }
 
-    /// Restore engine state and SRAM together; the bridge reinstates the
-    /// previous pair if either half fails.
+    /// Legacy engine state and SRAM only. A clocked handle refuses this path.
     pub fn load_state(&mut self, state: &[u8], save: &[u8]) -> Result<()> {
+        self.load_with_clock(state, save, None)
+    }
+
+    /// A clocked handle always needs its matching record. Raw state alone
+    /// has no mode marker, so a session must also enforce its engine and
+    /// clock policy before opening or restoring an unclocked handle.
+    pub fn load_with_clock(
+        &mut self,
+        state: &[u8],
+        save: &[u8],
+        record: Option<&ClockRecord>,
+    ) -> Result<()> {
         if state.len() != self.platform.state_bytes() || save.len() != self.platform.save_bytes() {
             return Err("Checkpoint has the wrong size".into());
+        }
+        if let (Some(clock), Some(record)) = (&self.clock, record) {
+            record.check(&self.engine, &clock.rom, save)?;
+            if record.state_hash.as_ref() != Some(&pokebrute::game::sha256(state)) {
+                return Err("Clock record does not match the checkpoint".into());
+            }
+            // SAFETY: This versioned load borrows all three slices read-only.
+            // The bridge validates their sizes and retains no pointers.
+            if unsafe {
+                (clock.load)(
+                    self.handle.as_ptr(),
+                    state.as_ptr(),
+                    state.len(),
+                    save.as_ptr(),
+                    save.len(),
+                    record.meta.as_ptr(),
+                    record.meta.len(),
+                    record.total,
+                )
+            } != 1
+            {
+                return Err("Clocked restore failed. Stop this worker and reopen the last verified revision".into());
+            }
+            return Ok(());
+        }
+        if self.clock.is_some() || record.is_some() {
+            return Err("Checkpoint clock mode mismatch".into());
         }
         // SAFETY: Both slices are live, exactly sized, and only read by the bridge.
         let loaded = unsafe {

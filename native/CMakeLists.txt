@@ -126,3 +126,11 @@ target_compile_definitions(pokebrute_runtime PRIVATE ${MGBA_DEFINITIONS})
 set_target_properties(pokebrute_runtime PROPERTIES C_STANDARD 11)
 # Checkpoints record the exact verified engine revision they came from.
 target_compile_definitions(pokebrute_runtime PRIVATE PB_ENGINE_REVISION="${MGBA_REVISION}")
+
+# Explicit test target. Simulate a failed restore with a generated cartridge.
+# The fake callbacks are confined to the executable, outside the shared bridge.
+add_executable(clock_rollback_probe EXCLUDE_FROM_ALL ../tests/native_clock_rollback.c)
+target_link_libraries(clock_rollback_probe PRIVATE mgba)
+target_compile_definitions(clock_rollback_probe PRIVATE BUILD_STATIC ${MGBA_DEFINITIONS}
+    PB_ENGINE_REVISION="${MGBA_REVISION}")
+set_target_properties(clock_rollback_probe PROPERTIES C_STANDARD 11)
