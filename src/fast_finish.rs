@@ -537,7 +537,8 @@ fn moves(game: Game, save: &[u8], slot: usize) -> Option<Vec<Move>> {
         let data = game::move_data(game, id)?;
         let points = packed & 0x3f;
         let bonus = (data.pp / 5).min(7);
-        if result.len() != i
+        if (data.pp == 1 && packed >> 6 != 0)
+            || result.len() != i
             || result.iter().any(|m: &Move| m.id == u16::from(id))
             || points > data.pp + bonus * (packed >> 6)
         {

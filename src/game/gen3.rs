@@ -608,16 +608,17 @@ pub(crate) mod tests {
 
     /// A party record encrypted the way the game does it.
     pub(crate) fn record(species: u16, personality: u32, trainer: u32, ivs: u32) -> [u8; MEMBER] {
-        record_with_moves(species, personality, trainer, ivs, [0; 4], [0; 4])
+        record_with_moves(species, personality, trainer, ivs, [0; 4], [0; 4], 0)
     }
 
-    fn record_with_moves(
+    pub(crate) fn record_with_moves(
         species: u16,
         personality: u32,
         trainer: u32,
         ivs: u32,
         ids: [u16; 4],
         pp: [u8; 4],
+        pp_bonuses: u8,
     ) -> [u8; MEMBER] {
         let mut secure = [0u8; 48];
         let attacks = substructure(personality, ATTACKS) * 12;
@@ -627,6 +628,7 @@ pub(crate) mod tests {
         secure[attacks + 8..attacks + 12].copy_from_slice(&pp);
         let growth = substructure(personality, GROWTH) * 12;
         secure[growth..growth + 2].copy_from_slice(&species.to_le_bytes());
+        secure[growth + 8] = pp_bonuses;
         let misc = substructure(personality, MISC) * 12 + 4;
         secure[misc..misc + 4].copy_from_slice(&ivs.to_le_bytes());
         let sum = secure.as_chunks::<2>().0.iter().fold(0u16, |sum, half| {
@@ -681,8 +683,8 @@ pub(crate) mod tests {
         group: u8,
     ) {
         let party = [
-            record_with_moves(277, 4, 0x1234_4567, 0, [280, 354, 0, 0], [12, 3, 0, 0]),
-            record_with_moves(1, 7, 3, 1 << 30, [33, 0, 0, 0], [10, 0, 0, 0]),
+            record_with_moves(277, 4, 0x1234_4567, 0, [280, 354, 0, 0], [12, 3, 0, 0], 0),
+            record_with_moves(1, 7, 3, 1 << 30, [33, 0, 0, 0], [10, 0, 0, 0], 0),
         ];
         write_slot(game, save, counter, &party);
         let layout = layout(game).unwrap();

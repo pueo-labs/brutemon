@@ -301,6 +301,43 @@ fn gba_omits_both_directions_of_an_egg_flag_mismatch() {
 }
 
 #[test]
+fn sketch_cannot_have_pp_ups_even_when_depleted() {
+    let mut save = vec![0; Game::Crystal.save_bytes()];
+    save[0x286d + 2] = 166;
+    for packed in [0, 1, 2, 0x40, 0x41, 0x80, 0xc1] {
+        save[0x286d + 23] = packed;
+        assert_eq!(moves(Game::Crystal, &save, 0).is_some(), packed <= 1);
+    }
+}
+
+#[test]
+fn rotated_gba_party_uses_the_second_moves_bonus() {
+    use game::gen3::tests::record_with_moves;
+    for game in [Game::LeafGreen, Game::Emerald] {
+        let mut save = game.blank_save();
+        // Personality 23 places Growth last. Only a PP Up on move two
+        // allows six PP for the second move in this party record.
+        for (bonus, valid) in [(0, false), (1, false), (4, true)] {
+            let party = [record_with_moves(
+                277,
+                23,
+                0x1234_4567,
+                0,
+                [280, 354, 0, 0],
+                [12, 6, 0, 0],
+                bonus,
+            )];
+            write_slot(game, &mut save, 9, &party);
+            let team = plan(game, &save).unwrap().team;
+            assert_eq!(team[0].moves.is_some(), valid);
+            if let Some(moves) = &team[0].moves {
+                assert_eq!((moves[1].id, moves[1].pp), (354, 6));
+            }
+        }
+    }
+}
+
+#[test]
 fn validate_each_learned_move_with_its_own_bonus() {
     let mut save = make_valid_yellow_save();
     save[0x2f34 + 8] = 45;
