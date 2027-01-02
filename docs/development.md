@@ -361,7 +361,19 @@ the verified latest published revision or the clean import. If a writer
 lock exists the read must acquire it in shared mode immediately. A
 missing lock alongside a revision store, an unfinished publication or a
 bad latest revision stops the read. No older revision is selected for
-recovery. The session storage contract assumes a trusted local folder.
+recovery. An unrevisioned checkpoint branch is ineligible even if its
+starting bytes pass every checksum. The session storage contract assumes
+a trusted local folder.
+
+For the GBA checks, compare the two-bit bonus for each learned slot to
+the [PP calculation](https://github.com/pret/pokeemerald/blob/master/src/pokemon.c#L4480-L4484).
+The 354 numeric base values agree across [Emerald](https://github.com/pret/pokeemerald/blob/master/src/data/battle_moves.h),
+[FireRed and LeafGreen](https://github.com/pret/pokefirered/blob/master/src/data/battle_moves.h)
+and [historical move changes](https://github.com/PokeAPI/pokeapi/blob/master/data/v2/csv/move_changelog.csv)
+applied to [move data](https://github.com/PokeAPI/pokeapi/blob/master/data/v2/csv/moves.csv).
+An unknown name stays absent. Either egg indicator hides the member.
+[Red and Blue](https://github.com/pret/pokered/blob/master/engine/items/item_effects.asm#L2350-L2378)
+cap each bonus at seven.
 
 Check the practice planner and its entry points separately.
 

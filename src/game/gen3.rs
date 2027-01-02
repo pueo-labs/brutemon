@@ -278,6 +278,8 @@ pub struct Gen3PartyDetail {
     pub experience: u32,
     pub moves: [u16; 4],
     pub pp: [u8; 4],
+    /// Two bits per slot in growth order, starting at the low bits.
+    pub pp_bonuses: u8,
     pub status: u32,
     pub attack: u16,
     pub defense: u16,
@@ -346,12 +348,15 @@ pub(crate) fn party_member_detail(record: &[u8]) -> Result<Gen3PartyDetail> {
             nature: NATURES[personality as usize % 25].into(),
             ivs: Ivs::from_packed(packed),
             shiny: shiny(personality, trainer),
-            egg: packed >> 30 & 1 != 0,
+            // Both the header and the secure record can mark an egg.
+            // If they disagree, never expose its contents as a teammate.
+            egg: flags & 4 != 0 || packed >> 30 & 1 != 0,
         },
         held_item,
         experience,
         moves,
         pp,
+        pp_bonuses: secure[growth + 8],
         status,
         attack: u16_at(record, 0x5a),
         defense: u16_at(record, 0x5c),

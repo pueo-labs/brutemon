@@ -101,7 +101,9 @@ history cannot support a cumulative probability.
 
 An advisory plan must bind the exact admitted game, the original
 session baseline and its newest published save, or a verified initial
-import. Reject busy, ambiguous, damaged and interrupted cases. Reading
+import. A checkpoint-only branch needs a publication of its own. Omit
+members marked as eggs in either GBA field. Check per-slot PP bonuses.
+Reject busy, ambiguous, damaged and interrupted cases. Reading
 the plan must create no files or checkpoints. Rank recovery and progress
 checks using only validated saved data. Keep unknowns explicit. Suppress
 personal names, persistent trainer identifiers, paths and raw bytes from

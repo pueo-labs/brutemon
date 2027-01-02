@@ -151,7 +151,8 @@ Aim for virtual couch co-op. Start with a status check on the player's current s
 
 The [finish planner](docs/finish-practice.md) now checks a closed session
 from the CLI and MCP. It offers ordered checks in English or Japanese on
-the CLI. Next, verify the start in the live game, compare routes on
+the CLI. Checkpoint branches require a published in-game save. Next,
+verify the start in the live game, compare routes on
 disposable copies and record costs and losses against the same finish.
 Keep [category experiments](https://github.com/pueo-labs/brutemon/issues/327)
 separate from an ordinary practice request.

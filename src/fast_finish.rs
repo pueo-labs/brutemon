@@ -111,7 +111,7 @@ pub fn plan(game: Game, save: &[u8]) -> Result<Plan> {
                 level: p.member.level,
                 hp: p.member.hp,
                 max_hp: p.member.max_hp,
-                moves: gba_moves(p.moves, p.pp),
+                moves: gba_moves(p.moves, p.pp, p.pp_bonuses),
             })
             .collect()
     } else {
@@ -486,10 +486,11 @@ fn potions(pocket: &[u8], potion: u8) -> Option<u8> {
 
 // Gen 3 stores full-width move IDs and unpacked PP. Accept IDs beyond the
 // core name table without guessing their names. Empty slots must be a suffix.
-fn gba_moves(ids: [u16; 4], pp: [u8; 4]) -> Option<Vec<Move>> {
+fn gba_moves(ids: [u16; 4], pp: [u8; 4], bonuses: u8) -> Option<Vec<Move>> {
     let mut result = Vec::new();
     for (i, (id, points)) in ids.into_iter().zip(pp).enumerate() {
-        if id == 0 && points == 0 {
+        let ups = bonuses >> (2 * i) & 3;
+        if id == 0 && points == 0 && ups == 0 {
             continue;
         }
         // Struggle is selected by battle logic, never a learned move.
@@ -497,8 +498,8 @@ fn gba_moves(ids: [u16; 4], pp: [u8; 4]) -> Option<Vec<Move>> {
             return None;
         }
         let data = game::gen3_battle::gen3_move(id);
-        let cap = data.as_ref().map_or(64, |mv| mv.pp + 3 * (mv.pp / 5));
-        if points > cap {
+        let base = game::gen3_battle::base_pp(id)?;
+        if (base == 1 && ups != 0) || points > base + base * ups / 5 {
             return None;
         }
         result.push(Move {
@@ -535,11 +536,7 @@ fn moves(game: Game, save: &[u8], slot: usize) -> Option<Vec<Move>> {
         }
         let data = game::move_data(game, id)?;
         let points = packed & 0x3f;
-        let bonus = if game.gen1() {
-            data.pp / 5
-        } else {
-            (data.pp / 5).min(7)
-        };
+        let bonus = (data.pp / 5).min(7);
         if result.len() != i
             || result.iter().any(|m: &Move| m.id == u16::from(id))
             || points > data.pp + bonus * (packed >> 6)

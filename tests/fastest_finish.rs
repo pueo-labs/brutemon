@@ -353,3 +353,28 @@ fn gba_progress_agrees_with_native_continue() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "Requires a private Yellow image and a saved game"]
+fn checkpoint_bytes_need_a_publication_even_when_valid() -> Result<()> {
+    let scratch = Scratch::new();
+    let rom = fixture("yellow", "ROM", "yellow.gb");
+    let path = fixture("yellow", "SAVE", "progress.sav");
+    let bytes = fs::read(&path)?;
+    let sram = game::cartridge_sram(&bytes)?;
+    let parent = session::prepare(&rom, Some(&path), &scratch.0)?;
+    let platform = game::Platform::GameBoy;
+    let mut state = vec![0; platform.state_bytes()];
+    state[..4].copy_from_slice(&platform.state_magic().to_le_bytes());
+    state[8] = 0x80;
+    let valid = game::make_valid_yellow_save();
+    let id = session::Session::open(&parent)?.checkpoint("test", 10, "trial", &state, &valid)?;
+    let (branch, _) = session::branch(&parent, &id, &scratch.0)?;
+    assert!(Game::Yellow.inspect_save(&valid).is_ok());
+    refused(&branch, &["--json"]);
+    let expected = success(&parent, &["--json"])?;
+    assert_eq!(session::Session::open(&branch)?.persist(sram)?, 1);
+    assert_eq!(success(&branch, &["--json"])?, expected);
+    assert!(fs::read(&path)? == bytes);
+    Ok(())
+}

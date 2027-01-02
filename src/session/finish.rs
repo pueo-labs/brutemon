@@ -88,6 +88,11 @@ fn read_head(directory: &Path) -> Result<(Game, Vec<u8>)> {
             super::no_link(&path.join("receipt.json"))?;
             store::read_revision(path, &manifest.session_id, game, *seq)?.1
         }
+        // Checkpoint SRAM can be captured during an in-game write. A
+        // hash proves which bytes were copied, never their publication.
+        None if manifest.parent.is_some() => {
+            return Err("A checkpoint branch needs its own published save".into());
+        }
         None => baseline,
     };
     Ok((game, save))

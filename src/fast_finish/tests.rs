@@ -228,7 +228,7 @@ fn gba_invalid_moves_or_mixed_counters_do_not_look_like_valid_progress() {
         ([33, 0, 10, 0], [1, 0, 1, 0]),
         ([33, 0, 0, 0], [1, 1, 0, 0]),
     ] {
-        assert!(gba_moves(ids, pp).is_none());
+        assert!(gba_moves(ids, pp, 0).is_none());
     }
     let game = Game::LeafGreen;
     let mut save = game.blank_save();
@@ -282,5 +282,49 @@ fn reject_mixed_or_wrong_counters_even_in_an_older_slot() {
         }
         assert!(game.inspect_save(&save).is_ok());
         assert!(plan(game, &save).is_err());
+    }
+}
+
+#[test]
+fn gba_omits_both_directions_of_an_egg_flag_mismatch() {
+    for game in [Game::LeafGreen, Game::Emerald] {
+        let mut header_only = record(7, 17, 3, 0);
+        header_only[0x13] |= 4;
+        let packed_only = record(1, 4, 5, 1 << 30);
+        let party = [header_only, packed_only, record(25, 2, 3, 0)];
+        let mut save = game.blank_save();
+        write_slot(game, &mut save, 0, &party);
+        let team = plan(game, &save).unwrap().team;
+        assert_eq!(team.len(), 1);
+        assert_eq!((team[0].species_index, team[0].slot), (25, 3));
+    }
+}
+
+#[test]
+fn validate_each_learned_move_with_its_own_bonus() {
+    let mut save = make_valid_yellow_save();
+    save[0x2f34 + 8] = 45;
+    save[0x2f34 + 29] = 64 + 47;
+    assert!(moves(Game::Yellow, &save, 0).is_some());
+    save[0x2f34 + 29] += 1;
+    assert!(moves(Game::Yellow, &save, 0).is_none());
+    let ids = [33, 354, 0, 0];
+    assert!(gba_moves(ids, [35, 5, 0, 0], 0).is_some());
+    assert!(gba_moves(ids, [36, 5, 0, 0], 0).is_none());
+    assert!(gba_moves(ids, [35, 6, 0, 0], 1).is_none());
+    assert!(gba_moves(ids, [35, 6, 0, 0], 4).is_some());
+    assert!(gba_moves(ids, [35, 9, 0, 0], 12).is_none());
+    assert!(gba_moves(ids, [35, 64, 0, 0], 12).is_none());
+    assert!(gba_moves(ids, [35, 5, 0, 0], 16).is_none());
+    assert!(gba_moves([166, 0, 0, 0], [1, 0, 0, 0], 1).is_none());
+
+    use game::gen3_battle::{GEN3_CORE_MOVES, base_pp};
+    for data in GEN3_CORE_MOVES {
+        assert_eq!(base_pp(data.id), Some(data.pp));
+    }
+    assert!(base_pp(0).is_none() && base_pp(355).is_none());
+    for n in 1..=354 {
+        let base = base_pp(n).unwrap();
+        assert!(base == 1 || (base <= 40 && base.is_multiple_of(5)));
     }
 }

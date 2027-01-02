@@ -131,7 +131,8 @@ Every hunt, in every game, is the player's own loop run faster: save before the 
 The [finish planner](docs/finish-practice.md) gives a player returning to
 a save a short, ordered list of checks. It holds an existing shared lock
 or reads a pristine import, validates the cartridge identity and latest
-published revision, and reports saved evidence. No lock or revision is
+published revision, and reports saved evidence. Require an in-game save
+before planning from any checkpoint branch. No lock or revision is
 created. Missing or inconsistent progress remains unknown. A plan does
 not carry an input token or a completion time. The initial goal is the
 first Hall of Fame. Rule-specific timed attempts need their own history.

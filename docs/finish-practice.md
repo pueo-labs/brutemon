@@ -22,7 +22,9 @@ copy=$(./target/release/brutemon prepare --rom "crystal.gbc" --save "adventure.s
 reads the latest verified in-game save. It cannot boot the game, load an
 engine checkpoint, send a button, recover a damaged save or spend an
 attempt. Save inside the game and close it again before asking what
-changed. A save records where you were, which can differ from where
+changed. A checkpoint branch needs a published in-game save of its
+own. A valid checksum alone cannot tell you whether the write was
+finished. A save records where you were, which can differ from where
 Continue puts you.
 
 ## What to look for

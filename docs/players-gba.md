@@ -62,8 +62,8 @@ hits both foes and spares your partner.
 
 Collect Cut on the S.S. Anne. Get [Tea in Celadon Mansion](https://bulbapedia.bulbagarden.net/wiki/Pok%C3%A9mon_FireRed_and_LeafGreen)
 for the Saffron guards. In [Fuchsia's Safari Zone](https://bulbapedia.bulbagarden.net/wiki/Kanto_Safari_Zone),
-budget 600 steps and save your last ball until you have the Gold Teeth
-and Surf from the Secret House. [Return the teeth to the Warden](https://pokemondb.net/firered-leafgreen/hms)
+budget 600 steps and save your last ball until you pick up the Gold Teeth
+outside in Area 3 and collect Surf inside the Secret House. [Return the teeth to the Warden](https://pokemondb.net/firered-leafgreen/hms)
 for Strength. [Cascade enables Cut, Rainbow enables Strength and Soul
 enables Surf](https://bulbapedia.bulbagarden.net/wiki/HM). Visiting
 [Hoenn's Safari Zone](https://bulbapedia.bulbagarden.net/wiki/Hoenn_Safari_Zone)
@@ -138,7 +138,7 @@ gets Entei, Squirtle gets Raikou and Charmander gets Suicune.
 - In Western GBA FireRed, LeafGreen and Emerald, ending a roaming battle
   with [Roar, Whirlwind or Teleport](https://bulbapedia.bulbagarden.net/wiki/List_of_battle_glitches_in_Generation_III#Roaming_Roar_bug)
   can permanently lose the encounter. Raikou and Entei know Roar.
-  Plan before the first turn. The Switch reissues fixed this bug.
+  Plan before the first turn. The FireRed and LeafGreen Switch releases fixed this bug.
 - Separate native catches, documented trades and historical events.
   The [Old Sea Map](https://bulbapedia.bulbagarden.net/wiki/Old_Sea_Map)
   for Mew was distributed only for Japanese Emerald. A fresh save alone
