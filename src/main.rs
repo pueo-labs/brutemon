@@ -1068,6 +1068,11 @@ a fresh boot and export the new revision there. Keep the original untouched.",
   --session DIRECTORY  English Crystal 1.1 session. Required.
   --checkpoint ID  Resume an engine checkpoint in that session.
   --new  Start a blank cartridge with a copy of the session ROM.
+  --credits  With --new --until C25, follow the first credits to the title.
+             Use the same frame budget. Keep C25 as the final checkpoint.
+             World updates end at C25, before the Hall rating and credits.
+             Replay from power-on checks memory and SRAM, outside the play
+             budget. Keep the proof and starting save private.
   --saved  Continue a completed shrine save on a sibling. C23 or C25.
            C25 records and checks replay and a cold boot after play.
   --league-pp MODE  Compare standard, mixed or coverage attacks.
@@ -1105,6 +1110,7 @@ The parent save stays unchanged. If play fails, keep the branch for recovery.\n 
             value("--session"),
             value("--checkpoint"),
             flag("--new"),
+            flag("--credits"),
             flag("--saved"),
             flag("--conserve-road"),
             flag("--rest-road"),
@@ -4068,8 +4074,41 @@ fn report_road_stop(
     }
 }
 
+// Only for the checkpoint just returned by the live C25 worker. Use its
+// verified save without reopening or replacing that worker during play.
+fn c25_save(branch: &Path, id: &str, frame: u64, published: u64) -> Result<Vec<u8>> {
+    let view = session::library::session(branch);
+    let latest = view.revisions.last().ok_or("Missing published Hall save")?;
+    if view.problem.is_some()
+        || !view.recovery.is_empty()
+        || view.unfinished != 0
+        || view.game_id.as_deref() != Some(game::Game::Crystal.id())
+        || latest.sequence != published
+        || published == 0
+    {
+        return Err("No current Crystal Hall publication".into());
+    }
+    let (receipt, save) = session::checkpoint::verified_save(
+        &branch.join("checkpoints"),
+        id,
+        view.session_id
+            .as_deref()
+            .ok_or("Missing campaign session identity")?,
+        game::Game::Crystal.rom_sha256(),
+    )?;
+    if receipt.frame != frame
+        || receipt.label != "campaign-C25"
+        || receipt.origin.is_some()
+        || receipt.save_revision != published
+        || latest.save_sha256.as_ref() != Some(&receipt.save_sha256)
+    {
+        return Err("C25 checkpoint does not match the live Hall publication".into());
+    }
+    Ok(save)
+}
+
 fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> Result<()> {
-    use pokebrute::{client::Client, preparation::Planner, routine::WorkerDriver, runner};
+    use pokebrute::{client::Client, credits, preparation::Planner, routine::WorkerDriver, runner};
 
     if !runner::CRYSTAL_GOALS.contains(&until) {
         return Err("--until must be C1 through C25".into());
@@ -4105,6 +4144,17 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
     {
         return Err("Choose either --new, --saved or --checkpoint, one only".into());
     }
+    let follow_credits = options.contains_key("--credits");
+    if follow_credits {
+        if !options.contains_key("--new") || until != "C25" {
+            return Err("Use --credits only with --new --until C25".into());
+        }
+        // Even without counting the route, the initial observation, requested
+        // waits and the credits evidence must fit the shared frame budget.
+        if budget < 2 + waits.road.unwrap_or(0) + waits.league.unwrap_or(0) + credits::MIN_FRAMES {
+            return Err("--budget cannot cover the required --credits observations".into());
+        }
+    }
     if (saved || conserve || rest_road) && until != "C23" && !(saved && until == "C25") {
         return Err("Use --until C23 or --saved --until C25 for this route".into());
     }
@@ -4112,7 +4162,7 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
         return Err("A save already has its starter, leave out --starter".into());
     }
     let starter = reach_starter(options)?;
-    if session_game(parent)? != game::Game::Crystal {
+    if !follow_credits && session_game(parent)? != game::Game::Crystal {
         return Err("campaign requires an English Crystal 1.1 session".into());
     }
     let backend = backend(options)?;
@@ -4134,18 +4184,18 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
         let branch = session::branch_revision(&source, &session::branch_name(source.game)?, rev)?;
         (branch, None, Some(rev))
     } else {
-        (
-            session::prepare(&parent.join("game.gb"), None, &root)?,
-            None,
-            None,
-        )
+        let branch = if follow_credits {
+            session::prepare_blank_copy(&parent, game::Game::Crystal, &root)?
+        } else {
+            session::prepare(&parent.join("game.gb"), None, &root)?
+        };
+        (branch, None, None)
     };
     monitor::note(format_args!(
         "Campaign branch {}",
         printable(&branch.display().to_string())
     ));
     let mut checkpoints = BTreeMap::new();
-    let mut hall_publication = None;
     let result = (|| -> Result<()> {
         if let Some(revision) = revision
             && until == "C25"
@@ -4163,68 +4213,35 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
         }
         let rom = game::read_bounded(&branch.join("game.gb"), game::MAX_ROM_SIZE, "ROM")?;
         let planner = Planner::from_rom(&rom)?;
-        let mut client = Client::spawn_headless(&executable, &branch, &backend)?;
+        let mut client = if follow_credits {
+            Client::spawn(&executable, &branch, &backend)?
+        } else {
+            Client::spawn_headless(&executable, &branch, &backend)?
+        };
         attach_world(&mut client, options.contains_key("--world-stream"))?;
         let mut driver = WorkerDriver::start(&mut client)?;
         if let Some(copy) = &copy {
             checkpoints.insert("start".to_owned(), copy.clone());
             driver.restore(copy)?;
         }
-        let play = (|| -> Result<_> {
-            if conserve {
-                driver.conserve_victory_road()?;
-            }
-            let opening_frames = if copy.is_some() {
-                0
-            } else if saved {
-                let frames = runner::continue_shrine(&mut driver, budget)?;
-                checkpoints.insert("start".to_owned(), driver.checkpoint("campaign-shrine")?);
-                frames
-            } else {
-                let frames = runner::enter_day_care(&mut driver, starter, budget)?;
-                checkpoints.insert(
-                    "day-care".to_owned(),
-                    driver.checkpoint("campaign-day-care")?,
-                );
-                frames
-            };
-            let mut initial_revision = if until == "C25" {
-                Some(driver.flush()?)
-            } else {
-                None
-            };
-            let (endpoint, report) = runner::run_campaign_with_policy(
-                &mut driver,
-                &planner,
-                until,
-                budget - opening_frames,
-                runner::CampaignPolicy {
-                    league_pp: pp,
-                    rest_road,
-                    waits,
-                },
-                |driver, step| {
-                    if step == "C24" && until == "C25" {
-                        initial_revision = Some(driver.flush()?);
-                    }
-                    if step == "C25" {
-                        let before = initial_revision.ok_or("Missing initial save revision")?;
-                        let published = driver.flush()?;
-                        if published <= before {
-                            return Err("Hall of Fame reached without a new save revision".into());
-                        }
-                        hall_publication = Some((before, published));
-                    }
-                    checkpoints.insert(
-                        step.to_owned(),
-                        driver.checkpoint(&format!("campaign-{step}"))?,
-                    );
-                    Ok(())
-                },
-            )?;
-            Ok((opening_frames, report, endpoint))
-        })();
-        let (opening_frames, report, endpoint) = play.map_err(|error| {
+        if conserve {
+            driver.conserve_victory_road()?;
+        }
+        let play = campaign_recording::Journey {
+            planner: &planner,
+            goal: until,
+            budget,
+            starter,
+            restored: copy.is_some(),
+            saved,
+            policy: runner::CampaignPolicy {
+                league_pp: pp,
+                rest_road,
+                waits,
+            },
+        }
+        .run(&mut driver, &mut checkpoints, follow_credits);
+        let reached = play.map_err(|error| {
             report_road_stop(error.as_ref(), None);
             // A diagnostic snapshot is never proof of a completed goal.
             match driver.checkpoint("campaign-stopped") {
@@ -4235,38 +4252,86 @@ fn campaign(parent: &Path, until: &str, options: &BTreeMap<String, String>) -> R
                 Err(reason) => format!("{error}. Could not record the stop ({reason})").into(),
             }
         })?;
+        let opening_frames = reached.opening_frames;
+        let endpoint = &reached.endpoint;
+        let report = &reached.report;
+        let hall_publication = reached.hall_publication;
         let checkpoint = match checkpoints.get(until) {
             Some(id) => id.clone(),
             None if until == "C25" => copy.clone().ok_or("Missing Hall checkpoint")?,
             None => driver.checkpoint(&format!("campaign-{until}"))?,
         };
+        let through_hall = opening_frames + report.frames;
+        let mut captured = None;
+        // Even a credits timeout must stop the worker and check C25. Do
+        // not checkpoint the title, issue a save or continue from there.
+        let followed = (|| -> Result<Option<credits::Report>> {
+            if !follow_credits {
+                return Ok(None);
+            }
+            let (_, published) = hall_publication.ok_or("Missing fresh Hall publication")?;
+            let save = c25_save(&branch, &checkpoint, endpoint.frame, published)?;
+            runner::verify_hall_save(endpoint, &save)?;
+            if driver.frames != through_hall || through_hall > budget {
+                return Err("Campaign frame accounting mismatch at C25".into());
+            }
+            let save = captured.insert(save);
+            credits::play(
+                &mut driver,
+                endpoint.frame,
+                published,
+                save,
+                budget - through_hall,
+            )
+            .map(Some)
+        })();
+        let acknowledged = driver.frames;
         client.stop()?;
         let mut hall_verification = None;
         if until == "C25" {
             let saved = session::Session::open(&branch)?;
+            if captured
+                .as_deref()
+                .is_some_and(|bytes| bytes != saved.newest_save())
+            {
+                return Err("Hall save changed after C25".into());
+            }
             if let Some((before, published)) = hall_publication {
                 let mut check = runner::HallVerification::default();
-                check.verify(&saved, before, published, &endpoint, &executable, &backend)?;
+                check.verify(&saved, before, published, endpoint, &executable, &backend)?;
                 hall_verification = Some(serde_json::json!({
                     "published_revision": published, "booted":check.booted,
                     "roster_matches":check.roster, "frames":check.frames,
                 }));
             } else {
                 // A restored, completed checkpoint did not publish a fresh save.
-                runner::verify_hall_save(&endpoint, saved.newest_save())?;
+                runner::verify_hall_save(endpoint, saved.newest_save())?;
             }
         }
-        let output = serde_json::json!({
+        let credits = followed.map_err(|error| {
+            format!("Credits stopped. The worker acknowledged {acknowledged} campaign frames before the error. {error}")
+        })?;
+        let total = through_hall + credits.as_ref().map_or(0, |r| r.frames);
+        let mut output = serde_json::json!({
             "hall_verification": hall_verification,
             "branch": branch.to_str().ok_or("The branch path is not UTF-8")?,
             "checkpoint": checkpoint,
             "checkpoints":checkpoints,
-            "total_frames":opening_frames+report.frames,
+            "total_frames": total,
             "source_revision":revision,
             "conserve_road":conserve,"rest_road":rest_road,
             "league_pp":pp,
             "report": serde_json::to_value(report)?,
         });
+        if let Some(credits) = credits {
+            let frames = reached.verify_ending(&branch, &backend, &rom, &credits)?;
+            output["recording"] = serde_json::to_value(branch.join("recording"))?;
+            output["replayed"] = true.into();
+            output["replay_frames"] = frames.into();
+            output["credits"] = serde_json::to_value(credits)?;
+            output["opening_frames"] = opening_frames.into();
+            output["budget"] = budget.into();
+        }
         write_out(format_args!("{output}"))
     })();
     result.map_err(|error| {
@@ -6342,6 +6407,39 @@ mod tests {
         assert_eq!(
             road_stop_diagnostic(&error, Some(&completed)).unwrap(),
             serde_json::json!({"victory_road":completed})
+        );
+    }
+
+    #[test]
+    fn credits_require_a_new_campaign_to_c25_and_a_viable_budget() {
+        let refuse = |tail: &[&str]| {
+            let args = ["--session", "missing-directory", "--credits"]
+                .into_iter()
+                .chain(tail.iter().copied())
+                .map(String::from);
+            run("campaign", args).unwrap_err().to_string()
+        };
+        for args in [
+            &["--saved", "--until", "C25"][..],
+            &["--checkpoint", "example", "--until", "C25"],
+            &["--new", "--until", "C24"],
+            &["--new", "--until", "C1"],
+        ] {
+            assert!(refuse(args).contains("--new --until C25"));
+        }
+        assert!(refuse(&["--new", "--until", "C25", "--budget", "1"]).contains("--budget"));
+        let near = (pokebrute::credits::MIN_FRAMES + 2).to_string();
+        assert!(
+            refuse(&[
+                "--new",
+                "--until",
+                "C25",
+                "--budget",
+                &near,
+                "--road-wait",
+                "1"
+            ])
+            .contains("--budget")
         );
     }
 

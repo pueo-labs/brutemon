@@ -225,6 +225,29 @@ impl Drop for Unfinished<'_> {
 pub fn prepare(rom_path: &Path, save_path: Option<&Path>, root: &Path) -> Result<PathBuf> {
     let rom = game::read_bounded(rom_path, game::MAX_ROM_SIZE, "ROM")?;
     let game = Game::identify(&rom)?;
+    prepare_identified(game, &rom, save_path, root)
+}
+
+/// Start a blank copy from the parent's verified cartridge. Do not open
+/// the parent's save, initialize its storage or take its writer lock.
+pub fn prepare_blank_copy(parent: &Path, expected: Game, root: &Path) -> Result<PathBuf> {
+    let manifest = observation_manifest(parent)?;
+    let path = parent.join("game.gb");
+    no_link(&path)?;
+    no_link(root)?;
+    let rom = game::read_bounded(&path, game::MAX_ROM_SIZE, "ROM")?;
+    if manifest.game_id != expected.id() || Game::identify(&rom)? != expected {
+        return Err("Parent session and ROM must match the requested game".into());
+    }
+    prepare_identified(expected, &rom, None, root)
+}
+
+fn prepare_identified(
+    game: Game,
+    rom: &[u8],
+    save_path: Option<&Path>,
+    root: &Path,
+) -> Result<PathBuf> {
     // The source keeps the exact imported file, including any clock footer;
     // the working save is the cartridge SRAM alone.
     let (source, save, summary) = match save_path {
@@ -243,7 +266,7 @@ pub fn prepare(rom_path: &Path, save_path: Option<&Path>, root: &Path) -> Result
     let directory = root.join(&id);
     durable::create_dir(&directory)?;
     let _made = Unfinished(&directory);
-    write_new(&directory.join("game.gb"), &rom)?;
+    write_new(&directory.join("game.gb"), rom)?;
     if let Some(source) = &source {
         write_new(&directory.join("source.sav"), source)?;
     }

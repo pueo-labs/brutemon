@@ -14,6 +14,7 @@ mod clair;
 pub mod client;
 pub mod collection;
 pub mod control;
+pub mod credits;
 pub mod crystal_habitats;
 pub mod crystal_shops;
 mod den;

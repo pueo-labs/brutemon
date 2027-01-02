@@ -158,6 +158,19 @@ pub fn load(
     Ok(checkpoint)
 }
 
+/// Read just the verified cartridge data and its receipt. This grants no
+/// authority to resume an engine state. Use `load` with the running engine
+/// for that. The ID is validated before joining or opening its directory.
+pub fn verified_save(
+    root: &Path,
+    id: &str,
+    session_id: &str,
+    rom_sha256: &str,
+) -> Result<(Receipt, Vec<u8>)> {
+    let checkpoint = load_verified(root, id, session_id, rom_sha256)?;
+    Ok((checkpoint.receipt, checkpoint.save))
+}
+
 /// Verify identity, files, and hashes without requiring a running engine.
 pub(super) fn load_verified(
     root: &Path,
@@ -288,6 +301,12 @@ mod tests {
         assert_eq!((loaded.state, loaded.save), (state.clone(), save.clone()));
         assert_eq!(loaded.receipt.model, 0x80);
         assert_eq!(loaded.receipt.frame, 99);
+        let read = |id: &str| verified_save(&scratch.0, id, "session", game::YELLOW_SHA256);
+        let (receipt, cartridge) = read(&id).unwrap();
+        assert_eq!(receipt.frame, 99);
+        assert_eq!(cartridge, save);
+        assert!(read("../revisions").is_err());
+        assert!(read("checkpoint-1/../x").is_err());
         assert!(load(&scratch.0, &id, "other", game::YELLOW_SHA256, "engine-a").is_err());
         assert!(load(&scratch.0, &id, "session", game::YELLOW_SHA256, "engine-b").is_err());
         assert!(
@@ -314,6 +333,7 @@ mod tests {
         let mut altered = state.clone();
         altered[100] ^= 1;
         fs::write(scratch.0.join(&id).join("state.bin"), altered).unwrap();
+        assert!(read(&id).is_err());
         assert!(load(&scratch.0, &id, "session", game::YELLOW_SHA256, "engine-a").is_err());
         assert!(
             list(&scratch.0, "session", game::YELLOW_SHA256, "engine-a")

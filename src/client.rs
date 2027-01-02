@@ -1,5 +1,7 @@
 use crate::{
     Result,
+    control::Owner,
+    game::Game,
     protocol::{Command, Reply, read_reply_with},
 };
 use std::{
@@ -57,6 +59,10 @@ pub struct Client {
     broken: bool,
     /// The session's newest revision as the last reply stated it.
     revision: Option<u64>,
+    /// Only the immediately preceding clean agent checkpoint or restore
+    /// can begin a cinematic on a video worker.
+    video: bool,
+    agent_checkpoint: Option<(Game, u64, u64)>,
     watchdog: Option<thread::JoinHandle<()>>,
     world: Option<crate::world_state::Feed>,
     turns: Option<crate::world_state::Turns>,
@@ -164,6 +170,8 @@ impl Client {
             opened: false,
             broken: false,
             revision: None,
+            video,
+            agent_checkpoint: None,
             watchdog: Some(watchdog),
             world: None,
             turns: None,
@@ -192,6 +200,27 @@ impl Client {
             return Err("Already observing this worker".into());
         }
         self.world = Some(crate::world_state::Feed::open(&self.session, sink)?);
+        Ok(())
+    }
+
+    /// End gameplay observation before the credits reuse the same memory
+    /// for unrelated display state. No cinematic sample is an advisor turn.
+    pub(crate) fn end_gameplay_observation(
+        &mut self,
+        game: Game,
+        epoch: u64,
+        frame: u64,
+        revision: u64,
+    ) -> Result<()> {
+        if self.agent_checkpoint != Some((game, epoch, frame))
+            || self.revision != Some(revision)
+            || !self.alive()
+        {
+            return Err("Expected the current agent checkpoint on a live video worker".into());
+        }
+        self.agent_checkpoint = None;
+        self.turns = None;
+        self.world = None;
         Ok(())
     }
 
@@ -256,6 +285,33 @@ impl Client {
         *self.pending.lock().unwrap() = None;
         self.broken |= result.is_err();
         self.revision = result.as_ref().ok().map(|reply| reply.header.revision);
+        self.agent_checkpoint = result.as_ref().ok().and_then(|reply| {
+            let h = &reply.header;
+            if !self.video
+                || h.owner != Owner::Agent
+                || h.error.is_some()
+                || h.save_error.is_some()
+                || h.recovery.is_some()
+            {
+                return None;
+            }
+            let id = h.checkpoint.as_deref().filter(|id| !id.is_empty())?;
+            match &command {
+                Command::Checkpoint {
+                    epoch,
+                    owner: Owner::Agent,
+                    ..
+                } if h.epoch == *epoch => {}
+                Command::Restore {
+                    epoch,
+                    owner: Owner::Agent,
+                    checkpoint,
+                    ..
+                } if h.epoch > *epoch && id == checkpoint => {}
+                _ => return None,
+            }
+            Some((Game::from_id(&h.game_id)?, h.epoch, h.frame))
+        });
         let result = result.map_err(|error| self.ended(error));
         self.opened |= result.is_ok();
         if let Some(turns) = &mut self.turns {
