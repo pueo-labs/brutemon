@@ -8,6 +8,16 @@ This is the canonical acceptance contract. The [product design](../DESIGN.md) ex
 
 The launcher must accept menu selection without a pointer. A held pad button must not activate a second choice. Returning to the menu or changing watch preferences must not start automation. Browsing a folder must not import a game, change a session or move files. Retain the selected import directory across launches only through saved settings. The active session library stays independent. Filter achievements without changing XP. A running starter preview must distinguish completed attempts from readable results and show elapsed time. Progress measures the attempt budget, never the probability of success.
 
+### Co-player and language
+
+The player can preview every built-in character before committing to a
+choice. An explicitly edited name survives portrait changes. Reset must
+restore the default portrait, name and visibility together. Labels,
+descriptions and availability reasons must refer to the same action
+when translated. A language or appearance change must never alter game
+compatibility, controller mapping, task availability or the cost of a
+batch. Verify both languages at desktop and compact window sizes.
+
 ### Controller acceptance
 
 Offer automatic and manual mappings. Persist the chosen layout on explicit settings save and apply it in both launcher and play. Require neutral input at startup and on a change in connected pad count. A profile change in the launcher must not count as a second selection. The tester must not send gameplay input. Verify each physical device separately, including the Steam Input virtual gamepad path. Keyboard and pointer entry must remain available without any pad.

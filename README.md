@@ -84,7 +84,9 @@ On Windows use `.\target\release\brutemon.exe` in PowerShell. [Doctor](docs/deve
 
 Pick a look for the evening. Open **Settings > Appearance > Interface** for the 8-bit skyline, 16-bit mountain pass or Modern layout. In **Colors**, pair any style with a console palette, System, a Wada-inspired combination or your own colors. [Compare the styles](docs/gallery.md#appearance).
 
-Open **Settings > Appearance > Co-player** for portraits and **Settings > Reactions** for expressions. Choose a companion and a name, browse 56 reactions or turn motion off. See [settings, achievements, story and audience controls](docs/gallery.md).
+Spend the evening with **Brute** and the crew. Pick **Ramjet** for a timed challenge or give **Mob** the popcorn. In **Settings > Appearance > Co-player**, move through the six portraits, confirm a favorite and give them a name. **Settings > Reactions** has 56 expressions and a switch for motion. See [settings, achievements, story and audience controls](docs/gallery.md).
+
+![Six original companions with Brute selected and ready to take the next hundred tries](docs/images/crew.png)
 
 ### Grab a controller
 

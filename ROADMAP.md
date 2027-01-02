@@ -36,6 +36,12 @@ Live steering and recovery under interruption still need separate validation.
 
 **Agent accessibility (#318, #329).** Use the [research and playtests](docs/agent-accessibility.md) in waves 1 through 10. Vary observation aids, time and permission independently. Test a simple rules bot before model comparisons. A2A remains a design option.
 
+**Companion selection and language.** The [crew](docs/gallery.md#meet-the-crew)
+has six illustrated portraits, bilingual dialogue, a preview cursor and
+custom naming. Compare both languages across the library, settings,
+achievements and starter review. Next verify physical pads, mixed input,
+all remaining diagnostics and unrecognized game data separately.
+
 **Appearance.** [Three interface styles and nested color families](docs/gallery.md#appearance) share settings across the launcher and game. Test each family on hardware, including text entry on handhelds and color changes during system theme switches.
 
 **Controller and visual pass.** The title, library, controls, achievements, hunt and replay use the [pixel interface](docs/gallery.md). Seven controller choices cover automatic detection and six overrides. Import browsing works with directional actions. Next qualify the [device matrix](docs/compatibility.md#controller-layouts) on hardware, including reconnect, suspend, mixed input, remapped devices and the remaining pointer-only actions.

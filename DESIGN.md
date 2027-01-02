@@ -16,6 +16,16 @@ Start with an invitation to play, watch, check milestones, use a utility or conf
 
 Use the same visual language from the opening landscape through the library and battle panels. The gold pointer identifies a menu choice. Focus, selection, availability and press feedback must remain visible. Use pixel lettering for game controls and larger headings, with readable descriptions below. Keep the play area free of decorative overlays during clean capture. The input tester shows logical buttons so players can verify a controller before making a choice that affects a save.
 
+### A companion with a personality
+
+The title screen introduces the selected co-player. In the
+[character picker](docs/gallery.md#meet-the-crew), a portrait, a line of
+dialogue and one animated reaction give a first impression. The D-pad
+previews a character without changing the saved choice. A deliberate
+selection updates the preview. A player may rename, hide or reset the
+companion. Roles are flavor only. Control authority, task selection and
+model use remain independent.
+
 ## Shared agent priorities
 
 Give the host three choices at launch. Offline advice sees only supplied

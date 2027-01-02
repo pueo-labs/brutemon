@@ -7,7 +7,7 @@ pub(super) struct Balances {
     directory: PathBuf,
     session_id: String,
     game_id: String,
-    rows: Vec<(String, String)>,
+    rows: Vec<(String, String, String)>,
     index: usize,
     next: Option<String>,
     loading: bool,
@@ -50,7 +50,20 @@ impl Balances {
         } else {
             self.rows.get(self.index).map_or(
                 "No shared starter budget recorded for this game.",
-                |(_, text)| text.as_str(),
+                |(_, text, _)| text.as_str(),
+            )
+        }
+    }
+
+    pub(super) fn text_ja(&self) -> &str {
+        if self.loading {
+            "共有の試行回数を確認しています。"
+        } else if self.problem {
+            "回数を確認できません。更新するか、ライブラリを開き直してください。"
+        } else {
+            self.rows.get(self.index).map_or(
+                "このゲームには共有の試行上限が記録されていません。",
+                |(_, _, text)| text.as_str(),
             )
         }
     }
@@ -76,7 +89,7 @@ impl Balances {
             if self
                 .rows
                 .last()
-                .is_some_and(|(id, _)| id >= &item.checkpoint)
+                .is_some_and(|(id, _, _)| id >= &item.checkpoint)
                 || item.charged.checked_add(item.remaining) != Some(item.limit)
             {
                 return false;
@@ -89,7 +102,15 @@ impl Balances {
                 item.charged,
                 item.checkpoint,
             );
-            self.rows.push((item.checkpoint, text));
+            let japanese = format!(
+                "共有上限 {}  /  残り {} 回（全 {} 回）  /  計上済み {} 回\nチェックポイント {}",
+                self.rows.len() + 1,
+                item.remaining,
+                item.limit,
+                item.charged,
+                item.checkpoint
+            );
+            self.rows.push((item.checkpoint, text, japanese));
         }
         self.next = page.next_after;
         true

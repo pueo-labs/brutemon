@@ -17,6 +17,7 @@ pub struct Review {
     id: i32,
     intent: u64,
     pub selected: bool,
+    pub japanese: Option<(String, String)>,
     visible: bool,
     focused: bool,
     pad_ready: bool,
@@ -35,6 +36,7 @@ impl Review {
             id,
             intent,
             selected: false,
+            japanese: None,
             visible: false,
             focused: false,
             pad_ready: false,
@@ -138,6 +140,35 @@ fn count(n: u32) -> String {
     thousands(u64::from(n))
 }
 
+fn preview_ja(quote: &Quote, species: &str, crystal: bool) -> (String, String) {
+    let target = match quote.target.as_str() {
+        "shiny" => "色違い",
+        "perfect" if crystal => "最高個体値の色違い",
+        "perfect" => "最高個体値",
+        _ => "回数内で一番の個体値",
+    };
+    let name = match species {
+        "Totodile" => "ワニノコ",
+        "Cyndaquil" => "ヒノアラシ",
+        "Chikorita" => "チコリータ",
+        "Bulbasaur" => "フシギダネ",
+        "Charmander" => "ヒトカゲ",
+        "Squirtle" => "ゼニガメ",
+        "Pikachu" => "ピカチュウ",
+        other => other,
+    };
+    let detail = format!(
+        "残り {} 回（全 {} 回）\n今回は {} 回を確保し、最大 {} 個のコピーを使います。\n確保後の残りは {} 回です。\n\n途中で止めても、確保した回数はすべて計上されます。結果を残すかどうかは別に選べます。\n\nチェックポイント {}",
+        count(quote.remaining_before),
+        count(quote.limit),
+        count(quote.batch),
+        quote.worker_limit,
+        count(quote.remaining_after),
+        quote.checkpoint
+    );
+    (format!("{name} / {target}"), detail)
+}
+
 fn review(driver: &mut UiDriver<'_>, quote: &Quote, species: &str) -> Result<bool> {
     driver.still_agent()?;
     let target = match quote.target.as_str() {
@@ -166,9 +197,16 @@ fn review(driver: &mut UiDriver<'_>, quote: &Quote, species: &str) -> Result<boo
         count(quote.remaining_after),
         quote.checkpoint
     );
+    let japanese = preview_ja(
+        quote,
+        species,
+        driver.game == pokebrute::game::Game::Crystal,
+    );
     let show = {
         let mut state = driver.state.lock().unwrap();
-        state.budget = Some(Review::new(state.intent_generation)?);
+        let mut review = Review::new(state.intent_generation)?;
+        review.japanese = Some(japanese);
+        state.budget = Some(review);
         state.panel = Some("budget");
         state.activity = Activity::idle(&title, &text);
         state.show.take()
@@ -390,6 +428,18 @@ mod tests {
             target: "best".into(),
             token: None,
         };
+        let (title, details) = preview_ja(&quote, "Totodile", true);
+        assert!(title.contains("ワニノコ"));
+        for label in [
+            "残り 4 回",
+            "全 5 回",
+            "3 回を確保",
+            "最大 3 個",
+            "残りは 1 回",
+            "チェックポイント starter",
+        ] {
+            assert!(details.contains(label));
+        }
         let summary = receipt(&quote, Some(2), Some(1)).unwrap();
         for text in [
             "charged 3",

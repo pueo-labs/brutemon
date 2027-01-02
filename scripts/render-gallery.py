@@ -100,10 +100,15 @@ def main():
         images = {"start": png(stage / "start.ppm", size)}
         for tab in ("progress", "confirm", "history", "custom", "eight", "modern", "families", "wada", "controls", "menu", "watch", "stats", "goal", "settings", "play", "appearance", "reactions", "achievements"):
             images[tab] = png(stage / f"start.{tab}.ppm", size)
+        for tab in ("crew", "crew-ja", "menu-ja", "library-ja", "achievements-ja", "settings-ja", "controls-ja"):
+            images[tab] = png(stage / f"start.{tab}.ppm", size)
         images["compact"] = png(stage / "start.compact.ppm", (760, 480))
+        images["crew-compact-ja"] = png(stage / "start.crew-compact-ja.ppm", (760, 480))
         images["earned"] = png(stage / "start.earned.ppm", size)
         images["wall"] = png(stage / "show-wall-24.ppm", size)
         images["handoff"] = png(stage / "panels/tasks-crystal.ppm", size, (142, 152))
+        images["starter-setup"] = png(stage / "panels/setup-crystal.ppm", size, (142, 152))
+        images["starter-budget"] = png(stage / "panels/budget-crystal.ppm", size, (142, 152))
         images["replay"] = png(stage / "replay.ppm", (960, 680), (240, 101))
         images["story"] = png(stage / "story.ppm", (1280, 720))
         images["search"] = png(stage / "show-dot-map.ppm", size)
