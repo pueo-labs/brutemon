@@ -13,6 +13,7 @@ pub mod emerald_live;
 pub mod emerald_play;
 pub mod gen3;
 pub mod gen3_battle;
+pub mod gold_silver;
 pub mod leafgreen;
 pub mod leafgreen_campaign;
 pub mod leafgreen_live;

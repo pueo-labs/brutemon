@@ -143,14 +143,14 @@ const HOENN: Qualification = planned(
 pub(super) const TARGETS: [Target; 6] = [
     Target {
         id: "gold-en",
-        digest: "fb0016d27b1e5374e1ec9fcad60e6628d8646103b5313ca683417f52b97e7e4e",
+        digest: game::gold_silver::GOLD_SHA256,
         next_check: "Verify Gold backup recovery and day rollover on a copy. Keep the original save separate from Crystal.",
         next_check_ja: "金のコピーでバックアップからの復元と日付の切り替わりを確認してください。元のセーブデータをクリスタル版で読み込まないでください。",
         qualification: JOHTO,
     },
     Target {
         id: "silver-en",
-        digest: "72b190859a59623cbef6c49d601f8de52c1d2331b4f08a8d2acc17274fc19a8c",
+        digest: game::gold_silver::SILVER_SHA256,
         next_check: "Verify Silver backup recovery and day rollover on a copy. Keep the original save separate from Crystal.",
         next_check_ja: "銀のコピーでバックアップからの復元と日付の切り替わりを確認してください。元のセーブデータをクリスタル版で読み込まないでください。",
         qualification: JOHTO,
