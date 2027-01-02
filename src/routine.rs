@@ -192,12 +192,16 @@ impl<'a> WorkerDriver<'a> {
     }
 
     fn request(&mut self, segments: &[Segment]) -> Result<Reply> {
+        self.sampled_request(segments, false)
+    }
+
+    pub(crate) fn sampled_request(&mut self, segments: &[Segment], video: bool) -> Result<Reply> {
         self.samples.clear();
         let reply = self.client.request(Command::Run {
             segments: segments.to_vec(),
             epoch: self.epoch,
             owner: Owner::Agent,
-            video: false,
+            video,
             observe: true,
         })?;
         if let Some(error) = reply
