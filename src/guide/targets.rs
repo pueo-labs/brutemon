@@ -189,8 +189,12 @@ pub(super) fn by_id(id: &str) -> Option<Target> {
     TARGETS.into_iter().find(|t| t.id == id)
 }
 
+#[cfg(test)]
 pub(super) fn by_rom(bytes: &[u8]) -> Option<Target> {
-    let digest = game::sha256(bytes);
+    by_digest(&game::sha256(bytes))
+}
+
+pub(super) fn by_digest(digest: &str) -> Option<Target> {
     let mut target = TARGETS.into_iter().find(|t| t.digest == digest)?;
     target.qualification.identity = Identity::ExactRomMatch;
     Some(target)
@@ -202,6 +206,7 @@ mod tests {
 
     #[test]
     fn targets_cannot_open_sessions_or_shadow_an_adapter() {
+        assert!(by_rom(&[]).is_none());
         for (i, t) in TARGETS.iter().enumerate() {
             assert!(Game::from_id(t.id).is_none());
             assert!(Game::ALL.iter().all(|g| g.rom_sha256() != t.digest));

@@ -181,6 +181,14 @@ Folders an agent names as `session` or `sessions` must resolve, after symlinks, 
 
 Accept only English or Japanese summaries for guide and party goals. Compare both locales for identical evidence, token, supported status and legal actions. Reject unsupported locale requests before mutation. An unverified edition has no adapter ID, digest, or offered actions. Japanese family IDs cannot match ROM bytes or open a session.
 
+The 24 primary comparison rows may list related `reference_ids`. Each
+of the 30 additional revision lookups must stay unsupported in both
+languages, with no inherited commands, zero save access and no input
+authority. Only CLI file comparison may claim `exact_rom_match`. Check
+all bytes against a verified digest. Test wrong bytes, a requested name
+without a file, and a reference with no verified digest. Omit paths and
+digests in replies. MCP must refuse file input.
+
 ### AGENT-02 Saved party goals
 
 A catalog comparison must reject file inputs and keep unverified rows empty.

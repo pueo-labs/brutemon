@@ -26,6 +26,11 @@ Build the [native Brute harness](docs/architecture.md#native-brute-harness) befo
 
 A player can request a Japanese support summary for an English game. Selecting a language cannot change a session or grant another edition's capabilities. Keep edition families, exact builds and runtime identities distinct. Follow the [edition plan](docs/editions.md) for full interface parity.
 
+Keep a family separate from its individual revision references. A family
+lists related IDs for discovery. An exact match for a reference is
+diagnostic only. A known, unsupported revision should help the player
+understand what they have without falling through to a sibling adapter.
+
 ## Local decisions
 
 Keep the player's language, the adapter and the optional decision provider independent. A local language model can suggest a checked option. A typed ranking provider can return a distribution or defer. Both are evaluated offline before any controller integration. A script remains available without either service.

@@ -6,6 +6,13 @@ use pokebrute::game::{self, Game, Platform};
 use serde::Serialize;
 use std::{collections::BTreeSet, env, path::PathBuf};
 
+#[path = "support/hoenn_progress.rs"]
+mod hoenn_progress;
+#[path = "support/johto_progress.rs"]
+mod johto_progress;
+#[path = "support/kanto_progress.rs"]
+mod kanto_progress;
+
 // Reuse the binary's exact identification and ABI checks. Do not add an
 // unqualified game to the worker protocol to make a test possible.
 #[path = "support/planned_records.rs"]
@@ -69,21 +76,34 @@ impl Fixture {
     }
 }
 
+type Build = (&'static str, Platform);
+
+const JOHTO: [Build; 2] = [
+    ("gold-en", Platform::GameBoy),
+    ("silver-en", Platform::GameBoy),
+];
+const FIRERED: Build = ("firered-en-1.1", Platform::GameBoyAdvance);
+const LEAFGREEN: Build = ("leafgreen-en-1.1", Platform::GameBoyAdvance);
+const HOENN: [Build; 2] = [
+    ("ruby-en-1.2", Platform::GameBoyAdvance),
+    ("sapphire-en-1.2", Platform::GameBoyAdvance),
+];
+
 fn each_rom(check: impl Fn(&Fixture)) {
+    fixtures(
+        JOHTO.into_iter().chain([FIRERED, LEAFGREEN]).chain(HOENN),
+        check,
+    );
+}
+
+fn fixtures(builds: impl IntoIterator<Item = Build>, check: impl Fn(&Fixture)) {
     // Run the private suites serially even under a parallel test runner.
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _guard = LOCK.lock().unwrap();
     let root = PathBuf::from(env::var_os("POKEBRUTE_PLANNED_ROMS").expect("private ROM folder"));
     let bridge = PathBuf::from(env::var_os("POKEBRUTE_BACKEND").expect("native bridge"));
 
-    for (id, platform) in [
-        ("gold-en", Platform::GameBoy),
-        ("silver-en", Platform::GameBoy),
-        ("firered-en-1.1", Platform::GameBoyAdvance),
-        ("leafgreen-en-1.1", Platform::GameBoyAdvance),
-        ("ruby-en-1.2", Platform::GameBoyAdvance),
-        ("sapphire-en-1.2", Platform::GameBoyAdvance),
-    ] {
+    for (id, platform) in builds {
         let path = root.join(format!("{id}.rom"));
         let rom = game::read_bounded(&path, game::MAX_ROM_SIZE, id).unwrap();
         let expected = targets::by_id(id).expect("planned build");
@@ -164,8 +184,16 @@ fn blank_boot_advances_without_input() {
 const A: u16 = 1;
 const B: u16 = 2;
 const START: u16 = 8;
+const RIGHT: u16 = 16;
 const LEFT: u16 = 32;
+const UP: u16 = 64;
 const DOWN: u16 = 128;
+
+fn walk(core: &mut runtime::Runtime, key: u16, held: usize, rest: usize) {
+    let mut schedule = vec![0; held + rest];
+    schedule[..held].fill(key);
+    core.run(&schedule, false).unwrap();
+}
 
 fn presses(core: &mut runtime::Runtime, key: u16, count: usize, period: usize) -> Vec<u8> {
     let mut schedule = vec![0; count * period];

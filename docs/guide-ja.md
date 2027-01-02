@@ -114,6 +114,23 @@ brutemon guide --game green-ja --language ja
 brutemon guide --rom FILE --goal play --language ja --json
 ```
 
+### 関連する版の確認
+
+一覧の各項目にある `reference_ids` は、関連する未対応の版を示します。
+例えば `green-ja` は「緑」全体を指し、`green-ja-1.1` はそのうちの一つです。
+
+```sh
+brutemon guide --game crystal-ja-1.0 --language ja --json
+brutemon guide --rom FILE --language ja --json
+```
+
+`reference_build.identity` が `catalog_only` なら一覧を検索しただけです。
+`exact_rom_match` はファイル全体の SHA-256 が公開情報と一致したことを示します。
+追加の30件のうち、日本語版17件と英語版7件はファイルを照合できます。
+[残りの6件](editions.md#which-revision-do-i-have)は一覧でのみ確認できます。
+いずれもプレイやセーブデータの読み込みには対応していません。終了コードは 1 です。
+`--language ja` は案内の言語を変えます。ゲーム自体の言語は `game_language` で確認できます。
+
 ## プレイ中に記録を読む
 
 ゲームを開いたまま、最後に記録した手持ちとパートナー探しの残り回数を確認できます。`DIR` はセッションフォルダーに置き換えてください。

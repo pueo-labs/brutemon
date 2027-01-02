@@ -1,5 +1,5 @@
 //! Language and edition discovery. Only an exact build can ever select an adapter.
-use super::Report;
+use super::{Report, revisions};
 use serde::Serialize;
 
 pub(crate) const LANGUAGES: &[&str] = &["en", "ja"];
@@ -61,7 +61,28 @@ pub(super) fn goal_label(goal: &str) -> &'static str {
 }
 
 impl Report<'_> {
-    pub(super) fn describe(&mut self, edition: Option<Edition>, language: &str) {
+    pub(super) fn describe(
+        &mut self,
+        edition: Option<Edition>,
+        reference: Option<revisions::Reference>,
+        language: &str,
+    ) {
+        if let Some(reference) = reference {
+            self.reference_build = Some(reference);
+            self.reason = Some("unsupported_revision");
+            self.next_step = Some(reference.next());
+            if language == "ja" {
+                self.summary_ja = Some(reference.summary(true));
+            }
+            return;
+        }
+        if let Some(id) = self
+            .game_id
+            .or_else(|| self.planned_build.map(|t| t.id))
+            .or_else(|| edition.map(|e| e.id))
+        {
+            self.reference_ids = revisions::grouped(id);
+        }
         if let Some(edition) = edition {
             self.edition = Some(edition);
             self.reason = Some("unverified_edition");
@@ -117,6 +138,9 @@ impl Report<'_> {
             lines.push(
                 "この版は識別できません。ゲームの種類、言語、バージョンを確認してください。".into(),
             );
+        }
+        if !self.reference_ids.is_empty() {
+            lines.push(format!("未対応の版：{}", self.reference_ids.join("、")));
         }
         lines.push("ゲームの操作やセーブデータの変更は行いません。".into());
         self.summary_ja = Some(lines.join("\n"));

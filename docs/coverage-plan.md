@@ -13,7 +13,7 @@ Follow [#267](https://github.com/pueo-labs/brutemon/issues/267) in dependency or
 | Order | Scope | Next evidence needed |
 | --- | --- | --- |
 | 1 | Crystal 1.1 | After the [three starter checks](development.md#three-starters-at-the-hall-of-fame), reproduce one fresh start through credits, continue the resulting Hall save after a cold boot, then qualify Kanto and Red separately. Exercise takeover during travel and recovery after a battle loss. A linked Hall save alone cannot prove that run. |
-| 2 | Red, Blue, Yellow | Extend the opening routes through one complete badge, then repeat through the League per title. Include different starters, Yellow's follower, version exclusives and recovery after a blackout. Record postgame goals separately. |
+| 2 | Red, Blue, Yellow | Extend the private first badge routes through Mt. Moon and then the League per title. Include different starters, Yellow's follower, version exclusives and recovery after a blackout. Record postgame goals separately. |
 | 3 | LeafGreen 1.0 and Emerald | Extend the wild battle loops to trainer decisions, healing, gym entry and verified badge events. Follow [#172](https://github.com/pueo-labs/brutemon/issues/172), [#173](https://github.com/pueo-labs/brutemon/issues/173) and [#174](https://github.com/pueo-labs/brutemon/issues/174) through separate credits replays. |
 | 4 | Gold and Silver | The [build list](https://github.com/pret/pokegold#readme) identifies both English releases. Test each [save and clock path](https://github.com/pret/pokegold/blob/master/engine/menus/save.asm), including day rollover, backup recovery and game-specific prompts. Derive locations and events separately from Crystal. |
 | 5 | LeafGreen 1.1 and FireRed 1.1 | The [revision list](https://github.com/pret/pokefirered#readme) separates original, Rev 1 and Switch builds. Compare LeafGreen 1.1 with 1.0 using equivalent play decisions. Recheck [flash slot selection](https://github.com/pret/pokefirered/blob/master/src/save.c), party, map, battle and starter observations independently for both new builds. |
@@ -65,12 +65,46 @@ compare screens and bytes inside a test process. The app still needs a
 validated reader, worker and session round trip, takeover and campaign
 evidence. Physical cartridge recovery requires separate testing.
 
+### Playing past the first save
+
+Every one of the initial eleven titles has a private battle check. These
+checks have different starting points, success conditions and limits.
+The [capability matrix](capabilities.md) lists the available commands.
+
+| Exact English build | What happened in the private run | What survived reopening |
+| --- | --- | --- |
+| Red | A trainer defeat led to a blackout. After 31 training battles and four healing stops, the lead reached level 12 and learned Vine Whip in the gym. | Boulder Badge, party, trainer and location |
+| Blue | Poison after the first trainer led to a blackout. Ten training battles, two healing stops and Bubble got the team through Brock. | Boulder Badge, party, trainer and location |
+| Yellow | Buy eight balls, recruit a level 6 Nidoran on Route 2, lead with it, train for Double Kick, then heal between the gym trainer and Brock. | Boulder Badge and both party members after six separate restarts during the route |
+| Gold and Silver | Cyndaquil won a Route 29 wild battle in each game. | Party record and a movement check in each game. The original clock issue remains open. |
+| Crystal 1.1 | Each starter reached the [first Hall](development.md#three-starters-at-the-hall-of-fame). | Published team and successful Continue |
+| FireRed and LeafGreen 1.1 | Each starter in each build won the rival and wild battles. | Earlier lab record during a four-section overwrite, then the completed Route 1 record and one step south |
+| Ruby and Sapphire 1.2 | Torchic rescued Birch, lost four HP and healed in the lab in each game. | Party and position, followed by four steps |
+| LeafGreen 1.0 and Emerald | Separate tests from existing saves cover five wild battles per title. | Separate in-game save and checkpoint tests, without a first badge claim |
+
+The [Kanto checks](../tests/native_kanto_route.rs) begin with a new
+temporary session each. Require the parcel to be absent, acquired, carried
+back to the lab and delivered before going north. Confirm both the loss
+and its cost in Red and Blue. Every cold check starts a separate worker
+and session from published in-game bytes alone. Compare trainer, position
+and team. The final transition must go from no badge to the Boulder Badge.
+A fixed route that spends money or accepts a loss is unsuitable for an
+unknown save or a challenge with different rules.
+
+The other six English builds remain outside normal session creation.
+Test code in [Johto](../tests/support/johto_progress.rs),
+[Kanto](../tests/support/kanto_progress.rs) and
+[Hoenn](../tests/support/hoenn_progress.rs) talks to the same local
+bridge on disposable images. One successful restart leaves occupied
+PC boxes, ambiguous storage, takeover, clocks and later routes open.
+Repeat each title independently.
+
 ### Reading the two new-game saves
 
 The [private record checks](../tests/support/planned_records.rs) inspect
 cartridge bytes produced by controller input. They make no repairs. Both
 saves must keep the trainer, map and row, advance the play timer and show a
-move one tile left. All six traces stop before receiving a starter. An
+move one tile left. These six initial traces stop before the starter. An
 empty party and empty PC give no evidence about an occupied record.
 
 **Gold and Silver.** Both completed saves must have matching primary and

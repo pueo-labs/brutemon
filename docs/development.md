@@ -106,6 +106,27 @@ four GBA builds kept all 14 sections of the earlier slot while writing
 four or eight new sections. None of these tests enables a session.
 Occupied storage, clock recovery and campaign play remain open.
 
+The same private suite now continues through [starter battles](coverage-plan.md#playing-past-the-first-save)
+and compares the occupied party after a fresh restart. For Red, Blue and
+Yellow, install the trusted fixtures and use a separate temporary session
+for each title. With the local bridge selected, run
+
+```sh
+cargo test --locked --test native_kanto_route
+cargo test --locked --test native_kanto_route -- --ignored --test-threads=1
+```
+
+The first command checks malformed inventory evidence. The second plays
+the three specific routes to Brock. They can incur blackouts, spend money
+and use healing stops on the disposable games. Never apply their loss
+policy to a player's existing save.
+
+Use the [revision inventory](editions.md#which-revision-do-i-have)
+to check why a named edition is blocked. The optional
+`reference_file_remains_unsupported` test accepts one private file via
+`POKEBRUTE_REFERENCE_ROM` with its expected `POKEBRUTE_REFERENCE_ID`.
+Only the verified comparisons are eligible for that test.
+
 ## Check a hunt budget on desktop
 
 Open **Play**, pick a game and press Right for **Stats & activity**.

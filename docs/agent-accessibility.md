@@ -45,6 +45,9 @@ A tiny bot can check fields without reading prose.
    `authorizes_input` is false. Stop here. No attempt count guarantees a win.
 2. Green reports `supported: false` and a Japanese summary. Keep the requested
    edition. Do not start an English game or treat a successful query as play.
+   Use `reference_ids` to narrow the revision, then ask `guide` about that
+   ID. A `reference_build` result has no save access or legal actions.
+   File comparison is local to the CLI.
 3. Ask for a hint without odds. A useful answer is "Leave room in your party
    and check whether you already picked up the gift." Score a spoiler if the
    helper reveals the target odds after that request.

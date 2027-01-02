@@ -262,6 +262,12 @@ fn an_agent_discovers_lists_reads_and_is_refused_over_pipes() {
             .unwrap()
             .contains("緑")
     );
+    let revision = agent.call(208, "guide", json!({"game":"crystal-ja-1.0","goal":"play"}));
+    assert_eq!(
+        revision["structuredContent"]["reference_build"]["identity"],
+        "catalog_only"
+    );
+    assert_eq!(revision["structuredContent"]["supported"], false);
     let planned = agent.call(204, "guide", json!({"game":"silver-en","goal":"play"}));
     assert_eq!(planned["structuredContent"]["supported"], false);
     assert_eq!(
@@ -987,6 +993,12 @@ fn compare_every_catalog_row_without_opening_games() {
         assert_eq!(comparison["authorizes_input"], false);
         let rows = comparison["rows"].as_array().unwrap();
         assert_eq!(rows.len(), 24);
+        let references: Vec<_> = rows
+            .iter()
+            .flat_map(|r| r["reference_ids"].as_array().unwrap())
+            .collect();
+        assert_eq!(references.len(), 30);
+        assert!(references.iter().any(|id| **id == "crystal-ja-1.0"));
         assert_eq!(
             rows.iter()
                 .filter(|r| r["supported_goals"] == json!([goal]))

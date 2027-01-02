@@ -149,6 +149,13 @@ gh issue list --state open --limit 1000 --json number | python3 scripts/check-do
 | 42 | Finish Emerald | Verify the introduction, partner battle, weather, field moves, doubles, League and postgame. Reopen under both flash slots with negative recovery cases. | [#174](https://github.com/pueo-labs/brutemon/issues/174) |
 | 43 | Admit Ruby and Sapphire | Run separate clock and flash tests. Verify version-specific teams, encounter tables, trades, badge routes, credits and postgame facilities. | [#322](https://github.com/pueo-labs/brutemon/issues/322) |
 
+[First badge and battle evidence](coverage-plan.md#playing-past-the-first-save)
+now covers the three Kanto originals through Brock on fixed test routes.
+For checks 35 to 43, use the recorded recovery and cold reload as the
+starting point. Repeat from a new game, then expand to different teams
+and interrupted sessions. A [related revision](editions.md#which-revision-do-i-have)
+cannot inherit those checks.
+
 The [finish practice plan](finish-practice.md) is the read-only first
 step toward timed routes. Keep current-save practice, challenge runs in
 check 45 and community category research in check 50 distinct.

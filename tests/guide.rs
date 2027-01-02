@@ -59,7 +59,7 @@ fn goals_follow_adapter_and_build_limits() {
 #[test]
 fn wrong_edition_cannot_supply_an_event_or_imply_eligibility() {
     for (id, reason) in [
-        ("crystal-en-1.0", "unknown_build"),
+        ("crystal-en-1.0", "unsupported_revision"),
         ("gold-en", "unknown_build"),
         ("yellow-en-canonical", "unsupported_goal"),
     ] {
@@ -512,4 +512,95 @@ fn guide_language_never_changes_admission_or_evidence() {
         assert!(summary.as_str().unwrap().contains("セーブ"));
         assert_eq!(english, japanese);
     }
+}
+
+#[test]
+fn discovery_distinguishes_a_family_a_revision_and_an_actual_file() {
+    let family = query(&["--game", "green-ja"], false);
+    assert_eq!(
+        family["reference_ids"],
+        json!(["green-ja-1.0", "green-ja-1.1"])
+    );
+    assert!(family.get("reference_build").is_none());
+    for (id, lang, market, key, trust) in [
+        (
+            "green-ja-1.0",
+            "ja",
+            "Japan",
+            "DMG-APBJ-0",
+            "unverified_reference",
+        ),
+        (
+            "green-ja-1.1",
+            "ja",
+            "Japan",
+            "DMG-APBJ-1",
+            "upstream_verified_sha256",
+        ),
+        (
+            "crystal-en-au-1.0",
+            "en",
+            "Australia",
+            "CGB-BYTU-0",
+            "upstream_verified_sha256",
+        ),
+        (
+            "ruby-en-1.1",
+            "en",
+            "USA, Europe",
+            "AGB-AXVE-1",
+            "upstream_verified_sha256",
+        ),
+    ] {
+        let r = query(&["--game", id, "--language", "ja", "--goal", "play"], false);
+        let b = &r["reference_build"];
+        assert_eq!(r["reason"], "unsupported_revision");
+        assert_eq!(b["identity"], "catalog_only");
+        assert_eq!(b["id"], id);
+        assert_eq!(b["game_language"], lang);
+        assert_eq!(b["market"], market);
+        assert_eq!(b["trust"], trust);
+        assert_eq!(b["source_key"], key);
+        assert!(
+            b["source"]
+                .as_str()
+                .unwrap()
+                .ends_with("/config/games.json")
+        );
+        assert_eq!(b["authorizes_input"], false);
+        assert_eq!(b["save_access"], false);
+        assert!(b.get("digest").is_none());
+        assert!(r["game_id"].is_null() && r["evidence"].is_null());
+        assert_eq!(r["goals"], json!([]));
+        assert!(
+            r["summary_ja"].as_str().unwrap().contains("未確認")
+                || r["summary_ja"]
+                    .as_str()
+                    .unwrap()
+                    .contains("照合していません")
+        );
+    }
+    // A plausible name, header and size confer no identity.
+    let dir = Scratch::new();
+    let file = dir.0.join("crystal-ja-1.0.gbc");
+    let mut bytes = vec![0u8; 2 * 1024 * 1024];
+    bytes[0x13f..0x143].copy_from_slice(b"BXTJ");
+    fs::write(&file, bytes).unwrap();
+    let unknown = query(&["--rom", file.to_str().unwrap()], false);
+    assert_eq!(unknown["reason"], "unknown_build");
+    assert!(unknown.get("reference_build").is_none());
+}
+
+#[test]
+#[ignore = "Requires a private cartridge copy for one verified reference revision"]
+fn reference_file_remains_unsupported() {
+    let path = std::env::var("POKEBRUTE_REFERENCE_ROM").unwrap();
+    let id = std::env::var("POKEBRUTE_REFERENCE_ID").unwrap();
+    let r = query(&["--rom", &path, "--goal", "play"], false);
+    let b = &r["reference_build"];
+    assert_eq!(b["id"], id);
+    assert_eq!(b["identity"], "exact_rom_match");
+    assert!(r["game_id"].is_null() && r["evidence"].is_null());
+    assert_eq!(r["goals"], json!([]));
+    assert!(!r.to_string().contains(&path));
 }

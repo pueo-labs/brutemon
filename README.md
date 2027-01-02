@@ -37,7 +37,7 @@ before promising anyone a catch.
 
 ## What works today
 
-**Current source can open six exact English builds.** The [read-only guide](docs/development.md#check-a-game-and-goal) can also identify six planned revisions and explain why play is unavailable. Unknown games and revisions are refused. Check the [game and feature matrix](docs/capabilities.md) before planning a run. Opening a save does not mean every task can start there.
+**Current source can open six exact English builds.** The [read-only guide](docs/development.md#check-a-game-and-goal) can also identify six planned English builds. [Check your cartridge revision](docs/editions.md#which-revision-do-i-have) against 24 additional English and Japanese records or look up six more by name. Unknown games and revisions are refused. Check the [game and feature matrix](docs/capabilities.md) before planning a run. Opening a save does not mean every task can start there.
 
 | Game | Available today |
 | --- | --- |
@@ -48,6 +48,8 @@ before promising anyone a catch.
 | Gold, Silver, Ruby, Sapphire and FireRed | Planned. No admitted builds yet. |
 
 In private runs, [all three Crystal starters](docs/development.md#three-starters-at-the-hall-of-fame) each made it from a new game to the Hall of Fame in a single campaign call. Chikorita and Totodile used timings found by practicing on earlier checkpoint copies. Each save reopened with the expected team. In a separate [60-attempt comparison](docs/development.md#three-league-policies-on-paired-starts), seven saves reopened in New Bark with the expected team. Those attempts shared two starting teams. **No game has a verified continuous run from a new game through the credits.**
+
+In [private controller tests](docs/coverage-plan.md#playing-past-the-first-save), all eleven games now have battle evidence. Red, Blue and Yellow each kept the Boulder Badge after restarting. Gold and Silver fought on Route 29, Ruby and Sapphire rescued Birch, and both Kanto remakes reached Route 1. These are specific test routes. The table above lists what you can play.
 
 Choose **Play** for your library or **Let's Play** to set up a Crystal watch session. **Achievements** follows the whole collection. **Utilities** points to searches and backups. **Settings** keeps the folders and your co-player's appearance together.
 

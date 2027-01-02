@@ -1,4 +1,4 @@
-//! Read-only checks of the exact English, pre-starter test traces only.
+//! Read-only checks of the exact English new-game traces only.
 //! See docs/coverage-plan.md for layout references and evidence limits.
 //! These functions do not select a playable build or write any data.
 
@@ -41,9 +41,13 @@ pub mod johto {
         other
     }
 
-    fn completed(save: &[u8]) {
+    pub fn matching_copies(save: &[u8]) {
         let other = check(save, true);
         assert!(other == save[START..END], "completed save copies differ");
+    }
+
+    fn completed(save: &[u8]) {
+        matching_copies(save);
         assert_eq!(save[0xc60], 0, "RTC status flags");
         assert_eq!(save[0x2724], 0, "current box");
         // Each empty list has count 0 and a species terminator. Check both
@@ -184,6 +188,15 @@ pub mod advance {
             found[id] = &block[..size];
         }
         found
+    }
+
+    // Check one known slot from a short new-game trace. The caller
+    // distinguishes complete records from an interrupted write.
+    pub fn slot<'a>(id: &str, flash: &'a [u8], counter: u32) -> [&'a [u8]; COUNT] {
+        assert_eq!(flash.len(), 0x20000);
+        assert!((1..=3).contains(&counter));
+        let offset = (counter as usize % 2) * SLOT;
+        sections(&flash[offset..offset + SLOT], counter, &layout(id))
     }
 
     pub fn cold(id: &str, first: &[u8], interrupted: &[u8], second: &[u8]) {

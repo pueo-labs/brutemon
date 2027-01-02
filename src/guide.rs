@@ -3,6 +3,7 @@ mod editions;
 pub(crate) use editions::{LANGUAGES, history_ja, party_summary_ja, preview_ja};
 mod receipts;
 pub(crate) use receipts::{RECEIPTS, receipts};
+mod revisions;
 mod targets;
 use pokebrute::{
     Result,
@@ -16,12 +17,15 @@ use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::Path};
 
 pub(crate) fn catalog_ids() -> Vec<&'static str> {
+    comparison_ids().chain(revisions::ids()).collect()
+}
+
+fn comparison_ids() -> impl Iterator<Item = &'static str> {
     Game::ALL
         .map(Game::id)
         .into_iter()
         .chain(targets::TARGETS.map(|t| t.id))
         .chain(editions::EDITIONS.map(|e| e.id))
-        .collect()
 }
 
 /// Compact, offline capability comparison. A row lists command support only.
@@ -39,13 +43,13 @@ pub(crate) struct Comparison {
 struct ComparisonRow {
     id: &'static str,
     kind: &'static str,
+    reference_ids: Vec<&'static str>,
     supported_goals: Vec<&'static str>,
     summary: String,
 }
 
 pub(crate) fn compare(requested: Option<&str>, language: &str) -> Comparison {
-    let rows = catalog_ids()
-        .into_iter()
+    let rows = comparison_ids()
         .map(|id| {
             let game = Game::from_id(id);
             let supported_goals: Vec<_> = game
@@ -89,6 +93,7 @@ pub(crate) fn compare(requested: Option<&str>, language: &str) -> Comparison {
             ComparisonRow {
                 id,
                 kind,
+                reference_ids: revisions::grouped(id),
                 supported_goals,
                 summary,
             }
@@ -357,6 +362,10 @@ const UNKNOWN: &str = "Unknown build. Check the exact edition before preparing a
 pub(crate) struct Report<'a> {
     schema_version: u8,
     #[serde(skip_serializing_if = "Option::is_none")]
+    reference_build: Option<revisions::Reference>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    reference_ids: Vec<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     planned_build: Option<targets::Target>,
     #[serde(skip_serializing_if = "Option::is_none")]
     edition: Option<editions::Edition>,
@@ -384,11 +393,12 @@ pub(crate) fn catalog<'a>(
     let game = Game::from_id(id);
     let target = targets::by_id(id);
     let edition = editions::lookup(id);
-    if game.is_none() && target.is_none() && edition.is_none() {
+    let reference = revisions::by_id(id);
+    if game.is_none() && target.is_none() && edition.is_none() && reference.is_none() {
         return Err("Unknown game ID".into());
     }
     let mut r = report(game, requested, None, target)?;
-    r.describe(edition, language);
+    r.describe(edition, reference, language);
     Ok(r)
 }
 
@@ -416,6 +426,8 @@ fn report<'a>(
     Ok(Report {
         schema_version: 1,
         planned_build,
+        reference_build: None,
+        reference_ids: vec![],
         edition: None,
         summary_ja: None,
         campaign_next_check: game.map(|g| match g {
@@ -483,6 +495,14 @@ pub(crate) fn run(options: &BTreeMap<String, String>) -> Result<()> {
             );
             for row in comparison.rows {
                 println!("{:<26} {}", row.id, row.summary);
+                if !row.reference_ids.is_empty() {
+                    let label = if language == "ja" {
+                        "未対応の版"
+                    } else {
+                        "Unsupported revisions"
+                    };
+                    println!("  {label}: {}", row.reference_ids.join(", "));
+                }
             }
         }
         return Ok(());
@@ -516,16 +536,23 @@ pub(crate) fn run(options: &BTreeMap<String, String>) -> Result<()> {
             );
         }
     };
-    let planned = if game.is_none() {
-        match &rom {
-            Some(bytes) => targets::by_rom(bytes),
-            None => get("--game").and_then(targets::by_id),
-        }
+    let (planned, reference) = if game.is_some() {
+        (None, None)
+    } else if let Some(bytes) = &rom {
+        let digest = game::sha256(bytes);
+        (targets::by_digest(&digest), revisions::by_digest(&digest))
     } else {
-        None
+        (
+            get("--game").and_then(targets::by_id),
+            get("--game").and_then(revisions::by_id),
+        )
     };
     let mut report = report(game, requested, rom.as_deref(), planned)?;
-    report.describe(get("--game").and_then(editions::lookup), language);
+    report.describe(
+        get("--game").and_then(editions::lookup),
+        reference,
+        language,
+    );
     let supported = report.supported;
     let mut encounters = None;
     if let (Some(g), Some(n)) = (game.filter(|_| supported), dex) {
@@ -628,6 +655,8 @@ pub(crate) fn run(options: &BTreeMap<String, String>) -> Result<()> {
                     "Gift availability unknown. Retries may be correlated. See --json for sources."
                 );
             }
+        } else if let Some(reference) = report.reference_build {
+            println!("{}", reference.summary(false));
         } else if let Some(edition) = report.edition {
             println!("{} - {}", edition.id, report.next_step.unwrap_or(UNKNOWN));
         } else if let Some(target) = planned {
@@ -644,6 +673,9 @@ pub(crate) fn run(options: &BTreeMap<String, String>) -> Result<()> {
         } else {
             println!("{UNKNOWN}");
             println!("Known IDs: {}", report.known_ids.join(", "));
+        }
+        if !report.reference_ids.is_empty() {
+            println!("Unsupported revisions: {}", report.reference_ids.join(", "));
         }
         if !supported {
             println!("{MATRIX}")

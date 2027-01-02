@@ -23,6 +23,8 @@ three kinds of catalog entry.
 | `identified_only` | 6 | Match an English image and see [pending checks](coverage-plan.md#private-save-checks). No session, save import or automation. |
 | `unverified_edition` | 12 | Look up a [Japanese edition](editions.md#try-it-now) by name. No verified ROM or save support. |
 
+The 24 rows can also point to [30 related cartridge revisions](editions.md#which-revision-do-i-have) via `reference_ids`. Enter a revision ID for a read-only description. The CLI can match a file against 17 Japanese and seven English references. None grant save access, play or goals. See the [private battle tests](coverage-plan.md#playing-past-the-first-save) for narrower evidence.
+
 The [0.7.0 preview](releases/0.7.0.md) describes the older release.
 No title has a verified uninterrupted new game through credits. See the
 [platform checks](development.md#supported-game-builds) for which builds
@@ -98,17 +100,17 @@ The last two columns describe work still to prove.
 
 | Title | Source and gameplay evidence | Next campaign proof | Later goals |
 | --- | --- | --- | --- |
-| Red | `red-en`, starter and Route 1 | [Boulder Badge through credits](https://github.com/pueo-labs/brutemon/issues/319) | Cerulean Cave, Mewtwo, Safari Zone, Game Corner |
-| Blue | `blue-en`, starter and Viridian | [Verify Blue routes independently](https://github.com/pueo-labs/brutemon/issues/319) | Blue exclusives and optional encounters |
-| Yellow | `yellow-en-canonical`, starter and Viridian | [Pikachu route through credits](https://github.com/pueo-labs/brutemon/issues/319) | Cerulean Cave and [Pikachu's Beach](https://github.com/pueo-labs/brutemon/issues/281) entry and score |
-| Gold | `gold-en`, bedroom, private test only | [Admit Gold and verify Johto](https://github.com/pueo-labs/brutemon/issues/320) | Kanto badges, Power Plant, Mt. Silver, Red, Bug-Catching Contest |
-| Silver | `silver-en`, bedroom, private test only | [Admit Silver and verify Johto](https://github.com/pueo-labs/brutemon/issues/320) | Kanto, Red, Silver encounters and storage |
+| Red | `red-en`, Boulder Badge after trainer loss in a private test | [Mt. Moon through credits](https://github.com/pueo-labs/brutemon/issues/319) | Cerulean Cave, Mewtwo, Safari Zone, Game Corner |
+| Blue | `blue-en`, Boulder Badge after poison recovery in a private test | [Verify Blue routes independently](https://github.com/pueo-labs/brutemon/issues/319) | Blue exclusives and optional encounters |
+| Yellow | `yellow-en-canonical`, Nidoran and Boulder Badge in a private test | [Pikachu route through credits](https://github.com/pueo-labs/brutemon/issues/319) | Cerulean Cave and [Pikachu's Beach](https://github.com/pueo-labs/brutemon/issues/281) entry and score |
+| Gold | `gold-en`, Route 29 wild win, private test only | [Admit Gold and verify Johto](https://github.com/pueo-labs/brutemon/issues/320) | Kanto badges, Power Plant, Mt. Silver, Red, Bug-Catching Contest |
+| Silver | `silver-en`, Route 29 wild win, private test only | [Admit Silver and verify Johto](https://github.com/pueo-labs/brutemon/issues/320) | Kanto, Red, Silver encounters and storage |
 | Crystal | `crystal-en-1.1`, eight badges across checkpoints and reopened Hall saves | [Power-on through credits](https://github.com/pueo-labs/brutemon/issues/166) | [Kanto and Red](https://github.com/pueo-labs/brutemon/issues/167), Battle Tower, contest, Unown |
-| Ruby | `ruby-en-1.2`, moving truck, private test only | [Verify save sections, clock and Hoenn route](https://github.com/pueo-labs/brutemon/issues/322) | Battle Tower, contests, berries, secret bases |
-| Sapphire | `sapphire-en-1.2`, moving truck, private test only | [Verify its own story and encounters](https://github.com/pueo-labs/brutemon/issues/322) | Battle Tower, contests and exclusives |
+| Ruby | `ruby-en-1.2`, Birch rescue and lab, private test only | [Verify save sections, clock and Hoenn route](https://github.com/pueo-labs/brutemon/issues/322) | Battle Tower, contests, berries, secret bases |
+| Sapphire | `sapphire-en-1.2`, Birch rescue and lab, private test only | [Verify its own story and encounters](https://github.com/pueo-labs/brutemon/issues/322) | Battle Tower, contests and exclusives |
 | Emerald | `emerald-en`, checkpoint and five wild battles | [Trainers, healing, gyms and credits](https://github.com/pueo-labs/brutemon/issues/174) | Battle Frontier symbols, Safari Zone and contests |
-| FireRed | `firered-en-1.1`, bedroom, private test only | [Qualify 1.1 flash and party data](https://github.com/pueo-labs/brutemon/issues/321) and prove its campaign | Sevii Islands, network quests and Trainer Tower |
-| LeafGreen | `leafgreen-en-1.0`, starter and five wild battles. `leafgreen-en-1.1`, bedroom, private test only | [Finish 1.0](https://github.com/pueo-labs/brutemon/issues/173) and [qualify 1.1 separately](https://github.com/pueo-labs/brutemon/issues/321) | Sevii Islands, linked requirements and exclusives |
+| FireRed | `firered-en-1.1`, all starters through rival and Route 1, private test only | [Qualify 1.1 flash and party data](https://github.com/pueo-labs/brutemon/issues/321) and prove its campaign | Sevii Islands, network quests and Trainer Tower |
+| LeafGreen | `leafgreen-en-1.0`, starter and five wild battles. `leafgreen-en-1.1`, all starters through rival and Route 1, private test only | [Finish 1.0](https://github.com/pueo-labs/brutemon/issues/173) and [qualify 1.1 separately](https://github.com/pueo-labs/brutemon/issues/321) | Sevii Islands, linked requirements and exclusives |
 
 Use the same admission contract for each original title and revision:
 exact build/hash and reader, ordinary controls, validated save/checkpoint
