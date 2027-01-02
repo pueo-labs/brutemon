@@ -460,3 +460,7 @@ fn interrupted_publication_never_infers_an_origin_from_sram() -> Result<()> {
     assert!(resume().is_err() && prior().is_ok());
     Ok(())
 }
+
+mod johto_manual {
+    include!("johto_manual.rs");
+}
